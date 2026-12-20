@@ -160,6 +160,13 @@ export function parsePromptSessionID(method: string, path: string): string | und
   return parseSessionPromptEndpoint(path) ?? undefined;
 }
 
+/** A server slash command or skill: the user writes in the conversation like a prompt. */
+export function parseCommandSessionID(method: string, path: string): string | undefined {
+  if (method.toUpperCase() !== 'POST') return undefined;
+  const match = new URL(path, 'http://localhost').pathname.match(/^\/session\/([^/]+)\/command$/);
+  return match ? decodeURIComponent(match[1]!) : undefined;
+}
+
 export function parseQueuedHistorySessionID(
   method: string,
   payload: ApiRequestPayload

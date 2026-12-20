@@ -100,6 +100,7 @@ export interface RestProxyCallbacks {
     | 'isSessionInWorkspace'
     | 'workspaceScopeFor'
     | 'sessionLineageFor'
+    | 'rootSessionIdFor'
     | 'pending'
     | 'confirmQuestionResponse'
     | 'markSessionBusy'
@@ -125,7 +126,7 @@ export interface RestProxyCallbacks {
   >;
   pinnedSessions: Pick<PinnedSessionManager, 'reorder' | 'setPinned'>;
   todoSessions: Pick<TodoSessionManager, 'setTodo'>;
-  workingSessions: Pick<PinnedSessionManager, 'setPinned'>;
+  workingSessions: Pick<PinnedSessionManager, 'pinIfAbsent' | 'setPinned'>;
   hiddenSessions: Pick<
     HiddenSessionManager,
     | 'filterVisibleSessionRequests'

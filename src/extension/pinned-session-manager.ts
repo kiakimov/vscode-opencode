@@ -33,6 +33,18 @@ export class PinnedSessionManager {
     });
   }
 
+  /** Adds a session at the top unless it is listed already; never reorders the list. */
+  async pinIfAbsent(sessionID: string) {
+    return this.mutate(async () => {
+      if (this.ids.includes(sessionID)) return this.list();
+      const next = [sessionID, ...this.ids];
+      await this.persistence.set(this.storageKey, next);
+      this.ids = next;
+      this.onChanged?.(this.list());
+      return this.list();
+    });
+  }
+
   async reorder(sourceSessionID: string, targetSessionID: string) {
     return this.mutate(async () => {
       if (sourceSessionID === targetSessionID) return this.list();

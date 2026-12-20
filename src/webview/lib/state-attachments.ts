@@ -1,4 +1,5 @@
 import { storePath } from '@solidjs/signals';
+import { untrack } from 'solid-js';
 
 import type { ClipboardImage, NativePdfAttachment } from './app-state-types';
 import {
@@ -25,6 +26,7 @@ import {
 import { MAX_NATIVE_PDF_TOTAL_BYTES } from '../../shared/native-pdf';
 import { STORAGE_KEYS, writeStored } from './state-storage';
 import { postMessage } from './bridge';
+import { editingMessage } from './message-edit-state';
 import { readStoredBooleanRecord } from './state-stored-values';
 import { isSamePath } from './path-display';
 
@@ -374,6 +376,8 @@ export function clearClipboardImages() {
 }
 
 function persistClipboardImages() {
+  // A message being edited borrows the tray; the extension keeps the draft's own images.
+  if (untrack(editingMessage)) return;
   setState((draft) => {
     postMessage({
       type: 'composer/images-update',

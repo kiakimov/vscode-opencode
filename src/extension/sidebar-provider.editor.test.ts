@@ -23,6 +23,7 @@ import type {
 } from '../shared/protocol';
 import type { SessionStateManager } from './session-state-manager';
 import { parseExtensionMessage } from '../shared/extension-message';
+import { asRecord } from '../shared/type-utils';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -377,6 +378,149 @@ describe('SidebarProvider editor panels', () => {
       expect(first.panel.dispose).toHaveBeenCalledOnce();
       expect(tabs()?.draftViewIds).not.toContain(draftId);
       expect(tabs()?.draftViewIds).toHaveLength(2);
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('wakes a chat closed with the single chat tab as it was when its conversation reopens', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const storage = new Map<string, unknown>();
+    const { provider } = await createSidebarProviderInstance({
+      workspaceState: createStoredWorkspaceState(storage),
+    });
+    const first = createPanel();
+    const second = createPanel();
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    const image = {
+      id: 'img-1',
+      url: 'data:image/png;base64,AA==',
+      mime: 'image/png',
+      filename: 'image.png',
+      size: 1,
+    };
+    const renders = (editor: ReturnType<typeof createPanel>) =>
+      editor.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string; value: string; state?: unknown })
+        .filter((message) => message.type === 'render');
+    const frameFor = (editor: ReturnType<typeof createPanel>, sessionId: string) =>
+      renders(editor).find((message) => message.value.includes(`"sessionId":"${sessionId}"`));
+    const draftState = { 'varro.inputDraft:alpha': 'half-written question' };
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      first.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() => expect(frameFor(first, 'ses_a')).toBeDefined());
+      const alpha = frameFor(first, 'ses_a')!.id;
+      first.receive({ type: 'frame-state', id: alpha, state: draftState });
+      first.receive({
+        type: 'frame',
+        id: alpha,
+        message: { type: 'composer/images-update', payload: { images: [image] } },
+      });
+      provider.postDroppedFiles(
+        [{ path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' }],
+        alpha
+      );
+      await provider.openSessionInEditor('ses_b', 'Beta');
+      await waitFor(() => expect(frameFor(first, 'ses_b')).toBeDefined());
+
+      // The tab's close button disposes every chat in it.
+      first.panel.dispose();
+      // A sleeping chat keeps its images in memory only.
+      await waitFor(() =>
+        expect(Object.keys(asRecord(storage.get('varro.inputDraftImages')) ?? {})).not.toContain(
+          alpha
+        )
+      );
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      second.receive({ type: 'container-ready', instanceId: 'second' });
+
+      await waitFor(() => expect(frameFor(second, 'ses_a')).toBeDefined());
+      const woken = frameFor(second, 'ses_a')!;
+      expect(woken.id).toBe(alpha);
+      expect(woken.state).toEqual(draftState);
+      expect(woken.value).toContain('"/repo/a.ts"');
+      second.receive({ type: 'frame', id: alpha, message: { type: 'ready' } });
+      await waitFor(() =>
+        expect(second.panel.webview.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'message',
+            id: alpha,
+            value: { type: 'composer/images-sync', payload: { images: [image] } },
+          })
+        )
+      );
+      // Only the reopened conversation comes back.
+      expect(frameFor(second, 'ses_b')).toBeUndefined();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('does not wake a sleeping chat in another folder of a moved conversation', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createSidebarProviderInstance();
+    const first = createPanel();
+    const second = createPanel();
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    const renders = (editor: ReturnType<typeof createPanel>) =>
+      editor.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string; state?: unknown })
+        .filter((message) => message.type === 'render');
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha', undefined, undefined, '/repo-a');
+      first.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() => expect(renders(first)).toHaveLength(1));
+      const alpha = renders(first)[0]!.id;
+      first.receive({ type: 'frame-state', id: alpha, state: { draft: 'from repo-a' } });
+      first.panel.dispose();
+
+      await provider.openSessionInEditor('ses_a', 'Alpha', undefined, undefined, '/repo-b');
+      second.receive({ type: 'container-ready', instanceId: 'second' });
+      await waitFor(() => expect(renders(second)).toHaveLength(1));
+      expect(renders(second)[0]!.id).not.toBe(alpha);
+      expect(renders(second)[0]!.state).toBeUndefined();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('forgets a sleeping chat when its conversation is deleted', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createSidebarProviderInstance();
+    const first = createPanel();
+    const second = createPanel();
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    const renders = (editor: ReturnType<typeof createPanel>) =>
+      editor.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string; state?: unknown })
+        .filter((message) => message.type === 'render');
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      first.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() => expect(renders(first)).toHaveLength(1));
+      const alpha = renders(first)[0]!.id;
+      first.receive({ type: 'frame-state', id: alpha, state: { draft: 'x' } });
+      first.panel.dispose();
+      provider.post({
+        type: 'server/event',
+        payload: { type: 'session.deleted', properties: { info: { id: 'ses_a' } } } as never,
+      });
+
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      second.receive({ type: 'container-ready', instanceId: 'second' });
+      await waitFor(() => expect(renders(second)).toHaveLength(1));
+      expect(renders(second)[0]!.id).not.toBe(alpha);
+      expect(renders(second)[0]!.state).toBeUndefined();
     } finally {
       await provider.dispose();
     }

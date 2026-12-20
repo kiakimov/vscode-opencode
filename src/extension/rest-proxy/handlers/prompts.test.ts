@@ -490,6 +490,39 @@ describe('RestProxy prompts', () => {
     expectApiResponse(callbacks, { id: 30, data: { ok: true } });
   });
 
+  it('marks the prompted conversation root active once a prompt is accepted', async () => {
+    const serverRequest = vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true });
+    const pinIfAbsent = vi.fn(async (sessionID: string) => [sessionID]);
+    const { proxy, callbacks } = createProxy({
+      server: serverWith(serverRequest),
+      sessionState: callbackPart('sessionState', {
+        rootSessionIdFor: (sessionID: string) => (sessionID === 'child' ? 'root' : sessionID),
+      }),
+      workingSessions: { pinIfAbsent, setPinned: vi.fn(async () => []) },
+    });
+
+    await proxy.handleRequest(
+      makePayload(31, 'POST', '/session/child/prompt_async', { parts: [] })
+    );
+    await proxy.handleRequest(makePayload(32, 'POST', '/session/root/prompt_async', { parts: [] }));
+    // The manager skips sessions that are already active, without reordering them.
+    expect(pinIfAbsent.mock.calls).toEqual([['root'], ['root']]);
+    expectLastApiResponse(callbacks, { id: 32, data: { ok: true } });
+
+    // A rejected prompt is not writing in the conversation.
+    serverRequest.mockRejectedValueOnce(new Error('500 failed'));
+    await proxy.handleRequest(
+      makePayload(33, 'POST', '/session/other/prompt_async', { parts: [] })
+    );
+    expect(pinIfAbsent).toHaveBeenCalledTimes(2);
+
+    // A server slash command or skill is writing in the conversation too.
+    await proxy.handleRequest(
+      makePayload(34, 'POST', '/session/command-session/command', { command: 'review' })
+    );
+    expect(pinIfAbsent).toHaveBeenLastCalledWith('command-session');
+  });
+
   it('leaves V2 restart recovery to the server even when its active snapshot is empty', async () => {
     const serverRequest = vi.fn((method: string, path: string) => {
       if (method === 'GET' && path === '/session/status') return Promise.resolve({});

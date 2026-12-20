@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createAppState } from './app-state';
 import { flushInputDraft, inputDraftKey, readInputDraft } from './input-draft-persistence';
+import { setMessageEditDraftBackup } from './message-edit-state';
 import { STORAGE_KEYS } from './state-storage';
 import type { UnknownRecord } from '../../shared/type-utils';
 
@@ -116,6 +117,28 @@ describe('composer draft persistence', () => {
     });
     expect(reload.inputText()).toBe('child checkpoint');
   });
+
+  it.each(['my unsent draft', ''])(
+    'returns the draft %j an inline edit borrowed the composer from when the view is recreated',
+    (draft) => {
+      const file = { path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' as const };
+      const app = createAppState();
+      app.setInputText(draft);
+      setMessageEditDraftBackup({
+        text: draft,
+        files: [file],
+        images: [],
+        terminalSelection: null,
+      });
+      app.setInputText('text of the sent message being edited');
+
+      const reopened = createAppState();
+      expect(reopened.inputText()).toBe(draft);
+      expect(reopened.state.droppedFiles.map((item) => item.path)).toEqual(['/repo/a.ts']);
+      // The edit is over, so the returned draft is an ordinary draft from now on.
+      expect(createAppState().inputText()).toBe(draft);
+    }
+  );
 
   it('does not bind a parked workspace marker to a namesake file or image in the shared tray', () => {
     const app = createAppState();

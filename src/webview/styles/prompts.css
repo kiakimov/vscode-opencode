@@ -1,7 +1,19 @@
 /* Question Prompt */
 .question-prompt {
+  /* Questions read like chat messages, so they follow the chat font size. */
+  --question-font-size: var(--varro-chat-font-size, var(--vscode-font-size, 13px));
+  /* Checked choices use the button color: some themes make the focus border transparent. */
+  --question-indicator: var(--color-vscode-button-bg);
+  --question-indicator-fg: var(--color-vscode-button-fg);
   margin: 0;
   padding: 0;
+}
+
+/* High-contrast button backgrounds match the panel, so a checked choice uses the text color. */
+body.vscode-high-contrast .question-prompt,
+body.vscode-high-contrast-light .question-prompt {
+  --question-indicator: var(--color-vscode-fg);
+  --question-indicator-fg: var(--color-vscode-sidebar);
 }
 
 .question-prompt-card {
@@ -129,7 +141,7 @@
 }
 
 .question-prompt-title {
-  font-size: 13px;
+  font-size: var(--question-font-size);
   font-weight: 600;
   line-height: 1.25;
   color: var(--color-vscode-fg);
@@ -147,14 +159,14 @@
 }
 
 .question-prompt-text {
-  font-size: 14px;
+  font-size: var(--question-font-size);
   line-height: 1.45;
   color: var(--color-vscode-fg);
   padding: 9px 12px 0;
 }
 
 .question-prompt-hint {
-  font-size: 11px;
+  font-size: calc(var(--question-font-size) - 1px);
   line-height: 1.4;
   color: var(--color-vscode-fg-muted);
   padding: 3px 12px 8px;
@@ -235,8 +247,8 @@
 }
 
 .question-radio.checked {
-  border-color: var(--color-vscode-accent);
-  background: color-mix(in srgb, var(--color-vscode-accent) 10%, transparent);
+  border-color: var(--question-indicator);
+  background: color-mix(in srgb, var(--question-indicator) 10%, transparent);
 }
 
 .question-option:hover .question-radio {
@@ -247,7 +259,7 @@
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  background: var(--color-vscode-accent);
+  background: var(--question-indicator);
 }
 
 .question-checkbox {
@@ -259,8 +271,9 @@
 }
 
 .question-checkbox.checked {
-  border-color: var(--color-vscode-accent);
-  background: var(--color-vscode-accent);
+  border-color: var(--question-indicator);
+  background: var(--question-indicator);
+  color: var(--question-indicator-fg);
 }
 
 .question-option:hover .question-checkbox {
@@ -276,7 +289,7 @@
 }
 
 .question-option-label {
-  font-size: 12px;
+  font-size: var(--question-font-size);
   line-height: 1.35;
   font-weight: 500;
   color: var(--color-vscode-fg);
@@ -284,7 +297,7 @@
 }
 
 .question-option-desc {
-  font-size: 11px;
+  font-size: calc(var(--question-font-size) - 1px);
   line-height: 1.4;
   color: var(--color-vscode-fg-muted);
   word-break: break-word;
@@ -326,7 +339,7 @@
   outline: none;
   box-shadow: none;
   border-radius: var(--radius-chip);
-  font-size: 12px;
+  font-size: var(--question-font-size);
   user-select: text;
   -webkit-user-select: text;
   line-height: 1.35;
@@ -845,7 +858,8 @@ body.vscode-light .question-custom-input {
 }
 
 .question-btn-primary {
-  background: var(--color-vscode-accent);
+  /* Not the focus border color: themes such as Flexoki make it transparent. */
+  background: var(--color-vscode-button-bg);
   color: var(--color-vscode-button-fg);
 }
 
@@ -1447,7 +1461,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light)
   justify-content: space-between;
   min-height: 18px;
   gap: 8px;
-  font-size: 12px;
+  font-size: var(--question-font-size);
   line-height: 1.4;
 }
 
@@ -1531,7 +1545,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light)
 
 .native-question-choice > .question-option-text:not(.question-custom-content) {
   display: block;
-  font-size: 12px;
+  font-size: var(--question-font-size);
   line-height: 1.35;
 }
 
@@ -1573,8 +1587,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light)
 }
 
 .native-question-choice-input:checked {
-  border-color: var(--color-vscode-accent);
-  background: radial-gradient(circle, var(--color-vscode-accent) 0 3px, transparent 3.5px);
+  border-color: var(--question-indicator);
+  background: radial-gradient(circle, var(--question-indicator) 0 3px, transparent 3.5px);
 }
 
 .native-question-choice-input:focus {
@@ -1617,8 +1631,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light)
 }
 
 .native-multiselect-checkbox:checked {
-  border-color: var(--color-vscode-accent);
-  background: var(--color-vscode-accent);
+  border-color: var(--question-indicator);
+  background: var(--question-indicator);
 }
 
 .native-multiselect-checkbox:focus-visible {
@@ -1630,7 +1644,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light)
   position: absolute;
   top: 2px;
   left: 2px;
-  color: var(--color-vscode-button-fg);
+  color: var(--question-indicator-fg);
   pointer-events: none;
 }
 
@@ -1760,7 +1774,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light)
   width: 13px;
   height: 13px;
   margin: 0;
-  accent-color: var(--color-vscode-accent);
+  accent-color: var(--question-indicator);
 }
 
 .native-form-option .question-prompt-hint {

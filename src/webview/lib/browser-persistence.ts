@@ -130,6 +130,8 @@ const EDITOR_INSTANCE_KEYS = new Set([
   'varro.nativeFormDrafts.v1',
   'varro.inputDraftFiles',
   'varro.inputDraftProblems',
+  'varro.messageEditDraftText',
+  'varro.messageEditDraftFiles',
   'varro.queuedMessageEdit',
   'varro.queuedMessages',
   'varro.editorViewId',
@@ -145,6 +147,8 @@ const WEBVIEW_INSTANCE_KEYS = new Set([
   'varro.nativeFormDrafts.v1',
   'varro.inputDraftFiles',
   'varro.inputDraftProblems',
+  'varro.messageEditDraftText',
+  'varro.messageEditDraftFiles',
   'varro.queuedMessageEdit',
   'varro.queuedMessages',
 ]);

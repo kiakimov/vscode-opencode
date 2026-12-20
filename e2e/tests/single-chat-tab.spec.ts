@@ -73,3 +73,48 @@ test('hidden chat keeps its dialog and receives only its own background response
   await send('show', 'a');
   await expect(dialog.getByRole('textbox')).toHaveText('Keep my draft');
 });
+
+/** A message the container sends to the extension host. */
+type PostedMessage = { type?: string; id?: string; state?: Record<string, string> };
+
+test('reports chat state to the extension and starts a woken chat from it', async ({ page }) => {
+  const nonce = 'abc123';
+  await page.addInitScript(() => {
+    const posted: PostedMessage[] = [];
+    Object.assign(window, {
+      varroPosted: posted,
+      acquireVsCodeApi: () => ({ postMessage: (message: PostedMessage) => posted.push(message) }),
+    });
+  });
+  await page.route('**/fake.html?id=host', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<body></body>' })
+  );
+  await page.route('**/index.html?id=host&scenario=sleeping-chat', (route) =>
+    route.fulfill({ contentType: 'text/html', body: containerHtml("'self'", nonce) })
+  );
+  await page.goto('/index.html?id=host&scenario=sleeping-chat');
+  const html = `<body><output></output><script nonce="${nonce}">
+    const api = window.frameElement.varroApi;
+    api.initialize();
+    document.querySelector('output').textContent = JSON.stringify(api.getState() ?? null);
+    api.setState({ draft: 'edited', 'varro.queuedMessages': [{ id: 'queued' }] });
+    </script></body>`;
+  await page.evaluate(
+    (data) => window.postMessage(data, window.origin),
+    { type: 'render', id: 'a', value: html, state: { draft: 'saved' }, nonce }
+  );
+
+  const frame = page.locator('iframe').first().contentFrame();
+  await expect(frame.locator('output')).toHaveText('{"draft":"saved"}');
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        // SAFETY: The init script above installs varroPosted before the container loads.
+        (window as { varroPosted?: PostedMessage[] }).varroPosted?.filter(
+          (message) => message.type === 'frame-state'
+        )
+      )
+    )
+    // Queued messages have their own store in the extension.
+    .toEqual([{ type: 'frame-state', id: 'a', state: { draft: 'edited' } }]);
+});

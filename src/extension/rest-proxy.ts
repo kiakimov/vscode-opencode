@@ -33,6 +33,7 @@ import {
   setExplicitWorkspaceDirectory,
   parseAttentionReplyRequestID,
   parseSoftDeleteSessionRequest,
+  parseCommandSessionID,
   parsePromptSessionID,
   parseQueuedHistorySessionID,
   isPaginatedMessagesRequest,
@@ -978,6 +979,14 @@ export class RestProxy {
           attentionReplyRequestID,
           questionBeforeResponse
         );
+      }
+      const writtenSessionID = promptSessionID ?? parseCommandSessionID(method, payload.path);
+      if (writtenSessionID) {
+        // Writing in a conversation makes it active again, like creating one does.
+        const rootSessionID = this.callbacks.sessionState.rootSessionIdFor(writtenSessionID);
+        await this.callbacks.workingSessions.pinIfAbsent(rootSessionID).catch((error) => {
+          logger.warn(`Could not mark the prompted session active: ${String(error)}`);
+        });
       }
       if (promptSessionID) {
         const messageID = asRecord(payload.body)?.messageID;

@@ -429,6 +429,49 @@ test('restores pending form answers after reload without submitting them', async
   expect(noReply).toBe(true);
 });
 
+test('keeps question choices and Submit visible with a transparent focus border, at chat font size', async ({
+  page,
+}) => {
+  await page.goto('/e2e/harness/index.html?scenario=native-question-prompt');
+  const form = page.getByRole('form', { name: 'Questions', exact: true });
+  await expect(form).toBeVisible();
+  // Themes such as Flexoki Light set focusBorder to transparent.
+  await page.evaluate(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--vscode-focusBorder', '#ffffff00');
+    root.setProperty('--vscode-button-background', 'rgb(173, 131, 1)');
+    root.setProperty('--varro-chat-font-size', '15px');
+  });
+  const choice = form.getByRole('radio', { name: 'Switch chat to Codex', exact: true });
+  await choice.check();
+
+  await expect(choice).toHaveCSS('border-top-color', 'rgb(173, 131, 1)');
+  await expect(form.getByRole('button', { name: 'Submit', exact: true })).toHaveCSS(
+    'background-color',
+    'rgb(173, 131, 1)'
+  );
+  await expect(choice.locator('..').locator('.question-option-label')).toHaveCSS('font-size', '15px');
+  await expect(form.locator('.native-form-field-heading').first()).toHaveCSS('font-size', '15px');
+  await expect(form.locator(':scope .question-prompt-hint').first()).toHaveCSS('font-size', '14px');
+});
+
+for (const theme of ['high-contrast', 'high-contrast-light']) {
+  test(`marks the checked question choice with the text color in ${theme}`, async ({ page }) => {
+    await page.goto(`/e2e/harness/index.html?scenario=native-question-prompt&theme=${theme}`);
+    const form = page.getByRole('form', { name: 'Questions', exact: true });
+    const choice = form.getByRole('radio', { name: 'Switch chat to Codex', exact: true });
+    await choice.check();
+    await page.mouse.click(1, 1);
+
+    // High-contrast button backgrounds match the panel and would hide the mark.
+    const colors = await choice.evaluate((element) => ({
+      border: getComputedStyle(element).borderTopColor,
+      text: getComputedStyle(element.closest('.question-prompt')!).color,
+    }));
+    expect(colors.border).toBe(colors.text);
+  });
+}
+
 test('shows native question choices, descriptions and custom input without opening a dropdown', async ({
   page,
 }, testInfo) => {

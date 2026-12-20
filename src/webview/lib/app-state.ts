@@ -402,13 +402,26 @@ export function createAppState(): AppStateInstance {
     writeStored(STORAGE_KEYS.inputDraftFiles, null);
     writeStored(STORAGE_KEYS.inputDraftProblems, null);
   }
+  // An inline edit borrows the composer. A view recreated during one, for example a chat woken
+  // after its tab closed, returns the draft the edit replaced instead of the edited message.
+  const interruptedEditText = readStored<unknown>(STORAGE_KEYS.messageEditDraftText);
+  const interruptedEditDraft = isString(interruptedEditText)
+    ? {
+        text: interruptedEditText,
+        files: readStoredDroppedFiles(STORAGE_KEYS.messageEditDraftFiles),
+      }
+    : null;
+  writeStored(STORAGE_KEYS.messageEditDraftText, null);
+  writeStored(STORAGE_KEYS.messageEditDraftFiles, null);
   const storedInlineProblems = readStored<unknown>(STORAGE_KEYS.inputDraftProblems);
   const initialDroppedFiles = discardQueuedEditDraft
     ? []
-    : mergeInitialDroppedFiles(
-        readStoredDroppedFiles(STORAGE_KEYS.inputDraftFiles),
-        initialWebviewState.droppedFiles ?? []
-      );
+    : interruptedEditDraft
+      ? interruptedEditDraft.files
+      : mergeInitialDroppedFiles(
+          readStoredDroppedFiles(STORAGE_KEYS.inputDraftFiles),
+          initialWebviewState.droppedFiles ?? []
+        );
   const initialClipboardImages = discardQueuedEditDraft
     ? []
     : (initialWebviewState.clipboardImages ?? [])
@@ -700,6 +713,10 @@ export function createAppState(): AppStateInstance {
     writeInputDraft('', inputDraftKey(workspace, storedQueuedMessageEdit.sessionId));
   }
   let text = adoptSessionInputDraft(workspace, sessionId, key, restoreDraftText(key, state), state);
+  if (interruptedEditDraft) {
+    text = interruptedEditDraft.text;
+    writeInputDraft(text, key);
+  }
   const [publishedText, setPublishedText] = createSignal(text);
   let selection = 0;
   let restoredText = text;

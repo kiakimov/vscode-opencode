@@ -2,6 +2,7 @@ import { flush as flushSolid, createEffect, createRoot, reconcile } from 'solid-
 import { storePath } from '@solidjs/signals';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebviewMessage } from '../../shared/protocol';
+import { resetMessageEditState, startEditingMessage } from './message-edit-state';
 import type { AssistantMessage, Part, Permission, Session, ToolPart } from '../types';
 import {
   applyMessagePartDelta,
@@ -1163,6 +1164,33 @@ describe('clipboard image placeholders', () => {
     // SAFETY: The fixture provides the unknown fields read by this statement.
     delete (window as { __sendToExtension?: unknown }).__sendToExtension;
     flushSolid();
+  });
+
+  it('keeps the draft images with the host while a sent message is edited', () => {
+    const send = vi.fn<(message: WebviewMessage) => void>();
+    // SAFETY: The fixture provides the unknown fields read by this statement.
+    (window as { __sendToExtension?: typeof send }).__sendToExtension = send;
+    startEditingMessage('message-1', 'session-1', 'sent text');
+    flushSolid();
+    try {
+      addClipboardImage({
+        id: 'img-of-sent-message',
+        url: 'data:image/png;base64,AA==',
+        mime: 'image/png',
+        filename: 'image.png',
+        size: 1,
+      });
+      flushSolid();
+
+      expect(send.mock.calls.some(([message]) => message.type === 'composer/images-update')).toBe(
+        false
+      );
+    } finally {
+      resetMessageEditState();
+      // SAFETY: The fixture provides the unknown fields read by this statement.
+      delete (window as { __sendToExtension?: unknown }).__sendToExtension;
+      flushSolid();
+    }
   });
 
   it('does not resend base64 images when the host supplies a temporary file path', () => {

@@ -148,6 +148,7 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
       isSessionInWorkspace: vi.fn(() => true),
       workspaceScopeFor: vi.fn(() => 'folder' as const),
       sessionLineageFor: vi.fn((sessionID: string) => [sessionID]),
+      rootSessionIdFor: vi.fn((sessionID: string) => sessionID),
       pending: new Map(),
       confirmQuestionResponse: vi.fn(),
       markSessionBusy: vi.fn((sessionID: string) => ({ sessionID, id: 1 })),
@@ -182,7 +183,10 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
         Promise.resolve(pinned ? ['session-1'] : [])
       ),
     },
-    workingSessions: { setPinned: vi.fn(async () => []) },
+    workingSessions: {
+      pinIfAbsent: vi.fn(async (): Promise<string[]> => []),
+      setPinned: vi.fn(async () => []),
+    },
     todoSessions: {
       setTodo: vi.fn((_sessionID: string, todo: boolean) =>
         Promise.resolve(todo ? ['session-1'] : [])

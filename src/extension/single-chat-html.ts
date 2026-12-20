@@ -28,7 +28,7 @@ observer.observe(document.documentElement, { attributes:true });
 observer.observe(document.body, { attributes:true });
 window.addEventListener('message', event => {
   if (event.data?.nonce !== '${nonce}') return;
-  const {type, id, value} = event.data || {};
+  const {type, id, value, state: savedState} = event.data || {};
   if (typeof id !== 'string') return;
   const old = frames.get(id);
   if (type === 'show') {
@@ -43,7 +43,8 @@ window.addEventListener('message', event => {
     const frame = document.createElement('iframe');
     frame.title = 'Varro chat';
     frame.inert = selected !== id;
-    let state = old?.varroApi.getState();
+    // A chat that slept or a recreated container starts from the copy the extension kept.
+    let state = old?.varroApi.getState() ?? savedState;
     frame.varroApi = {
       initialize: () => {
         theme(frame);
@@ -60,7 +61,13 @@ window.addEventListener('message', event => {
         }
       },
       getState: () => state,
-      setState: next => state = next,
+      setState: next => {
+        state = next;
+        if (frames.get(id) !== frame) return;
+        // Queued messages have their own store in the extension and can carry large images.
+        const { 'varro.queuedMessages': _queued, ...kept } = next ?? {};
+        vscode.postMessage({type:'frame-state', id, state: kept});
+      },
       postMessage: message => {
         if (frames.get(id) === frame) vscode.postMessage({type:'frame', id, message});
       }

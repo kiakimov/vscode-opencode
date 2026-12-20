@@ -7,6 +7,7 @@ import type {
 } from '../../shared/protocol';
 import type { AttachedDiagnostics, ClipboardImage, NativePdfAttachment } from './app-state-types';
 import type { IssueAttachment } from './editor-problems';
+import { STORAGE_KEYS, writeStored } from './state-storage';
 
 export type MessageEditContext = {
   files: DroppedFile[];
@@ -85,8 +86,13 @@ export function getMessageEditDraftBackup() {
 
 export function setMessageEditDraftBackup(backup: MessageEditDraftBackup) {
   messageEditDraftBackup = backup;
+  // A view recreated during the edit returns this draft; images stay with the extension.
+  writeStored(STORAGE_KEYS.messageEditDraftText, backup.text);
+  writeStored(STORAGE_KEYS.messageEditDraftFiles, backup.files.length > 0 ? backup.files : null);
 }
 
 export function clearMessageEditDraftBackup() {
   messageEditDraftBackup = null;
+  writeStored(STORAGE_KEYS.messageEditDraftText, null);
+  writeStored(STORAGE_KEYS.messageEditDraftFiles, null);
 }

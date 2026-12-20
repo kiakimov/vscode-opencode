@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { asRecord, isString } from '../shared/type-utils';
+import { asRecord, isString, type UnknownRecord } from '../shared/type-utils';
 import type { ExtensionMessage } from '../shared/protocol';
 import { logger } from './logger';
 import { containerHtml } from './single-chat-html';
@@ -16,6 +16,8 @@ type Frame = {
 export class SingleChatTab {
   readonly nonce = randomBytes(24).toString('base64');
   private readonly frames = new Map<string, Frame>();
+  /** Each chat's webview state; the container keeps the live copy, this one outlives it. */
+  private readonly states = new Map<string, UnknownRecord>();
   private current?: Frame;
   private instanceId?: string;
   private readonly subscriptions: vscode.Disposable[];
@@ -49,6 +51,9 @@ export class SingleChatTab {
           }
         } else if (data?.type === 'frame' && isString(data.id)) {
           this.frames.get(data.id)?.messages.fire(data.message);
+        } else if (data?.type === 'frame-state' && isString(data.id) && this.frames.has(data.id)) {
+          const state = asRecord(data.state);
+          if (state) this.states.set(data.id, state);
         }
       }),
     ];
@@ -63,18 +68,25 @@ export class SingleChatTab {
     if (frame) frame.changes.fire({ webviewPanel: frame.panel });
   }
 
+  /** The last state a chat reported; a closing chat's state stays readable until it closes. */
+  frameState(id: string): UnknownRecord | undefined {
+    return this.states.get(id);
+  }
+
   private async send(type: string, id: string, value?: string | ExtensionMessage) {
     if (!this.instanceId) return false;
+    const state = type === 'render' ? this.states.get(id) : undefined;
     try {
       // oxlint-disable-next-line require-post-message-target-origin
-      return await this.host.webview.postMessage({ type, id, value, nonce: this.nonce });
+      return await this.host.webview.postMessage({ type, id, value, state, nonce: this.nonce });
     } catch (error) {
       logger.warn(`Single chat tab delivery failed: ${String(error)}`);
       return false;
     }
   }
 
-  createPanel(id: string, title: string): vscode.WebviewPanel {
+  createPanel(id: string, title: string, state?: UnknownRecord): vscode.WebviewPanel {
+    if (state) this.states.set(id, state);
     // oxlint-disable-next-line typescript/no-this-alias -- Panel accessors have their own receiver.
     const tab = this;
     const host = this.host;
@@ -151,6 +163,7 @@ export class SingleChatTab {
     if (selected) this.current = undefined;
     void this.send('remove', id);
     frame.closed.fire();
+    this.states.delete(id);
     frame.closed.dispose();
     frame.messages.dispose();
     frame.changes.dispose();

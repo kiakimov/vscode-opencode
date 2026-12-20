@@ -203,6 +203,8 @@ export function setQueuedMessageFailed(id: string, failed: boolean) {
 export function setQueuedMessageEdit(edit: { id: string; sessionId: string } | null) {
   setState(storePath('queuedMessageEdit', edit));
   writeStored(STORAGE_KEYS.queuedMessageEdit, edit);
+  // Editing starts in an empty composer; the queued message keeps its own images.
+  if (edit) postMessage({ type: 'composer/images-update', payload: { images: [] } });
 }
 
 export function enqueueMessage(message: QueuedMessage) {

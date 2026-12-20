@@ -19,6 +19,7 @@ import {
 } from '../shared/permission-rules';
 import type {
   ChatModelSelection,
+  ClipboardImageSnapshot,
   ChatPlanDraft,
   DroppedFile,
   EditorContext,
@@ -36,7 +37,7 @@ import type {
 import { parseServerEvent } from '../shared/protocol';
 import { isPlaceholderSessionTitle } from '../shared/session-title';
 import { isSessionGrouping } from '../shared/session-list-options';
-import { asRecord } from '../shared/type-utils';
+import { asRecord, type UnknownRecord } from '../shared/type-utils';
 import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/workspace-path';
 
 /** Sessions an older Varro kept warm; removed once now that Varro no longer warms caches. */
@@ -244,6 +245,22 @@ interface EndpointRef {
   restProxy?: RestProxy;
 }
 
+/**
+ * A chat closed with the single chat tab. It wakes up as it was, draft and attachments
+ * included, when its conversation opens again, like after switching sessions.
+ */
+interface SleepingChat {
+  /** The same folder-scoped key an open editor of this conversation has. */
+  key: string;
+  viewId: string;
+  state: UnknownRecord;
+  /** Keeps the attachments, including temporary copies of pasted content, alive. */
+  contextFiles: SidebarProviderContextFiles;
+  /** Pasted images stay in memory; only open chats persist them for window reloads. */
+  images: ClipboardImageSnapshot[];
+  workspacePath: string | null;
+}
+
 type PersistedEditorState = Record<string, unknown> | null | undefined;
 type StatusBarState =
   | { visible: false; action: 'focus' }
@@ -258,6 +275,7 @@ type StatusBarState =
 export class SidebarProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'varro.chat';
   public static readonly editorViewType = 'varro.editor';
+  private static readonly MAX_SLEEPING_CHATS = 20;
   private static readonly EXPORT_TIMEOUT_MS = 30_000;
   private static readonly RECYCLE_BIN_CLEANUP_INTERVAL_MS = 60_000;
   private static readonly SESSION_RECONCILE_INTERVAL_MS = 10_000;
@@ -353,6 +371,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private readonly serverMemoryPermissions: ServerMemoryPermissionStore;
   private readonly editorPanels = new Map<string, EditorEndpoint>();
   private singleChatTab?: SingleChatTab;
+  /** Most recently closed last; bounded by MAX_SLEEPING_CHATS. */
+  private readonly sleepingChats = new Map<string, SleepingChat>();
   private lastFocusedContextViewId: string | null = null;
   private focusedChatSurface: WebviewInstanceContext['surface'] | null = null;
   private canSwitchAgents = false;
@@ -2178,12 +2198,20 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private async openEditorPanel(route: WebviewRoute) {
     if (this.disposing) return;
-    const viewId = `editor-${Date.now()}-${++this.nextEditorId}`;
+    const startsSingleChatTab =
+      !this.singleChatTab &&
+      !this.editorPanels.size &&
+      vscode.workspace.getConfiguration('varro').get<boolean>('chat.singleChatTab', false);
+    const sleeping =
+      (this.singleChatTab || startsSingleChatTab) && route.type === 'session'
+        ? this.sleepingChats.get(this.editorKey(route, ''))
+        : undefined;
+    const viewId = sleeping?.viewId ?? `editor-${Date.now()}-${++this.nextEditorId}`;
     const title = this.editorTitle(route);
     let tab = this.singleChatTab;
     let panel: vscode.WebviewPanel;
     if (tab) {
-      panel = tab.createPanel(viewId, title);
+      panel = tab.createPanel(viewId, title, sleeping?.state);
     } else {
       const host = vscode.window.createWebviewPanel(
         SidebarProvider.editorViewType,
@@ -2191,20 +2219,16 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
         { enableScripts: true, retainContextWhenHidden: true }
       );
-      if (
-        !this.editorPanels.size &&
-        vscode.workspace.getConfiguration('varro').get<boolean>('chat.singleChatTab', false)
-      ) {
-        tab = this.createSingleChatTab(host);
-      }
-      panel = tab ? tab.createPanel(viewId, title) : host;
+      if (startsSingleChatTab) tab = this.createSingleChatTab(host);
+      panel = tab ? tab.createPanel(viewId, title, sleeping?.state) : host;
     }
     await this.attachEditorPanel(
       panel,
       route,
       viewId,
-      route.type === 'new-session' ? route.directory : undefined,
-      tab?.nonce
+      route.type === 'new-session' ? route.directory : sleeping?.workspacePath,
+      tab,
+      sleeping
     );
     return panel;
   }
@@ -2214,8 +2238,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     route: WebviewRoute,
     viewId: string,
     restoredWorkspacePath?: string | null,
-    frameNonce?: string
+    chatTab?: SingleChatTab,
+    sleeping?: SleepingChat
   ) {
+    const frameNonce = chatTab?.nonce;
     if (this.disposing) return;
     const key = this.editorKey(route, viewId);
     const existing = this.editorPanels.get(key);
@@ -2233,6 +2259,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       return;
     }
 
+    if (sleeping) {
+      this.sleepingChats.delete(sleeping.key);
+      if (sleeping.images.length > 0) await this.draftImages.update(sleeping.images, viewId);
+    }
     panel.title = this.editorTitle(route);
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icon.png');
     const bridge = new SidebarProviderBridge(this.extensionUri, frameNonce);
@@ -2242,7 +2272,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       bridge,
       this.generatedDependencyTreeGuard,
       context,
-      new SidebarProviderContextFiles(this.droppedFilesService),
+      sleeping?.contextFiles ?? new SidebarProviderContextFiles(this.droppedFilesService),
       restoredWorkspacePath
     );
     const editorEndpoint: EditorEndpoint = Object.assign(endpoint, {
@@ -2288,21 +2318,65 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.syncChatFocusContext();
       this.updateProviderLimitExclusions();
       this.setEndpointReady(endpoint, false);
-      endpoint.contextFilesState.clearContextFiles();
+      const asleep = this.putChatToSleep(editorEndpoint, chatTab);
+      if (!asleep) endpoint.contextFilesState.clearContextFiles();
       endpoint.fileSearch.dispose();
       endpoint.restProxy.dispose();
       void endpoint.webviewSession.dispose();
       for (const disposable of editorEndpoint.panelDisposables) disposable.dispose();
       editorEndpoint.panelDisposables = [];
-      void this.transferEditorDraftState(viewId).catch((err) => {
-        logger.warn(
-          `Failed to release editor draft attachments: ${err instanceof Error ? err.message : String(err)}`
-        );
-      });
+      if (!asleep) this.releaseEditorDraftState(viewId);
     });
     editorEndpoint.panelDisposables.push(viewStateDisposable, disposeDisposable);
     await endpoint.webviewSession.resolve(panel);
     if (!retainsContext && !panel.visible) endpoint.webviewSession.suspend();
+  }
+
+  /** Closing the single chat tab keeps a conversation's chat for its next opening. */
+  private putChatToSleep(endpoint: EditorEndpoint, chatTab: SingleChatTab | undefined) {
+    const route = endpoint.route;
+    const state = chatTab?.frameState(endpoint.viewId);
+    if (route.type !== 'session' || !state) return false;
+    const key = this.editorKey(route, endpoint.viewId);
+    this.forgetSleepingChat(key);
+    const images = this.draftImages.list(endpoint.viewId);
+    // Keep the image files; only stop persisting the images of a chat that is not open.
+    void this.draftImages.update([], endpoint.viewId);
+    this.sleepingChats.set(key, {
+      key,
+      viewId: endpoint.viewId,
+      state,
+      contextFiles: endpoint.contextFilesState,
+      images,
+      workspacePath: endpoint.workspacePath ?? null,
+    });
+    while (this.sleepingChats.size > SidebarProvider.MAX_SLEEPING_CHATS) {
+      this.forgetSleepingChat(this.sleepingChats.keys().next().value!);
+    }
+    return true;
+  }
+
+  /** Drops a sleeping chat and the attachments only it still held. */
+  private forgetSleepingChat(key: string) {
+    const chat = this.sleepingChats.get(key);
+    if (!chat) return;
+    this.sleepingChats.delete(key);
+    chat.contextFiles.clearContextFiles();
+    void this.removeDraftImageFiles(chat.images);
+  }
+
+  private forgetSleepingChatsOf(rootSessionId: string) {
+    for (const key of this.sleepingChats.keys()) {
+      if (key.endsWith(`:${rootSessionId}`)) this.forgetSleepingChat(key);
+    }
+  }
+
+  private releaseEditorDraftState(viewId: string) {
+    void this.transferEditorDraftState(viewId).catch((err) => {
+      logger.warn(
+        `Failed to release editor draft attachments: ${err instanceof Error ? err.message : String(err)}`
+      );
+    });
   }
 
   private editorRouteChanged(viewId: string, route: WebviewRoute) {
@@ -3017,6 +3091,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (event.type !== 'session.deleted') return;
     const sessionId = event.properties?.info?.id || event.properties?.sessionID;
     if (!sessionId) return;
+    this.forgetSleepingChatsOf(sessionId);
     this.sessionSelectionUpdatedAt.delete(sessionId);
     const cleanup = Promise.all([
       this.sessionPermissionModes.removeSession(sessionId),
@@ -4344,6 +4419,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.editorPanels.clear();
     this.singleChatTab?.dispose();
     this.singleChatTab = undefined;
+    for (const chat of this.sleepingChats.values()) {
+      chat.contextFiles.clearContextFiles();
+      await this.removeDraftImageFiles(chat.images);
+    }
+    this.sleepingChats.clear();
     this.restProxy.dispose();
     if (this.permissionModeFallbackRetryTimer) {
       clearTimeout(this.permissionModeFallbackRetryTimer);
@@ -4474,6 +4554,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private async transferEditorDraftState(viewId: string) {
+    const images = this.draftImages.list(viewId);
+    await this.draftImages.update([], viewId);
+    await this.draftImages.dispose();
+    await this.removeDraftImageFiles(images);
+  }
+
+  /** Deletes the temporary files of draft images, except those a queued message still sends. */
+  private async removeDraftImageFiles(images: readonly ClipboardImageSnapshot[]) {
     const queuedImagePaths = new Set(
       (this.queuedMessages.list() ?? []).flatMap((message) =>
         [...(message.clipboardImages ?? []), ...(message.nativePdfs ?? [])].flatMap((attachment) =>
@@ -4481,16 +4569,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         )
       )
     );
-    const imagePaths = this.draftImages
-      .list(viewId)
-      .flatMap((image) =>
+    await this.droppedFilesService.removeOwnedFiles(
+      images.flatMap((image) =>
         image.contextFile && !queuedImagePaths.has(image.contextFile.path)
           ? [image.contextFile.path]
           : []
-      );
-    await this.draftImages.update([], viewId);
-    await this.draftImages.dispose();
-    await this.droppedFilesService.removeOwnedFiles(imagePaths);
+      )
+    );
   }
 
   private reconcileQueuedMessageOwners(

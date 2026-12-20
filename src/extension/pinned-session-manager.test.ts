@@ -35,6 +35,22 @@ describe('PinnedSessionManager', () => {
     expect(stored.value).toEqual(['session-2']);
   });
 
+  it('adds a missing session once without reordering and serializes with unpinning', async () => {
+    const manager = new PinnedSessionManager(persistence);
+    await manager.setPinned('session-1', true);
+    await manager.setPinned('session-2', true);
+
+    await expect(manager.pinIfAbsent('session-1')).resolves.toEqual(['session-2', 'session-1']);
+    expect(persistence.set).toHaveBeenCalledTimes(2);
+
+    // A prompt accepted while Close session is still saving still marks the session active.
+    const closing = manager.setPinned('session-2', false);
+    const prompted = manager.pinIfAbsent('session-2');
+    await closing;
+    await expect(prompted).resolves.toEqual(['session-2', 'session-1']);
+    expect(stored.value).toEqual(['session-2', 'session-1']);
+  });
+
   it('publishes committed pins even when the caller stopped waiting for its response', async () => {
     let finishWrite: (() => void) | undefined;
     persistence.set.mockImplementationOnce(
