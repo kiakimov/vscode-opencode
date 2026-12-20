@@ -3,7 +3,8 @@
 import { writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Locator } from '@playwright/test';
-import type { ServerEvent } from '../../src/shared/protocol';
+import { renderMermaidDiagramHtml } from '../../src/extension/mermaid-diagram-html';
+import type { ServerEvent, WebviewMessage } from '../../src/shared/protocol';
 import type { TextPart } from '../../src/webview/types';
 import {
   getListDistanceFromBottom,
@@ -14,6 +15,11 @@ import {
   waitForAnimationFrames,
 } from './helpers';
 import { viewportPixelGaps } from './viewport-pixels';
+
+type MermaidHarnessWindow = {
+  __sendToExtension?: (message: WebviewMessage) => void | Promise<void>;
+  openedMermaidSvg?: string;
+};
 
 async function getBlankBottomArea(list: Locator) {
   return list.evaluate((element) => {
@@ -620,17 +626,83 @@ test.describe('viewport content coverage', () => {
     );
     expect(inlineGeometry.svgHeight).toBeGreaterThan(inlineGeometry.outputHeight);
 
-    const expandDiagram = firstDiagram.getByRole('button', { name: 'Expand diagram' });
-    await expandDiagram.focus();
+    await page.evaluate(() => {
+      // SAFETY: The isolated harness owns this bridge and the intercepted diagram message.
+      const host = window as MermaidHarnessWindow;
+      const send = host.__sendToExtension;
+      if (!send) throw new Error('Harness bridge missing');
+      host.__sendToExtension = (message) => {
+        if (message.type !== 'vscode/open-mermaid') return send(message);
+        host.openedMermaidSvg = message.payload.svg;
+      };
+    });
+    const openDiagram = firstDiagram.getByRole('button', { name: 'Open diagram in editor' });
+    await openDiagram.focus();
     await page.keyboard.press('Enter');
-    const preview = page.getByRole('dialog', { name: 'Mermaid diagram preview' });
-    await expect(preview).toBeVisible();
-    const previewSvgHeight = await preview
-      .locator('.mermaid-preview-canvas svg')
-      .evaluate((svg) => svg.getBoundingClientRect().height);
-    expect(previewSvgHeight).toBeGreaterThan(inlineGeometry.outputHeight);
-    await preview.getByRole('button', { name: 'Close diagram preview' }).click();
-    await expect(preview).toHaveCount(0);
+    const openedSvg = await page
+      .waitForFunction(
+        // SAFETY: The interceptor above stores the opened diagram on the harness window.
+        () => (window as MermaidHarnessWindow).openedMermaidSvg ?? null
+      )
+      .then((handle) => handle.jsonValue());
+    if (!openedSvg) throw new Error('The diagram was not sent to an editor tab');
+    expect(openedSvg).toMatch(/^<svg[\s>]/);
+    expect(openedSvg).toContain('N0');
+    // The diagram opens in an editor tab; the chat keeps no overlay of its own.
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+
+    // The tab shows the SVG as an image, which loads only if the markup is standalone XML.
+    const tab = await page.context().newPage();
+    await tab.setViewportSize({ width: 900, height: 700 });
+    await tab.setContent(renderMermaidDiagramHtml(openedSvg));
+    const image = tab.getByRole('img', { name: 'Mermaid diagram' });
+    await expect
+      .poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth))
+      .toBeGreaterThan(0);
+    const imageBox = await image.boundingBox();
+    expect(imageBox).not.toBeNull();
+    expect(imageBox!.height).toBeGreaterThan(inlineGeometry.outputHeight);
+    expect(imageBox!.y + imageBox!.height).toBeLessThanOrEqual(700);
+
+    // `contain` is what keeps the whole diagram visible; `cover` would crop and `fill` distort.
+    const layout = () =>
+      image.evaluate((element: HTMLImageElement) => {
+        const box = element.getBoundingClientRect();
+        return {
+          objectFit: getComputedStyle(element).objectFit,
+          inside:
+            box.left >= 0 &&
+            box.top >= 0 &&
+            box.right <= innerWidth &&
+            box.bottom <= innerHeight,
+        };
+      });
+    expect(await layout()).toEqual({ objectFit: 'contain', inside: true });
+
+    // A smaller tab scales the whole diagram down instead of cropping it.
+    const renderedArea = () =>
+      image.evaluate((element: HTMLImageElement) => {
+        const box = element.getBoundingClientRect();
+        const scale = Math.min(
+          box.width / element.naturalWidth,
+          box.height / element.naturalHeight
+        );
+        return {
+          width: element.naturalWidth * scale,
+          height: element.naturalHeight * scale,
+          right: box.right,
+          bottom: box.bottom,
+        };
+      });
+    const large = await renderedArea();
+    await tab.setViewportSize({ width: 420, height: 320 });
+    const small = await renderedArea();
+    expect(small.height).toBeLessThan(large.height);
+    expect(small.right).toBeLessThanOrEqual(420);
+    expect(small.bottom).toBeLessThanOrEqual(320);
+    expect(small.width / small.height).toBeCloseTo(large.width / large.height, 2);
+    expect(await layout()).toEqual({ objectFit: 'contain', inside: true });
+    await tab.close();
 
     const hydrated = await list.evaluate((element, sourceId) => {
       const row = element.querySelector<HTMLElement>(`[data-msg-id="${sourceId}"]`);

@@ -48,7 +48,7 @@ export interface SidebarProviderActionDeps {
   };
   setProviderWatchActive(active: boolean): void;
   setActiveChatModel(model: ChatModelSelection | null, modelVisible: boolean): void;
-  setActiveRoute(sessionId: string | null | undefined): void;
+  setActiveRoute(sessionId: string | null | undefined, listOwnsComposer?: boolean): void;
   acknowledgeSessionSeen(sessionId: string): void;
   updateSessionReadState: MessageRouterCallbacks['updateSessionReadState'];
   setWebviewFocus(focused: boolean): void;
@@ -113,7 +113,7 @@ export interface SidebarProviderActionDeps {
   updateModelPreferences: MessageRouterCallbacks['updateModelPreferences'];
   migrateModelPreferences: MessageRouterCallbacks['migrateModelPreferences'];
   updateDraftImages: MessageRouterCallbacks['updateDraftImages'];
-  setMermaidPreviewOpen: MessageRouterCallbacks['setMermaidPreviewOpen'];
+  openMermaidDiagram: MessageRouterCallbacks['openMermaidDiagram'];
 }
 
 /** Extensions cannot write Remote Settings, so the user saves the remote choice there. */
@@ -293,16 +293,24 @@ export function createSidebarProviderActions(
       deps.post({ type: 'dictation/result', payload: { requestId, ...payload } });
     },
     ready: (documentId) => deps.handleReadyMessage(documentId),
-    updateCommandState: (canAbort, canSwitchSessions, model, sessionId, modelVisible, history) => {
+    updateCommandState: (
+      canAbort,
+      canSwitchSessions,
+      model,
+      sessionId,
+      modelVisible,
+      history,
+      listOwnsComposer
+    ) => {
       deps.webviewSession.updateCommandState(canAbort, canSwitchSessions, history);
       deps.setActiveChatModel(model, modelVisible !== false);
-      deps.setActiveRoute(sessionId);
+      deps.setActiveRoute(sessionId, listOwnsComposer === true);
     },
     acknowledgeSessionSeen: (sessionId) => deps.acknowledgeSessionSeen(sessionId),
     updateSessionReadState: (markers) => deps.updateSessionReadState(markers),
     setWebviewFocus: (focused) => deps.setWebviewFocus(focused),
     revealPermission: (permissionId) => deps.revealPermission(permissionId),
-    setMermaidPreviewOpen: (open) => deps.setMermaidPreviewOpen(open),
+    openMermaidDiagram: (svg, background) => deps.openMermaidDiagram(svg, background),
     setProviderWatchActive: (active) => {
       deps.setProviderWatchActive(active);
     },

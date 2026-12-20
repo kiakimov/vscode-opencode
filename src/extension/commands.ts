@@ -131,10 +131,9 @@ export function registerCommands(
         if (!message || message.type !== 'command/attach-problems') {
           throw new Error('No valid problem details were provided');
         }
-        await sidebar.revealContextTarget(targetViewId, async () => {
-          await revealSidebar();
-        });
-        sidebar.postProblems(message.payload.diagnostics, targetViewId);
+        const target = await sidebar.prepareContextTarget(targetViewId);
+        await revealPreparedContextTarget(sidebar, target, revealSidebar);
+        sidebar.postProblems(message.payload.diagnostics, target.viewId);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         logger.error(`varro.chat.addProblemsToContext: ${message}`);
@@ -704,13 +703,15 @@ export function registerCommands(
     vscode.commands.registerCommand('varro.chat.addTerminalSelectionToContext', async () => {
       const targetViewId = sidebar.captureContextTarget();
       try {
-        const ok = await captureTerminalSelectionForContext(sidebar, contextProvider, targetViewId);
-        if (!ok) {
+        const target = await captureTerminalSelectionForContext(
+          sidebar,
+          contextProvider,
+          targetViewId
+        );
+        if (!target) {
           return;
         }
-        await sidebar.revealContextTarget(targetViewId, async () => {
-          await revealSidebar();
-        });
+        await revealPreparedContextTarget(sidebar, target, revealSidebar);
       } catch (err) {
         logger.error(
           `varro.chat.addTerminalSelectionToContext: ${err instanceof Error ? err.message : String(err)}`
@@ -723,11 +724,9 @@ export function registerCommands(
       try {
         const selectionTarget = await getEditorSelectionTarget();
         if (!selectionTarget) return;
-        if (targetViewId === 'sidebar') sidebar.postDroppedFiles([selectionTarget]);
-        else sidebar.postDroppedFiles([selectionTarget], targetViewId);
-        await sidebar.revealContextTarget(targetViewId, async () => {
-          await revealSidebar();
-        });
+        const target = await sidebar.prepareContextTarget(targetViewId);
+        sidebar.postDroppedFiles([selectionTarget], target.viewId);
+        await revealPreparedContextTarget(sidebar, target, revealSidebar);
       } catch (err) {
         logger.error(
           `varro.chat.addSelectionToContext: ${err instanceof Error ? err.message : String(err)}`
@@ -775,11 +774,9 @@ export function registerCommands(
               f !== null
           );
           if (valid.length > 0) {
-            if (targetViewId === 'sidebar') sidebar.postDroppedFiles(valid);
-            else sidebar.postDroppedFiles(valid, targetViewId);
-            await sidebar.revealContextTarget(targetViewId, async () => {
-              await revealSidebar();
-            });
+            const target = await sidebar.prepareContextTarget(targetViewId);
+            sidebar.postDroppedFiles(valid, target.viewId);
+            await revealPreparedContextTarget(sidebar, target, revealSidebar);
           }
         } catch (err) {
           logger.error(
@@ -1227,10 +1224,24 @@ async function captureTerminalSelectionForContext(
           : 'Select text in the terminal first.';
       vscode.window.showWarningMessage(`Varro: ${message}`);
     }
-    return false;
+    return null;
   }
 
-  if (targetViewId === 'sidebar') sidebar.postTerminalSelection(contextProvider.terminalSelection);
-  else sidebar.postTerminalSelection(contextProvider.terminalSelection, targetViewId);
-  return true;
+  // A later capture can replace the shared selection while the target chat opens.
+  const selection = contextProvider.terminalSelection;
+  const target = await sidebar.prepareContextTarget(targetViewId);
+  sidebar.postTerminalSelection(selection, target.viewId);
+  return target;
+}
+
+/** Shows the chat that received context, unless preparing that chat already showed it. */
+async function revealPreparedContextTarget(
+  sidebar: SidebarProvider,
+  target: Awaited<ReturnType<SidebarProvider['prepareContextTarget']>>,
+  revealSidebar: () => PromiseLike<unknown>
+) {
+  if (target.revealed) return;
+  await sidebar.revealContextTarget(target.viewId, async () => {
+    await revealSidebar();
+  });
 }

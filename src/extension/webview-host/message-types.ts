@@ -46,7 +46,7 @@ export const WEBVIEW_MESSAGE_TYPES = {
   'vscode/show-output': true,
   'schedules/open': true,
   'quota-continuation/update': true,
-  'vscode/mermaid-preview': true,
+  'vscode/open-mermaid': true,
   'files/drop': true,
   'files/drop-content': true,
   'pdfs/store': true,

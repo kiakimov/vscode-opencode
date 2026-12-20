@@ -139,7 +139,10 @@ export const VALID_WEBVIEW_MESSAGES = {
   'usage/report': { type: 'usage/report', payload: { includeAllTime: true } },
   'usage/session-report': { type: 'usage/session-report', payload: { sessionId: 'session-1' } },
   'vscode/open-settings': { type: 'vscode/open-settings', payload: { query: 'varro.server' } },
-  'vscode/mermaid-preview': { type: 'vscode/mermaid-preview', payload: { open: true } },
+  'vscode/open-mermaid': {
+    type: 'vscode/open-mermaid',
+    payload: { svg: '<svg></svg>', background: '#1e1e1e' },
+  },
   'server/restart': { type: 'server/restart', payload: { force: true } },
   'server/setup': { type: 'server/setup', payload: { action: 'choose' } },
   'server/restart/check': { type: 'server/restart/check', payload: { checkId: 3 } },

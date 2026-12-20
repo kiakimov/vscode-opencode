@@ -193,6 +193,7 @@ function register(
     postTerminalSelection: vi.fn(),
     postProblems: vi.fn(),
     captureContextTarget: vi.fn(() => 'sidebar'),
+    prepareContextTarget: vi.fn(async (viewId: string) => ({ viewId, revealed: false })),
     revealContextTarget: vi.fn(async (_target: string, reveal: () => Promise<unknown>) => reveal()),
     generateCommitMessage: vi.fn(() => Promise.resolve()),
     cancelCommitMessage: vi.fn(() => Promise.resolve()),
@@ -1224,6 +1225,25 @@ describe('terminal selection command', () => {
     );
     expect(sidebar.revealContextTarget).toHaveBeenCalledWith('editor-1', expect.any(Function));
   });
+
+  it('posts the captured text even if the shared selection changes while the chat opens', async () => {
+    const { contextProvider, sidebar } = register();
+    const captured = { text: 'npm test', terminalName: 'Terminal 1' };
+    contextProvider.terminalSelection = captured;
+    contextProvider.captureTerminalSelection.mockResolvedValue({
+      ok: true,
+      terminalName: 'Terminal 1',
+    });
+    sidebar.prepareContextTarget.mockImplementationOnce(async () => {
+      contextProvider.terminalSelection = null;
+      return { viewId: 'editor-new', revealed: true };
+    });
+
+    await runCommand('varro.chat.addTerminalSelectionToContext');
+
+    expect(sidebar.postTerminalSelection).toHaveBeenCalledWith(captured, 'editor-new');
+    expect(sidebar.revealContextTarget).not.toHaveBeenCalled();
+  });
 });
 
 describe('varro.chat.addToContext', () => {
@@ -1249,10 +1269,13 @@ describe('varro.chat.addToContext', () => {
 
     await addToContext(fileUri('/repo/ignored.ts'), [fileUri('/repo/a.ts'), fileUri('/repo/b.ts')]);
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      { path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' },
-      { path: '/repo/b.ts', relativePath: 'b.ts', type: 'file' },
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [
+        { path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' },
+        { path: '/repo/b.ts', relativePath: 'b.ts', type: 'file' },
+      ],
+      'sidebar'
+    );
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
       'workbench.view.extension.varro'
     );
@@ -1275,14 +1298,53 @@ describe('varro.chat.addToContext', () => {
     );
   });
 
+  it('posts files to the chat prepared for the captured target', async () => {
+    const { sidebar } = register();
+    sidebar.prepareContextTarget.mockResolvedValueOnce({ viewId: 'editor-new', revealed: false });
+    sidebar.revealContextTarget.mockResolvedValue(undefined);
+
+    await addToContext(fileUri('/repo/a.ts'));
+
+    expect(sidebar.prepareContextTarget).toHaveBeenCalledWith('sidebar');
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [{ path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' }],
+      'editor-new'
+    );
+    expect(sidebar.revealContextTarget).toHaveBeenCalledWith('editor-new', expect.any(Function));
+  });
+
+  it('does not reveal a chat that preparing it already showed', async () => {
+    const { sidebar } = register();
+    sidebar.prepareContextTarget.mockResolvedValueOnce({ viewId: 'editor-new', revealed: true });
+
+    await addToContext(fileUri('/repo/a.ts'));
+
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [{ path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' }],
+      'editor-new'
+    );
+    expect(sidebar.revealContextTarget).not.toHaveBeenCalled();
+  });
+
+  it('does not prepare a chat when no file can be added', async () => {
+    const { sidebar } = register();
+    vscodeMock.workspace.fs.stat.mockRejectedValueOnce(new Error('missing'));
+
+    await addToContext(fileUri('/repo/missing.ts'));
+
+    expect(sidebar.prepareContextTarget).not.toHaveBeenCalled();
+    expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
+  });
+
   it('falls back to the single uri when the multi-selection is empty', async () => {
     const { sidebar } = register();
 
     await addToContext(fileUri('/repo/a.ts'), []);
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      { path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' },
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [{ path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' }],
+      'sidebar'
+    );
   });
 
   it('falls back to the active editor when invoked with no arguments', async () => {
@@ -1291,9 +1353,10 @@ describe('varro.chat.addToContext', () => {
 
     await addToContext();
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      { path: '/repo/open.ts', relativePath: 'open.ts', type: 'file' },
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [{ path: '/repo/open.ts', relativePath: 'open.ts', type: 'file' }],
+      'sidebar'
+    );
   });
 
   it('does nothing when there is no target and no active editor', async () => {
@@ -1313,10 +1376,13 @@ describe('varro.chat.addToContext', () => {
 
     await addToContext(undefined, [fileUri('/repo/src'), fileUri('/repo/a.ts')]);
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      { path: '/repo/src', relativePath: 'src', type: 'directory' },
-      { path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' },
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [
+        { path: '/repo/src', relativePath: 'src', type: 'directory' },
+        { path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' },
+      ],
+      'sidebar'
+    );
   });
 
   it('treats a symlinked directory as a directory', async () => {
@@ -1326,9 +1392,10 @@ describe('varro.chat.addToContext', () => {
 
     await addToContext(fileUri('/repo/src'));
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      expect.objectContaining({ type: 'directory' }),
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [expect.objectContaining({ type: 'directory' })],
+      'sidebar'
+    );
   });
 
   it('skips targets that cannot be stat-ed but still posts the rest', async () => {
@@ -1341,9 +1408,10 @@ describe('varro.chat.addToContext', () => {
 
     await addToContext(undefined, [fileUri('/repo/missing.ts'), fileUri('/repo/a.ts')]);
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      { path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' },
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [{ path: '/repo/a.ts', relativePath: 'a.ts', type: 'file' }],
+      'sidebar'
+    );
   });
 
   it('does not reveal the sidebar when every target fails to stat', async () => {
@@ -1363,9 +1431,10 @@ describe('varro.chat.addToContext', () => {
 
     await addToContext(fileUri('/repo/a.ts'));
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      expect.objectContaining({ relativePath: 'repo/a.ts' }),
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [expect.objectContaining({ relativePath: 'repo/a.ts' })],
+      'sidebar'
+    );
   });
 });
 
@@ -2031,11 +2100,14 @@ describe('varro.chat.addSelectionToContext', () => {
 
     await runCommand('varro.chat.addSelectionToContext');
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      expect.objectContaining({
-        lineRanges: [{ startLine: 3, endLine: character === 0 ? 4 : 5 }],
-      }),
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          lineRanges: [{ startLine: 3, endLine: character === 0 ? 4 : 5 }],
+        }),
+      ],
+      'sidebar'
+    );
   });
 
   it('posts the selected range as a one-based line range', async () => {
@@ -2044,14 +2116,17 @@ describe('varro.chat.addSelectionToContext', () => {
 
     await runCommand('varro.chat.addSelectionToContext');
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      expect.objectContaining({
-        path: '/repo/a.ts',
-        relativePath: 'a.ts',
-        type: 'file',
-        lineRanges: [{ startLine: 12, endLine: 20 }],
-      }),
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          path: '/repo/a.ts',
+          relativePath: 'a.ts',
+          type: 'file',
+          lineRanges: [{ startLine: 12, endLine: 20 }],
+        }),
+      ],
+      'sidebar'
+    );
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
       'workbench.view.extension.varro'
     );
@@ -2127,8 +2202,9 @@ describe('varro.chat.addSelectionToContext', () => {
 
     await runCommand('varro.chat.addSelectionToContext');
 
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
-      expect.objectContaining({ relativePath: 'repo/a.ts' }),
-    ]);
+    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
+      [expect.objectContaining({ relativePath: 'repo/a.ts' })],
+      'sidebar'
+    );
   });
 });

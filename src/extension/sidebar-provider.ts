@@ -133,6 +133,7 @@ import { readLocalSessionSummary } from './local-session-summary';
 import { readLocalSessionStepRecords } from './session-step-files';
 import { OpenCodeV2SessionState } from './opencode/v2/session-state';
 import { logger } from './logger';
+import { openMermaidDiagramPanel } from './mermaid-diagram-panel';
 import { MessageRouter } from './message-router';
 import { ModelPreferencesStore } from './model-preferences-store';
 import { SessionReadStateStore } from './session-read-state-store';
@@ -227,6 +228,8 @@ interface WebviewEndpoint {
   focused: boolean;
   agentShortcutEnabled: boolean;
   selectedProviderID?: string;
+  /** The session list covers the chat, so new context has no visible session to join. */
+  showsSessionList?: boolean;
 }
 
 interface EditorEndpoint extends WebviewEndpoint {
@@ -342,8 +345,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private sessionReconcileIntervalMs = 0;
   private sessionReconcileInFlight: Promise<void> | null = null;
   private sessionReconcileRerunRequested = false;
-  private mermaidPreviewMaximized = false;
-  private mermaidPreviewLayoutQueue: Promise<void> = Promise.resolve();
   private readonly contextProvider: ContextProvider;
   private readonly legacyFollowupPersistence: HostPersistence;
   private readonly generatedDependencyTreeGuard: GeneratedDependencyTreeGuard;
@@ -1629,11 +1630,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           this.post({ type: 'model-preferences/sync', payload: migrated });
         },
         updateDraftImages: ({ images }) => this.draftImages.update(images, webviewContext.viewId),
-        setMermaidPreviewOpen: (open) => this.setMermaidPreviewOpen(open),
-        setActiveRoute: (sessionId) => {
+        openMermaidDiagram: (svg, background) =>
+          openMermaidDiagramPanel(svg, background, this.extensionUri),
+        setActiveRoute: (sessionId, listOwnsComposer) => {
           this.macOSTray?.update();
           const endpoint = endpointRef.endpoint;
           if (!endpoint || sessionId === undefined) return;
+          endpoint.showsSessionList = listOwnsComposer === true;
           if (endpoint.surface === 'editor') {
             const editorEndpoint = endpoint as EditorEndpoint;
             if (sessionId && editorEndpoint?.restoringSessionId === sessionId) {
@@ -2036,7 +2039,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   async openNewEditor(directory?: string, plan?: ChatPlanDraft) {
-    if (this.disposing) return;
+    await this.openNewEditorEndpoint(directory, plan);
+  }
+
+  private async openNewEditorEndpoint(
+    directory?: string,
+    plan?: ChatPlanDraft
+  ): Promise<EditorEndpoint | undefined> {
+    if (this.disposing) return undefined;
     // An unsent chat is one draft: New Chat returns to it, typed text included.
     const drafts = plan
       ? []
@@ -2048,15 +2058,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const draft = drafts.find((item) => item.panel.active) ?? drafts[0];
     if (draft) {
       draft.panel.reveal(draft.panel.viewColumn, false);
-      return;
+      return draft;
     }
     const panel = await this.openEditorPanel(
       directory ? { type: 'new-session', directory } : { type: 'new-session' }
     );
-    if (plan && panel) {
-      const target = [...this.editorPanels.values()].find((item) => item.panel === panel);
+    if (!panel) return undefined;
+    const target = [...this.editorPanels.values()].find((item) => item.panel === panel);
+    if (plan) {
       target?.webviewSession.queueCommand({ type: 'command/new-session', payload: { plan } });
     }
+    return target;
   }
 
   async openNewChatHere(uri: vscode.Uri) {
@@ -2831,6 +2843,16 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         !endpoint.webviewSession.isReady &&
         !endpoint.bridge.isVisible() &&
         (msg.type === 'server/event' || msg.type === 'context/update')
+      ) {
+        continue;
+      }
+      // Boot messages carry the current tab state and editor context. Before its container is
+      // ready, a single chat tab fails every delivery, which reloads the webview.
+      if (
+        endpoint.surface === 'editor' &&
+        !endpoint.webviewSession.isReady &&
+        (msg.type === 'editor-tabs/state' ||
+          (msg.type === 'context/update' && this.singleChatTab?.containerReady === false))
       ) {
         continue;
       }
@@ -4103,18 +4125,49 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     return this.resolveContextEndpoint(this.lastFocusedContextViewId).viewId;
   }
 
+  /**
+   * Returns the chat that receives new context. With editor chats as the default, a sidebar
+   * that shows no session hands the context to a new editor chat, as a session click would.
+   * `revealed` is true when this call already showed that editor chat.
+   */
+  async prepareContextTarget(targetViewId: string): Promise<{ viewId: string; revealed: boolean }> {
+    const endpoint = this.resolveContextEndpoint(targetViewId);
+    if (
+      endpoint.surface !== 'sidebar' ||
+      (endpoint.route.type === 'session' && !endpoint.showsSessionList) ||
+      this.readConfig().sessionList?.defaultAction === 'sidebar'
+    ) {
+      return { viewId: endpoint.viewId, revealed: false };
+    }
+    const editor = await this.openNewEditorEndpoint();
+    return editor
+      ? { viewId: editor.viewId, revealed: true }
+      : { viewId: endpoint.viewId, revealed: false };
+  }
+
   postDroppedFiles(
     files: Array<Pick<DroppedFile, 'path' | 'relativePath' | 'type'>>,
     targetViewId?: string
   ) {
     const endpoint = this.resolveContextEndpoint(targetViewId);
-    endpoint.contextFilesState.postDroppedFiles(files, (message) => endpoint.bridge.post(message));
+    endpoint.contextFilesState.postDroppedFiles(files, (message) =>
+      this.postContextUpdate(endpoint, message)
+    );
   }
 
   postTerminalSelection(selection: TerminalSelection | null, targetViewId?: string) {
     const endpoint = this.resolveContextEndpoint(targetViewId);
     endpoint.contextFilesState.setTerminalSelection(selection);
-    endpoint.bridge.post({ type: 'terminal-selection/update', payload: selection });
+    this.postContextUpdate(endpoint, { type: 'terminal-selection/update', payload: selection });
+  }
+
+  /**
+   * An editor chat that has not loaded yet receives stored context in its boot messages. Sending
+   * earlier can fail delivery, which reloads the webview.
+   */
+  private postContextUpdate(endpoint: WebviewEndpoint, message: ExtensionMessage) {
+    if (endpoint.surface === 'editor' && !endpoint.ready) return;
+    endpoint.bridge.post(message);
   }
 
   postProblems(diagnostics: EditorDiagnostic[], targetViewId?: string) {
@@ -4292,7 +4345,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.singleChatTab?.dispose();
     this.singleChatTab = undefined;
     this.restProxy.dispose();
-    await this.setMermaidPreviewOpen(false);
     if (this.permissionModeFallbackRetryTimer) {
       clearTimeout(this.permissionModeFallbackRetryTimer);
       this.permissionModeFallbackRetryTimer = null;
@@ -4483,16 +4535,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.endpoints.has(endpoint) &&
       endpoint.webviewSession.getRequestGeneration() === generation
     );
-  }
-
-  private async setMermaidPreviewOpen(open: boolean) {
-    const operation = this.mermaidPreviewLayoutQueue.then(async () => {
-      if (this.mermaidPreviewMaximized === open) return;
-      await vscode.commands.executeCommand('workbench.action.toggleMaximizedAuxiliaryBar');
-      this.mermaidPreviewMaximized = open;
-    });
-    this.mermaidPreviewLayoutQueue = operation.catch(() => undefined);
-    await operation;
   }
 
   private async refreshProviderCatalog() {

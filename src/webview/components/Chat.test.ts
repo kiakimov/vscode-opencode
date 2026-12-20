@@ -3312,6 +3312,25 @@ describe('header status badges', () => {
     expect(container?.querySelector('.session-list-view')).toBeInstanceOf(HTMLDivElement);
   });
 
+  it('reports that the sessions list covers the selected session', () => {
+    captureBridgeMessages((sent) => {
+      applyState(storePath('sessions', [session('session-1', Date.now())]));
+      applyState(storePath('activeSessionId', 'session-1'));
+      renderChat();
+      const lastCommandState = () =>
+        sent.findLast(
+          (message): message is Extract<WebviewMessage, { type: 'commands/state' }> =>
+            message.type === 'commands/state'
+        )?.payload;
+      expect(lastCommandState()).toMatchObject({ sessionId: 'session-1', listOwnsComposer: false });
+
+      click(queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]'));
+      flushSolid();
+
+      expect(lastCommandState()).toMatchObject({ sessionId: 'session-1', listOwnsComposer: true });
+    });
+  });
+
   it('filters completed sessions from the header badge', async () => {
     applyState(
       storePath('sessions', [

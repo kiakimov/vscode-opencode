@@ -885,6 +885,111 @@ describe('connection-bootstrap helpers', () => {
     }
   );
 
+  it.each([
+    { name: 'an empty folder', sessions: 0, saved: null },
+    { name: 'a single session', sessions: 1, saved: null },
+    { name: 'a saved sidebar draft without a folder', sessions: 2, saved: 'new-session' },
+  ] as const)(
+    'starts a list-only sidebar on the session list for $name',
+    async ({ sessions, saved }) => {
+      const setShowSessionPicker = vi.fn();
+      const selectSession = vi.fn(async () => {});
+      const startNewSession = vi.fn();
+
+      await initConnectionWithDependencies(
+        initDeps({
+          getPersistedLastOpenedView: () => (saved ? { type: saved, timestamp: 1_000_000 } : null),
+          getSessionCount: () => sessions,
+          getOnlyPrimarySessionId: () => (sessions === 1 ? 'session-1' : null),
+          hasSession: () => true,
+          prefersSessionList: () => true,
+          selectSession,
+          startNewSession,
+          setShowSessionPicker,
+        }),
+        currentGeneration
+      );
+
+      expect(setShowSessionPicker).toHaveBeenCalledExactlyOnceWith(true);
+      expect(selectSession).not.toHaveBeenCalled();
+      expect(startNewSession).not.toHaveBeenCalled();
+    }
+  );
+
+  it('applies the list-only start view once, so a reconnect keeps an open draft', async () => {
+    // Mirrors the runtime: the first successful initialization settles the start view.
+    let startupViewChosen = false;
+    let generation = 0;
+    const setShowSessionPicker = vi.fn();
+    const deps = initDeps({
+      getActiveSessionId: () => null,
+      getPersistedLastOpenedView: () => ({ type: 'new-session', timestamp: 1_000_000 }),
+      getSessionCount: () => 2,
+      prefersSessionList: () => !startupViewChosen,
+      setShowSessionPicker,
+      setInitialized: (value: boolean) => {
+        if (value) startupViewChosen = true;
+      },
+    });
+    const generationRef = {
+      next: () => ++generation,
+      isCurrent: (candidate: number) => candidate === generation,
+    };
+
+    await initConnectionWithDependencies(deps, generationRef);
+    expect(setShowSessionPicker).toHaveBeenLastCalledWith(true);
+
+    await initConnectionWithDependencies(deps, generationRef);
+    expect(setShowSessionPicker).toHaveBeenLastCalledWith(false);
+  });
+
+  it('keeps the folder of a New Chat Here draft in a list-only sidebar', async () => {
+    const setShowSessionPicker = vi.fn();
+    const startNewSession = vi.fn();
+
+    await initConnectionWithDependencies(
+      initDeps({
+        getPersistedLastOpenedView: () => ({
+          type: 'new-session',
+          directory: '/repo/nested',
+          timestamp: 1_000_000,
+        }),
+        getSessionCount: () => 2,
+        prefersSessionList: () => true,
+        startNewSession,
+        setShowSessionPicker,
+      }),
+      currentGeneration
+    );
+
+    expect(startNewSession).toHaveBeenCalledExactlyOnceWith('/repo/nested');
+    expect(setShowSessionPicker).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it('still restores a session the list-only sidebar showed last', async () => {
+    const setShowSessionPicker = vi.fn();
+    const selectSession = vi.fn(async () => {});
+
+    await initConnectionWithDependencies(
+      initDeps({
+        getPersistedLastOpenedView: () => ({
+          type: 'session',
+          sessionId: 'session-1',
+          timestamp: 1_000_000,
+        }),
+        getSessionCount: () => 2,
+        hasSession: () => true,
+        prefersSessionList: () => true,
+        selectSession,
+        setShowSessionPicker,
+      }),
+      currentGeneration
+    );
+
+    expect(setShowSessionPicker).toHaveBeenCalledWith(false);
+    expect(selectSession).toHaveBeenCalledWith('session-1');
+  });
+
   it.each(['sessions-list', 'new-session'] as const)(
     'restores the saved %s view after a long absence',
     async (type) => {

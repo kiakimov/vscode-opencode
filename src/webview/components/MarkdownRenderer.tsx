@@ -1,7 +1,6 @@
 import {
   createEffect,
   For,
-  Show,
   createSignal,
   createMemo,
   onSettled,
@@ -38,7 +37,6 @@ import {
 import { client } from '../lib/client';
 import { rememberDirectSessionReturn } from '../lib/session-navigation';
 import { selectSession } from '../hooks/useOpenCode';
-import { modalFocus } from '../lib/modal-focus';
 import { mixRgb, parseThemeColor } from '../lib/theme';
 import { getExternalLinkContext, isSafeExternalHref } from '../lib/external-link';
 import { parseRemoteImageUrl } from '../../shared/remote-images';
@@ -48,11 +46,11 @@ import { asRecord, getString } from '../lib/runtime-values';
 import { parseCitationSymbol } from '../../shared/citation-symbol';
 import { fileFragmentKind, fileReferenceHref } from '../../shared/file-reference';
 import type { FileReference } from '../../shared/file-reference';
-import { checkIcon, copyIcon, expandIcon, xmarkIcon } from '../lib/ui-icons';
+import { checkIcon, copyIcon, expandIcon } from '../lib/ui-icons';
 import { createExternalLinkIconElement } from './ExternalLinkIcon';
 import { createFileTypeIconElement, hasRecognizedFileType } from './FileTypeIcon';
 import { createMaterialChipIconElement } from './MaterialChipIcon';
-import { createUiIconElement, UiIcon } from './UiIcon';
+import { createUiIconElement } from './UiIcon';
 import { Tooltip } from './Tooltip';
 import { RemoteMarkdownImage } from './RemoteMarkdownImage';
 import { LocalMarkdownImage } from './LocalMarkdownImage';
@@ -2475,7 +2473,10 @@ function createSanitizedMermaidFragment(svg: string) {
   );
 }
 
-function mountMermaidSvg(diagram: HTMLElement, svg: string) {
+function mountMermaidSvg(diagram: HTMLElement, svg: string, background: string | undefined) {
+  // The diagram tab reuses the background these colors were mixed against.
+  if (background) diagram.dataset.mermaidBackground = background;
+  else delete diagram.dataset.mermaidBackground;
   const toolbar = document.createElement('div');
   toolbar.className = 'mermaid-diagram-toolbar';
   const copyButton = document.createElement('button');
@@ -2487,8 +2488,8 @@ function mountMermaidSvg(diagram: HTMLElement, svg: string) {
   const expandButton = document.createElement('button');
   expandButton.type = 'button';
   expandButton.dataset.mermaidExpand = '';
-  expandButton.setAttribute('aria-label', 'Expand diagram');
-  expandButton.title = 'Expand diagram';
+  expandButton.setAttribute('aria-label', 'Open diagram in editor');
+  expandButton.title = 'Open diagram in editor';
   expandButton.replaceChildren(createUiIconElement(expandIcon, { width: 14, height: 14 }));
   toolbar.append(copyButton, expandButton);
   const output = document.createElement('div');
@@ -2517,6 +2518,7 @@ export function resetMermaidDiagramsForThemeForTests(root: HTMLElement | undefin
     diagram.prepend(status);
     diagram.querySelector<HTMLElement>('.mermaid-diagram-fallback')?.setAttribute('hidden', '');
     delete diagram.dataset.mermaidHydrated;
+    delete diagram.dataset.mermaidBackground;
   }
 }
 
@@ -2547,7 +2549,7 @@ export async function hydrateMermaidDiagramsForTests(root: HTMLDivElement | unde
     const cacheKey = `${JSON.stringify(config)}\u0000${source}`;
     const cached = getCachedMermaidSvg(cacheKey);
     if (cached !== undefined) {
-      mountMermaidSvg(diagram, cached);
+      mountMermaidSvg(diagram, cached, config.themeVariables?.background);
     } else {
       pending.push({ diagram, source, config, cacheKey });
     }
@@ -2584,7 +2586,7 @@ export async function hydrateMermaidDiagramsForTests(root: HTMLDivElement | unde
         return clean;
       });
       if (hydrationGeneration !== mermaidHydrationGeneration || !diagram.isConnected) continue;
-      mountMermaidSvg(diagram, sanitized);
+      mountMermaidSvg(diagram, sanitized, config.themeVariables?.background);
     } catch {
       if (hydrationGeneration !== mermaidHydrationGeneration || !diagram.isConnected) continue;
       showMermaidFailure(diagram, 'Could not render diagram. Showing Mermaid source.');
@@ -2621,13 +2623,6 @@ export function MarkdownRenderer(props: MarkdownProps) {
   let tailRef: HTMLDivElement | undefined;
 
   const lw = () => props.lightweight ?? false;
-  const [mermaidPreview, setMermaidPreview] = createSignal<{ svg: string } | null>(null);
-
-  function closeMermaidPreview() {
-    if (!untrack(mermaidPreview)) return;
-    setMermaidPreview(null);
-    postMessage({ type: 'vscode/mermaid-preview', payload: { open: false } });
-  }
 
   createEffect(
     () => ({ content: props.content || '', scope: getSessionReferenceLookupScope() }),
@@ -3165,7 +3160,6 @@ export function MarkdownRenderer(props: MarkdownProps) {
   createEffect(theme, (nextTheme, previousTheme) => {
     // The first run is the theme the diagrams were rendered with.
     if (previousTheme === undefined || nextTheme === previousTheme) return;
-    closeMermaidPreview();
     resetMermaidDiagramsForThemeForTests(stableRef);
     resetMermaidDiagramsForThemeForTests(tailRef);
     requestAnimationFrame(() => {
@@ -3180,9 +3174,6 @@ export function MarkdownRenderer(props: MarkdownProps) {
 
   onCleanup(() => {
     disposed = true;
-    if (mermaidPreview()) {
-      postMessage({ type: 'vscode/mermaid-preview', payload: { open: false } });
-    }
     if (rafId !== null) {
       cancelAnimationFrame(rafId);
       rafId = null;
@@ -3224,8 +3215,14 @@ export function MarkdownRenderer(props: MarkdownProps) {
       const svg = diagram?.querySelector<SVGSVGElement>('.mermaid-diagram-output > svg');
       const source = decodeCopyPayload(diagram?.dataset.mermaidSource || '');
       if (!svg || !source) return;
-      setMermaidPreview({ svg: svg.outerHTML });
-      postMessage({ type: 'vscode/mermaid-preview', payload: { open: true } });
+      // The output holds the sanitized SVG. The tab shows it as an image, which needs well-formed
+      // XML with namespace declarations, so serialize it as XML rather than HTML.
+      const markup = new XMLSerializer().serializeToString(svg);
+      const background = diagram?.dataset.mermaidBackground;
+      postMessage({
+        type: 'vscode/open-mermaid',
+        payload: background ? { svg: markup, background } : { svg: markup },
+      });
       return;
     }
 
@@ -3432,76 +3429,6 @@ export function MarkdownRenderer(props: MarkdownProps) {
       <For each={markdownIslands()}>
         {(island) => <Portal mount={island.host}>{island.render()}</Portal>}
       </For>
-      <MermaidPreviewOverlay preview={mermaidPreview()} onClose={closeMermaidPreview} />
     </>
-  );
-}
-
-function MermaidPreviewOverlay(props: { preview: { svg: string } | null; onClose: () => void }) {
-  createEffect(
-    () => props.preview,
-    (preview) => {
-      const cleanups: Array<() => void> = [];
-
-      if (!preview)
-        return () => {
-          for (const cleanup of cleanups.toReversed()) cleanup();
-        };
-      const handleKeydown = (event: KeyboardEvent) => {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        props.onClose();
-      };
-      window.addEventListener('keydown', handleKeydown);
-      cleanups.push(() => window.removeEventListener('keydown', handleKeydown));
-
-      return () => {
-        for (const cleanup of cleanups.toReversed()) cleanup();
-      };
-    }
-  );
-
-  return (
-    <Show when={props.preview}>
-      {(preview) => {
-        const focus = modalFocus();
-        return (
-          <Portal>
-            <div
-              ref={focus}
-              class="mermaid-preview-overlay"
-              role="dialog"
-              aria-modal="true"
-              aria-label="Mermaid diagram preview"
-              onClick={props.onClose}
-            >
-              <div class="mermaid-preview-toolbar">
-                <button
-                  type="button"
-                  aria-label="Close diagram preview"
-                  title="Close diagram preview"
-                  onClick={(event) => {
-                    event.stopPropagation();
-                    props.onClose();
-                  }}
-                >
-                  <UiIcon source={xmarkIcon} width={14} height={14} />
-                </button>
-              </div>
-              <div
-                // The overlay is modal, so its diagram cannot change while it is open.
-                ref={(element) =>
-                  element.replaceChildren(
-                    createSanitizedMermaidFragment(untrack(() => preview().svg))
-                  )
-                }
-                class="mermaid-preview-canvas"
-                onClick={(event) => event.stopPropagation()}
-              />
-            </div>
-          </Portal>
-        );
-      }}
-    </Show>
   );
 }

@@ -6,7 +6,7 @@ import {
   onCleanup,
 } from 'solid-js';
 import { storePath } from '@solidjs/signals';
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { render } from '@solidjs/web';
 import DOMPurify from 'dompurify';
 import {
@@ -28,7 +28,7 @@ import { asRecord } from '../lib/runtime-values';
 import { setState, setTheme } from '../lib/state';
 import { installHighlightWorker, requestHighlight } from '../lib/highlight-worker.test-support';
 import { clearDirectSessionReturn, getDirectSessionReturnId } from '../lib/session-navigation';
-import { checkIcon, copyIcon, expandIcon, xmarkIcon } from '../lib/ui-icons';
+import { checkIcon, copyIcon, expandIcon } from '../lib/ui-icons';
 import { toCssUrl } from './UiIcon';
 import { client } from '../lib/client';
 
@@ -1368,119 +1368,44 @@ $$`,
     expectUiIcon(copyButton?.firstElementChild, copyIcon, 14);
     expectUiIcon(expandButton?.firstElementChild, expandIcon, 14);
     expect(container?.querySelector('.mermaid-diagram-output > svg path')).not.toBeNull();
-
-    expandButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    flushSolid();
-    const closeButton = document.body.querySelector<HTMLButtonElement>(
-      'button[aria-label="Close diagram preview"]'
-    );
-    expectUiIcon(closeButton?.firstElementChild, xmarkIcon, 14);
   });
 
-  it('owns the Mermaid portal, focus and host state only while its preview is open', async () => {
-    setTheme('dark');
-    flushSolid();
+  it('opens the sanitized Mermaid SVG in an editor tab instead of an overlay', async () => {
     mermaidMock.render.mockResolvedValue({
-      svg: '<svg viewBox="0 0 10 10"><path d="M0 0h10v10z"></path></svg>',
+      svg: `<svg viewBox="0 0 10 10" onload="alert(1)"><script>alert(1)</script><path d="M0 0h10v10z"></path></svg>`,
     });
     const send = installSender();
-    const outsideButton = document.createElement('button');
-    outsideButton.textContent = 'Outside preview';
-    container!.append(outsideButton);
-    const root = document.createElement('div');
-    container!.append(root);
+    document.body.style.setProperty('--vscode-editor-background', '#101010');
+    onTestFinished(() => {
+      document.body.style.removeProperty('--vscode-editor-background');
+    });
+    mount(() => MarkdownRenderer({ content: '```mermaid\ngraph TD\n  A --> B\n```' }));
+    await waitForFrames(() =>
+      expect(container?.querySelector('button[data-mermaid-expand]')).not.toBeNull()
+    );
+    flushSolid();
     const bodyChildren = Array.from(document.body.children);
-    cleanup = render(
-      () => MarkdownRenderer({ content: '```mermaid\ngraph TD\n  A --> B\n```' }),
-      root
-    );
+    // A same-kind theme change keeps the rendered diagram, so its colors keep their background.
+    document.body.style.setProperty('--vscode-editor-background', '#202020');
+
+    container
+      ?.querySelector<HTMLButtonElement>('button[data-mermaid-expand]')
+      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     flushSolid();
-    const expandButton = () => root.querySelector<HTMLButtonElement>('[data-mermaid-expand]')!;
-    await waitForFrames(() => expect(expandButton()).not.toBeNull());
-    flushSolid();
+
+    const opened = send.mock.calls
+      .map(([message]) => message)
+      .filter((message) => message.type === 'vscode/open-mermaid');
+    expect(opened).toHaveLength(1);
+    const payload = opened[0]?.type === 'vscode/open-mermaid' ? opened[0].payload : undefined;
+    const svg = payload?.svg ?? '';
+    expect(payload?.background).toBe('#101010');
+    expect(svg).toMatch(/^<svg[\s>]/);
+    expect(svg).toContain('xmlns="http://www.w3.org/2000/svg"');
+    expect(svg).toContain('<path');
+    expect(svg).not.toContain('script');
+    expect(svg).not.toContain('onload');
     expect(Array.from(document.body.children)).toEqual(bodyChildren);
-
-    const openPreview = async () => {
-      expandButton().focus();
-      expandButton().click();
-      flushSolid();
-      await Promise.resolve();
-      expect(document.querySelectorAll('.mermaid-preview-overlay')).toHaveLength(1);
-      expect(document.body.children.length).toBe(bodyChildren.length + 1);
-      expect(document.querySelector('.mermaid-preview-canvas svg path')).not.toBeNull();
-      const closeButton = document.querySelector<HTMLButtonElement>(
-        '[aria-label="Close diagram preview"]'
-      )!;
-      expect(document.activeElement).toBe(closeButton);
-      outsideButton.focus();
-      expect(document.activeElement).toBe(closeButton);
-      const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
-      closeButton.dispatchEvent(tab);
-      expect(tab.defaultPrevented).toBe(true);
-      expect(document.activeElement).toBe(closeButton);
-      return closeButton;
-    };
-    const expectClosed = () => {
-      expect(document.querySelector('.mermaid-preview-overlay')).toBeNull();
-      expect(Array.from(document.body.children)).toEqual(bodyChildren);
-      expect(document.activeElement).toBe(expandButton());
-      outsideButton.focus();
-      expect(document.activeElement).toBe(outsideButton);
-      const escape = new KeyboardEvent('keydown', {
-        key: 'Escape',
-        bubbles: true,
-        cancelable: true,
-      });
-      outsideButton.dispatchEvent(escape);
-      expect(escape.defaultPrevented).toBe(false);
-    };
-
-    await openPreview();
-    flushSolid();
-    document.activeElement?.dispatchEvent(
-      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
-    );
-    flushSolid();
-    expectClosed();
-
-    (await openPreview()).click();
-    flushSolid();
-    expectClosed();
-
-    await openPreview();
-    flushSolid();
-    setTheme('light');
-    flushSolid();
-    expect(document.querySelector('.mermaid-preview-overlay')).toBeNull();
-    expect(Array.from(document.body.children)).toEqual(bodyChildren);
-    outsideButton.focus();
-    flushSolid();
-    expect(document.activeElement).toBe(outsideButton);
-    await waitForFrames(() => expect(expandButton()).not.toBeNull());
-    flushSolid();
-
-    // Keep the return target mounted when the entire Markdown instance is disposed.
-    outsideButton.focus();
-    flushSolid();
-    expandButton().click();
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-    expect(document.activeElement?.getAttribute('aria-label')).toBe('Close diagram preview');
-    unmount();
-    expect(Array.from(document.body.children)).toEqual(bodyChildren);
-    expect(document.activeElement).toBe(outsideButton);
-    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
-    outsideButton.dispatchEvent(escape);
-    flushSolid();
-    expect(escape.defaultPrevented).toBe(false);
-    expect(
-      send.mock.calls.filter(([message]) => message.type === 'vscode/mermaid-preview')
-    ).toEqual(
-      [true, false, true, false, true, false, true, false].map((open) => [
-        { type: 'vscode/mermaid-preview', payload: { open } },
-      ])
-    );
   });
 
   it('mounts Mermaid output without executable or foreign HTML content', async () => {
@@ -1496,14 +1421,6 @@ $$`,
     const output = container?.querySelector('.mermaid-diagram-output');
     expect(output?.querySelector('script, foreignObject')).toBeNull();
     expect(output?.querySelector('svg')?.hasAttribute('onload')).toBe(false);
-
-    container
-      ?.querySelector<HTMLButtonElement>('button[data-mermaid-expand]')
-      ?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    flushSolid();
-    const preview = document.body.querySelector('.mermaid-preview-canvas');
-    expect(preview?.querySelector('script, foreignObject')).toBeNull();
-    expect(preview?.querySelector('svg')?.hasAttribute('onload')).toBe(false);
   });
 
   it('sanitizes Mermaid SVG links with the shared sanitizer, not Markdown link capture', async () => {

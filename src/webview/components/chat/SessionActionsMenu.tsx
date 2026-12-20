@@ -100,6 +100,8 @@ export function SessionActionsMenu(props: {
   isPinned: boolean;
   /** Opens the session the same way as a click on its row. */
   onOpen?: () => void;
+  /** Lists the session's sub-agent sessions; absent when it has none. */
+  onShowSubagents?: () => void;
   showOpenAsEditor?: boolean;
   editorRootSessionId?: string;
   inputIdPrefix: string;
@@ -267,6 +269,19 @@ export function SessionActionsMenu(props: {
               <Show when={supportsDetachedEditors()}>
                 <button type="button" role="menuitem" onClick={() => openAsEditor(true)}>
                   Open in Window
+                </button>
+              </Show>
+              <Show when={props.onShowSubagents}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const onShowSubagents = props.onShowSubagents;
+                    props.state.close();
+                    onShowSubagents?.();
+                  }}
+                >
+                  Show sub-agent sessions
                 </button>
               </Show>
               <HostActions

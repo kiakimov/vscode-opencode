@@ -2974,8 +2974,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .remote-markdown-ima
   pointer-events: auto;
 }
 
-.mermaid-diagram-toolbar button,
-.mermaid-preview-toolbar button {
+.mermaid-diagram-toolbar button {
   display: inline-flex;
   width: 28px;
   height: 28px;
@@ -2989,14 +2988,12 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .remote-markdown-ima
   cursor: pointer;
 }
 
-.mermaid-diagram-toolbar button:hover,
-.mermaid-preview-toolbar button:hover {
+.mermaid-diagram-toolbar button:hover {
   border-color: var(--color-vscode-border-strong);
   background: var(--color-vscode-surface-hover);
 }
 
-.mermaid-diagram-toolbar .ui-icon,
-.mermaid-preview-toolbar .ui-icon {
+.mermaid-diagram-toolbar .ui-icon {
   width: 14px;
   height: 14px;
 }
@@ -3055,41 +3052,6 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .remote-markdown-ima
   margin: 0;
   border: 0;
   border-radius: 0;
-}
-
-.mermaid-preview-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: var(--z-modal);
-  display: grid;
-  place-items: center;
-  padding: 52px 24px 24px;
-  background: var(--vscode-editor-background);
-}
-
-.mermaid-preview-toolbar {
-  position: fixed;
-  top: 12px;
-  right: max(12px, env(safe-area-inset-right));
-  z-index: var(--z-modal-raised);
-  display: flex;
-  gap: 6px;
-}
-
-.mermaid-preview-canvas {
-  display: grid;
-  width: 100%;
-  height: 100%;
-  place-items: center;
-  overflow: hidden;
-}
-
-.mermaid-preview-canvas svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
 }
 
 /* Tables are sized by their content. A table that cannot fit at its minimum column widths scrolls

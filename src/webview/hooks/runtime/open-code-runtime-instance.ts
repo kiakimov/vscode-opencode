@@ -1299,6 +1299,8 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
   let sessionActivationDirectory: string | null = null;
   let sessionActivationPreserveTranscript = false;
   let initialRouteConsumed = false;
+  /** The first connection chose the start view; reconnects keep whatever the user opened. */
+  let startupViewChosen = false;
   let restoredPermissionsClassified = false;
   const permissionDecisionReferencesByTree = new Map<string, PermissionDecisionReference[]>();
   const permissionDecisionTurnsBySession = new Map<string, { id: string; created: number }>();
@@ -2906,6 +2908,10 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     markInitialRouteConsumed: () => {
       initialRouteConsumed = true;
     },
+    prefersSessionList: () =>
+      !startupViewChosen &&
+      readWebviewInstanceContext()?.surface === 'sidebar' &&
+      appStore.state.sessionList.defaultAction !== 'sidebar',
     getSessionCount: () => appStore.state.sessions.length,
     getOnlyPrimarySessionId: () => {
       const primarySessions = appStore.state.sessions.filter((session) => !session.parentID);
@@ -2930,6 +2936,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     setShowSessionPicker: uiStore.setShowSessionPicker,
     setInitialized: (value) => {
       initialized = value;
+      if (value) startupViewChosen = true;
       uiStore.setConnectionInitialized(value);
       if (value) appStore.setState(storePath('serverReconnecting', false));
     },

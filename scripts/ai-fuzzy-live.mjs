@@ -3468,7 +3468,13 @@ async function runMultiWebviewScenario({
 
     await sidebar.click('[aria-label="Back to sessions"]');
     await new Promise((resolve) => setTimeout(resolve, 250));
-    if (!(await sidebar.clickSessionControl(tracked.id, '.session-item-subagents'))) {
+    // The list has no sub-agent column; the row's actions menu opens the sub-agent list.
+    if (
+      !(await sidebar.contextClick(
+        `.session-item[data-session-id=${JSON.stringify(tracked.id)}] .session-item-main`
+      )) ||
+      !(await sidebar.clickText('Show sub-agent sessions'))
+    ) {
       throw new Error('AI-18 could not open the root sub-agent list');
     }
     await new Promise((resolve) => setTimeout(resolve, 250));

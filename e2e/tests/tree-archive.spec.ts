@@ -43,8 +43,9 @@ test('restoring a parent session from recycle bin also restores children', async
   const restoredParent = page.locator('.session-item').filter({ hasText: 'Parent orchestration' });
   await expect(restoredParent).toBeVisible();
 
-  await restoredParent.hover();
-  await page.getByRole('button', { name: 'Show 2 sub-agent sessions' }).click();
+  // The session list has no sub-agent column; the parent row's actions menu opens its list.
+  await restoredParent.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Show sub-agent sessions' }).click();
   await expect(page.locator('.session-item-title')).toContainText([
     'Update tests',
     'Inspect API routes',

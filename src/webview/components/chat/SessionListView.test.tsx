@@ -3636,6 +3636,46 @@ describe('SessionListView actions', () => {
     }
   );
 
+  it('lists sub-agent sessions from the row menu only for a parent that has them', () => {
+    mockEmptyDiffSummary();
+    const updated = Date.now();
+    applyState(storePath('sessionList', readSessionListOptions()));
+    applyState(
+      storePath('sessions', [
+        session('parent', updated),
+        session('child', updated - 1, { parentID: 'parent' }),
+        session('solo', updated - 2),
+      ])
+    );
+    const onOpenSubagents = vi.fn();
+    cleanup = render(() => <SessionListView onOpenSubagents={onOpenSubagents} />, container);
+    flushSolid();
+    const row = (id: string) =>
+      container.querySelector<HTMLElement>(`.session-item[data-session-id="${id}"]`)!;
+    const menuItems = () =>
+      Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) =>
+        item.textContent?.trim()
+      );
+
+    // The list has no sub-agent column, even for a parent with sub-agents.
+    expect(row('parent').querySelector('.session-item-subagents')).toBeNull();
+    expect(row('parent').querySelector('[aria-label*="sub-agent"]')).toBeNull();
+
+    openSessionActions(row('solo'));
+    expect(menuItems()).not.toContain('Show sub-agent sessions');
+    document
+      .querySelector('[role="menu"]')
+      ?.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    flushSolid();
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+
+    openSessionActions(row('parent'));
+    clickMenuItem('Show sub-agent sessions');
+
+    expect(onOpenSubagents).toHaveBeenCalledExactlyOnceWith('parent');
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
   it('opens the row menu at the right-click position without an actions button', () => {
     mockEmptyDiffSummary();
     const updated = Date.now();

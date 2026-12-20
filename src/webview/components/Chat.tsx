@@ -34,6 +34,7 @@ import {
   showMcpSettings,
   setShowMcpSettings,
   requestComposerFocus,
+  sessionListOwnsComposer,
 } from '../lib/state';
 import { selectSession, refreshRoutingState } from '../hooks/useOpenCode';
 import { normalizeSessionTitle } from '../../shared/session-title';
@@ -510,6 +511,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         model: modelPayload,
         modelVisible: shouldRenderWorkspace() && !showModels(),
         sessionId: activeSessionId,
+        listOwnsComposer: sessionListOwnsComposer(),
       };
     },
     (payload) => {

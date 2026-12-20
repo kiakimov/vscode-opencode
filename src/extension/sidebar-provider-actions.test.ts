@@ -169,7 +169,7 @@ function createActionFixture() {
     updateSessionReadState: vi.fn(),
     setWebviewFocus: vi.fn(),
     revealPermission: vi.fn(),
-    setMermaidPreviewOpen: vi.fn(),
+    openMermaidDiagram: vi.fn(),
     setActiveRoute: vi.fn(),
     refreshProviders: vi.fn(() => Promise.resolve()),
     providerAuthChanged: vi.fn(() => Promise.resolve()),

@@ -75,7 +75,8 @@ export interface MessageRouterCallbacks {
     model: CommandStatePayload['model'],
     sessionId?: string | null,
     modelVisible?: boolean,
-    history?: CommandHistoryState
+    history?: CommandHistoryState,
+    listOwnsComposer?: boolean
   ): void;
   acknowledgeSessionSeen(sessionId: string): void;
   updateSessionReadState(markers: SessionReadMarker[]): Promise<void>;
@@ -123,7 +124,7 @@ export interface MessageRouterCallbacks {
   updateQuotaContinuation(
     update: Extract<WebviewMessage, { type: 'quota-continuation/update' }>['payload']
   ): Promise<void>;
-  setMermaidPreviewOpen(open: boolean): void | Promise<void>;
+  openMermaidDiagram(svg: string, background?: string): void;
   restartServer(force: boolean): Promise<void>;
   setupServer(action: SetupAction): Promise<void>;
   checkServerRestart(checkId: number): Promise<void>;
@@ -238,7 +239,8 @@ export class MessageRouter {
             {
               canNavigateBack: msg.payload.canNavigateBack === true,
               canNavigateForward: msg.payload.canNavigateForward === true,
-            }
+            },
+            msg.payload.listOwnsComposer === true
           );
           break;
         case 'session/seen':
@@ -382,8 +384,8 @@ export class MessageRouter {
         case 'schedules/open':
           await this.callbacks.openSchedules();
           break;
-        case 'vscode/mermaid-preview':
-          await this.callbacks.setMermaidPreviewOpen(msg.payload.open);
+        case 'vscode/open-mermaid':
+          this.callbacks.openMermaidDiagram(msg.payload.svg, msg.payload.background);
           break;
         case 'server/setup':
           await this.callbacks.setupServer(msg.payload.action);

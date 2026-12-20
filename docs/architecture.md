@@ -418,7 +418,7 @@ The webview adds more derived states on top of that data.
 
 - `failed` also includes usage-limit failures surfaced from message or status data.
 - `completed` compares the latest reply marker with the read marker for every agent, including Plan.
-- Parent sessions can surface sub-agent counts so the session list can branch into child work.
+- Parent sessions track sub-agent counts so the session menu and an open parent chat's header can branch into child work.
 
 ## Notable implementation details
 

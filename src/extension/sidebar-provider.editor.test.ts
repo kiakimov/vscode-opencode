@@ -10,6 +10,7 @@ import {
   createSidebarProviderInstance,
   createStoredWorkspaceState,
   createWorkspaceState,
+  getLoggerMock,
   getVscodeMock,
   waitFor,
 } from './sidebar-provider.test-support';
@@ -1234,6 +1235,12 @@ describe('SidebarProvider editor panels', () => {
   it('routes external context to the last focused chat and clears only that workspace draft', async () => {
     const { provider, posted } = await createRepoAProvider();
     const editor = await openNewEditorPanel(provider);
+    editor.ready();
+    await waitFor(() =>
+      expect(editor.panel.webview.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'config/update' })
+      )
+    );
     editor.receive({ type: 'webview/focus', payload: { focused: true } });
     const targetViewId = provider.captureContextTarget();
     const sidebarFile = {
@@ -1275,6 +1282,130 @@ describe('SidebarProvider editor panels', () => {
     expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'files/dropped' })
     );
+  });
+
+  it('hands context for a session-less sidebar to an editor chat when editors are the default', async () => {
+    const { provider } = await createRepoAProvider();
+    const editor = createPanel();
+    getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
+
+    const target = await provider.prepareContextTarget('sidebar');
+
+    expect(target.viewId).not.toBe('sidebar');
+    expect(target.revealed).toBe(true);
+    expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
+
+    // The unsent editor chat stays the target instead of opening another one.
+    await expect(provider.prepareContextTarget('sidebar')).resolves.toEqual(target);
+    expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
+    await provider.dispose();
+  });
+
+  it('delivers context to a new editor chat when it loads instead of before', async () => {
+    const { provider } = await createRepoAProvider();
+    const editor = createPanel();
+    getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
+    const file = { path: '/repo-a/a.ts', relativePath: 'a.ts', type: 'file' } as const;
+    const selection = { text: 'npm test', terminalName: 'Terminal 1' };
+    const { viewId } = await provider.prepareContextTarget('sidebar');
+
+    provider.postDroppedFiles([file], viewId);
+    provider.postTerminalSelection(selection, viewId);
+
+    expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'files/dropped' })
+    );
+    expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'terminal-selection/update' })
+    );
+
+    editor.ready();
+    await waitFor(() =>
+      expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+        type: 'files/dropped',
+        payload: [file],
+      })
+    );
+    expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+      type: 'terminal-selection/update',
+      payload: selection,
+    });
+    await provider.dispose();
+  });
+
+  it('sends nothing to a loading single chat tab when context arrives twice', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createRepoAProvider();
+    const editor = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    const file = { path: '/repo-a/a.ts', relativePath: 'a.ts', type: 'file' } as const;
+    try {
+      const first = await provider.prepareContextTarget('sidebar');
+      provider.postDroppedFiles([file], first.viewId);
+      const second = await provider.prepareContextTarget('sidebar');
+      provider.postDroppedFiles([file], second.viewId);
+      // The active file changes while the tab still loads.
+      provider.post({
+        type: 'context/update',
+        payload: { ...createContextProvider().context, workspacePath: '/repo-a' },
+      });
+
+      // A single chat tab reports a failed delivery asynchronously.
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(second.viewId).toBe(first.viewId);
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+      expect(getLoggerMock().warn).not.toHaveBeenCalledWith(
+        expect.stringContaining('Webview message was not delivered')
+      );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('keeps context in the sidebar when it shows a session or sidebar chats are the default', async () => {
+    const { provider } = await createRepoAProvider();
+
+    await getVscodeMock()
+      .workspace.getConfiguration('varro')
+      .update('chat.sessionDefaultAction', 'sidebar');
+    await expect(provider.prepareContextTarget('sidebar')).resolves.toEqual({
+      viewId: 'sidebar',
+      revealed: false,
+    });
+
+    await getVscodeMock().workspace.getConfiguration('varro').update('chat.sessionDefaultAction');
+    await provider.handleMessage({
+      type: 'commands/state',
+      payload: { canAbort: false, canSwitchSessions: true, model: null, sessionId: 'session-1' },
+    });
+    await expect(provider.prepareContextTarget('sidebar')).resolves.toEqual({
+      viewId: 'sidebar',
+      revealed: false,
+    });
+    expect(getVscodeMock().window.createWebviewPanel).not.toHaveBeenCalled();
+    await provider.dispose();
+  });
+
+  it('treats a session list that covers the selected session as showing no session', async () => {
+    const { provider } = await createRepoAProvider();
+    getVscodeMock().window.createWebviewPanel.mockReturnValue(createPanel().panel);
+    await provider.handleMessage({
+      type: 'commands/state',
+      payload: {
+        canAbort: false,
+        canSwitchSessions: true,
+        model: null,
+        sessionId: 'session-1',
+        listOwnsComposer: true,
+      },
+    });
+
+    await expect(provider.prepareContextTarget('sidebar')).resolves.toMatchObject({
+      revealed: true,
+    });
+    expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
+    await provider.dispose();
   });
 
   it('excludes completed plans from actionable sibling alerts', async () => {

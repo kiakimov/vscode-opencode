@@ -54,6 +54,11 @@ export class SingleChatTab {
     ];
   }
 
+  /** False until the container page reports in; until then no frame can receive a message. */
+  get containerReady() {
+    return this.instanceId !== undefined;
+  }
+
   private notify(frame?: Frame) {
     if (frame) frame.changes.fire({ webviewPanel: frame.panel });
   }

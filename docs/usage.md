@@ -249,6 +249,7 @@ Use any of these flows to add more context.
 - Right-click a file or folder in Explorer and choose `Varro: Add to Context`, or run `Varro: Add to Context` from the Command Palette to add the active file.
 - With an editor selection, use the editor context menu entry that also appears as `Varro: Add to Context`, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
 - Select terminal text and choose `Varro: Add to Context` from the terminal context menu, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
+- `Varro: Add to Context` adds to the chat you focused last. If that is the sidebar and it shows no session, the context goes where a session click opens chats. With `varro.chat.sessionDefaultAction` set to `editor`, Varro opens a new editor chat or reuses an unsent one.
 - Drag files or folders into the composer.
 
   For reliable drag and drop in VS Code, hold `Shift` before moving the drag into the VS Code window and keep it held until you drop. Drops without Shift can work when they enter Varro directly, but VS Code can intercept them before Varro receives any drag events. Waiting or hovering longer does not reliably release that interception. The attachment button avoids this routing issue.
@@ -528,7 +529,7 @@ cleared by a failed read.
 - Open the session list from the back button in the header.
 - Search uses OpenCode's native root-session search across loaded and older history and returns up to 30 results. Matching fields depend on the installed OpenCode version. Run `Varro: Search Sessions` to open and focus search directly.
 - Filter or jump to `Running`, `Needs attention`, `Failed`, and `Completed` sessions from the header badges.
-- Open sub-agent sessions from the parent session row when they exist.
+- Open sub-agent sessions with `Show sub-agent sessions` in a parent session's right-click menu, or with the sub-agent button beside the title of a parent chat open in the sidebar.
 - Top-level sessions can be renamed, pinned, or moved to the recycle bin. Drag a pinned session's handle, or focus it and press `ArrowUp` or `ArrowDown`, to reorder pinned sessions. Any session can open in an editor tab, a separate window, or the OpenCode TUI, and its ID can be copied. The session menu's `Open` action does the same as a click on the session row, so it follows `varro.chat.sessionDefaultAction` and reuses an open editor tab. OpenCode has discontinued sharing.
 - The session menu can also open the session folder outside VS Code: `Reveal in Finder` (`Reveal in File Explorer` on Windows, `Open Containing Folder` on Linux), `Open in IntelliJ IDEA` (runs `idea <folder>`), and `Open in Sublime Merge` (runs `smerge <folder>`). The two app actions are also in the Explorer context menu for local folders. Install each app's command-line launcher and make sure it is on the `PATH` of the VS Code process. On Windows, the `idea` and `smerge` launchers are batch files that Varro cannot start.
 - Deleted session roots move into a recycle bin section where you can restore them or delete them permanently for 24 hours before they expire.
@@ -1086,7 +1087,7 @@ Varro renders OpenCode output as structured UI instead of plain text only.
 - Complete inline file-edit previews when `varro.chat.showFileDiffs` is enabled; filenames in the previews open the corresponding file
 - Session summaries with changed-file counts and line additions/deletions
 - Context compaction markers when OpenCode summarizes a session
-- Mermaid diagrams from completed `mermaid` code fences, with source fallback, copy, and expanded-preview controls
+- Mermaid diagrams from completed `mermaid` code fences, with source fallback, copy, and a control that opens the diagram in a new focused editor tab
 - Navigable `session:<id>` references in assistant output
 - Usage-limit banners when a run is retrying against provider limits
 - A transport banner when the OpenCode event stream is reconnecting and live updates may lag temporarily
@@ -1206,7 +1207,7 @@ Chat:
 - `varro.chat.showChangedFiles` - show the [changed-files panel](#changed-files-panel) above the chat input; defaults to `false`
 - `varro.chat.sessionsPaneSide` - on large screens, show the sessions pane on the `left` or `right`; defaults to `right`
 - `varro.chat.showSessionListNewMessage` - show the entire new-message block below the session list, including controls and status. Defaults to `true`.
-- `varro.chat.sessionDefaultAction` - open a session row in an `editor` tab (default) or the `sidebar`.
+- `varro.chat.sessionDefaultAction` - open a session row in an `editor` tab (default) or the `sidebar`. With `editor`, the sidebar starts on the session list unless it showed a session last.
 - `varro.chat.singleChatTab` - reuse one pinned editor tab for chats (off by default). Close all chat tabs before changing this setting. The change takes effect after the last chat tab closes. Switching sessions updates the tab title and keeps each chat's drafts, scroll position, and `/btw` dialog. Unpin and close the tab to release all its views without changing **Active**, deleting history, or stopping running agents.
 - `varro.chat.sessionTicketPattern` - override the case-insensitive ticket pattern in User Settings, for example `"\\b(?:RLPR|OPS)-\\d+\\b"`.
 - `varro.chat.sessionGroupsPerPage` - number of date or ticket groups to show at a time (default `10`). Use the ellipsis button to show the next batch.

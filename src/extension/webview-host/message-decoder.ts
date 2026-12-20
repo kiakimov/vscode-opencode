@@ -62,6 +62,7 @@ import { isAllowedApiRequest } from './api-policy';
 import { WEBVIEW_MESSAGE_TYPES } from './message-types';
 import { sanitizeQueuedMessages, sanitizeClipboardImages } from './queued-message-validation';
 import { isAllowedExternalUrl } from './external-url-policy';
+import { isSafeCssColor } from '../mermaid-diagram-html';
 
 // The webview may only ask for commands Varro itself authored: the auth flows
 // plus the install and update commands the server-status recovery states offer.
@@ -85,6 +86,8 @@ const MAX_OPEN_TEXT_TITLE_LENGTH = 200;
 /** Shape of a VS Code language ID; the provider still checks it is registered. */
 const OPEN_TEXT_LANGUAGE_ID = /^[A-Za-z0-9][\w.+#-]{0,39}$/;
 const MAX_DROPPED_PATHS = 100;
+/** A rendered diagram opened in its own tab; large enough for complex graphs, but bounded. */
+const MAX_MERMAID_SVG_LENGTH = 5_000_000;
 /** A session history contributes at most this many idle-gap samples per message. */
 export const MAX_PROMPT_CACHE_SAMPLES = 500;
 
@@ -231,9 +234,15 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       return { type, payload: batch ? markers : markers[0]! };
     }
 
-    case 'vscode/mermaid-preview': {
+    case 'vscode/open-mermaid': {
       const payload = asRecord(message?.payload);
-      return typeof payload?.open === 'boolean' ? { type, payload: { open: payload.open } } : null;
+      const svg = getBoundedString(payload?.svg, MAX_MERMAID_SVG_LENGTH);
+      if (!svg?.startsWith('<svg')) return null;
+      // The background is cosmetic; an unsupported color falls back to the editor background.
+      const background = getBoundedString(payload?.background, 100);
+      return background && isSafeCssColor(background)
+        ? { type, payload: { svg, background } }
+        : { type, payload: { svg } };
     }
 
     case 'server/setup': {
@@ -613,7 +622,8 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
         (payload.canNavigateBack !== undefined && typeof payload.canNavigateBack !== 'boolean') ||
         (payload.canNavigateForward !== undefined &&
           typeof payload.canNavigateForward !== 'boolean') ||
-        (payload.modelVisible !== undefined && typeof payload.modelVisible !== 'boolean')
+        (payload.modelVisible !== undefined && typeof payload.modelVisible !== 'boolean') ||
+        (payload.listOwnsComposer !== undefined && typeof payload.listOwnsComposer !== 'boolean')
       ) {
         return null;
       }
@@ -627,6 +637,9 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
         };
         if (sessionId.value !== undefined) commandState.sessionId = sessionId.value;
         if (payload.modelVisible !== undefined) commandState.modelVisible = payload.modelVisible;
+        if (payload.listOwnsComposer !== undefined) {
+          commandState.listOwnsComposer = payload.listOwnsComposer;
+        }
         if (payload.canNavigateBack !== undefined) {
           commandState.canNavigateBack = payload.canNavigateBack;
         }
@@ -646,6 +659,9 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       };
       if (sessionId.value !== undefined) commandState.sessionId = sessionId.value;
       if (payload.modelVisible !== undefined) commandState.modelVisible = payload.modelVisible;
+      if (payload.listOwnsComposer !== undefined) {
+        commandState.listOwnsComposer = payload.listOwnsComposer;
+      }
       if (payload.canNavigateBack !== undefined) {
         commandState.canNavigateBack = payload.canNavigateBack;
       }

@@ -2713,6 +2713,7 @@ function SessionListItem(props: {
   ageNow: () => number;
   activeNow: () => number;
   queuedMessageCount: number;
+  /** Sub-agent sessions under this row; the actions menu lists them when there are any. */
   subagentCount: number;
   /** Tree connector columns, one per nesting level; empty outside the sub-agent tree. */
   treeGuides: readonly SessionTreeGuide[];
@@ -2765,9 +2766,6 @@ function SessionListItem(props: {
   const queuedMessageLabel = () =>
     `${props.queuedMessageCount} queued message${props.queuedMessageCount === 1 ? '' : 's'}`;
   const queuedMessageDescriptionId = createUniqueId();
-  const hasSubagents = () => !!props.onOpenSubagents && props.subagentCount > 0;
-  const subagentLabel = () =>
-    `Show ${props.subagentCount} sub-agent session${props.subagentCount === 1 ? '' : 's'}`;
   const ralphSummary = () => {
     const run = ralphStore.getRun(props.session.id);
     if (!run) return null;
@@ -3305,23 +3303,6 @@ function SessionListItem(props: {
             <span class="session-item-subagents-count">{backgroundServices()}</span>
           </span>
         </Show>
-        <Show when={hasSubagents()}>
-          <button
-            type="button"
-            class="session-item-subagents session-item-subagents-counter"
-            onClick={() => props.onOpenSubagents?.(props.session.id)}
-            title={subagentLabel()}
-            aria-label={subagentLabel()}
-          >
-            <UiIcon
-              source={cableTagIcon}
-              class="session-item-subagents-icon"
-              width={16}
-              height={16}
-            />
-            <span class="session-item-subagents-count">{props.subagentCount}</span>
-          </button>
-        </Show>
         <span
           class="session-item-age"
           title={new Date(props.session.time.updated).toLocaleString()}
@@ -3336,6 +3317,11 @@ function SessionListItem(props: {
           isPinned={props.isPinned}
           editorRootSessionId={sessionEditorRoot(props.session.id, props.subagentParentId)}
           onOpen={() => openSession()}
+          onShowSubagents={
+            props.onOpenSubagents && props.subagentCount > 0
+              ? () => props.onOpenSubagents?.(props.session.id)
+              : undefined
+          }
           showOpenAsEditor
           inputIdPrefix="session-rename"
           onMenuRef={(element) => {

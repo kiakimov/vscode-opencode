@@ -1,5 +1,6 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: These E2E callbacks update protocol-shaped subagent state owned by the controlled harness fixture. */
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { getE2EState } from './helpers';
 import type { MessageEntry } from '../../src/webview/types';
 import type { ServerEvent } from '../../src/shared/protocol';
@@ -564,6 +565,15 @@ test('shows the child permission in the parent when the inherited auto judge ask
   expect(pageErrors).toEqual([]);
 });
 
+/** The session list has no sub-agent column; the parent row's actions menu opens its list. */
+async function openParentSubagents(page: Page) {
+  const parentRow = page.locator('.session-item').filter({ hasText: 'Parent orchestration' });
+  await parentRow.hover();
+  await expect(parentRow.getByRole('button', { name: /sub-agent/ })).toHaveCount(0);
+  await parentRow.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Show sub-agent sessions' }).click();
+}
+
 test('opens the subagent session list from a parent session', async ({ page }) => {
   const pageErrors: string[] = [];
   page.on('pageerror', (error) => {
@@ -572,8 +582,7 @@ test('opens the subagent session list from a parent session', async ({ page }) =
 
   await page.goto('/e2e/harness/index.html?scenario=subagent-sessions');
 
-  await page.locator('.session-item').filter({ hasText: 'Parent orchestration' }).hover();
-  await page.getByRole('button', { name: 'Show 2 sub-agent sessions' }).click();
+  await openParentSubagents(page);
   await expect(page.getByText('Viewing:', { exact: true })).toBeVisible();
   await expect(
     page.getByText('Sub-agents for Parent orchestration', { exact: true })
@@ -595,8 +604,7 @@ test('does not throw while opening a subagent session from the filtered subagent
 
   await page.goto('/e2e/harness/index.html?scenario=subagent-sessions');
 
-  await page.locator('.session-item').filter({ hasText: 'Parent orchestration' }).hover();
-  await page.getByRole('button', { name: 'Show 2 sub-agent sessions' }).click();
+  await openParentSubagents(page);
   await expect(
     page.getByText('Sub-agents for Parent orchestration', { exact: true })
   ).toBeVisible();
@@ -629,8 +637,7 @@ test('opens a subagent session with keyboard navigation from the filtered subage
 }) => {
   await page.goto('/e2e/harness/index.html?scenario=subagent-sessions');
 
-  await page.locator('.session-item').filter({ hasText: 'Parent orchestration' }).hover();
-  await page.getByRole('button', { name: 'Show 2 sub-agent sessions' }).click();
+  await openParentSubagents(page);
   await expect(
     page.getByText('Sub-agents for Parent orchestration', { exact: true })
   ).toBeVisible();

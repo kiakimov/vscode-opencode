@@ -213,6 +213,22 @@ describe('webview message validation', () => {
     ).toBeNull();
   });
 
+  it('accepts only a boolean session-list owner in command state', () => {
+    const payload = { canAbort: false, canSwitchSessions: false, model: null, sessionId: 'ses_1' };
+    expect(
+      parseWebviewMessage({
+        type: 'commands/state',
+        payload: { ...payload, listOwnsComposer: true },
+      })
+    ).toEqual({ type: 'commands/state', payload: { ...payload, listOwnsComposer: true } });
+    expect(
+      parseWebviewMessage({
+        type: 'commands/state',
+        payload: { ...payload, listOwnsComposer: 'yes' },
+      })
+    ).toBeNull();
+  });
+
   it('accepts only known external apps', () => {
     const payload = { sessionId: 'ses_abc', directory: '/repo' };
     for (const app of [undefined, 'code', 'rm -rf /', 7]) {
@@ -967,9 +983,20 @@ describe('webview message validation', () => {
   // Well-formed providers/*, session/export and usage/report messages are covered by the
   // protocol fixtures below with the same inputs; these cases keep the rejection boundaries.
   it('rejects malformed mermaid, provider-auth, and export messages', () => {
-    expect(
-      parseWebviewMessage({ type: 'vscode/mermaid-preview', payload: { open: 'yes' } })
-    ).toBeNull();
+    for (const svg of [undefined, 7, '', '<div></div>', `<svg>${'x'.repeat(5_000_000)}</svg>`]) {
+      expect(parseWebviewMessage({ type: 'vscode/open-mermaid', payload: { svg } })).toBeNull();
+    }
+    for (const background of ['#1e1e1e', 'rgba(30, 30, 30, 0.5)']) {
+      expect(
+        parseWebviewMessage({ type: 'vscode/open-mermaid', payload: { svg: '<svg/>', background } })
+      ).toEqual({ type: 'vscode/open-mermaid', payload: { svg: '<svg/>', background } });
+    }
+    // An unsafe or unsupported background is dropped; the diagram still opens.
+    for (const background of ['red; } body { display: none', 'url(x)', 'white', 7]) {
+      expect(
+        parseWebviewMessage({ type: 'vscode/open-mermaid', payload: { svg: '<svg/>', background } })
+      ).toEqual({ type: 'vscode/open-mermaid', payload: { svg: '<svg/>' } });
+    }
     expect(parseWebviewMessage({ type: 'providers/reauthenticated' })).toBeNull();
     expect(parseWebviewMessage({ type: 'session/export', payload: {} })).toBeNull();
   });

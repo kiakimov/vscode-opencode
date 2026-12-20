@@ -203,6 +203,8 @@ export async function initConnectionWithDependencies(
     startNewSession?(directory?: string): void;
     applyInitialDraft?(sessionId: string, text: string): void;
     setShowSessionPicker(value: boolean): void;
+    /** True when a session click opens an editor chat, so the sidebar starts on the list. */
+    prefersSessionList?(): boolean;
     recoverInterruptedSessions(generation: number): Promise<void | boolean | object>;
     setInitialized(value: boolean): void;
     setError(message: string | null): void;
@@ -306,6 +308,7 @@ async function restoreStartupView(
     startNewSession?(directory?: string): void;
     applyInitialDraft?(sessionId: string, text: string): void;
     setShowSessionPicker(value: boolean): void;
+    prefersSessionList?(): boolean;
     now?(): number;
   },
   generation: number,
@@ -345,13 +348,20 @@ async function restoreStartupView(
     return;
   }
 
-  if (lastOpenedView?.type === 'sessions-list') {
+  // A draft started for an explicit folder keeps that folder, whatever the default action.
+  if (lastOpenedView?.type === 'new-session' && lastOpenedView.directory) {
+    deps.startNewSession?.(lastOpenedView.directory);
+    deps.setShowSessionPicker(false);
+    return;
+  }
+
+  // With editor chats as the default, the sidebar is the session list: it opens no chat itself.
+  if (lastOpenedView?.type === 'sessions-list' || deps.prefersSessionList?.()) {
     deps.setShowSessionPicker(true);
     return;
   }
 
   if (lastOpenedView?.type === 'new-session') {
-    if (lastOpenedView.directory) deps.startNewSession?.(lastOpenedView.directory);
     deps.setShowSessionPicker(false);
     return;
   }

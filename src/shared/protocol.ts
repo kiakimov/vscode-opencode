@@ -1395,6 +1395,8 @@ export type WebviewMessage =
         model: ChatModelSelection | null;
         modelVisible?: boolean;
         sessionId?: string | null;
+        /** The session list covers the chat, even though `sessionId` stays selected behind it. */
+        listOwnsComposer?: boolean;
       };
     }
   | { type: 'session/seen'; payload: { sessionId: string } }
@@ -1473,7 +1475,11 @@ export type WebviewMessage =
   | { type: 'vscode/show-output' }
   | { type: 'schedules/open' }
   | { type: 'quota-continuation/update'; payload: QuotaContinuationUpdate }
-  | { type: 'vscode/mermaid-preview'; payload: { open: boolean } }
+  | {
+      type: 'vscode/open-mermaid';
+      /** `background` is the chat background the diagram colors were rendered against. */
+      payload: { svg: string; background?: string };
+    }
   | { type: 'server/restart'; payload?: { force: true } }
   | { type: 'server/setup'; payload: { action: SetupAction } }
   | { type: 'server/restart/check'; payload: { checkId: number } }
