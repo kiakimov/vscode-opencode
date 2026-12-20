@@ -6,6 +6,11 @@ import { getSelectionRangesFromEditorContext } from '../shared/context-files';
 import { isSafePersistedSessionId } from '../shared/protocol';
 import type { ExternalApp } from '../shared/protocol';
 import { asRecord } from '../shared/type-utils';
+import {
+  parseReviewCommentIds,
+  parseReviewCommentInputs,
+  type AddReviewCommentsResult,
+} from '../shared/review-comments';
 import { isAbsoluteWorkspacePath } from '../shared/workspace-path';
 import { describeInstallMethod, getUpgradeCommand } from '../shared/opencode-install';
 import { readMaximumTestedOpenCodeVersion } from './extension-manifest';
@@ -48,12 +53,18 @@ async function setShowFileDiffs(enabled: boolean): Promise<void> {
   await config.update('chat.showFileDiffs', enabled, target);
 }
 
+/** How a command shows the sidebar chat. */
+export interface SidebarRevealOptions {
+  /** Shows the chat and leaves the keyboard focus where it was. */
+  preserveFocus?: boolean;
+}
+
 export function registerCommands(
   context: vscode.ExtensionContext,
   sidebar: SidebarProvider,
   contextProvider: ContextProvider,
   server: OpenCodeServer,
-  revealSidebar: () => PromiseLike<unknown>,
+  revealSidebar: (options?: SidebarRevealOptions) => PromiseLike<unknown>,
   outdatedServices?: OutdatedServiceMonitor
 ) {
   let aboutPanel: vscode.WebviewPanel | undefined;
@@ -737,6 +748,38 @@ export function registerCommands(
     }),
 
     ...registerSelectionPromptCommands(sidebar, revealSidebar),
+
+    // Flat Review attaches its comments to the draft; Varro never sends them by itself.
+    vscode.commands.registerCommand(
+      'varro.chat.addReviewComments',
+      async (items?: unknown): Promise<AddReviewCommentsResult> => {
+        const { inputs, rejected } = parseReviewCommentInputs(items);
+        if (inputs.length === 0) return { accepted: [], rejected };
+        try {
+          // Comments arrive while you review a diff, so the chat shows without taking the focus.
+          const turnedAway = await sidebar.addReviewComments(inputs, async () => {
+            await revealSidebar({ preserveFocus: true });
+          });
+          return {
+            accepted: inputs
+              .map((input) => input.id)
+              .filter((id) => !turnedAway.some((item) => item.id === id)),
+            rejected: [...rejected, ...turnedAway],
+          };
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          logger.error(`varro.chat.addReviewComments: ${reason}`);
+          return {
+            accepted: [],
+            rejected: [...rejected, ...inputs.map((input) => ({ id: input.id, reason }))],
+          };
+        }
+      }
+    ),
+
+    vscode.commands.registerCommand('varro.chat.removeReviewComments', (ids?: unknown) => {
+      sidebar.removeReviewComments(parseReviewCommentIds(ids));
+    }),
 
     vscode.commands.registerCommand(
       'varro.chat.addToContext',

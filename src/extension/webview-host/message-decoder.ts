@@ -26,6 +26,10 @@ import { MAX_RALPH_ITERATIONS } from '../../shared/ralph';
 import { isSessionGrouping } from '../../shared/session-list-options';
 import { asRecord, isString } from '../../shared/type-utils';
 import {
+  isReviewCommentFilename,
+  MAX_REVIEW_COMMENT_ID_LENGTH,
+} from '../../shared/review-comments';
+import {
   parseModelPreferences,
   parseRequiredModelPreferences,
 } from '../../shared/model-preferences';
@@ -86,6 +90,11 @@ const MAX_OPEN_TEXT_TITLE_LENGTH = 200;
 /** Shape of a VS Code language ID; the provider still checks it is registered. */
 const OPEN_TEXT_LANGUAGE_ID = /^[A-Za-z0-9][\w.+#-]{0,39}$/;
 const MAX_DROPPED_PATHS = 100;
+/**
+ * A draft holds at most 256 KB of text attachments, about 3,000 of the smallest comments. A
+ * report adds the drafts of an inline edit and of sends in progress.
+ */
+const MAX_REVIEW_COMMENT_DRAFT_ENTRIES = 20_000;
 /** A rendered diagram opened in its own tab; large enough for complex graphs, but bounded. */
 const MAX_MERMAID_SVG_LENGTH = 5_000_000;
 /** A session history contributes at most this many idle-gap samples per message. */
@@ -834,6 +843,22 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       if (payload?.sentSessionId === undefined) return { type };
       const sentSessionId = getString(payload?.sentSessionId);
       return sentSessionId ? { type, payload: { sentSessionId } } : null;
+    }
+
+    case 'review-comments/draft':
+    case 'review-comments/sent': {
+      const comments = asRecord(message?.payload)?.comments;
+      if (!Array.isArray(comments) || comments.length > MAX_REVIEW_COMMENT_DRAFT_ENTRIES)
+        return null;
+      const entries = [];
+      for (const comment of comments) {
+        const record = asRecord(comment);
+        const id = getBoundedString(record?.id, MAX_REVIEW_COMMENT_ID_LENGTH);
+        const name = getString(record?.name);
+        if (!id || !name || !isReviewCommentFilename(name)) return null;
+        entries.push({ id, name });
+      }
+      return { type, payload: { comments: entries } };
     }
 
     case 'files/remove': {

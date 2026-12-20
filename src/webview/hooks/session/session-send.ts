@@ -5,6 +5,7 @@ import { captureExtensionContexts } from '../../host/extensions';
 import { cloneExtensionContexts, formatExtensionContext } from '../../../shared/extension-context';
 import type { ExtensionContext } from '../../../shared/extension-context';
 import { pastedTextDataUrl } from '../../../shared/pasted-text';
+import { holdSendingReviewComments } from '../../lib/review-comment-drafts';
 import { getPdfInputError } from '../../../shared/native-pdf';
 import {
   cloneDatabaseContext,
@@ -1098,93 +1099,101 @@ export class SessionSendOperations {
       ? { ...options.newSessionWorkspace }
       : undefined;
     let clearedAttachments: ClearedComposerAttachments | null = null;
-    return (beforeOptimisticPublish?: () => void) =>
-      sendMessageWithDependencies(
-        {
-          getActiveSessionId: () => appStore.state.activeSessionId,
-          getDefaultPermissionMode: () => defaultPermissionMode,
-          getSelectedAgent: () => selectedAgent,
-          applySelectedAgentForSession: (agent, sessionId) =>
-            routingStore.setSelectedAgent(agent, { sessionId, persistGlobal: false }),
-          createSession: (initialPermissionMode) =>
-            this.createSessionForSend(
-              initialPermissionMode,
-              draftGeneration,
-              workspaceGeneration,
-              newSessionWorkspace,
-              capturedComposerState.selectedModel
-            ),
-          ensureSessionPermission,
-          clearPendingAbort: this.deps.clearPendingAbort,
-          syncSessionMcps: this.deps.syncSessionMcps,
-          buildSendPayload: (sessionId, nextText, nextOptions) =>
-            buildSessionSendBody(
-              capturedComposerState,
-              sessionId,
-              nextText,
-              () => currentDocumentEnabled,
-              nextOptions
-            ),
-          requestMessageListScrollToBottom: uiStore.requestMessageListScrollToBottom,
-          startLoading: uiStore.startLoading,
-          setError: uiStore.setError,
-          applyEffectiveModel: options?.preserveModelSelection
-            ? () => {}
-            : (model, sessionId) =>
-                routingStore.setSelectedModel(model, {
-                  sessionId,
-                  persistGlobal: false,
-                  protectDuringTurn: true,
-                }),
-          resetTodoSync: this.deps.resetTodoSync,
-          clearTodos: composerStore.clearTodos,
-          clearSessionUsageLimit: clearSessionUsageLimitForSessionTree,
-          setSessionFailed: sessionStore.setSessionFailed,
-          beforeOptimisticPublish,
-          appendOptimisticMessage: appendOptimisticMessageToActiveSession,
-          removeOptimisticMessage: removeOptimisticMessageFromActiveSession,
-          sendAsync: this.deps.sendAsync,
-          getMessageCount: this.deps.getMessageCount,
-          clearDroppedFiles: composerStore.clearDroppedFiles,
-          clearTerminalSelection: composerStore.clearTerminalSelection,
-          clearClipboardImages: composerStore.clearClipboardImages,
-          postFilesClear: () => postMessage({ type: 'files/clear' }),
-          postTerminalSelectionClear: () => postMessage({ type: 'terminal-selection/clear' }),
-          clearSentComposerAttachments: () => {
-            clearedAttachments ??= clearCapturedComposerAttachments(capturedAttachments);
-          },
-          commitSentComposerAttachments: (sentSessionId) => {
-            if (!clearedAttachments) return;
-            const imagePaths = [
-              ...clearedAttachments.clipboardImages,
-              ...clearedAttachments.nativePdfs,
-            ].flatMap((attachment) =>
-              attachment.contextFile ? [attachment.contextFile.path] : []
-            );
-            if (imagePaths.length > 0) {
-              postMessage({
-                type: 'images/release',
-                payload: { paths: imagePaths, deferred: true, sessionId: sentSessionId },
-              });
-            }
-            commitClearedComposerAttachments(clearedAttachments, sentSessionId);
-            clearedAttachments = null;
-          },
-          restoreSentComposerAttachments: () => {
-            if (!clearedAttachments) return;
-            restoreClearedComposerAttachments(clearedAttachments);
-            clearedAttachments = null;
-          },
-          syncSession: this.deps.syncSession,
-          syncSessionMessages: this.deps.syncSessionMessages,
-          recheckSessionStatus: this.deps.recheckSessionStatus,
-          setSessionStatusEntry: this.deps.setSessionStatusEntry,
-          stopLoading: uiStore.stopLoading,
-          shouldClearComposerAfterSend: () => !options?.preserveComposer,
-        },
-        text,
-        options
+    return async (beforeOptimisticPublish?: () => void) => {
+      const releaseReviewComments = holdSendingReviewComments(
+        capturedAttachments.snapshot.droppedFiles
       );
+      try {
+        return await sendMessageWithDependencies(
+          {
+            getActiveSessionId: () => appStore.state.activeSessionId,
+            getDefaultPermissionMode: () => defaultPermissionMode,
+            getSelectedAgent: () => selectedAgent,
+            applySelectedAgentForSession: (agent, sessionId) =>
+              routingStore.setSelectedAgent(agent, { sessionId, persistGlobal: false }),
+            createSession: (initialPermissionMode) =>
+              this.createSessionForSend(
+                initialPermissionMode,
+                draftGeneration,
+                workspaceGeneration,
+                newSessionWorkspace,
+                capturedComposerState.selectedModel
+              ),
+            ensureSessionPermission,
+            clearPendingAbort: this.deps.clearPendingAbort,
+            syncSessionMcps: this.deps.syncSessionMcps,
+            buildSendPayload: (sessionId, nextText, nextOptions) =>
+              buildSessionSendBody(
+                capturedComposerState,
+                sessionId,
+                nextText,
+                () => currentDocumentEnabled,
+                nextOptions
+              ),
+            requestMessageListScrollToBottom: uiStore.requestMessageListScrollToBottom,
+            startLoading: uiStore.startLoading,
+            setError: uiStore.setError,
+            applyEffectiveModel: options?.preserveModelSelection
+              ? () => {}
+              : (model, sessionId) =>
+                  routingStore.setSelectedModel(model, {
+                    sessionId,
+                    persistGlobal: false,
+                    protectDuringTurn: true,
+                  }),
+            resetTodoSync: this.deps.resetTodoSync,
+            clearTodos: composerStore.clearTodos,
+            clearSessionUsageLimit: clearSessionUsageLimitForSessionTree,
+            setSessionFailed: sessionStore.setSessionFailed,
+            beforeOptimisticPublish,
+            appendOptimisticMessage: appendOptimisticMessageToActiveSession,
+            removeOptimisticMessage: removeOptimisticMessageFromActiveSession,
+            sendAsync: this.deps.sendAsync,
+            getMessageCount: this.deps.getMessageCount,
+            clearDroppedFiles: composerStore.clearDroppedFiles,
+            clearTerminalSelection: composerStore.clearTerminalSelection,
+            clearClipboardImages: composerStore.clearClipboardImages,
+            postFilesClear: () => postMessage({ type: 'files/clear' }),
+            postTerminalSelectionClear: () => postMessage({ type: 'terminal-selection/clear' }),
+            clearSentComposerAttachments: () => {
+              clearedAttachments ??= clearCapturedComposerAttachments(capturedAttachments);
+            },
+            commitSentComposerAttachments: (sentSessionId) => {
+              if (!clearedAttachments) return;
+              const imagePaths = [
+                ...clearedAttachments.clipboardImages,
+                ...clearedAttachments.nativePdfs,
+              ].flatMap((attachment) =>
+                attachment.contextFile ? [attachment.contextFile.path] : []
+              );
+              if (imagePaths.length > 0) {
+                postMessage({
+                  type: 'images/release',
+                  payload: { paths: imagePaths, deferred: true, sessionId: sentSessionId },
+                });
+              }
+              commitClearedComposerAttachments(clearedAttachments, sentSessionId);
+              clearedAttachments = null;
+            },
+            restoreSentComposerAttachments: () => {
+              if (!clearedAttachments) return;
+              restoreClearedComposerAttachments(clearedAttachments);
+              clearedAttachments = null;
+            },
+            syncSession: this.deps.syncSession,
+            syncSessionMessages: this.deps.syncSessionMessages,
+            recheckSessionStatus: this.deps.recheckSessionStatus,
+            setSessionStatusEntry: this.deps.setSessionStatusEntry,
+            stopLoading: uiStore.stopLoading,
+            shouldClearComposerAfterSend: () => !options?.preserveComposer,
+          },
+          text,
+          options
+        );
+      } finally {
+        releaseReviewComments();
+      }
+    };
   };
 
   readonly sendMessage = async (text: string, options?: SessionSendOptions) => {

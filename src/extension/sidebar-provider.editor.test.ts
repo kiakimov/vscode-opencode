@@ -1485,6 +1485,559 @@ describe('SidebarProvider editor panels', () => {
     );
   });
 
+  it('attaches review comments once per id, replaces their text, and removes them from drafts', async () => {
+    await getVscodeMock()
+      .workspace.getConfiguration('varro')
+      .update('chat.sessionDefaultAction', 'sidebar');
+    const { provider, posted } = await createRepoAProvider();
+    const revealSidebar = vi.fn(async () => {});
+    const comment = {
+      id: 'comment-1',
+      repository: '/repo-a',
+      path: '/repo-a/a.ts',
+      relativePath: 'a.ts',
+      side: 'new' as const,
+      source: 'unstaged' as const,
+      lineRanges: [{ startLine: 3, endLine: 4 }],
+      excerpt: '+ const a = 1;',
+      comment: 'Why one?',
+    };
+    const dropped = () =>
+      posted.flatMap((message) => {
+        const record = message as { type: string; payload: DroppedFile[] };
+        return record.type === 'files/dropped' ? record.payload : [];
+      });
+    try {
+      await provider.addReviewComments([comment], revealSidebar);
+      await provider.addReviewComments([{ ...comment, comment: 'Why not two?' }], revealSidebar);
+
+      const [first, second] = dropped();
+      expect(first?.path).toBe('varro-review-comment:comment-1');
+      expect(second?.path).toBe(first?.path);
+      expect(second?.pastedText).toContain('Comment:\nWhy not two?');
+      expect(provider.getContextFiles()).toEqual([second]);
+      // Replacing a comment in place does not move the focus again.
+      expect(revealSidebar).toHaveBeenCalledOnce();
+
+      // A draft restored after a reload holds comments the extension never posted.
+      await provider.handleMessage({
+        type: 'review-comments/draft',
+        payload: {
+          comments: [
+            { id: 'comment-1', name: second!.relativePath },
+            { id: 'restored-comment', name: 'review-comment-1a2b3c4d.txt' },
+          ],
+        },
+      });
+      provider.removeReviewComments(['comment-1', 'restored-comment', 'unknown']);
+      expect(provider.getContextFiles()).toEqual([]);
+      // The sidebar has not loaded, so its boot messages carry the removals.
+      expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/removed' }));
+      await provider.handleMessage({ type: 'ready' });
+      expect(posted).toContainEqual({
+        type: 'files/removed',
+        payload: { path: 'varro-review-comment:comment-1' },
+      });
+      expect(posted).toContainEqual({
+        type: 'files/removed',
+        payload: { path: 'varro-review-comment:restored-comment' },
+      });
+      expect(posted).not.toContainEqual({
+        type: 'files/removed',
+        payload: { path: 'varro-review-comment:unknown' },
+      });
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('shows the editor chat that receives review comments without taking the focus', async () => {
+    const { provider } = await createRepoAProvider();
+    const vscode = getVscodeMock();
+    const editor = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    const comment = (id: string) => ({
+      id,
+      repository: '/repo-a',
+      path: '/repo-a/a.ts',
+      relativePath: 'a.ts',
+      side: 'new' as const,
+      source: 'unstaged' as const,
+      lineRanges: [],
+      excerpt: '',
+      comment: 'Split this file.',
+    });
+    const revealSidebar = vi.fn(async () => {});
+    try {
+      await provider.addReviewComments([comment('comment-1')], revealSidebar);
+      // A new chat tab opens in the active group without the focus; Varro never splits it.
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledExactlyOnceWith(
+        'varro.editor',
+        expect.any(String),
+        { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
+        expect.anything()
+      );
+
+      editor.ready();
+      await provider.addReviewComments([comment('comment-2')], revealSidebar);
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+      expect(editor.panel.reveal).toHaveBeenLastCalledWith(editor.panel.viewColumn, true);
+
+      // Commands that move the user into the chat keep doing so.
+      const { viewId } = await provider.prepareContextTarget('sidebar');
+      await provider.revealContextTarget(viewId, revealSidebar);
+      expect(editor.panel.reveal).toHaveBeenLastCalledWith(editor.panel.viewColumn, false);
+      await provider.revealContextTarget(viewId, revealSidebar, true);
+      expect(editor.panel.reveal).toHaveBeenLastCalledWith(editor.panel.viewColumn, true);
+      expect(revealSidebar).not.toHaveBeenCalled();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('leaves a chat hidden behind the reviewed editor where it is', async () => {
+    const { provider } = await createRepoAProvider();
+    const vscode = getVscodeMock();
+    const editor = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    const window = vscode.window as typeof vscode.window & { tabGroups?: unknown };
+    const comment = (id: string) => ({
+      id,
+      repository: '/repo-a',
+      path: '/repo-a/a.ts',
+      relativePath: 'a.ts',
+      side: 'new' as const,
+      source: 'unstaged' as const,
+      lineRanges: [],
+      excerpt: '',
+      comment: 'Split this file.',
+    });
+    try {
+      await provider.addReviewComments([comment('comment-1')], async () => {});
+      editor.ready();
+
+      // The chat tab sits hidden behind the diff in the group the user works in.
+      window.tabGroups = {
+        activeTabGroup: {
+          viewColumn: editor.panel.viewColumn,
+          activeTab: { input: { modified: '/repo-a/a.ts' } },
+        },
+      };
+      editor.panel.reveal.mockClear();
+      await provider.addReviewComments([comment('comment-2')], async () => {});
+      // Showing it would hide the diff, and moving it would split the editor area.
+      expect(editor.panel.reveal).not.toHaveBeenCalled();
+
+      // A chat already in front of its group stays where it is.
+      window.tabGroups = {
+        activeTabGroup: {
+          viewColumn: editor.panel.viewColumn,
+          activeTab: { input: { viewType: 'mainThreadWebview-varro.editor' } },
+        },
+      };
+      await provider.addReviewComments([comment('comment-3')], async () => {});
+      expect(editor.panel.reveal).toHaveBeenLastCalledWith(editor.panel.viewColumn, true);
+    } finally {
+      delete window.tabGroups;
+      await provider.dispose();
+    }
+  });
+
+  it('opens a chat for review comments inside a single chat tab hidden behind the editor', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createRepoAProvider();
+    const host = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(host.panel);
+    const window = vscode.window as typeof vscode.window & { tabGroups?: unknown };
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      host.receive({ type: 'container-ready', instanceId: 'first' });
+      // The user last worked in the sidebar session list, so a new chat receives the comment.
+      await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
+      // The chat tab sits behind the diff in the group the user works in.
+      host.setVisible(false);
+      window.tabGroups = {
+        activeTabGroup: {
+          viewColumn: host.panel.viewColumn,
+          activeTab: { input: { modified: '/repo-a/a.ts' } },
+        },
+      };
+      host.panel.reveal.mockClear();
+      host.panel.webview.postMessage.mockClear();
+
+      await provider.addReviewComments(
+        [
+          {
+            id: 'comment-1',
+            repository: '/repo-a',
+            path: '/repo-a/a.ts',
+            relativePath: 'a.ts',
+            side: 'new',
+            source: 'unstaged',
+            lineRanges: [],
+            excerpt: '',
+            comment: 'Split this file.',
+          },
+        ],
+        async () => {}
+      );
+
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+      expect(host.panel.reveal).not.toHaveBeenCalled();
+      const shown = await waitFor(() => {
+        const show = host.panel.webview.postMessage.mock.calls
+          .map(([message]) => message as { type: string; id: string; value?: string })
+          .find((message) => message.type === 'show');
+        expect(show?.value).toBe('keep-focus');
+        return show!.id;
+      });
+      // The tab already shows the new chat, so the comment is there when the user returns.
+      expect(host.panel.title).toBe('Varro: New Session');
+      host.setVisible(true);
+      host.receive({ type: 'frame', id: shown, message: { type: 'ready' } });
+      await waitFor(() =>
+        expect(host.panel.webview.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'message',
+            id: shown,
+            value: {
+              type: 'files/dropped',
+              payload: [expect.objectContaining({ path: 'varro-review-comment:comment-1' })],
+            },
+          })
+        )
+      );
+
+      // Back to Alpha, then to the sidebar and the diff: the next comment reuses the unsent chat,
+      // and the hidden tab switches to it without coming forward.
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
+      host.setVisible(false);
+      host.panel.reveal.mockClear();
+      host.panel.webview.postMessage.mockClear();
+      await provider.addReviewComments(
+        [
+          {
+            id: 'comment-2',
+            repository: '/repo-a',
+            path: '/repo-a/a.ts',
+            relativePath: 'a.ts',
+            side: 'new',
+            source: 'unstaged',
+            lineRanges: [],
+            excerpt: '',
+            comment: 'And this one.',
+          },
+        ],
+        async () => {}
+      );
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+      expect(host.panel.reveal).not.toHaveBeenCalled();
+      expect(host.panel.webview.postMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'show', id: shown, value: 'keep-focus' })
+      );
+      expect(host.panel.title).toBe('Varro: New Session');
+    } finally {
+      delete window.tabGroups;
+      await provider.dispose();
+    }
+  });
+
+  it('pins a single chat tab opened for review comments only once it is really active', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createRepoAProvider();
+    const host = createPanel();
+    // VS Code reports a new panel as active until its real state arrives.
+    host.panel.active = true;
+    vscode.window.createWebviewPanel.mockReturnValue(host.panel);
+    const pins = () =>
+      vscode.commands.executeCommand.mock.calls.filter(
+        (call: unknown[]) => call[0] === 'workbench.action.pinEditor'
+      );
+    try {
+      vscode.commands.executeCommand.mockClear();
+      await provider.addReviewComments(
+        [
+          {
+            id: 'comment-1',
+            repository: '/repo-a',
+            path: '/repo-a/a.ts',
+            relativePath: 'a.ts',
+            side: 'new',
+            source: 'unstaged',
+            lineRanges: [],
+            excerpt: '',
+            comment: 'Split this file.',
+          },
+        ],
+        async () => {}
+      );
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith(
+        'varro.editor',
+        expect.any(String),
+        { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
+        expect.anything()
+      );
+      expect(pins()).toEqual([]);
+      // The container shows the chat once it loads, still without taking the focus.
+      host.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() =>
+        expect(host.panel.webview.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'show', value: 'keep-focus' })
+        )
+      );
+
+      host.setActive(false);
+      expect(pins()).toEqual([]);
+      host.setActive(true);
+      await waitFor(() => expect(pins()).toHaveLength(1));
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('gives the first review comment after a session switch to the chat the single tab shows', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createSidebarProviderInstance();
+    const host = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(host.panel);
+    const renders = () =>
+      host.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string; value: string })
+        .filter((message) => message.type === 'render');
+    const frameFor = (sessionId: string) =>
+      renders().find((message) => message.value.includes(`"sessionId":"${sessionId}"`))?.id;
+    const droppedIn = (id: string) =>
+      host.panel.webview.postMessage.mock.calls.some(([message]) => {
+        const record = message as { type: string; id: string; value?: { type?: string } };
+        return (
+          record.type === 'message' && record.id === id && record.value?.type === 'files/dropped'
+        );
+      });
+    const comment = (id: string) => ({
+      id,
+      repository: '/repo',
+      path: '/repo/a.ts',
+      relativePath: 'a.ts',
+      side: 'new' as const,
+      source: 'unstaged' as const,
+      lineRanges: [],
+      excerpt: '',
+      comment: 'Split this file.',
+    });
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      host.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() => expect(frameFor('ses_a')).toBeDefined());
+      const alpha = frameFor('ses_a')!;
+      host.receive({ type: 'frame', id: alpha, message: { type: 'ready' } });
+      host.receive({
+        type: 'frame',
+        id: alpha,
+        message: { type: 'webview/focus', payload: { focused: true } },
+      });
+
+      // Switching sessions shows another chat before it reports any focus.
+      await provider.openSessionInEditor('ses_b', 'Beta');
+      await waitFor(() => expect(frameFor('ses_b')).toBeDefined());
+      const beta = frameFor('ses_b')!;
+      host.receive({ type: 'frame', id: beta, message: { type: 'ready' } });
+      await provider.addReviewComments([comment('comment-1')], async () => {});
+
+      await waitFor(() => expect(droppedIn(beta)).toBe(true));
+      expect(droppedIn(alpha)).toBe(false);
+      // Add to Context uses the same target.
+      expect(provider.captureContextTarget()).toBe(beta);
+
+      // A switch from the sidebar session list targets the chat the tab now shows.
+      await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
+      expect(provider.captureContextTarget()).toBe('sidebar');
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      expect(provider.captureContextTarget()).toBe(alpha);
+      // Real focus in the sidebar later still wins.
+      await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
+      expect(provider.captureContextTarget()).toBe('sidebar');
+      await provider.openSessionInEditor('ses_b', 'Beta');
+
+      // Back in Alpha, an edited comment stays in the Beta draft that holds it. Beta is hidden
+      // now, so it receives the new text with its next boot messages.
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      expect(provider.captureContextTarget()).toBe(alpha);
+      host.panel.webview.postMessage.mockClear();
+      await provider.addReviewComments(
+        [{ ...comment('comment-1'), comment: 'Edited' }],
+        async () => {}
+      );
+      const contextOf = (viewId: string) =>
+        [
+          ...(
+            provider as unknown as {
+              endpoints: Set<{
+                viewId: string;
+                contextFilesState: { getContextFiles(): DroppedFile[] };
+              }>;
+            }
+          ).endpoints,
+        ]
+          .find((endpoint) => endpoint.viewId === viewId)!
+          .contextFilesState.getContextFiles();
+      expect(contextOf(beta).map((file) => file.pastedText)).toEqual([
+        expect.stringContaining('Comment:\nEdited'),
+      ]);
+      expect(contextOf(alpha)).toEqual([]);
+      expect(droppedIn(alpha)).toBe(false);
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('keeps review comments within the draft limit and attaches them when the reveal fails', async () => {
+    await getVscodeMock()
+      .workspace.getConfiguration('varro')
+      .update('chat.sessionDefaultAction', 'sidebar');
+    const { provider } = await createRepoAProvider();
+    const big = (id: string) => ({
+      id,
+      repository: '/repo-a',
+      path: '/repo-a/a.ts',
+      relativePath: 'a.ts',
+      side: 'new' as const,
+      source: 'unstaged' as const,
+      lineRanges: [{ startLine: 1, endLine: 1 }],
+      excerpt: '',
+      comment: 'x'.repeat(60 * 1024),
+    });
+    const failingReveal = vi.fn(async () => {
+      throw new Error('The view is gone');
+    });
+    try {
+      await expect(
+        provider.addReviewComments([big('a'), big('b'), big('c'), big('d')], failingReveal)
+      ).resolves.toEqual([]);
+      expect(provider.getContextFiles()).toHaveLength(4);
+
+      // Replacing a comment keeps the draft size; a fifth comment would exceed it.
+      await expect(
+        provider.addReviewComments([{ ...big('a'), comment: 'short' }, big('e')], failingReveal)
+      ).resolves.toEqual([{ id: 'e', reason: expect.stringContaining('256 KB') }]);
+      expect(provider.getContextFiles()).toHaveLength(4);
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('replaces and removes a review comment in a sleeping chat when it wakes', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createSidebarProviderInstance();
+    const first = createPanel();
+    const second = createPanel();
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    const renders = (editor: ReturnType<typeof createPanel>) =>
+      editor.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string; value: string })
+        .filter((message) => message.type === 'render');
+    const comment = {
+      id: 'comment-1',
+      repository: '/repo',
+      path: '/repo/a.ts',
+      relativePath: 'a.ts',
+      side: 'new' as const,
+      source: 'unstaged' as const,
+      lineRanges: [{ startLine: 1, endLine: 1 }],
+      excerpt: '',
+      comment: 'Edited while asleep',
+    };
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      first.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() => expect(renders(first)).toHaveLength(1));
+      const alpha = renders(first)[0]!.id;
+      first.receive({
+        type: 'frame',
+        id: alpha,
+        message: {
+          type: 'review-comments/draft',
+          payload: {
+            comments: [
+              { id: 'comment-1', name: 'review-comment-1a2b3c4d.txt' },
+              { id: 'comment-2', name: 'review-comment-2a2b3c4d.txt' },
+            ],
+          },
+        },
+      });
+      first.receive({ type: 'frame-state', id: alpha, state: { draft: 'x' } });
+      first.panel.dispose();
+
+      await expect(provider.addReviewComments([comment], async () => {})).resolves.toEqual([]);
+      provider.removeReviewComments(['comment-2']);
+      // The comment stays with the sleeping chat instead of a new one.
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      second.receive({ type: 'container-ready', instanceId: 'second' });
+      await waitFor(() => expect(renders(second)).toHaveLength(1));
+      expect(renders(second)[0]!.value).toContain('Edited while asleep');
+      second.receive({ type: 'frame', id: alpha, message: { type: 'ready' } });
+      await waitFor(() =>
+        expect(second.panel.webview.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({
+            type: 'message',
+            id: alpha,
+            value: {
+              type: 'files/removed',
+              payload: { path: 'varro-review-comment:comment-2' },
+            },
+          })
+        )
+      );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('replaces a review comment in the editor draft that holds it', async () => {
+    await getVscodeMock()
+      .workspace.getConfiguration('varro')
+      .update('chat.sessionDefaultAction', 'sidebar');
+    const { provider, posted } = await createRepoAProvider();
+    const editor = await openNewEditorPanel(provider);
+    editor.ready();
+    const comment = {
+      id: 'comment-1',
+      repository: '/repo-a',
+      path: '/repo-a/a.ts',
+      relativePath: 'a.ts',
+      side: 'old' as const,
+      source: 'staged' as const,
+      lineRanges: [{ startLine: 1, endLine: 1 }],
+      excerpt: '',
+      comment: 'Edited in Flat Review',
+    };
+    try {
+      editor.receive({
+        type: 'review-comments/draft',
+        payload: { comments: [{ id: 'comment-1', name: 'review-comment-1a2b3c4d.txt' }] },
+      });
+      await provider.addReviewComments([comment], async () => {});
+
+      await waitFor(() =>
+        expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+          type: 'files/dropped',
+          payload: [expect.objectContaining({ path: 'varro-review-comment:comment-1' })],
+        })
+      );
+      expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/dropped' }));
+    } finally {
+      await provider.dispose();
+    }
+  });
+
   it('hands context for a session-less sidebar to an editor chat when editors are the default', async () => {
     const { provider } = await createRepoAProvider();
     const editor = createPanel();

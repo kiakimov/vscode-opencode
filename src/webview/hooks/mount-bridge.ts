@@ -22,6 +22,7 @@ import { handleWorkspaceSelectionFailure } from '../lib/workspace-selection';
 import { applyChatFontConfig } from '../lib/chat-font-config';
 import { getWorkspaceStatusEventSummary } from '../lib/client';
 import { isString } from '../lib/runtime-values';
+import { applyReviewCommentsToEditBackup } from '../lib/message-edit-state';
 import { isPlaceholderSessionTitle } from '../../shared/session-title';
 import { STORAGE_KEYS, writeStored } from '../lib/state-storage';
 import {
@@ -411,9 +412,10 @@ export function handleExtensionMessageWithDependencies(
       deps.syncClipboardImages?.(msg.payload.images);
       break;
     case 'files/dropped':
-      deps.addContextFiles(msg.payload);
+      deps.addContextFiles(applyReviewCommentsToEditBackup(msg.payload));
       break;
     case 'files/removed':
+      applyReviewCommentsToEditBackup([], msg.payload.path);
       deps.removeContextFile(msg.payload.path);
       break;
     case 'command/new-session':

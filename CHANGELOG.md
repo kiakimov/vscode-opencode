@@ -33,6 +33,7 @@ Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that 
 - Right-click your prompt to **Fork from here** or **Undo to here**. Forking works while the agent runs.
 - Links in replies follow the VS Code `workbench.externalUriOpeners` setting, so you can open them in the integrated browser.
 - Math rendering loads on the first formula. The initial chat bundle is about 12% smaller.
+- Flat Review attaches its line and whole-file review comments to the chat draft as `review-comment-*.txt` attachments. Varro never sends them by itself, shows the chat without taking the focus or changing the editor layout, and tells Flat Review when a comment is sent or removed. See [Review comments API](docs/review-comments-api.md).
 
 ### Fixes and reliability
 

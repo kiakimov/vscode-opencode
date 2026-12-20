@@ -27,6 +27,7 @@ import { MAX_NATIVE_PDF_TOTAL_BYTES } from '../../shared/native-pdf';
 import { STORAGE_KEYS, writeStored } from './state-storage';
 import { postMessage } from './bridge';
 import { editingMessage } from './message-edit-state';
+import { reportReviewCommentDraft } from './review-comment-drafts';
 import { readStoredBooleanRecord } from './state-stored-values';
 import { isSamePath } from './path-display';
 
@@ -241,6 +242,7 @@ function persistContextFiles() {
       lineRanges: file.lineRanges?.map((range) => ({ ...range })),
     }));
     writeStored(STORAGE_KEYS.inputDraftFiles, files.length > 0 ? files : null);
+    reportReviewCommentDraft(files);
   });
 }
 

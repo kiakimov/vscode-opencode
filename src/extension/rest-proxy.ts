@@ -36,6 +36,7 @@ import {
   parseCommandSessionID,
   parsePromptSessionID,
   parseQueuedHistorySessionID,
+  promptAttachmentNames,
   isPaginatedMessagesRequest,
   parseSessionPageLimit,
   parseSessionActivationRequest,
@@ -988,6 +989,7 @@ export class RestProxy {
         await this.callbacks.workingSessions.pinIfAbsent(rootSessionID).catch((error) => {
           logger.warn(`Could not mark the prompted session active: ${String(error)}`);
         });
+        this.callbacks.reviewComments.markSent(promptAttachmentNames(payload.body));
       }
       if (promptSessionID) {
         const messageID = asRecord(payload.body)?.messageID;

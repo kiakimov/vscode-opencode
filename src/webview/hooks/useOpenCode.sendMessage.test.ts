@@ -720,6 +720,40 @@ describe('sendMessage', () => {
     expect(stateModule.getCurrentDocumentEnabled('session-1')).toBe(true);
   });
 
+  it('keeps reporting a review comment until OpenCode accepts its prompt', async () => {
+    const { stateModule, hookModule } = await loadModules();
+    stateModule.setState(storePath('activeSessionId', 'session-1'));
+    stateModule.setState(storePath('providers', [gpt4oProvider({ toolcall: true })]));
+    stateModule.setSelectedModel({ providerID: 'openai', modelID: 'gpt-4o' });
+    stateModule.addContextFile({
+      path: 'varro-review-comment:comment-1',
+      relativePath: 'review-comment-1a2b3c4d.txt',
+      type: 'file',
+      pastedText: 'Review comment',
+    });
+    flushSolid();
+    const accepted = deferred<undefined>();
+    clientMocks.sessionSendAsync.mockReturnValue(accepted.promise);
+    clientMocks.sessionGet.mockResolvedValue(session());
+    clientMocks.sessionMessages.mockResolvedValue([]);
+    const reports = () =>
+      bridgeMocks.postMessage.mock.calls.flatMap(([message]) =>
+        message.type === 'review-comments/draft'
+          ? [message.payload.comments.map((comment: { id: string }) => comment.id)]
+          : []
+      );
+
+    const sending = hookModule.sendMessage('Review this');
+    await vi.waitFor(() => expect(clientMocks.sessionSendAsync).toHaveBeenCalled());
+    expect(reports().at(-1)).toEqual(['comment-1']);
+
+    accepted.resolve(undefined);
+    await sending;
+    flushSolid();
+    expect(stateModule.state.droppedFiles).toEqual([]);
+    expect(reports().at(-1)).toEqual([]);
+  });
+
   it('keeps completed todos visible when sending a new turn', async () => {
     const { stateModule, hookModule } = await loadModules();
     flushSolid();

@@ -3,12 +3,12 @@ export type PromptTextWithAttachments = { text: string; attachments: PromptTextA
 
 const OPEN_PREFIX = '<attached-text name="';
 const OPEN =
-  /<attached-text name="((?:pasted-text|annotation)-[a-f0-9]{8}\.txt)" length="(\d+)">\n/y;
+  /<attached-text name="((?:pasted-text|annotation|review-comment)-[a-f0-9]{8}\.txt)" length="(\d+)">\n/y;
 const CLOSE = '\n</attached-text>';
 const SEPARATOR = '\n\n';
 
 export function isPromptTextAttachmentName(name: string): boolean {
-  return /^(?:pasted-text|annotation)-[a-f0-9]{8}\.txt$/.test(name);
+  return /^(?:pasted-text|annotation|review-comment)-[a-f0-9]{8}\.txt$/.test(name);
 }
 
 /**

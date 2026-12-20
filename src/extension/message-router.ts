@@ -6,6 +6,7 @@ import type {
   SessionReadMarker,
 } from '../shared/protocol';
 import type { DroppedContentDirectory } from '../shared/dropped-content-policy';
+import type { ReviewCommentDraftEntry } from '../shared/review-comments';
 import { logger } from './logger';
 
 type ApiRequestPayload = Extract<WebviewMessage, { type: 'api/request' }>['payload'];
@@ -141,6 +142,8 @@ export interface MessageRouterCallbacks {
   removeContextFile(path: string, sentSessionId?: string): void;
   clearContextFiles(sentSessionId?: string): void;
   notifyContextFilesChanged(): void;
+  reportReviewComments(comments: ReviewCommentDraftEntry[]): void;
+  markReviewCommentsSent(comments: ReviewCommentDraftEntry[]): void;
   pickFiles(): Promise<void>;
   searchFiles(requestId: number, query: string, limit?: number): void;
   readContextFile(path: string): Promise<void>;
@@ -416,6 +419,12 @@ export class MessageRouter {
           break;
         case 'files/clear':
           this.handleFilesClearMessage(msg);
+          break;
+        case 'review-comments/draft':
+          this.callbacks.reportReviewComments(msg.payload.comments);
+          break;
+        case 'review-comments/sent':
+          this.callbacks.markReviewCommentsSent(msg.payload.comments);
           break;
         case 'files/pick':
           await this.handleFilesPickMessage();

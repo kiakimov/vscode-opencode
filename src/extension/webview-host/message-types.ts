@@ -54,6 +54,8 @@ export const WEBVIEW_MESSAGE_TYPES = {
   'images/release': true,
   'files/remove': true,
   'files/clear': true,
+  'review-comments/draft': true,
+  'review-comments/sent': true,
   'queued-messages/update': true,
   'queued-messages/claim': true,
   'queued-messages/release': true,

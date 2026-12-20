@@ -8,6 +8,8 @@ import type {
 import type { AttachedDiagnostics, ClipboardImage, NativePdfAttachment } from './app-state-types';
 import type { IssueAttachment } from './editor-problems';
 import { STORAGE_KEYS, writeStored } from './state-storage';
+import { reportReviewCommentEditBackup } from './review-comment-drafts';
+import { reviewCommentIdFromPath } from '../../shared/review-comments';
 
 export type MessageEditContext = {
   files: DroppedFile[];
@@ -89,10 +91,35 @@ export function setMessageEditDraftBackup(backup: MessageEditDraftBackup) {
   // A view recreated during the edit returns this draft; images stay with the extension.
   writeStored(STORAGE_KEYS.messageEditDraftText, backup.text);
   writeStored(STORAGE_KEYS.messageEditDraftFiles, backup.files.length > 0 ? backup.files : null);
+  reportReviewCommentEditBackup(backup.files);
+}
+
+/**
+ * Applies a Flat Review comment change from the extension to the draft an inline edit put
+ * aside, when that draft holds the comment. Returns the files the active composer takes.
+ */
+export function applyReviewCommentsToEditBackup(
+  files: readonly DroppedFile[],
+  removedPath?: string
+): DroppedFile[] {
+  const backup = messageEditDraftBackup;
+  if (!backup) return [...files];
+  const held = (path: string) =>
+    reviewCommentIdFromPath(path) !== null && backup.files.some((file) => file.path === path);
+  const replaced = files.filter((file) => held(file.path));
+  if (replaced.length === 0 && !(removedPath && held(removedPath))) return [...files];
+  setMessageEditDraftBackup({
+    ...backup,
+    files: backup.files.flatMap((file) =>
+      file.path === removedPath ? [] : [replaced.find((next) => next.path === file.path) ?? file]
+    ),
+  });
+  return files.filter((file) => !held(file.path));
 }
 
 export function clearMessageEditDraftBackup() {
   messageEditDraftBackup = null;
   writeStored(STORAGE_KEYS.messageEditDraftText, null);
   writeStored(STORAGE_KEYS.messageEditDraftFiles, null);
+  reportReviewCommentEditBackup([]);
 }

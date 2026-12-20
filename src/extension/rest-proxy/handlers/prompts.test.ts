@@ -490,6 +490,31 @@ describe('RestProxy prompts', () => {
     expectApiResponse(callbacks, { id: 30, data: { ok: true } });
   });
 
+  it('reports the attachments of a prompt as sent only after OpenCode accepts it', async () => {
+    const serverRequest = vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true });
+    const markSent = vi.fn();
+    const { proxy } = createProxy({
+      server: serverWith(serverRequest),
+      reviewComments: { markSent },
+    });
+    const parts = [
+      { type: 'text', text: 'Fix these' },
+      {
+        type: 'file',
+        mime: 'text/plain',
+        filename: 'review-comment-1a2b3c4d.txt',
+        url: 'data:text/plain;charset=utf-8,x',
+      },
+    ];
+
+    serverRequest.mockRejectedValueOnce(new Error('500 failed'));
+    await proxy.handleRequest(makePayload(51, 'POST', '/session/s1/prompt_async', { parts }));
+    expect(markSent).not.toHaveBeenCalled();
+
+    await proxy.handleRequest(makePayload(52, 'POST', '/session/s1/prompt_async', { parts }));
+    expect(markSent).toHaveBeenCalledExactlyOnceWith(['review-comment-1a2b3c4d.txt']);
+  });
+
   it('marks the prompted conversation root active once a prompt is accepted', async () => {
     const serverRequest = vi.fn<() => Promise<{ ok: boolean }>>().mockResolvedValue({ ok: true });
     const pinIfAbsent = vi.fn(async (sessionID: string) => [sessionID]);

@@ -16,6 +16,7 @@ import { sendMessage } from '../../hooks/useOpenCode';
 import { isString, isObject } from '../../lib/runtime-values';
 import { createOpenCodeMessageID } from '../../../shared/opencode-id';
 import { queuedMessageWasAdmitted } from './queued-message-history';
+import { reportSentReviewComments } from '../../lib/review-comment-drafts';
 import type { ChatModelSelection } from '../../../shared/protocol';
 import { matchesActiveTurnSelection } from './active-turn-selection';
 
@@ -142,6 +143,7 @@ export async function sendQueuedAsSteer(item: (typeof state.queuedMessages)[numb
       releaseQueuedMessageDispatch(item, dispatchLease);
       dispatchLease = null;
       if (admitted) {
+        reportSentReviewComments(item.droppedFiles ?? []);
         removeQueuedMessage(item.id);
         return;
       }

@@ -363,6 +363,14 @@
         "title": "Varro: Add to Context"
       },
       {
+        "command": "varro.chat.addReviewComments",
+        "title": "Varro: Add Review Comments"
+      },
+      {
+        "command": "varro.chat.removeReviewComments",
+        "title": "Varro: Remove Review Comments"
+      },
+      {
         "command": "varro.chat.addProblemsToContext",
         "title": "Varro: Add to Context",
         "enablement": "config.varro.chat.autoAttachProblems"
@@ -577,6 +585,14 @@
         },
         {
           "command": "varro.chat.addSelectionToContext",
+          "when": "false"
+        },
+        {
+          "command": "varro.chat.addReviewComments",
+          "when": "false"
+        },
+        {
+          "command": "varro.chat.removeReviewComments",
           "when": "false"
         },
         {

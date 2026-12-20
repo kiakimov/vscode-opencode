@@ -169,7 +169,7 @@ const read = (session) => {
         for (const file of fileMetadata.iterate(row.id, session.id)) {
           if (!file.valid || typeof file.mime !== 'string') throw new Error('Malformed transcript file.');
           const attachment = { mime: file.mime, name: file.name ?? undefined };
-          if (file.mime === 'text/plain' && typeof file.name === 'string' && /^(?:pasted-text|annotation)-[a-f0-9]{8}\.txt$/.test(file.name)) {
+          if (file.mime === 'text/plain' && typeof file.name === 'string' && /^(?:pasted-text|annotation|review-comment)-[a-f0-9]{8}\.txt$/.test(file.name)) {
             const prefix = '$.files[' + file.key + ']';
             const values = JSON.parse(fileData.get(prefix + '.data', prefix + '.uri', prefix + '.url', row.id, session.id).data);
             if (typeof values[0] === 'string') attachment.data = values[0];

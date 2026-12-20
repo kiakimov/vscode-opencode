@@ -21,6 +21,7 @@ import type { LocalSessionSummaryData } from '../local-session-summary';
 import { type SessionStepRecord } from '../session-step-files';
 import type { ProviderLimitService } from '../provider-limits/service';
 import type { PinnedSessionManager } from '../pinned-session-manager';
+import type { ReviewComments } from '../review-comments';
 import type { TodoSessionManager } from '../todo-session-manager';
 import type { OpenCodeServer } from '../server';
 import type { SessionStateManager } from '../session-state-manager';
@@ -127,6 +128,8 @@ export interface RestProxyCallbacks {
   pinnedSessions: Pick<PinnedSessionManager, 'reorder' | 'setPinned'>;
   todoSessions: Pick<TodoSessionManager, 'setTodo'>;
   workingSessions: Pick<PinnedSessionManager, 'pinIfAbsent' | 'setPinned'>;
+  /** Learns which Flat Review comments a prompt that OpenCode accepted carried. */
+  reviewComments: Pick<ReviewComments, 'markSent'>;
   hiddenSessions: Pick<
     HiddenSessionManager,
     | 'filterVisibleSessionRequests'

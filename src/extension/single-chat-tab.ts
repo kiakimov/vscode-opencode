@@ -10,6 +10,8 @@ type Frame = {
   messages: vscode.EventEmitter<unknown>;
   changes: vscode.EventEmitter<vscode.WebviewPanelOnDidChangeViewStateEvent>;
   closed: vscode.EventEmitter<void>;
+  /** Makes the chat current; `revealHost` brings the tab itself forward. */
+  select(preserveFocus: boolean, revealHost: () => void): void;
 };
 
 // Keep the existing endpoint, request generation and ownership lifecycle per chat.
@@ -19,13 +21,17 @@ export class SingleChatTab {
   /** Each chat's webview state; the container keeps the live copy, this one outlives it. */
   private readonly states = new Map<string, UnknownRecord>();
   private current?: Frame;
+  /** The current chat was shown without the focus; a reloaded container keeps it that way. */
+  private currentKeepsFocus = false;
   private instanceId?: string;
   private readonly subscriptions: vscode.Disposable[];
 
   constructor(
     private readonly host: vscode.WebviewPanel,
     onClose: () => void,
-    onRecreate: () => void
+    onRecreate: () => void,
+    /** A switch shows another chat before that chat reports any focus. */
+    private readonly onShow: (id: string) => void = () => {}
   ) {
     this.subscriptions = [
       host.onDidDispose(() => {
@@ -47,7 +53,7 @@ export class SingleChatTab {
           if (recreated) onRecreate();
           for (const [id, frame] of this.frames) {
             if (!recreated) void this.send('render', id, frame.panel.webview.html);
-            if (frame === this.current) void this.send('show', id);
+            if (frame === this.current) void this.send('show', id, this.showMode());
           }
         } else if (data?.type === 'frame' && isString(data.id)) {
           this.frames.get(data.id)?.messages.fire(data.message);
@@ -57,6 +63,20 @@ export class SingleChatTab {
         }
       }),
     ];
+  }
+
+  private showMode() {
+    return this.currentKeepsFocus ? 'keep-focus' : undefined;
+  }
+
+  /** The editor group of the tab. */
+  get viewColumn() {
+    return this.host.viewColumn;
+  }
+
+  /** Makes a chat current without bringing the tab forward or taking the focus. */
+  showInBackground(id: string) {
+    this.frames.get(id)?.select(true, () => {});
   }
 
   /** False until the container page reports in; until then no frame can receive a message. */
@@ -85,7 +105,13 @@ export class SingleChatTab {
     }
   }
 
-  createPanel(id: string, title: string, state?: UnknownRecord): vscode.WebviewPanel {
+  createPanel(
+    id: string,
+    title: string,
+    state?: UnknownRecord,
+    keepFocus = false,
+    inBackground = false
+  ): vscode.WebviewPanel {
     if (state) this.states.set(id, state);
     // oxlint-disable-next-line typescript/no-this-alias -- Panel accessors have their own receiver.
     const tab = this;
@@ -94,6 +120,19 @@ export class SingleChatTab {
     const changes = new vscode.EventEmitter<vscode.WebviewPanelOnDidChangeViewStateEvent>();
     const closed = new vscode.EventEmitter<void>();
     let html = '';
+    const select = (preserveFocus: boolean, revealHost: () => void) => {
+      const frame = tab.frames.get(id);
+      if (!frame) return;
+      const previous = tab.current;
+      tab.current = frame;
+      host.title = title;
+      if (previous !== frame) tab.notify(previous);
+      revealHost();
+      tab.currentKeepsFocus = preserveFocus;
+      void tab.send('show', id, tab.showMode());
+      tab.notify(frame);
+      tab.onShow(id);
+    };
     const panel: vscode.WebviewPanel = {
       viewType: host.viewType,
       options: host.options,
@@ -116,15 +155,9 @@ export class SingleChatTab {
       onDidChangeViewState: changes.event,
       onDidDispose: closed.event,
       reveal(column, preserveFocus) {
-        const frame = tab.frames.get(id);
-        if (!frame) return;
-        const previous = tab.current;
-        tab.current = frame;
-        host.title = title;
-        if (previous !== frame) tab.notify(previous);
-        if (!host.active) host.reveal(column, preserveFocus);
-        void tab.send('show', id);
-        tab.notify(frame);
+        select(preserveFocus === true, () => {
+          if (!host.active) host.reveal(column, preserveFocus);
+        });
       },
       dispose: () => this.remove(id),
       webview: {
@@ -150,8 +183,10 @@ export class SingleChatTab {
         postMessage: (message: ExtensionMessage) => tab.send('message', id, message),
       },
     };
-    this.frames.set(id, { panel, messages, changes, closed });
-    panel.reveal(host.viewColumn, false);
+    this.frames.set(id, { panel, messages, changes, closed, select });
+    // A tab hidden behind the editor the user works in shows the new chat when it comes forward.
+    if (inBackground) select(true, () => {});
+    else panel.reveal(host.viewColumn, keepFocus);
     return panel;
   }
 

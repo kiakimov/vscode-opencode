@@ -10,6 +10,7 @@ import type { ExtensionConfigSnapshot, WebviewConfigUpdatePayload } from './prov
 import type { SessionGrouping, SessionListOptions } from './session-list-options';
 import type { RemoteImageMode } from './remote-images';
 import type { RalphConfig, RalphRun, RalphSelectedModel } from './ralph';
+import type { ReviewCommentDraftEntry } from './review-comments';
 import { asRecord, isNumber, isString } from './type-utils';
 import type { UnknownRecord } from './type-utils';
 export type {
@@ -1506,6 +1507,10 @@ export type WebviewMessage =
   | { type: 'composer/images-update'; payload: { images: ClipboardImageSnapshot[] } }
   | { type: 'files/remove'; payload: { path: string; sentSessionId?: string } }
   | { type: 'files/clear'; payload?: { sentSessionId: string } }
+  /** Review comments in the view's draft or in its sends in progress. */
+  | { type: 'review-comments/draft'; payload: { comments: ReviewCommentDraftEntry[] } }
+  /** A queued message OpenCode had accepted before Varro lost the response to its send. */
+  | { type: 'review-comments/sent'; payload: { comments: ReviewCommentDraftEntry[] } }
   | {
       type: 'queued-messages/update';
       payload: { messages: QueuedMessageSnapshot[]; mutationId?: string };

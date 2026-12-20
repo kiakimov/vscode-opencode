@@ -165,6 +165,14 @@ export const VALID_WEBVIEW_MESSAGES = {
   },
   'composer/images-update': { type: 'composer/images-update', payload: { images: [] } },
   'files/remove': { type: 'files/remove', payload: { path: '/workspace/a.ts' } },
+  'review-comments/draft': {
+    type: 'review-comments/draft',
+    payload: { comments: [{ id: 'comment-1', name: 'review-comment-1a2b3c4d.txt' }] },
+  },
+  'review-comments/sent': {
+    type: 'review-comments/sent',
+    payload: { comments: [{ id: 'comment-1', name: 'review-comment-1a2b3c4d.txt' }] },
+  },
   'queued-messages/update': {
     type: 'queued-messages/update',
     payload: {

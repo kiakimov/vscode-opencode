@@ -5,6 +5,7 @@ import {
   createMemo,
   onCleanup,
   onSettled,
+  untrack,
   type Accessor,
 } from 'solid-js';
 import { useOpenCode } from './hooks/useOpenCode';
@@ -17,6 +18,7 @@ import { RestartBlocked } from './components/RestartBlocked';
 import { ralphRunner } from './components/ralph/ralph-runner';
 import { cleanupBridge, postMessage } from './lib/bridge';
 import { logError } from './lib/log';
+import { reportReviewCommentDraft } from './lib/review-comment-drafts';
 import { asRecord, getString, isString } from './lib/runtime-values';
 import { ralphStore } from './lib/stores/ralph-store';
 import { routingStore } from './lib/stores/routing-store';
@@ -111,6 +113,8 @@ export function App() {
 
     ralphRunner.reattachAll();
     postMessage({ type: 'promptCache/sync' });
+    // A reused view replaces what its previous document reported, even with an empty draft.
+    reportReviewCommentDraft(untrack(() => [...defaultAppState.state.droppedFiles]));
     const stopObservingSurfaceContrast = observeSurfaceContrast();
     cleanups.push(stopObservingSurfaceContrast);
 

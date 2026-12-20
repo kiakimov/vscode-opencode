@@ -249,7 +249,8 @@ Use any of these flows to add more context.
 - Right-click a file or folder in Explorer and choose `Varro: Add to Context`, or run `Varro: Add to Context` from the Command Palette to add the active file.
 - With an editor selection, use the editor context menu entry that also appears as `Varro: Add to Context`, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
 - Select terminal text and choose `Varro: Add to Context` from the terminal context menu, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
-- `Varro: Add to Context` adds to the chat you focused last. If that is the sidebar and it shows no session, the context goes where a session click opens chats. With `varro.chat.sessionDefaultAction` set to `editor`, Varro opens a new editor chat or reuses an unsent one.
+- `Varro: Add to Context` adds to the chat you focused last. With `varro.chat.singleChatTab`, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, the context goes where a session click opens chats. With `varro.chat.sessionDefaultAction` set to `editor`, Varro opens a new editor chat or reuses an unsent one.
+- Flat Review comments arrive the same way, as `review-comment-*.txt` attachments that you send with your prompt. See [Review comments API](review-comments-api.md).
 - Drag files or folders into the composer.
 
   For reliable drag and drop in VS Code, hold `Shift` before moving the drag into the VS Code window and keep it held until you drop. Drops without Shift can work when they enter Varro directly, but VS Code can intercept them before Varro receives any drag events. Waiting or hovering longer does not reliably release that interception. The attachment button avoids this routing issue.

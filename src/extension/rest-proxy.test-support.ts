@@ -187,6 +187,7 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
       pinIfAbsent: vi.fn(async (): Promise<string[]> => []),
       setPinned: vi.fn(async () => []),
     },
+    reviewComments: { markSent: vi.fn() },
     todoSessions: {
       setTodo: vi.fn((_sessionID: string, todo: boolean) =>
         Promise.resolve(todo ? ['session-1'] : [])

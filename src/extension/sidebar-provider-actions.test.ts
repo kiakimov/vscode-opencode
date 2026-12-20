@@ -185,6 +185,8 @@ function createActionFixture() {
     storeImage: vi.fn(() => Promise.resolve()),
     releaseImages: vi.fn(() => Promise.resolve()),
     removeContextFile: vi.fn(),
+    reportReviewComments: vi.fn(),
+    markReviewCommentsSent: vi.fn(),
     clearContextFiles: vi.fn(),
     pickFiles: vi.fn(() => Promise.resolve()),
     searchFiles: vi.fn(),

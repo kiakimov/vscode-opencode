@@ -22,6 +22,7 @@ import { sendMessage } from '../../hooks/useOpenCode';
 import { createOpenCodeMessageID } from '../../../shared/opencode-id';
 import { captureSessionStatusSnapshotTime, sessionStore } from '../../lib/stores/session-store';
 import { queuedMessageWasAdmitted } from './queued-message-history';
+import { reportSentReviewComments } from '../../lib/review-comment-drafts';
 import {
   acceptQueuedSteer,
   failedSteerQueuedMessageIds,
@@ -114,6 +115,7 @@ export function createQueueDispatch(deps: QueueOptions) {
         releaseQueuedMessageDispatch(item, dispatchLease);
         dispatchLease = null;
         if (admitted) {
+          reportSentReviewComments(item.droppedFiles ?? []);
           removeQueuedMessage(item.id);
           return;
         }

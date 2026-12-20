@@ -110,7 +110,7 @@ const mocks = vi.hoisted(() => ({
       openTextDocument: vi.fn(() => Promise.resolve({})),
     },
     StatusBarAlignment: { Left: 1, Right: 2 },
-    ViewColumn: { Active: -1 },
+    ViewColumn: { Active: -1, Beside: -2 },
     TerminalLocation: { Panel: 1, Editor: 2 },
     ThemeColor: class ThemeColor {
       constructor(public readonly value: string) {}

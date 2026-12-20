@@ -23,6 +23,8 @@ export class SidebarProviderContextFiles {
   private clearGeneration = 0;
   private mutationSequence = 0;
   private readonly removedPaths = new Map<string, number>();
+  /** Removals a view that cannot receive messages now applies when it loads. */
+  private readonly withdrawnPaths = new Set<string>();
 
   constructor(private readonly droppedFilesService: DroppedFilesService) {}
 
@@ -194,8 +196,19 @@ export class SidebarProviderContextFiles {
   }
 
   postContextFiles(post: (message: ExtensionMessage) => void) {
+    for (const path of this.withdrawnPaths) post({ type: 'files/removed', payload: { path } });
+    this.withdrawnPaths.clear();
     if (this.contextFiles.length === 0) return;
     post({ type: 'files/dropped', payload: this.contextFiles });
+  }
+
+  /**
+   * Removes an attachment from a view that is loading, hidden, or asleep. Its stored draft can
+   * still hold the attachment, so the removal waits for the view's boot messages.
+   */
+  withdraw(path: string) {
+    this.contextFiles = this.contextFiles.filter((file) => file.path !== path);
+    this.withdrawnPaths.add(path);
   }
 
   postDroppedFiles(
@@ -205,6 +218,7 @@ export class SidebarProviderContextFiles {
     const updates: DroppedFile[] = [];
     for (const file of files) {
       const incoming = file as DroppedFile;
+      this.withdrawnPaths.delete(incoming.path);
       const index = this.contextFiles.findIndex(
         (item) => item.path === incoming.path || isSameWorkspacePath(item.path, incoming.path)
       );

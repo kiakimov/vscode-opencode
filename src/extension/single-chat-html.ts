@@ -37,7 +37,8 @@ window.addEventListener('message', event => {
     selected = id;
     if (old) {
       setHidden(old, false);
-      old.contentWindow.focus();
+      // A chat shown next to the editor the user works in leaves the focus there.
+      if (value !== 'keep-focus') old.contentWindow.focus();
     }
   } else if (type === 'render') {
     const frame = document.createElement('iframe');

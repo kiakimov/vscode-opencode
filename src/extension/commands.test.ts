@@ -190,6 +190,16 @@ function register(
     openCompletedSessions: vi.fn(),
     openSiblingWorkspaceSessions: vi.fn(() => Promise.resolve()),
     postDroppedFiles: vi.fn(),
+    addReviewComments: vi.fn(
+      async (
+        _inputs: unknown,
+        reveal: () => Promise<void>
+      ): Promise<Array<{ id: string; reason: string }>> => {
+        await reveal();
+        return [];
+      }
+    ),
+    removeReviewComments: vi.fn(),
     postTerminalSelection: vi.fn(),
     postProblems: vi.fn(),
     captureContextTarget: vi.fn(() => 'sidebar'),
@@ -239,6 +249,87 @@ function register(
 function waitFor(check: () => void | Promise<void>) {
   return vi.waitFor(check, { interval: 1 });
 }
+
+describe('review comment commands', () => {
+  const comment = {
+    id: 'comment-1',
+    repository: '/repo',
+    path: '/repo/a.ts',
+    relativePath: 'a.ts',
+    side: 'new',
+    source: 'unstaged',
+    lineRanges: [{ startLine: 1, endLine: 2 }],
+    excerpt: '+ a',
+    comment: 'Why?',
+  };
+
+  it('attaches valid comments, rejects invalid ones, and never sends a prompt', async () => {
+    const { sidebar } = register();
+    const add = registeredCommands.get('varro.chat.addReviewComments')!;
+
+    await expect(
+      add([comment, { ...comment, id: 'bad', lineRanges: [{ startLine: 0, endLine: 1 }] }])
+    ).resolves.toEqual({
+      accepted: ['comment-1'],
+      rejected: [{ id: 'bad', reason: expect.any(String) }],
+    });
+    expect(sidebar.addReviewComments).toHaveBeenCalledExactlyOnceWith(
+      [comment],
+      expect.any(Function)
+    );
+    expect(sidebar.postCommand).not.toHaveBeenCalled();
+    expect(sidebar.post).not.toHaveBeenCalled();
+  });
+
+  it('reports comments the draft size limit turned away', async () => {
+    const { sidebar } = register();
+    sidebar.addReviewComments.mockResolvedValueOnce([{ id: 'comment-2', reason: 'Too large' }]);
+
+    await expect(
+      registeredCommands.get('varro.chat.addReviewComments')!([
+        comment,
+        { ...comment, id: 'comment-2' },
+      ])
+    ).resolves.toEqual({
+      accepted: ['comment-1'],
+      rejected: [{ id: 'comment-2', reason: 'Too large' }],
+    });
+  });
+
+  it('shows the sidebar chat without taking the focus from the reviewed editor', async () => {
+    const revealSidebar = vi.fn(async (_options?: { preserveFocus?: boolean }) => {});
+    register('/repo', {}, revealSidebar);
+
+    await registeredCommands.get('varro.chat.addReviewComments')!([comment]);
+    expect(revealSidebar).toHaveBeenCalledExactlyOnceWith({ preserveFocus: true });
+
+    // Commands that take you to the chat still move the focus there.
+    await registeredCommands.get('varro.chat.focusInput')!();
+    expect(revealSidebar).toHaveBeenLastCalledWith();
+  });
+
+  it('rejects every comment when Varro cannot hold the draft', async () => {
+    const { sidebar } = register();
+    sidebar.addReviewComments.mockRejectedValueOnce(new Error('Varro is shutting down.'));
+
+    await expect(
+      registeredCommands.get('varro.chat.addReviewComments')!([comment])
+    ).resolves.toEqual({
+      accepted: [],
+      rejected: [{ id: 'comment-1', reason: 'Varro is shutting down.' }],
+    });
+  });
+
+  it('removes comments by id and ignores malformed ids', async () => {
+    const { sidebar } = register();
+    const remove = registeredCommands.get('varro.chat.removeReviewComments')!;
+
+    await remove(['comment-1', 42, '', 'comment-1']);
+    await remove('comment-1');
+
+    expect(sidebar.removeReviewComments.mock.calls).toEqual([[['comment-1']], [[]]]);
+  });
+});
 
 describe('varro.chat.openSession', () => {
   it('accepts an optional directory and propagates navigation errors to the caller', async () => {

@@ -67,6 +67,8 @@ function createCallbacks(): MessageRouterCallbacks {
     storeImage: vi.fn(() => Promise.resolve()),
     releaseImages: vi.fn(() => Promise.resolve()),
     removeContextFile: vi.fn(),
+    reportReviewComments: vi.fn(),
+    markReviewCommentsSent: vi.fn(),
     clearContextFiles: vi.fn(),
     notifyContextFilesChanged: vi.fn(),
     pickFiles: vi.fn(() => Promise.resolve()),
@@ -569,6 +571,18 @@ const DISPATCH_EXPECTATIONS = {
   ],
   'composer/images-update': [{ callback: 'updateDraftImages', args: [{ images: [] }] }],
   'files/remove': [{ callback: 'removeContextFile', args: ['/workspace/a.ts', undefined] }],
+  'review-comments/draft': [
+    {
+      callback: 'reportReviewComments',
+      args: [[{ id: 'comment-1', name: 'review-comment-1a2b3c4d.txt' }]],
+    },
+  ],
+  'review-comments/sent': [
+    {
+      callback: 'markReviewCommentsSent',
+      args: [[{ id: 'comment-1', name: 'review-comment-1a2b3c4d.txt' }]],
+    },
+  ],
   'queued-messages/update': [
     {
       callback: 'updateQueuedMessages',

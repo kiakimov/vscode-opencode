@@ -101,6 +101,7 @@ const {
       post: ReturnType<typeof vi.fn>;
       startProviderFileObservation: ReturnType<typeof vi.fn>;
       view: { visible: boolean };
+      reviewComments?: { onDidChange: ReturnType<typeof vi.fn> };
     },
   },
   loggerMock: {
@@ -184,6 +185,7 @@ vi.mock('./sidebar-provider', () => ({
     post = vi.fn();
     startProviderFileObservation = vi.fn();
     view = { visible: true };
+    reviewComments = { onDidChange: vi.fn(() => ({ dispose: vi.fn() })) };
 
     constructor(...args: unknown[]) {
       latestSidebarProviderInstance.current = {
@@ -191,6 +193,7 @@ vi.mock('./sidebar-provider', () => ({
         post: this.post,
         startProviderFileObservation: this.startProviderFileObservation,
         view: this.view,
+        reviewComments: this.reviewComments,
       };
       sidebarProviderMock(...args);
     }
@@ -426,6 +429,23 @@ describe('extension activation', () => {
     await deactivate();
     expect(await tracePrompt(server, input)).toBe(input.prompt);
     expect(server.request).not.toHaveBeenCalled();
+  });
+
+  it('returns the review comment API to other extensions', async () => {
+    const { activate, deactivate } = await import('./extension');
+    const api = await activate(extensionContext());
+    try {
+      expect(api.apiVersion).toBe(1);
+      const listener = vi.fn();
+      const disposables: Array<{ dispose(): void }> = [];
+      api.onDidChangeReviewComments(listener, undefined, disposables);
+      // The tracker's own vscode.Event receives thisArgs and disposables too.
+      expect(
+        latestSidebarProviderInstance.current?.reviewComments?.onDidChange
+      ).toHaveBeenCalledWith(listener, undefined, disposables);
+    } finally {
+      await deactivate();
+    }
   });
 
   it('does not wait for native helper preparation before registering the server and views', async () => {
@@ -849,6 +869,32 @@ describe('extension activation', () => {
     );
   });
 
+  it('shows the sidebar chat without taking the focus when asked to', async () => {
+    const { activate } = await import('./extension');
+    await activate(extensionContext());
+    const reveal = registerCommandsMock.mock.calls[0]?.[4] as (options?: {
+      preserveFocus?: boolean;
+    }) => Promise<void>;
+    const sidebar = latestSidebarProviderInstance.current!;
+    const show = vi.fn();
+    executeCommandMock.mockClear();
+
+    // Without a resolved view the host's focus command shows the chat and keeps the focus.
+    await reveal({ preserveFocus: true });
+    expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus', { preserveFocus: true }]]);
+
+    executeCommandMock.mockClear();
+    // The test provider's view stands for a resolved WebviewView once it can show itself.
+    Object.assign(sidebar.view, { show });
+    await reveal({ preserveFocus: true });
+    expect(show).toHaveBeenCalledExactlyOnceWith(true);
+    expect(executeCommandMock).not.toHaveBeenCalled();
+
+    // Other commands still move the focus into the chat.
+    await reveal();
+    expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus']]);
+  });
+
   it('preserves a working fork placement when revealing after a persisted migration', async () => {
     envMock.appName = 'Cursor';
     envMock.uriScheme = 'cursor';
@@ -958,6 +1004,35 @@ describe('extension activation', () => {
       expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus']]);
     }
   );
+
+  it('gives the focus back after recovering a hidden view for a review comment', async () => {
+    envMock.appName = 'Cursor';
+    envMock.uriScheme = 'cursor';
+    const { activate } = await import('./extension');
+    await activate(extensionContext({ globalState: { get: () => true } }));
+    const reveal = registerCommandsMock.mock.calls[0]?.[4] as (options?: {
+      preserveFocus?: boolean;
+    }) => Promise<void>;
+    const view = latestSidebarProviderInstance.current!.view;
+    view.visible = false;
+    executeCommandMock.mockClear();
+    executeCommandMock.mockImplementation((command: string) => {
+      if (command === 'vscode.moveViews') view.visible = true;
+      return Promise.resolve();
+    });
+
+    await reveal({ preserveFocus: true });
+
+    expect(executeCommandMock.mock.calls).toEqual([
+      ['varro.chat.focus', { preserveFocus: true }],
+      [
+        'vscode.moveViews',
+        { viewIds: ['varro.chat'], destinationId: 'workbench.view.extension.varro-primary' },
+      ],
+      ['varro.chat.focus', { preserveFocus: true }],
+      ['workbench.action.focusActiveEditorGroup'],
+    ]);
+  });
 
   it.each(['focus rejects', 'move rejects', 'move silently does nothing'])(
     'handles fork recovery when %s without resetting to the unsupported secondary location',
@@ -1277,7 +1352,7 @@ describe('extension activation', () => {
     sweepStaleInjectedConfigDirectoriesMock.mockReturnValueOnce(new Promise(() => {}));
     const { activate } = await import('./extension');
 
-    await expect(activate(extensionContext())).resolves.toBeUndefined();
+    await expect(activate(extensionContext())).resolves.toMatchObject({ apiVersion: 1 });
 
     expect(sweepStaleInjectedConfigDirectoriesMock).toHaveBeenCalledOnce();
     expect(registerWebviewViewProviderMock.mock.invocationCallOrder[0]).toBeLessThan(

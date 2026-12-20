@@ -178,6 +178,16 @@ export function parseCommandSessionID(
   return match ? decodeURIComponent(match[1]!) : undefined;
 }
 
+/** Names of the file parts a prompt or command body attaches. */
+export function promptAttachmentNames(body: unknown): string[] {
+  const parts = asRecord(body)?.parts;
+  if (!Array.isArray(parts)) return [];
+  return parts.flatMap((part) => {
+    const record = asRecord(part);
+    return record?.type === 'file' && typeof record.filename === 'string' ? [record.filename] : [];
+  });
+}
+
 export function parseQueuedHistorySessionID(
   method: string,
   payload: ApiRequestPayload

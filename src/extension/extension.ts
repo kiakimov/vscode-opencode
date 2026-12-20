@@ -1,6 +1,8 @@
 import { basename, dirname, join } from 'node:path';
 import * as vscode from 'vscode';
 import type { ServerStatus } from '../shared/protocol';
+import type { VarroApi } from '../shared/review-comments';
+import type { SidebarRevealOptions } from './commands';
 import { OutdatedServiceMonitor } from './outdated-service-monitor';
 import { OpenCodeServer } from './server';
 import { SidebarProvider } from './sidebar-provider';
@@ -171,11 +173,19 @@ async function revealSidebarOnFirstActivation(
 function createSidebarRevealer(
   sidebar: SidebarProvider,
   primarySidebarFallback: boolean
-): () => Promise<void> {
-  return async () => {
+): (options?: SidebarRevealOptions) => Promise<void> {
+  return async (options) => {
+    const preserveFocus = options?.preserveFocus === true;
+    const view = sidebar.view;
+    if (preserveFocus && view && 'show' in view) {
+      view.show(true);
+      return;
+    }
+    // The host's view-focus command follows saved moves to either sidebar or the panel. It can
+    // also show a view it has not created yet without moving the focus.
+    const focusArgs = preserveFocus ? [{ preserveFocus: true }] : [];
     try {
-      // The host's view-focus command follows saved moves to either sidebar or the panel.
-      await vscode.commands.executeCommand(`${SidebarProvider.viewType}.focus`);
+      await vscode.commands.executeCommand(`${SidebarProvider.viewType}.focus`, ...focusArgs);
       if (!primarySidebarFallback || sidebar.view?.visible) return;
     } catch (err) {
       if (!primarySidebarFallback) throw err;
@@ -190,9 +200,13 @@ function createSidebarRevealer(
       viewIds: [SidebarProvider.viewType],
       destinationId: PRIMARY_SIDEBAR_CONTAINER,
     });
-    await vscode.commands.executeCommand(`${SidebarProvider.viewType}.focus`);
+    await vscode.commands.executeCommand(`${SidebarProvider.viewType}.focus`, ...focusArgs);
     if (!sidebar.view?.visible) {
       throw new Error('The host did not reveal Varro in the Primary Sidebar');
+    }
+    // Moving views focuses their new container, so give the focus back to the editor.
+    if (preserveFocus) {
+      await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
     }
   };
 }
@@ -459,6 +473,10 @@ async function activateExtension(context: vscode.ExtensionContext) {
     }
   })();
   logger.info('Varro extension activated; server startup is deferred until the chat view is used');
+  return {
+    apiVersion: 1,
+    onDidChangeReviewComments: sidebarProvider.reviewComments.onDidChange,
+  } satisfies VarroApi;
 }
 
 export async function deactivate() {

@@ -113,6 +113,14 @@ import { CommitMessageService } from './commit-message-service';
 import type { ContextProvider } from './context-provider';
 import { DroppedFilesService } from './dropped-files-service';
 import { DraftImageStore } from './draft-image-store';
+import { MAX_PASTED_TEXT_TOTAL_BYTES, pastedTextBytes } from '../shared/pasted-text';
+import { createReviewCommentFile, ReviewComments } from './review-comments';
+import {
+  DRAFT_LIMIT_REASON,
+  reviewCommentPath,
+  type AddReviewCommentsResult,
+  type ReviewCommentInput,
+} from '../shared/review-comments';
 import {
   readAutoApproveDecisionModel,
   readAutoApproveModel,
@@ -320,6 +328,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private readonly modelPreferences: ModelPreferencesStore;
   private readonly sessionReadState: SessionReadStateStore;
   private readonly draftImages: DraftImageStore;
+  /** Flat Review comments in drafts and queues, and what became of them. */
+  readonly reviewComments: ReviewComments;
   private readonly hiddenSessions: HiddenSessionManager;
   private readonly internalHelperCleanupCoordinator = new InternalHelperCleanupCoordinator();
   private readonly autoApproveJudge: AutoApproveJudge;
@@ -503,6 +513,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       'varro.workingSessionIds'
     );
     this.queuedMessages = new QueuedMessageStore(persistence);
+    this.reviewComments = new ReviewComments(() => this.queuedMessages.list() ?? []);
     this.sessionPermissionModes = new SessionPermissionModeStore(persistence);
     this.sessionSelectedModels = new SessionModelSelectionStore(persistence);
     this.sessionPlanState = new SessionPlanStateStore(persistence);
@@ -1087,6 +1098,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       pinnedSessions: this.pinnedSessions,
       todoSessions: this.todoSessions,
       workingSessions: this.workingSessions,
+      reviewComments: this.reviewComments,
       closeSessionEditors: (sessionIds) => {
         const ids = new Set(sessionIds);
         for (const { panel, route } of this.editorPanels.values()) {
@@ -1473,6 +1485,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         removeContextFile: (path, sentSessionId) =>
           contextFilesState.removeContextFile(path, (message) => post(message), sentSessionId),
         clearContextFiles: (sentSessionId) => contextFilesState.clearContextFiles(sentSessionId),
+        reportReviewComments: (comments) =>
+          this.reviewComments.report(webviewContext.viewId, comments),
+        markReviewCommentsSent: (comments) =>
+          this.reviewComments.markSent(
+            comments.map((comment) => comment.name),
+            comments
+          ),
         pickFiles: () => contextFilesState.pickFiles((message) => post(message)),
         searchFiles: (requestId, query, limit) => {
           const generation = webviewSession.getRequestGeneration();
@@ -2068,7 +2087,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private async openNewEditorEndpoint(
     directory?: string,
-    plan?: ChatPlanDraft
+    plan?: ChatPlanDraft,
+    preserveFocus = false
   ): Promise<EditorEndpoint | undefined> {
     if (this.disposing) return undefined;
     // An unsent chat is one draft: New Chat returns to it, typed text included.
@@ -2081,11 +2101,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         );
     const draft = drafts.find((item) => item.panel.active) ?? drafts[0];
     if (draft) {
-      draft.panel.reveal(draft.panel.viewColumn, false);
+      this.revealChatTab(draft, preserveFocus);
       return draft;
     }
     const panel = await this.openEditorPanel(
-      directory ? { type: 'new-session', directory } : { type: 'new-session' }
+      directory ? { type: 'new-session', directory } : { type: 'new-session' },
+      preserveFocus
     );
     if (!panel) return undefined;
     const target = [...this.editorPanels.values()].find((item) => item.panel === panel);
@@ -2166,7 +2187,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     );
   }
 
-  private createSingleChatTab(host: vscode.WebviewPanel) {
+  /**
+   * `inBackground`: the tab opened without the focus. VS Code reports a new panel as active
+   * until its real state arrives, so pinning waits for that state; pinning now could pin the
+   * editor that kept the focus instead.
+   */
+  private createSingleChatTab(host: vscode.WebviewPanel, inBackground = false) {
     host.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icon.png');
     const tab = new SingleChatTab(
       host,
@@ -2179,6 +2205,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             logger.warn(`Could not restore chat after the editor moved: ${String(error)}`);
           });
         }
+      },
+      (viewId) => {
+        // The chat the tab switched to receives new context, even before it reports focus.
+        this.lastFocusedContextViewId = viewId;
       }
     );
     this.singleChatTab = tab;
@@ -2196,11 +2226,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
     };
     host.onDidChangeViewState(pin);
-    void pin();
+    if (!inBackground) void pin();
     return tab;
   }
 
-  private async openEditorPanel(route: WebviewRoute) {
+  /**
+   * `preserveFocus` keeps the focus in the editor and never changes the editor layout: a chat
+   * tab hidden behind the editor the user works in takes the new chat without coming forward.
+   */
+  private async openEditorPanel(route: WebviewRoute, preserveFocus = false) {
     if (this.disposing) return;
     const startsSingleChatTab =
       !this.singleChatTab &&
@@ -2215,16 +2249,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     let tab = this.singleChatTab;
     let panel: vscode.WebviewPanel;
     if (tab) {
-      panel = tab.createPanel(viewId, title, sleeping?.state);
+      const inBackground = preserveFocus && this.coversActiveEditor(tab.viewColumn);
+      panel = tab.createPanel(viewId, title, sleeping?.state, preserveFocus, inBackground);
     } else {
       const host = vscode.window.createWebviewPanel(
         SidebarProvider.editorViewType,
         title,
-        { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+        { viewColumn: vscode.ViewColumn.Active, preserveFocus },
         { enableScripts: true, retainContextWhenHidden: true }
       );
-      if (startsSingleChatTab) tab = this.createSingleChatTab(host);
-      panel = tab ? tab.createPanel(viewId, title, sleeping?.state) : host;
+      if (startsSingleChatTab) tab = this.createSingleChatTab(host, preserveFocus);
+      panel = tab ? tab.createPanel(viewId, title, sleeping?.state, preserveFocus) : host;
     }
     await this.attachEditorPanel(
       panel,
@@ -2329,7 +2364,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       void endpoint.webviewSession.dispose();
       for (const disposable of editorEndpoint.panelDisposables) disposable.dispose();
       editorEndpoint.panelDisposables = [];
-      if (!asleep) this.releaseEditorDraftState(viewId);
+      if (!asleep) {
+        this.releaseEditorDraftState(viewId);
+        this.reviewComments.forgetView(viewId);
+      }
     });
     editorEndpoint.panelDisposables.push(viewStateDisposable, disposeDisposable);
     await endpoint.webviewSession.resolve(panel);
@@ -2367,6 +2405,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.sleepingChats.delete(key);
     chat.contextFiles.clearContextFiles();
     void this.removeDraftImageFiles(chat.images);
+    this.reviewComments.forgetView(chat.viewId);
   }
 
   private forgetSleepingChatsOf(rootSessionId: string) {
@@ -4209,7 +4248,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    * that shows no session hands the context to a new editor chat, as a session click would.
    * `revealed` is true when this call already showed that editor chat.
    */
-  async prepareContextTarget(targetViewId: string): Promise<{ viewId: string; revealed: boolean }> {
+  async prepareContextTarget(
+    targetViewId: string,
+    preserveFocus = false
+  ): Promise<{ viewId: string; revealed: boolean }> {
     const endpoint = this.resolveContextEndpoint(targetViewId);
     if (
       endpoint.surface !== 'sidebar' ||
@@ -4218,7 +4260,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     ) {
       return { viewId: endpoint.viewId, revealed: false };
     }
-    const editor = await this.openNewEditorEndpoint();
+    const editor = await this.openNewEditorEndpoint(undefined, undefined, preserveFocus);
     return editor
       ? { viewId: editor.viewId, revealed: true }
       : { viewId: endpoint.viewId, revealed: false };
@@ -4232,6 +4274,95 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     endpoint.contextFilesState.postDroppedFiles(files, (message) =>
       this.postContextUpdate(endpoint, message)
     );
+  }
+
+  /**
+   * Attaches Flat Review comments to a draft without sending it. A comment already in a chat,
+   * asleep or loading included, is replaced there; new comments go to the chat that receives
+   * new context. Returns the comments the draft size limit turned away.
+   */
+  async addReviewComments(
+    inputs: ReviewCommentInput[],
+    revealSidebar: () => PromiseLike<void>
+  ): Promise<AddReviewCommentsResult['rejected']> {
+    if (this.disposing) throw new Error('Varro is shutting down.');
+    const holders = new Map<string, SidebarProviderContextFiles>();
+    for (const endpoint of this.endpoints) holders.set(endpoint.viewId, endpoint.contextFilesState);
+    for (const chat of this.sleepingChats.values()) holders.set(chat.viewId, chat.contextFiles);
+    const ownerOf = (id: string) => {
+      const owner = this.reviewComments.ownerOf(id);
+      return owner && holders.has(owner) ? owner : undefined;
+    };
+    // Prepare the target before any draft changes, so a failure leaves every draft as it was.
+    const target = inputs.every((input) => ownerOf(input.id))
+      ? undefined
+      : await this.prepareContextTarget(this.captureContextTarget(), true);
+
+    const rejected: AddReviewCommentsResult['rejected'] = [];
+    const byView = new Map<string, DroppedFile[]>();
+    for (const input of inputs) {
+      const viewId = ownerOf(input.id) ?? target!.viewId;
+      const files = byView.get(viewId) ?? [];
+      const file = createReviewCommentFile(input);
+      const draftBytes = [...(holders.get(viewId)?.getContextFiles() ?? []), ...files]
+        .filter((item) => item.path !== file.path)
+        .reduce((sum, item) => sum + pastedTextBytes(item.pastedText ?? ''), 0);
+      if (draftBytes + pastedTextBytes(file.pastedText ?? '') > MAX_PASTED_TEXT_TOTAL_BYTES) {
+        rejected.push({ id: input.id, reason: DRAFT_LIMIT_REASON });
+        continue;
+      }
+      byView.set(viewId, [...files, file]);
+    }
+    for (const [viewId, files] of byView) {
+      for (const file of files) this.reviewComments.attach(file, viewId);
+      if ([...this.endpoints].some((endpoint) => endpoint.viewId === viewId)) {
+        this.postDroppedFiles(files, viewId);
+      } else {
+        // A sleeping chat gets its context with the boot messages when it wakes.
+        holders.get(viewId)?.postDroppedFiles(files, () => {});
+      }
+    }
+    if (target && byView.has(target.viewId) && !target.revealed) {
+      try {
+        await this.revealContextTarget(target.viewId, revealSidebar, true);
+      } catch (err) {
+        logger.warn(
+          `Could not reveal the chat with new review comments: ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+    return rejected;
+  }
+
+  /** Removes Flat Review comments from every draft; queued and sent messages keep them. */
+  removeReviewComments(ids: readonly string[]) {
+    const holders = [
+      ...[...this.endpoints].map((endpoint) => ({
+        viewId: endpoint.viewId,
+        contextFiles: endpoint.contextFilesState,
+        // A loading or hidden view applies the removal with its boot messages.
+        post: endpoint.ready
+          ? (message: ExtensionMessage) => this.postContextUpdate(endpoint, message)
+          : undefined,
+      })),
+      ...[...this.sleepingChats.values()].map((chat) => ({
+        viewId: chat.viewId,
+        contextFiles: chat.contextFiles,
+        post: undefined,
+      })),
+    ];
+    for (const id of ids) {
+      const path = reviewCommentPath(id);
+      const reported = this.reviewComments.holdersOf(id);
+      for (const { viewId, contextFiles, post } of holders) {
+        const held = contextFiles.getContextFiles().some((file) => file.path === path);
+        if (!held && !reported.includes(viewId)) continue;
+        if (!post) contextFiles.withdraw(path);
+        else if (held) contextFiles.removeContextFile(path, post);
+        // A draft restored after a reload holds attachments the extension did not post.
+        else post({ type: 'files/removed', payload: { path } });
+      }
+    }
   }
 
   postTerminalSelection(selection: TerminalSelection | null, targetViewId?: string) {
@@ -4256,7 +4387,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     });
   }
 
-  async revealContextTarget(targetViewId: string, revealSidebar: () => PromiseLike<void>) {
+  async revealContextTarget(
+    targetViewId: string,
+    revealSidebar: () => PromiseLike<void>,
+    preserveFocus = false
+  ) {
     const endpoint = this.resolveContextEndpoint(targetViewId);
     if (endpoint.surface === 'sidebar') {
       await revealSidebar();
@@ -4265,7 +4400,29 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const editor = [...this.editorPanels.values()].find(
       (candidate) => candidate.viewId === endpoint.viewId
     );
-    if (editor) editor.panel.reveal(editor.panel.viewColumn, false);
+    if (editor) this.revealChatTab(editor, preserveFocus);
+  }
+
+  /**
+   * Shows an editor chat. Without the focus, the editor layout stays as it is: a chat hidden
+   * behind the editor the user works in keeps its draft changes without coming forward.
+   */
+  private revealChatTab({ panel, viewId }: EditorEndpoint, preserveFocus: boolean) {
+    if (preserveFocus && this.coversActiveEditor(panel.viewColumn)) {
+      // The hidden single chat tab still switches to the chat, so it shows the comment later.
+      this.singleChatTab?.showInBackground(viewId);
+      return;
+    }
+    panel.reveal(panel.viewColumn, preserveFocus);
+  }
+
+  /** Whether showing a tab of this group would hide the editor the user works in. */
+  private coversActiveEditor(viewColumn: vscode.ViewColumn | undefined) {
+    const group = vscode.window.tabGroups?.activeTabGroup;
+    if (!group || viewColumn !== group.viewColumn) return false;
+    const viewType = asRecord(group.activeTab?.input)?.viewType;
+    // Webview tab inputs carry the panel view type behind a host-specific prefix.
+    return !(typeof viewType === 'string' && viewType.endsWith(SidebarProvider.editorViewType));
   }
 
   postCommand(cmd: 'new-session' | 'abort', payload?: { prefill: string }) {
@@ -4439,6 +4596,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.promptCacheObserver.dispose();
     await this.serverEventBridge.dispose();
     await this.queuedMessages.dispose();
+    this.reviewComments.dispose();
     await this.draftImages.dispose();
     await this.sessionPermissionModes.dispose();
     await this.sessionSelectedModels.dispose();
@@ -4493,6 +4651,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     );
     for (const path of nextPdfPaths) this.droppedFilesService.markQueuedPdf(path);
     const persistence = this.queuedMessages.updateOwned(viewId, messages);
+    this.reviewComments.queueChanged();
     this.observeQueuedMessagePersistence(persistence);
     this.queuedPdfCleanupRequested = true;
     this.scheduleQueuedPdfCleanup();
@@ -4506,11 +4665,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       .then(
         () => {
           this.postQueuedMessageSnapshots();
+          this.reviewComments.queueChanged();
           this.updateSessionReconcileTimer();
           this.runSessionReconcileSafely();
         },
         (error) => {
           this.postQueuedMessageSnapshots();
+          // A failed save restores the queue the tracker already saw change.
+          this.reviewComments.queueChanged();
           logger.error(
             `Queued message persistence failed: ${error instanceof Error ? error.message : String(error)}`
           );

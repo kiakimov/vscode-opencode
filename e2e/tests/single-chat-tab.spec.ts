@@ -118,3 +118,40 @@ test('reports chat state to the extension and starts a woken chat from it', asyn
     // Queued messages have their own store in the extension.
     .toEqual([{ type: 'frame-state', id: 'a', state: { draft: 'edited' } }]);
 });
+
+test('shows a chat without taking the focus when the extension keeps it elsewhere', async ({
+  page,
+}) => {
+  const nonce = 'abc123';
+  await page.addInitScript(() => {
+    Object.assign(window, { acquireVsCodeApi: () => ({ postMessage: () => {} }) });
+  });
+  await page.route('**/fake.html?id=host', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<body></body>' })
+  );
+  await page.route('**/index.html?id=host&scenario=keep-focus', (route) =>
+    route.fulfill({ contentType: 'text/html', body: containerHtml("'self'", nonce) })
+  );
+  await page.goto('/index.html?id=host&scenario=keep-focus');
+  const send = (type: string, id: string, value = '') =>
+    page.evaluate((data) => window.postMessage(data, window.origin), { type, id, value, nonce });
+  const html = `<body><script nonce="${nonce}">
+    window.frameElement.varroApi.initialize();
+    </script></body>`;
+  const focusedFrame = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll('iframe')].findIndex(
+        (frame) => frame === document.activeElement
+      )
+    );
+  await send('render', 'a', html);
+  await send('render', 'b', html);
+  await page.evaluate(() => document.body.focus());
+
+  await send('show', 'a', 'keep-focus');
+  await expect(page.locator('iframe').first()).toBeVisible();
+  expect(await focusedFrame()).toBe(-1);
+
+  await send('show', 'b');
+  await expect.poll(focusedFrame).toBe(1);
+});
