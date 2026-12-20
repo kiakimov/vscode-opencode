@@ -4,6 +4,7 @@
 import * as vscode from 'vscode';
 import { getSelectionRangesFromEditorContext } from '../shared/context-files';
 import { isSafePersistedSessionId } from '../shared/protocol';
+import type { ExternalApp } from '../shared/protocol';
 import { asRecord } from '../shared/type-utils';
 import { isAbsoluteWorkspacePath } from '../shared/workspace-path';
 import { describeInstallMethod, getUpgradeCommand } from '../shared/opencode-install';
@@ -15,6 +16,7 @@ import { getOpenCodeConfigDirectory } from './open-code-process';
 import { openGlobalOpenCodeConfig } from './opencode-config-service';
 import { getRelativePath } from './util/path';
 import { errorHub } from './error-hub';
+import { openInExternalApp } from './external-apps';
 import { logger } from './logger';
 import { compareVersions, extractVersion, getString } from './server-utils';
 import { openCodeApiVersion } from './opencode-connection';
@@ -190,6 +192,18 @@ export function registerCommands(
         );
       }
     }),
+
+    ...EXPLORER_APP_COMMANDS.map(({ id, app }) =>
+      vscode.commands.registerCommand(id, (uri: unknown) => {
+        const { scheme, fsPath } = asRecord(uri) ?? {};
+        // Callers other than the Explorer menu could pass a value the launcher reads as an option.
+        if (scheme !== 'file' || typeof fsPath !== 'string' || !isAbsoluteWorkspacePath(fsPath)) {
+          void vscode.window.showErrorMessage('Varro: Right-click a local folder in Explorer.');
+          return;
+        }
+        openInExternalApp(app, fsPath);
+      })
+    ),
 
     vscode.commands.registerCommand('varro.chat.openSession', async (args: unknown) => {
       const { sessionId, directory } = asRecord(args) ?? {};
@@ -776,6 +790,12 @@ export function registerCommands(
     )
   );
 }
+
+/** Explorer folder commands that open the folder in a desktop app. */
+const EXPLORER_APP_COMMANDS: ReadonlyArray<{ id: string; app: ExternalApp }> = [
+  { id: 'varro.explorer.openInIntelliJ', app: 'idea' },
+  { id: 'varro.explorer.openInSublimeMerge', app: 'smerge' },
+];
 
 const SELECTION_PROMPT_COMMANDS = [
   {

@@ -156,6 +156,8 @@ const { errorHubMock, loggerMock } = vi.hoisted(() => ({
 
 vi.mock('./logger', () => ({ logger: loggerMock }));
 vi.mock('./error-hub', () => ({ errorHub: errorHubMock }));
+const openInExternalAppMock = vi.hoisted(() => vi.fn());
+vi.mock('./external-apps', () => ({ openInExternalApp: openInExternalAppMock }));
 
 import { registerCommands } from './commands';
 import { readMaximumTestedOpenCodeVersion } from './extension-manifest';
@@ -264,6 +266,39 @@ describe('varro.chat.openSession', () => {
       'varro.chat.openSession'
     );
     expect(sidebar.openSession).not.toHaveBeenCalled();
+  });
+});
+
+describe('Explorer folder app commands', () => {
+  it.each([
+    ['varro.explorer.openInIntelliJ', 'idea'],
+    ['varro.explorer.openInSublimeMerge', 'smerge'],
+  ])('%s opens the selected local folder in %s', (command, app) => {
+    register();
+    openInExternalAppMock.mockClear();
+
+    registeredCommands.get(command)!({ scheme: 'file', fsPath: '/repo/packages/app' });
+
+    expect(openInExternalAppMock).toHaveBeenCalledExactlyOnceWith(app, '/repo/packages/app');
+  });
+
+  it.each([
+    undefined,
+    { scheme: 'vscode-remote', fsPath: '/repo' },
+    { scheme: 'file', fsPath: '' },
+    { scheme: 'file', fsPath: '--help' },
+    { scheme: 'file', fsPath: 'relative/folder' },
+  ])('rejects %j without starting an app', (uri) => {
+    register();
+    openInExternalAppMock.mockClear();
+    vscodeMock.window.showErrorMessage.mockClear();
+
+    registeredCommands.get('varro.explorer.openInIntelliJ')!(uri);
+
+    expect(openInExternalAppMock).not.toHaveBeenCalled();
+    expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledWith(
+      'Varro: Right-click a local folder in Explorer.'
+    );
   });
 });
 

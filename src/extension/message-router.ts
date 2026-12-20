@@ -1,5 +1,6 @@
 import type {
   ChatPlanDraft,
+  ExternalApp,
   SetupAction,
   WebviewMessage,
   SessionReadMarker,
@@ -99,7 +100,8 @@ export interface MessageRouterCallbacks {
     inWindow?: boolean,
     draftText?: string
   ): void | Promise<void>;
-  openSessionInSidebar(sessionId: string, directory?: string): void | Promise<void>;
+  revealSessionFolder(sessionId: string, directory: string): Promise<void>;
+  openSessionInApp(sessionId: string, directory: string, app: ExternalApp): Promise<void>;
   openNewEditor(plan?: ChatPlanDraft): void | Promise<void>;
   openNewWindow(): void | Promise<void>;
   revealEditorDraft(viewId: string): void;
@@ -318,10 +320,15 @@ export class MessageRouter {
                 msg.payload.rootSessionId
               ));
           break;
-        case 'session/open-in-sidebar':
-          await (msg.payload.directory
-            ? this.callbacks.openSessionInSidebar(msg.payload.sessionId, msg.payload.directory)
-            : this.callbacks.openSessionInSidebar(msg.payload.sessionId));
+        case 'session/reveal-folder':
+          await this.callbacks.revealSessionFolder(msg.payload.sessionId, msg.payload.directory);
+          break;
+        case 'session/open-in-app':
+          await this.callbacks.openSessionInApp(
+            msg.payload.sessionId,
+            msg.payload.directory,
+            msg.payload.app
+          );
           break;
         case 'chat/new-editor':
           if (msg.payload) await this.callbacks.openNewEditor(msg.payload);

@@ -98,13 +98,17 @@ export const VALID_WEBVIEW_MESSAGES = {
       rootSessionId: 'root-1',
     },
   },
-  'session/open-in-sidebar': {
-    type: 'session/open-in-sidebar',
-    payload: { sessionId: 'session-1' },
-  },
   'session/open-in-opencode': {
     type: 'session/open-in-opencode',
     payload: { sessionId: 'session-1' },
+  },
+  'session/reveal-folder': {
+    type: 'session/reveal-folder',
+    payload: { sessionId: 'session-1', directory: '/repo' },
+  },
+  'session/open-in-app': {
+    type: 'session/open-in-app',
+    payload: { sessionId: 'session-1', directory: '/repo', app: 'smerge' },
   },
   'editor/route-changed': {
     type: 'editor/route-changed',

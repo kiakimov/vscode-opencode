@@ -566,6 +566,9 @@ export type ServerErrorBlockedBy =
 
 export type SetupAction = 'choose' | 'automatic' | 'detect' | 'check' | 'show-terminal';
 
+/** Desktop apps that can open a session folder through their command-line launcher. */
+export type ExternalApp = 'idea' | 'smerge';
+
 export type ServerErrorDetail = {
   kind: ServerErrorKind;
   installHost?: {
@@ -1417,8 +1420,12 @@ export type WebviewMessage =
         draftText?: string;
       };
     }
-  | { type: 'session/open-in-sidebar'; payload: { sessionId: string; directory?: string } }
   | { type: 'session/open-in-opencode'; payload: { sessionId: string; directory?: string } }
+  | { type: 'session/reveal-folder'; payload: { sessionId: string; directory: string } }
+  | {
+      type: 'session/open-in-app';
+      payload: { sessionId: string; directory: string; app: ExternalApp };
+    }
   | { type: 'chat/new-editor'; payload?: ChatPlanDraft }
   | { type: 'chat/new-window' }
   | { type: 'chat/reveal-draft'; payload: { viewId: string } }

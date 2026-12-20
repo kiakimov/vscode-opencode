@@ -14,6 +14,7 @@ const mocks = vi.hoisted(() => {
 
   return {
     config,
+    openInExternalApp: vi.fn(),
     logger: {
       info: vi.fn(),
       warn: vi.fn(),
@@ -53,6 +54,7 @@ const mocks = vi.hoisted(() => {
 
 vi.mock('vscode', () => mocks.vscode);
 vi.mock('./logger', () => ({ logger: mocks.logger }));
+vi.mock('./external-apps', () => ({ openInExternalApp: mocks.openInExternalApp }));
 
 import type { SidebarProviderActionDeps } from './sidebar-provider-actions';
 import { createSidebarProviderActions } from './sidebar-provider-actions';
@@ -189,7 +191,6 @@ function createActionFixture() {
     runInTerminal: vi.fn(),
     openSessionInTerminal: vi.fn(),
     openSessionInEditor: vi.fn(),
-    openSessionInSidebar: vi.fn(),
     openNewEditor: vi.fn(),
     openNewWindow: vi.fn(),
     revealEditorDraft: vi.fn(),
@@ -287,14 +288,21 @@ const nestedSessionActionCases: Array<{
     },
   },
   {
-    name: 'sidebar open',
+    name: 'folder reveal',
     invoke: ({ actions }) =>
-      actions.openSessionInSidebar('nested-session', NESTED_SESSION_DIRECTORY),
-    verify: ({ deps }) => {
-      expect(deps.openSessionInSidebar).toHaveBeenCalledWith(
-        'nested-session',
-        NESTED_SESSION_DIRECTORY
-      );
+      actions.revealSessionFolder('nested-session', NESTED_SESSION_DIRECTORY),
+    verify: () => {
+      expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledWith('revealFileInOS', {
+        fsPath: NESTED_SESSION_DIRECTORY,
+      });
+    },
+  },
+  {
+    name: 'external app open',
+    invoke: ({ actions }) =>
+      actions.openSessionInApp('nested-session', NESTED_SESSION_DIRECTORY, 'idea'),
+    verify: () => {
+      expect(mocks.openInExternalApp).toHaveBeenCalledWith('idea', NESTED_SESSION_DIRECTORY);
     },
   },
   {
@@ -511,17 +519,39 @@ describe('createSidebarProviderActions', () => {
     expect(deps.openSessionInEditor).not.toHaveBeenCalledWith('session-foreign');
   });
 
-  it('validates a session before opening it in the sidebar', async () => {
-    const { actions, deps, server } = createActionFixture();
+  it('reveals and opens only the folder of a session in the current workspace', async () => {
+    const { actions, server } = createActionFixture();
 
-    await actions.openSessionInSidebar('session-1');
-    expect(deps.openSessionInSidebar).toHaveBeenCalledWith('session-1', '/repo');
+    await actions.revealSessionFolder('session-1', '/repo');
+    expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledWith('revealFileInOS', {
+      fsPath: '/repo',
+    });
+    await actions.openSessionInApp('session-1', '/repo', 'smerge');
+    expect(mocks.openInExternalApp).toHaveBeenCalledWith('smerge', '/repo');
 
-    server.request.mockResolvedValueOnce({ id: 'session-foreign', directory: '/other-repo' });
-    await expect(actions.openSessionInSidebar('session-foreign')).rejects.toThrow(
+    mocks.vscode.commands.executeCommand.mockClear();
+    mocks.openInExternalApp.mockClear();
+    mocks.vscode.window.showErrorMessage.mockClear();
+    server.request.mockResolvedValue({ id: 'session-foreign', directory: '/other-repo' });
+    await expect(actions.revealSessionFolder('session-foreign', '/repo')).rejects.toThrow(
       'Session does not belong to the current workspace'
     );
-    expect(deps.openSessionInSidebar).not.toHaveBeenCalledWith('session-foreign');
+    await expect(actions.openSessionInApp('session-foreign', '/repo', 'idea')).rejects.toThrow(
+      'Session does not belong to the current workspace'
+    );
+    expect(mocks.vscode.commands.executeCommand).not.toHaveBeenCalled();
+    expect(mocks.openInExternalApp).not.toHaveBeenCalled();
+    expect(mocks.vscode.window.showErrorMessage).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not open a session folder outside the open workspace', async () => {
+    const { actions, server } = createActionFixture();
+
+    await expect(actions.openSessionInApp('session-1', '/other-repo', 'idea')).rejects.toThrow(
+      'Session workspace folder is not open'
+    );
+    expect(server.request).not.toHaveBeenCalled();
+    expect(mocks.openInExternalApp).not.toHaveBeenCalled();
   });
 
   it('does not fall back to opening a path rejected by the session diff guard', async () => {

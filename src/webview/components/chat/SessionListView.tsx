@@ -3335,7 +3335,7 @@ function SessionListItem(props: {
           state={props.actions}
           isPinned={props.isPinned}
           editorRootSessionId={sessionEditorRoot(props.session.id, props.subagentParentId)}
-          showOpenInSidebar
+          onOpen={() => openSession()}
           showOpenAsEditor
           inputIdPrefix="session-rename"
           onMenuRef={(element) => {

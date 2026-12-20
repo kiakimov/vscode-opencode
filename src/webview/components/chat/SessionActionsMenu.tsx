@@ -1,4 +1,4 @@
-import { createEffect, Show, createSignal, untrack } from 'solid-js';
+import { createEffect, For, Show, createSignal, untrack } from 'solid-js';
 import { supportsDetachedEditors } from '../../host/extensions';
 import { HostActions } from '../HostActions';
 import { Portal } from '@solidjs/web';
@@ -12,6 +12,7 @@ import { client } from '../../lib/client';
 import { getSelectedModelForSession, setError, setState, state } from '../../lib/state';
 import { openSideQuestion, sideQuestionUnavailableReason } from './side-question';
 import { writeClipboard } from '../../lib/write-clipboard';
+import type { ExternalApp } from '../../../shared/protocol';
 import type { Session } from '../../types';
 import { showSessionActionFeedback } from './SessionActionFeedback';
 import {
@@ -21,6 +22,18 @@ import {
 } from './session-location-actions';
 
 type RenameSelection = { start: number; end: number };
+
+/** Matches the name VS Code uses for its own reveal action on each platform. */
+function revealFolderLabel(): string {
+  if (/Macintosh|Mac OS X/.test(navigator.userAgent)) return 'Reveal in Finder';
+  return /Windows/.test(navigator.userAgent) ? 'Reveal in File Explorer' : 'Open Containing Folder';
+}
+
+/** Desktop apps that can open the session folder. */
+const EXTERNAL_APP_ITEMS: ReadonlyArray<{ app: ExternalApp; label: string }> = [
+  { app: 'idea', label: 'Open in IntelliJ IDEA' },
+  { app: 'smerge', label: 'Open in Sublime Merge' },
+];
 
 export type SessionActionsState = {
   sessionId: () => string | null;
@@ -85,7 +98,8 @@ export function SessionActionsMenu(props: {
   session: Session;
   state: SessionActionsState;
   isPinned: boolean;
-  showOpenInSidebar?: boolean;
+  /** Opens the session the same way as a click on its row. */
+  onOpen?: () => void;
   showOpenAsEditor?: boolean;
   editorRootSessionId?: string;
   inputIdPrefix: string;
@@ -232,18 +246,14 @@ export function SessionActionsMenu(props: {
           when={props.state.renaming()}
           fallback={
             <>
-              <Show when={props.showOpenInSidebar}>
+              <Show when={props.onOpen}>
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    const sessionId = props.session.id;
-                    const directory = props.session.directory;
+                    const onOpen = props.onOpen;
                     props.state.close();
-                    postMessage({
-                      type: 'session/open-in-sidebar',
-                      payload: { sessionId, directory },
-                    });
+                    onOpen?.();
                   }}
                 >
                   Open
@@ -280,6 +290,37 @@ export function SessionActionsMenu(props: {
               >
                 Open in Terminal
               </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const sessionId = props.session.id;
+                  const directory = props.session.directory;
+                  props.state.close();
+                  postMessage({ type: 'session/reveal-folder', payload: { sessionId, directory } });
+                }}
+              >
+                {revealFolderLabel()}
+              </button>
+              <For each={EXTERNAL_APP_ITEMS}>
+                {(item) => (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      const sessionId = props.session.id;
+                      const directory = props.session.directory;
+                      props.state.close();
+                      postMessage({
+                        type: 'session/open-in-app',
+                        payload: { sessionId, directory, app: item.app },
+                      });
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                )}
+              </For>
               <Show
                 when={
                   props.session.id === state.activeSessionId &&

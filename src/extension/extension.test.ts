@@ -1640,6 +1640,25 @@ describe('extension manifest', () => {
     ]);
   });
 
+  it('contributes desktop app actions to Explorer folders only', () => {
+    const commands = [
+      { command: 'varro.explorer.openInIntelliJ', title: 'Open in IntelliJ IDEA' },
+      { command: 'varro.explorer.openInSublimeMerge', title: 'Open in Sublime Merge' },
+    ];
+    for (const [index, { command, title }] of commands.entries()) {
+      expect(packageJson.contributes.commands).toContainEqual({ command, title });
+      expect(packageJson.contributes.menus['explorer/context']).toContainEqual({
+        command,
+        when: 'explorerResourceIsFolder && resourceScheme == file',
+        group: `navigation@${50 + index}`,
+      });
+      expect(packageJson.contributes.menus.commandPalette).toContainEqual({
+        command,
+        when: 'false',
+      });
+    }
+  });
+
   it('contributes commit-message generation and repository-scoped cancellation', () => {
     expect(packageJson.contributes.commands).toContainEqual({
       command: 'varro.generateCommitMessage',

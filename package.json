@@ -189,6 +189,14 @@
         "title": "Varro: New Chat Here"
       },
       {
+        "command": "varro.explorer.openInIntelliJ",
+        "title": "Open in IntelliJ IDEA"
+      },
+      {
+        "command": "varro.explorer.openInSublimeMerge",
+        "title": "Open in Sublime Merge"
+      },
+      {
         "command": "varro.chat.newEditor",
         "title": "Varro: New Chat Editor",
         "shortTitle": "New Chat Editor",
@@ -440,6 +448,16 @@
         {
           "command": "varro.chat.addToContext",
           "group": "z_varro"
+        },
+        {
+          "command": "varro.explorer.openInIntelliJ",
+          "when": "explorerResourceIsFolder && resourceScheme == file",
+          "group": "navigation@50"
+        },
+        {
+          "command": "varro.explorer.openInSublimeMerge",
+          "when": "explorerResourceIsFolder && resourceScheme == file",
+          "group": "navigation@51"
         }
       ],
       "editor/context": [
@@ -563,6 +581,14 @@
         },
         {
           "command": "varro.chat.addTerminalSelectionToContext",
+          "when": "false"
+        },
+        {
+          "command": "varro.explorer.openInIntelliJ",
+          "when": "false"
+        },
+        {
+          "command": "varro.explorer.openInSublimeMerge",
           "when": "false"
         }
       ]

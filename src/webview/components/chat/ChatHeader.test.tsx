@@ -592,6 +592,7 @@ describe('ActiveChatHeader', () => {
   });
 
   it('opens the session context menu from the title', () => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue('Macintosh; Intel Mac OS X 10_15_7');
     renderHeader();
     flushSolid();
 
@@ -623,6 +624,9 @@ describe('ActiveChatHeader', () => {
       'Open in Editor',
       'Open in Window',
       'Open in Terminal',
+      'Reveal in Finder',
+      'Open in IntelliJ IDEA',
+      'Open in Sublime Merge',
       'Rename',
       'Pin session',
       'Mark active',

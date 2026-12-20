@@ -506,7 +506,6 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       return { type, payload: parsedPayload };
     }
 
-    case 'session/open-in-sidebar':
     case 'session/open-in-opencode': {
       const payload = asRecord(message?.payload);
       const sessionId = getBoundedString(payload?.sessionId, 512);
@@ -515,10 +514,23 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       if (payload?.directory !== undefined && !directory) return null;
       const parsedPayload: Extract<
         WebviewMessage,
-        { type: 'session/open-in-sidebar' | 'session/open-in-opencode' }
+        { type: 'session/open-in-opencode' }
       >['payload'] = { sessionId };
       if (directory) parsedPayload.directory = directory;
       return { type, payload: parsedPayload };
+    }
+
+    case 'session/reveal-folder':
+    case 'session/open-in-app': {
+      const payload = asRecord(message?.payload);
+      const sessionId = getBoundedString(payload?.sessionId, 512);
+      const directory = getBoundedString(payload?.directory, MAX_PATH_LENGTH);
+      if (!sessionId || !/^[A-Za-z0-9_-]+$/.test(sessionId) || !directory) return null;
+      if (type === 'session/reveal-folder') return { type, payload: { sessionId, directory } };
+      const app = payload?.app;
+      return app === 'idea' || app === 'smerge'
+        ? { type, payload: { sessionId, directory, app } }
+        : null;
     }
 
     case 'editor/route-changed': {

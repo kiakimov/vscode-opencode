@@ -187,15 +187,40 @@ describe('webview message validation', () => {
     expect(parseWebviewMessage({ type: 'server/restart/check' })).toBeNull();
   });
 
-  it.each(['session/open-in-opencode', 'session/open-in-sidebar'])(
-    'accepts safe %s session ids and rejects shell input',
-    (type) => {
-      const message = { type, payload: { sessionId: 'ses_abc-123' } };
-      // Parse a clone so a parser that rewrites its input cannot also rewrite the expectation.
-      expect(parseWebviewMessage(structuredClone(message))).toEqual(message);
-      expect(parseWebviewMessage({ type, payload: { sessionId: 'ses_abc; rm -rf .' } })).toBeNull();
+  it('accepts safe session/open-in-opencode session ids and rejects shell input', () => {
+    const type = 'session/open-in-opencode';
+    const message = { type, payload: { sessionId: 'ses_abc-123' } };
+    // Parse a clone so a parser that rewrites its input cannot also rewrite the expectation.
+    expect(parseWebviewMessage(structuredClone(message))).toEqual(message);
+    expect(parseWebviewMessage({ type, payload: { sessionId: 'ses_abc; rm -rf .' } })).toBeNull();
+  });
+
+  it.each([
+    { type: 'session/reveal-folder', extra: {} },
+    { type: 'session/open-in-app', extra: { app: 'idea' } },
+  ])('requires a safe session id and a folder for $type', ({ type, extra }) => {
+    const message = { type, payload: { sessionId: 'ses_abc-123', directory: '/repo', ...extra } };
+    expect(parseWebviewMessage(structuredClone(message))).toEqual(message);
+    expect(
+      parseWebviewMessage({
+        type,
+        payload: { sessionId: 'ses_abc; rm -rf .', directory: '/repo', ...extra },
+      })
+    ).toBeNull();
+    expect(parseWebviewMessage({ type, payload: { sessionId: 'ses_abc', ...extra } })).toBeNull();
+    expect(
+      parseWebviewMessage({ type, payload: { sessionId: 'ses_abc', directory: '', ...extra } })
+    ).toBeNull();
+  });
+
+  it('accepts only known external apps', () => {
+    const payload = { sessionId: 'ses_abc', directory: '/repo' };
+    for (const app of [undefined, 'code', 'rm -rf /', 7]) {
+      expect(
+        parseWebviewMessage({ type: 'session/open-in-app', payload: { ...payload, app } })
+      ).toBeNull();
     }
-  );
+  });
 
   it('rejects unsafe extension-host actions from malformed messages', () => {
     expect(

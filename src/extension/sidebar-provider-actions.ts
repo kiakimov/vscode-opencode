@@ -13,6 +13,7 @@ import type {
 import type { ContextProvider } from './context-provider';
 import type { SessionGrouping } from '../shared/session-list-options';
 import { readServerCommand } from './extension-config';
+import { openInExternalApp } from './external-apps';
 import { logger } from './logger';
 import type { DictationIntegration } from './dictation-integration';
 import type { CommandHistoryState, MessageRouterCallbacks } from './message-router';
@@ -90,7 +91,6 @@ export interface SidebarProviderActionDeps {
     inWindow?: boolean,
     draftText?: string
   ): void | Promise<void>;
-  openSessionInSidebar(sessionId: string, directory?: string): void | Promise<void>;
   openTransferredSession?(sessionId: string): Promise<void>;
   openNewEditor: MessageRouterCallbacks['openNewEditor'];
   openNewWindow(): void | Promise<void>;
@@ -269,6 +269,17 @@ export function createSidebarProviderActions(
     }
     return directory;
   };
+  // Folder actions run outside OpenCode, so they need the exact folder the session belongs to.
+  const getSessionFolder = async (sessionId: string, requestedDirectory: string) => {
+    const directory = await getAuthorizedSessionDirectory(sessionId, requestedDirectory);
+    const folder = await assertSessionInCurrentWorkspace(
+      deps.sessionServer ?? deps.server,
+      sessionId,
+      directory
+    );
+    if (!folder || !isAbsolute(folder)) throw new Error('Session folder is unavailable');
+    return folder;
+  };
 
   return {
     requestDictation: async ({ requestId, action, provider }) => {
@@ -357,14 +368,26 @@ export function createSidebarProviderActions(
         ...(draftText ? [draftText] : [])
       );
     },
-    openSessionInSidebar: async (sessionId, requestedDirectory) => {
-      const directory = await getAuthorizedSessionDirectory(sessionId, requestedDirectory);
-      const validatedDirectory = await assertSessionInCurrentWorkspace(
-        deps.sessionServer ?? deps.server,
-        sessionId,
-        directory ?? undefined
-      );
-      await deps.openSessionInSidebar(sessionId, validatedDirectory);
+    revealSessionFolder: async (sessionId, requestedDirectory) => {
+      try {
+        const folder = await getSessionFolder(sessionId, requestedDirectory);
+        await vscode.commands.executeCommand('revealFileInOS', vscode.Uri.file(folder));
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `Could not reveal the session folder: ${error instanceof Error ? error.message : String(error)}`
+        );
+        throw error;
+      }
+    },
+    openSessionInApp: async (sessionId, requestedDirectory, app) => {
+      try {
+        openInExternalApp(app, await getSessionFolder(sessionId, requestedDirectory));
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `Could not open the session folder: ${error instanceof Error ? error.message : String(error)}`
+        );
+        throw error;
+      }
     },
     openTransferredSession: (sessionId) =>
       deps.openTransferredSession?.(sessionId) ?? Promise.resolve(),

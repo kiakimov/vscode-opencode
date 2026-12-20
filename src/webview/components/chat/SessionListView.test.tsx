@@ -3230,17 +3230,83 @@ describe('SessionListView actions', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
-  it('opens a session in the sidebar from its row menu', () => {
+  it('opens a session from its row menu like a row click when sidebar is the default', () => {
     const send = installBridgeSender(vi.fn());
+    mockEmptyDiffSummary();
     seedSessions([session('session-1', Date.now())]);
     renderSessionList();
+    vi.mocked(selectSession).mockClear();
+
+    openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
+    clickMenuItem('Open');
+
+    expect(selectSession).toHaveBeenCalledWith('session-1', { directory: '/repo' });
+    expect(send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: expect.stringMatching(/^session\/open-in-/) })
+    );
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it('opens a session from its row menu like a row click when editor is the default', () => {
+    const send = installBridgeSender(vi.fn());
+    mockEmptyDiffSummary();
+    applyState(storePath('sessionList', readSessionListOptions()));
+    seedSessions([session('session-1', Date.now())]);
+    renderSessionList();
+    vi.mocked(selectSession).mockClear();
 
     openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
     clickMenuItem('Open');
 
     expect(send).toHaveBeenCalledWith({
-      type: 'session/open-in-sidebar',
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: undefined,
+      },
+    });
+    expect(selectSession).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['Macintosh; Intel Mac OS X 10_15_7', 'Reveal in Finder'],
+    ['Windows NT 10.0; Win64; x64', 'Reveal in File Explorer'],
+    ['X11; Linux x86_64', 'Open Containing Folder'],
+  ])('reveals the session folder on %s with "%s"', (userAgent, label) => {
+    vi.spyOn(navigator, 'userAgent', 'get').mockReturnValue(userAgent);
+    const send = installBridgeSender(vi.fn());
+    mockEmptyDiffSummary();
+    seedSessions([session('session-1', Date.now())]);
+    renderSessionList();
+
+    openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
+    clickMenuItem(label);
+
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/reveal-folder',
       payload: { sessionId: 'session-1', directory: '/repo' },
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
+
+  it.each([
+    ['Open in IntelliJ IDEA', 'idea'],
+    ['Open in Sublime Merge', 'smerge'],
+  ])('opens the session folder using %s', (label, app) => {
+    const send = installBridgeSender(vi.fn());
+    mockEmptyDiffSummary();
+    seedSessions([session('session-1', Date.now())]);
+    renderSessionList();
+
+    openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
+    clickMenuItem(label);
+
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-app',
+      payload: { sessionId: 'session-1', directory: '/repo', app },
     });
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });

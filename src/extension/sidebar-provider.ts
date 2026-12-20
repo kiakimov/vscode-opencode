@@ -1472,8 +1472,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         openSessionInTerminal: (sessionId, directory) =>
           this.openSessionInTerminal(sessionId, directory ?? endpointServer.getWorkspaceCwd()),
         openSessionInEditor: (...args) => this.openSessionInEditor(...args),
-        openSessionInSidebar: (sessionId, directory) =>
-          this.openSessionInSidebar(sessionId, directory),
         openTransferredSession: (sessionId) =>
           this.openTransferredSession(sessionId, webviewContext.viewId),
         openNewEditor: (plan) =>
