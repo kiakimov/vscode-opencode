@@ -561,7 +561,9 @@ export function registerCommands(
     }),
 
     vscode.commands.registerCommand('varro.openGitHub', async () => {
-      await vscode.env.openExternal(vscode.Uri.parse('https://github.com/kiakimov/opencode-varro'));
+      await vscode.env.openExternal(
+        vscode.Uri.parse('https://github.com/kiakimov/vscode-opencode')
+      );
     }),
 
     vscode.commands.registerCommand('varro.chat.copyLinkText', async (linkContext: unknown) => {
@@ -995,7 +997,7 @@ function renderAboutMarkdown(
     '| :--- | :--- | :--- |',
     `| ${markdownCode(version)} | ${markdownCode(installedVersion || 'unavailable')} | **${serverInfo.health.healthy ? 'Healthy' : 'Needs attention'}** |`,
     '',
-    '[GitHub](https://github.com/kiakimov/opencode-varro) / [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=koltyakov.varro) / [Open VSX Registry](https://open-vsx.org/extension/koltyakov/varro)',
+    '[GitHub](https://github.com/kiakimov/vscode-opencode) / [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=koltyakov.varro) / [Open VSX Registry](https://open-vsx.org/extension/koltyakov/varro)',
     '',
     '---',
     '',

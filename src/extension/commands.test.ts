@@ -816,7 +816,7 @@ describe('About command', () => {
     );
     expect(aboutMarkdown).not.toContain('## Diagnostics');
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
-      expect.stringContaining('[GitHub](https://github.com/kiakimov/opencode-varro)'),
+      expect.stringContaining('[GitHub](https://github.com/kiakimov/vscode-opencode)'),
       'Varro About',
       false
     );
@@ -1651,9 +1651,11 @@ describe('sidebar navigation commands', () => {
 
     await runCommand('varro.openGitHub');
 
-    expect(vscodeMock.Uri.parse).toHaveBeenCalledWith('https://github.com/kiakimov/opencode-varro');
+    expect(vscodeMock.Uri.parse).toHaveBeenCalledWith(
+      'https://github.com/kiakimov/vscode-opencode'
+    );
     expect(vscodeMock.env.openExternal).toHaveBeenCalledWith({
-      value: 'https://github.com/kiakimov/opencode-varro',
+      value: 'https://github.com/kiakimov/vscode-opencode',
     });
   });
 

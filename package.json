@@ -34,12 +34,12 @@
     "parallel sessions",
     "plan review"
   ],
-  "homepage": "https://github.com/kiakimov/opencode-varro#readme",
+  "homepage": "https://github.com/kiakimov/vscode-opencode#readme",
   "bugs": {
-    "url": "https://github.com/kiakimov/opencode-varro/issues"
+    "url": "https://github.com/kiakimov/vscode-opencode/issues"
   },
   "license": "MIT",
-  "repository": "https://github.com/kiakimov/opencode-varro",
+  "repository": "https://github.com/kiakimov/vscode-opencode",
   "publisher": "koltyakov",
   "files": [
     "dist/extension/extension.js",

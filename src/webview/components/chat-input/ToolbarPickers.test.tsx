@@ -453,7 +453,7 @@ describe('ToolbarPickers', () => {
 
     expect(send).toHaveBeenCalledWith({
       type: 'vscode/open-external',
-      payload: { url: 'https://github.com/kiakimov/opencode-varro/blob/main/docs/permissions.md' },
+      payload: { url: 'https://github.com/kiakimov/vscode-opencode/blob/main/docs/permissions.md' },
     });
   });
 

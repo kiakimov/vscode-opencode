@@ -238,7 +238,7 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
 
     <footer>
       <nav class="links" aria-label="Varro links">
-        <a href="https://github.com/kiakimov/opencode-varro"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 13.5c-3 .9-3-1.5-4-2m8 4v-2.3c0-.7-.2-1.2-.5-1.5 1.8-.2 3.7-.9 3.7-4A3.1 3.1 0 0 0 12.4 5c.1-.5.1-1.3-.3-2.1 0 0-.7-.2-2.4.9a8.2 8.2 0 0 0-4.4 0c-1.7-1.1-2.4-.9-2.4-.9C2.5 3.7 2.5 4.5 2.6 5a3.1 3.1 0 0 0-.8 2.2c0 3.1 1.9 3.8 3.7 4-.3.3-.5.7-.5 1.4v2.9" /></svg>GitHub</a>
+        <a href="https://github.com/kiakimov/vscode-opencode"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 13.5c-3 .9-3-1.5-4-2m8 4v-2.3c0-.7-.2-1.2-.5-1.5 1.8-.2 3.7-.9 3.7-4A3.1 3.1 0 0 0 12.4 5c.1-.5.1-1.3-.3-2.1 0 0-.7-.2-2.4.9a8.2 8.2 0 0 0-4.4 0c-1.7-1.1-2.4-.9-2.4-.9C2.5 3.7 2.5 4.5 2.6 5a3.1 3.1 0 0 0-.8 2.2c0 3.1 1.9 3.8 3.7 4-.3.3-.5.7-.5 1.4v2.9" /></svg>GitHub</a>
         <a href="https://marketplace.visualstudio.com/items?itemName=koltyakov.varro"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 5.5h10l-.7 8H3.7l-.7-8Z" /><path d="M6 6V4a2 2 0 0 1 4 0v2" /></svg>Marketplace</a>
         <a href="https://open-vsx.org/extension/koltyakov/varro"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="m8 1.8 5.3 3.1v6.2L8 14.2l-5.3-3.1V4.9L8 1.8Z" /><path d="m2.7 4.9 5.3 3 5.3-3M8 7.9v6.3" /></svg>Open VSX</a>
       </nav>
