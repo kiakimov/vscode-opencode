@@ -134,24 +134,41 @@ export async function abortSessionWithDependencies(
   }
 }
 
-export async function undoSessionWithDependencies(deps: {
-  getActiveSessionId(): string | null;
-  getMessages(): Array<{ info: Message }>;
-  getSession(sessionId: string): Pick<Session, 'revert'> | undefined;
-  /** Resolves to false at the start of history, after a failure, or once the session changes. */
-  loadOlderSessionHistoryPage(sessionId: string): Promise<boolean>;
-  startLoading(): (scope?: 'latest-start') => boolean;
-  revertSession(sessionId: string, messageId: string): Promise<void | boolean | object>;
-  syncSession(sessionId: string): Promise<void | boolean | object>;
-  syncSessionMessages(sessionId: string): Promise<void | boolean | object>;
-  stopLoading(): void;
-  setError(message: string): void;
-}) {
+export async function undoSessionWithDependencies(
+  deps: {
+    getActiveSessionId(): string | null;
+    getMessages(): Array<{ info: Message }>;
+    getSession(sessionId: string): Pick<Session, 'revert'> | undefined;
+    /** Resolves to false at the start of history, after a failure, or once the session changes. */
+    loadOlderSessionHistoryPage(sessionId: string): Promise<boolean>;
+    startLoading(): (scope?: 'latest-start') => boolean;
+    revertSession(sessionId: string, messageId: string): Promise<void | boolean | object>;
+    syncSession(sessionId: string): Promise<void | boolean | object>;
+    syncSessionMessages(sessionId: string): Promise<void | boolean | object>;
+    stopLoading(): void;
+    setError(message: string): void;
+    isSessionWorking?(sessionId: string): boolean;
+  },
+  target?: { sessionId: string; messageId: string }
+) {
   const sessionId = deps.getActiveSessionId();
   if (!sessionId) return;
 
   const getBoundary = () => deps.getSession(sessionId)?.revert?.messageID;
   const boundary = getBoundary();
+  if (
+    target &&
+    (target.sessionId !== sessionId ||
+      deps.isSessionWorking?.(sessionId) ||
+      (boundary !== undefined && isMessageAtOrAfter(target.messageId, boundary)) ||
+      !deps
+        .getMessages()
+        .some(
+          ({ info }) =>
+            info.id === target.messageId && info.sessionID === sessionId && info.role === 'user'
+        ))
+  )
+    return;
   // OpenCode keeps rewound messages until the rewind is committed. All assistant steps in a turn
   // share a prompt, even if it is on an older page.
   const findPrompt = () => {
@@ -165,7 +182,7 @@ export async function undoSessionWithDependencies(deps: {
       )?.info;
     return answer?.role === 'assistant' ? answer.parentID : undefined;
   };
-  let promptId = findPrompt();
+  let promptId = target?.messageId ?? findPrompt();
   if (!promptId && boundary === undefined) return;
 
   const isCurrent = deps.startLoading();
@@ -666,8 +683,8 @@ export class SessionControlOperations {
     }
   };
 
-  readonly undoSession = async () => {
-    await undoSessionWithDependencies(this.deps);
+  readonly undoSession = async (target?: { sessionId: string; messageId: string }) => {
+    await undoSessionWithDependencies(this.deps, target);
   };
 
   readonly editMessage = async (

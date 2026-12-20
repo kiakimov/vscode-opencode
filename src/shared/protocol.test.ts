@@ -396,15 +396,6 @@ describe('protocol parsers', () => {
         revert: { messageID: 'message-1' },
       },
     });
-
-    expectEventUnchanged({
-      id: 'evt_2',
-      type: 'lsp.client.diagnostics',
-      properties: {
-        serverID: 'tsserver',
-        path: '/repo/src/app.ts',
-      },
-    });
   });
 
   it('parses OpenCode session.error events', () => {

@@ -1,10 +1,78 @@
 # Changelog
 
+## 2.0.0 - December 2026
+
+Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that already runs on your machine. The session list gets a working list, grouping, and draft rows, and status dots now show which chats wait for you.
+
+### Breaking changes
+
+- Varro requires OpenCode V2, version 2.0.6 or later. Support for OpenCode V1 is removed: V1 connections, V1 history import and cleanup, V1 share links, the LSP picker, and the V1 Docker samples. Varro does not delete existing OpenCode databases or sessions.
+- `varro.server.mode` replaces `varro.server.autoStart`. Choose `local` (default) to use the running OpenCode service, `managed` to let Varro start its own service, or `remote` for a forwarded server. A saved `autoStart: true` selects `managed`, and `false` selects `remote`, until you set a mode. Reload the window after you change the mode.
+- `varro.server.autoUpdate` and `varro.server.autoRestart` apply only in managed mode. CLI updates run through the CLI.
+- The sidebar container and chat view are named **OpenCode**.
+
+### Sessions
+
+- Use **Active** as a working list. New chats start active. **Close session** removes a chat from the list, and **Mark active** returns it. The list does not change OpenCode history.
+- Group the session list **By day** or **By ticket** from the scope picker. Set the ticket pattern with `varro.chat.sessionTicketPattern` and the group batch size with `varro.chat.sessionGroupsPerPage`.
+- Choose where a session opens with `varro.chat.sessionDefaultAction`: an editor tab (default) or the sidebar.
+- Turn on `varro.chat.singleChatTab` to keep all editor chats in one pinned tab. Each chat keeps its draft, scroll position, and `/btw` dialog when you switch.
+- Each open **New Chat Editor** draft has its own row in the session list. Select the row to return to the draft. The first message creates the session and replaces the row. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. The draft also appears under **Active**, and **Close session** in its row menu discards it.
+- Start a chat for a folder with **Varro: New Chat Here** in the Explorer context menu. Rename an editor chat with **Varro: Rename Session**.
+- Hide the new-message area below the session list with `varro.chat.showSessionListNewMessage`.
+- A renamed chat shows its new title in the session list right away.
+
+### Status indicators
+
+- An orange dot marks chats with a pending question or permission request. The dot appears even when the question form has not reached the view yet, and it clears after OpenCode accepts your answer.
+- A static green dot marks an unread reply from any agent, including Plan. The separate **Plan ready** indicator, filter, header badge, notification, and macOS tray status are removed, and session rows no longer show a **Plan** badge.
+
+### Chat
+
+- Switch agents with Shift+Tab, or with **Varro: Next Agent** and **Varro: Previous Agent**.
+- Right-click your prompt to **Fork from here** or **Undo to here**. Forking works while the agent runs.
+- Links in replies follow the VS Code `workbench.externalUriOpeners` setting, so you can open them in the integrated browser.
+- Math rendering loads on the first formula. The initial chat bundle is about 12% smaller.
+
+### Fixes and reliability
+
+- Session cleanup keeps the attachments of sessions that are still stored. Usage reports and CSV exports keep previously saved message timing.
+- Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
+- Model preferences, such as pins and hidden models, survive a failed save and a restart.
+- Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.
+
+## 1.x - December 2026
+
+These changes followed 1.0.0 and are included in 2.0.0.
+
+### New features
+
+- Let chats and subagents look up VS Code diagnostics, symbols, definitions, references, and hover information through an opt-in, read-only bridge. It needs a trusted local workspace and Varro-managed OpenCode 2.5.1 or later.
+- Inspect a session's context usage, with a token breakdown and previews of each prompt part.
+- Get help installing OpenCode for your host, choose its executable, and connect a free model or your own account on first run.
+- Start a blank chat from suggested tasks based on your selection, files, diagnostics, and Git changes. Suggestions only fill an editable draft. They do not read source files or call a model.
+- The empty-chat logo animates when a chat opens and while you type. Reduced motion turns the animation off.
+- Show auto-approve activity dots with `varro.permissions.showAutoApproveDots`, off by default. The turn-timer and tabbed-panel settings are removed; the timer and grouped composer panels remain.
+- Auto mode honors scoped OpenCode V2 rules for MCP and custom tools. Grants that cover every action or every shell command still go to review.
+- Questions render Markdown, including links and formatting.
+- Untitled chats can take their title from the first images and their captions.
+- Diagrams use Mermaid 13 and still load only when a chat shows one.
+
+### Fixes and reliability
+
+- Long transcripts keep your reading position through streaming, resizing, layout changes, history loading, fast scrollbar jumps, and touch scrolling. Sessions open faster with bounded rendering work.
+- Rejected tool calls stay in place until they finish. Grouped permission prompts keep a stable layout as requests resolve. Long permission commands are folded to three lines.
+- Unanswered questions and permissions stay visible when a worktree or session folder becomes unavailable.
+- Session menus open above the click near the bottom of the view. The side question and terminal actions are separate.
+- Pending steers stay visible above composer tabs, follow-up suggestions retry after a cold model catalog, and the model picker stays next to its button near quota warnings.
+- Notifications reach the right window, and clicks missed by macOS are recovered. macOS and Linux redraw transcripts correctly during scrolling.
+- A session that still makes progress is no longer marked idle. Setup waits for an npm install of OpenCode to finish and supports remote OpenCode setup.
+
 ## 1.0.0 - December 2026
 
 Varro has reached 1.0! Thank you to everyone who has used Varro, reported issues, and helped shape how OpenCode works in VS Code.
 
-This release makes it easier to get started, keep your place in long conversations, and pick up where you left off after a reconnect. You can keep using your existing OpenCode v1 or v2 setup.
+This release makes it easier to get started, keep your place in long conversations, and pick up where you left off after a reconnect.
 
 ## 0.39.x - December 2026
 
@@ -38,7 +106,7 @@ This release makes it easier to get started, keep your place in long conversatio
 ### September 2026
 
 - **0.30.x**: Pause a session and its queue without counting idle time in usage reports.
-- **0.29.x**: Switch to OpenCode v2 while keeping [access to v1 conversations](docs/usage.md#version-differences-and-history) and combined usage totals.
+- **0.29.x**: Added OpenCode V2 support and combined usage totals.
 - **0.28.x**: Attach VS Code Problems to a prompt and see which subagent needs approval.
 
 ### August 2026

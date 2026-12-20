@@ -782,7 +782,7 @@ describe('ChangedFilesList', () => {
       }
     );
 
-    it('ignores v1 patch parts in a chat that ran no shell command or subagent', async () => {
+    it('ignores patch parts in a chat that ran no shell command or subagent', async () => {
       applyState(storePath('activeSessionId', 'session-1'));
       applyState(storePath('sessions', [session()]));
       applyState(
@@ -795,7 +795,7 @@ describe('ChangedFilesList', () => {
       expect(container?.textContent).not.toContain('Files');
     });
 
-    it('shows v1 shell patches without a status before and after step files load', async () => {
+    it('shows shell patches without a status before and after step files load', async () => {
       let respond!: (result: SessionStepFiles) => void;
       stepFiles.mockReturnValue(new Promise((resolve) => (respond = resolve)));
       applyState(storePath('activeSessionId', 'session-1'));
@@ -991,7 +991,7 @@ describe('ChangedFilesList', () => {
         expect(container?.textContent).not.toContain('Files');
       });
 
-      it('hides edits behind a staged rewind and re-reads when v1 reports it', async () => {
+      it('hides edits behind a staged rewind and re-reads when the server reports it', async () => {
         await mountWithStepFiles(recorded, [fileEditPart('src/own.ts')]);
         expect(count()).toBe('2');
         stepFiles.mockClear().mockResolvedValue({ applies: false, files: [] });

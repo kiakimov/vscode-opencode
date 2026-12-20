@@ -39,10 +39,12 @@ import { buildStopProcessPrompt } from '../lib/background-process-action';
 import { xmarkCircleSolidIcon } from '../lib/ui-icons';
 
 const retryMessageMock = vi.hoisted(() => vi.fn());
+const forkSessionMock = vi.hoisted(() => vi.fn());
 const selectSessionMock = vi.hoisted(() => vi.fn());
 
 /* oxlint-disable anti-slop/no-module-mocking -- These tests exercise Message actions through the useOpenCode module boundary. */
 vi.mock('../hooks/useOpenCode', () => ({
+  forkSession: forkSessionMock,
   retryMessage: retryMessageMock,
   selectSession: selectSessionMock,
 }));
@@ -1970,6 +1972,44 @@ describe('Message user editing', () => {
     applyState(storePath('sessionStatus', {}));
     resetMessageEditState();
     flushSolid();
+  });
+
+  it('keeps focus on Fork when Undo becomes available', () => {
+    applyState(storePath('sessionStatus', { 'session-1': { type: 'busy' } }));
+    renderEditableUserMessage();
+    flushSolid();
+    container!.querySelector<HTMLButtonElement>('.user-message-actions-trigger')!.click();
+    flushSolid();
+    const menu = document.querySelector<HTMLElement>(
+      '[role="menu"][aria-label="Message actions"]'
+    )!;
+    const fork = menu.querySelector<HTMLButtonElement>('button')!;
+    fork.focus();
+    expect(document.activeElement).toBe(fork);
+    applyState(storePath('sessionStatus', { 'session-1': { type: 'idle' } }));
+    expect(menu.querySelectorAll('button:enabled')).toHaveLength(2);
+    expect(document.activeElement).toBe(fork);
+  });
+
+  it('allows a fork but prevents undo and editing while the agent is working', () => {
+    applyState(storePath('sessionStatus', { 'session-1': { type: 'busy' } }));
+    renderEditableUserMessage();
+    flushSolid();
+    const card = container!.querySelector<HTMLElement>('.user-message-card')!;
+    expect(card.classList).not.toContain('user-message-card-editable');
+    expect(card.querySelector('.user-message-actions-trigger')).not.toBeNull();
+    card.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSolid();
+    const actions = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Message actions"] [role="menuitem"]'
+      ),
+    ];
+    expect(actions.map((action) => action.textContent)).toEqual(['Fork from here', 'Undo to here']);
+    expect(actions[1]?.disabled).toBe(true);
+    actions[0]?.click();
+    flushSolid();
+    expect(forkSessionMock).toHaveBeenCalledWith('session-1', 'message-edit', { select: false });
   });
 
   it('labels automatic continuation prompts and prevents editing them as user messages', () => {

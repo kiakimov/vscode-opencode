@@ -82,7 +82,7 @@ describe('SidebarProvider desktop notifications', () => {
     getVscodeMock().workspace.workspaceFile = undefined;
   });
 
-  it.each(['completed', 'plan-ready'] as const)(
+  it.each(['completed'] as const)(
     'removes %s tray rows when the webview marks the chat read',
     async (kind) => {
       const test = await createHarness();
@@ -113,7 +113,7 @@ describe('SidebarProvider desktop notifications', () => {
         properties: { info: { id: 'unread-plan', title: 'Unread plan', directory: '/repo' } },
       });
       test.state.setSessionUnreadState('root', 'completed', true, '/repo', markerAt);
-      test.state.setSessionUnreadState('unread-plan', 'plan-ready', true, '/repo', markerAt);
+      test.state.setSessionUnreadState('unread-plan', 'completed', true, '/repo', markerAt);
       const unread = test.traySnapshot();
       expect(unread).toHaveLength(2);
 
@@ -148,7 +148,7 @@ describe('SidebarProvider desktop notifications', () => {
     }
   });
 
-  it.each(['completed', 'plan-ready'] as const)(
+  it.each(['completed'] as const)(
     'keeps unread %s in the tray through focus, visibility, and completed-list navigation',
     async (kind) => {
       const test = await createHarness();
@@ -198,7 +198,7 @@ describe('SidebarProvider desktop notifications', () => {
     }
   );
 
-  it.each(['completed', 'plan-ready'] as const)(
+  it.each(['completed'] as const)(
     'acknowledges %s directly from VS Code read timestamps and preserves newer turns',
     async (kind) => {
       const test = await createHarness();
@@ -227,7 +227,7 @@ describe('SidebarProvider desktop notifications', () => {
     }
   );
 
-  it.each(['completed', 'plan-ready'] as const)(
+  it.each(['completed'] as const)(
     'excludes already-read %s history when the tray connects after VS Code restored its read state',
     async (kind) => {
       const test = await createHarness();
@@ -425,8 +425,8 @@ describe('SidebarProvider desktop notifications', () => {
         properties: { requestID: 'pending', sessionID: 'child' },
       });
       expect(test.traySnapshot()).toEqual([]);
-      test.state.setSessionUnreadState('root', 'plan-ready', true, '/repo', failedAt + 3);
-      expect(test.traySnapshot()[0]?.status).toBe('plan-ready');
+      test.state.setSessionUnreadState('root', 'completed', true, '/repo', failedAt + 3);
+      expect(test.traySnapshot()[0]?.status).toBe('completed');
     } finally {
       await test.provider.dispose();
     }
@@ -812,7 +812,7 @@ describe('SidebarProvider desktop notifications', () => {
     }
   );
 
-  describe.each(['permission', 'question', 'completed', 'plan-ready'] as const)(
+  describe.each(['permission', 'question', 'completed'] as const)(
     '%s in an unfocused window while another VS Code window is active',
     (kind) => {
       it.each([
@@ -829,7 +829,6 @@ describe('SidebarProvider desktop notifications', () => {
             permission: sound,
             question: sound,
             completed: sound,
-            planReady: sound,
           });
           // Another visible editor window must not override this window's focus state.
           test.editorVisible.mockResolvedValue(true);
@@ -848,7 +847,6 @@ describe('SidebarProvider desktop notifications', () => {
               properties: { id: 'question', sessionID: 'child', questions: [] },
             });
           } else {
-            if (kind === 'plan-ready') test.state.setSessionAgent('root', 'plan');
             test.state.markSessionBusy('root');
             test.state.handleServerEvent({
               type: 'session.idle',
@@ -910,13 +908,12 @@ describe('SidebarProvider desktop notifications', () => {
     { setting: 'permission', kind: 'permission' },
     { setting: 'question', kind: 'question' },
     { setting: 'completed', kind: 'completed' },
-    { setting: 'planReady', kind: 'plan-ready' },
   ] as const)(
     'applies the $setting checkbox independently of OS banners',
     async ({ setting, kind }) => {
       const test = await createHarness();
       try {
-        const sound = { permission: true, question: true, completed: true, planReady: true };
+        const sound = { permission: true, question: true, completed: true };
         sound[setting] = false;
         await test.vscode.workspace.getConfiguration('varro.notifications').update('sound', sound);
         if (kind === 'permission') {
@@ -931,7 +928,6 @@ describe('SidebarProvider desktop notifications', () => {
             properties: { id: 'question', sessionID: 'child', questions: [] },
           });
         } else {
-          if (kind === 'plan-ready') test.state.setSessionAgent('root', 'plan');
           test.state.markSessionBusy('root');
           test.state.handleServerEvent({ type: 'session.idle', properties: { sessionID: 'root' } });
         }
@@ -1051,17 +1047,20 @@ describe('SidebarProvider desktop notifications', () => {
     }
   );
 
-  it('reports a completed plan as ready for review', async () => {
+  it('reports a completed plan as an ordinary reply', async () => {
     const test = await createHarness();
     try {
-      test.state.setSessionAgent('root', 'plan');
+      test.state.handleServerEvent({
+        type: 'message.updated',
+        properties: { info: { sessionID: 'root', role: 'assistant', agent: 'plan' } },
+      });
       test.state.markSessionBusy('root');
       test.state.handleServerEvent({ type: 'session.idle', properties: { sessionID: 'root' } });
       await vi.advanceTimersByTimeAsync(300);
       expect(test.show).toHaveBeenCalledExactlyOnceWith({
         projectName: 'Project: repo',
         chatTitle: 'Root conversation',
-        message: 'Plan ready for review',
+        message: 'Response ready',
         sessionID: 'root',
       });
       expect(test.sound).toHaveBeenCalledOnce();

@@ -544,7 +544,6 @@ describe('mount bridge helpers', () => {
     const searchSessions = vi.fn();
     const abortSession = vi.fn();
     const refreshMcps = vi.fn();
-    const refreshLsps = vi.fn();
     const refreshProviders = vi.fn();
     const setProviderRefreshPending = vi.fn();
     const revalidateProviderAuth = vi.fn();
@@ -563,7 +562,6 @@ describe('mount bridge helpers', () => {
       requestSessionSearchFocus: searchSessions,
       abortSession,
       refreshMcps,
-      refreshLsps,
       refreshProviders,
       setProviderRefreshPending,
       revalidateProviderAuth,
@@ -630,10 +628,6 @@ describe('mount bridge helpers', () => {
     });
     handleExtensionMessageWithDependencies(deps, {
       type: 'server/event',
-      payload: { type: 'lsp.updated', properties: {} },
-    });
-    handleExtensionMessageWithDependencies(deps, {
-      type: 'server/event',
       payload: {
         type: 'mcp.browser.open.failed',
         properties: { mcpName: 'docs', url: 'https://mcp.example.com/authorize' },
@@ -672,7 +666,6 @@ describe('mount bridge helpers', () => {
     expect(addDroppedContextFiles).toHaveBeenCalledTimes(1);
     expect(removeDroppedContextFile).toHaveBeenCalledWith('/repo/file.ts');
     expect(refreshMcps).toHaveBeenCalledTimes(2);
-    expect(refreshLsps).toHaveBeenCalledOnce();
     expect(refreshProviders).toHaveBeenCalledTimes(7);
     expect(setProviderRefreshPending).toHaveBeenCalledWith(true);
     expect(revalidateProviderAuth).toHaveBeenCalledTimes(3);
@@ -876,6 +869,19 @@ describe('mount bridge helpers', () => {
     markSessionSeen.mockClear();
     operations.handleExtensionMessage({
       type: 'editor-tabs/state',
+      payload: {
+        open: true,
+        activeSessionId: 'session-1',
+        sessionIds: ['session-1'],
+        openSessionIds: ['session-1', 'session-2'],
+      },
+    });
+    flushSolid();
+    expect(state.activeEditorSessionId).toBe('session-1');
+    expect(markSessionSeen).not.toHaveBeenCalled();
+
+    operations.handleExtensionMessage({
+      type: 'editor-tabs/state',
       payload: { open: false, sessionIds: [], openSessionIds: [] },
     });
     expect(markSessionSeen).toHaveBeenCalledWith('session-1');
@@ -883,6 +889,69 @@ describe('mount bridge helpers', () => {
 
     getSessionTreeIds.mockRestore();
     markSessionSeen.mockRestore();
+  });
+
+  it('shows editor tab titles in placeholder session rows, including later catalog loads', () => {
+    const operations = createMountBridgeOperations({
+      ensureConnectionInitialized: vi.fn(),
+      getServerState: () => 'stopped',
+      invalidateConnection: vi.fn(),
+      getCurrentWorkspacePath: () => null,
+      setCurrentWorkspacePath: vi.fn(),
+      resetWorkspaceForChange: vi.fn(),
+      reloadWorkspaceAfterChange: vi.fn(),
+      isInitialized: () => false,
+      createSession: vi.fn(),
+      abortSession: vi.fn(),
+      refreshMcps: vi.fn(),
+      refreshProviders: vi.fn(),
+      applyTheme: vi.fn(),
+    });
+    const session = (id: string, title: string) => ({
+      id,
+      title,
+      projectID: 'project',
+      directory: '/repo',
+      version: '2',
+      time: { created: 1, updated: 2 },
+    });
+    sessionStore.setSessions([session('a', 'New Chat'), session('b', 'Kept title')]);
+    operations.handleExtensionMessage({
+      type: 'editor-tabs/state',
+      payload: {
+        open: true,
+        sessionIds: ['a', 'b', 'c'],
+        openSessionIds: ['a', 'b', 'c'],
+        sessionTitles: { a: 'Generated', b: 'Tab title', c: 'Early' },
+      },
+    });
+    flushSolid();
+    // A tab title that changed since the last state is a rename, even over a real title.
+    expect(state.sessions.map((item) => item.title)).toEqual(['Generated', 'Tab title']);
+
+    // A stale catalog page cannot restore the old name of a renamed open tab.
+    sessionStore.setSessions([session('a', 'New Chat'), session('b', 'Kept title')]);
+    flushSolid();
+    expect(state.sessions.map((item) => item.title)).toEqual(['Generated', 'Tab title']);
+
+    // A later rename reaches the row through the next tab state.
+    operations.handleExtensionMessage({
+      type: 'editor-tabs/state',
+      payload: {
+        open: true,
+        sessionIds: ['b', 'c'],
+        openSessionIds: ['b', 'c'],
+        sessionTitles: { b: 'Renamed again', c: 'Early' },
+      },
+    });
+    flushSolid();
+    expect(state.sessions.find((item) => item.id === 'b')?.title).toBe('Renamed again');
+
+    // The editor can report a title before the session list loads that row.
+    sessionStore.setSessions([session('c', 'New Chat')]);
+    flushSolid();
+    expect(state.sessions.map((item) => item.title)).toEqual(['Early']);
+    sessionStore.setSessions([]);
   });
 
   it('routes workspace status events into shared workspace state', () => {
@@ -964,7 +1033,7 @@ describe('mount bridge helpers', () => {
       expect(postFocusState).toHaveBeenCalledTimes(3);
       expect(recheckSessionStatus).toHaveBeenCalledWith('session-1');
       expect(syncSessionMessages).toHaveBeenCalledWith('session-1');
-      expect(refreshProviders).toHaveBeenCalledTimes(2);
+      expect(refreshProviders).toHaveBeenCalledOnce();
     } finally {
       dispose();
       flushSolid();
@@ -1004,6 +1073,76 @@ describe('mount bridge helpers', () => {
     } finally {
       dispose();
       flushSolid();
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: originalVisibility,
+      });
+    }
+  });
+
+  it.each(['session-1', null])(
+    'refreshes on delayed focus but not immediate focus for %s',
+    (id) => {
+      const original = document.visibilityState;
+      Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+      const refreshProviders = vi.fn();
+      const syncFocusedSessionMessages = vi.fn();
+      vi.useFakeTimers();
+      const dispose = registerFocusStateTracking({
+        setDocumentVisible: vi.fn(),
+        postFocusState: vi.fn(),
+        isLoading: () => false,
+        getActiveSessionId: () => id,
+        recheckSessionStatus: vi.fn(),
+        syncSessionMessages: vi.fn(),
+        syncFocusedSessionMessages,
+        refreshProviders,
+      });
+      try {
+        for (const delay of [0, 5_000]) {
+          window.dispatchEvent(new Event('blur'));
+          document.dispatchEvent(new Event('visibilitychange'));
+          vi.advanceTimersByTime(delay);
+          window.dispatchEvent(new Event('focus'));
+          expect(refreshProviders).toHaveBeenCalledTimes(delay ? 3 : 1);
+        }
+        expect(syncFocusedSessionMessages).toHaveBeenCalledTimes(id ? 1 : 0);
+      } finally {
+        dispose();
+        vi.useRealTimers();
+        Object.defineProperty(document, 'visibilityState', { configurable: true, value: original });
+      }
+    }
+  );
+
+  it('recovers on a focus return unless a visibility refresh already handled the same return', () => {
+    const originalVisibility = document.visibilityState;
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    const syncSessionMessages = vi.fn();
+    const syncFocusedSessionMessages = vi.fn();
+    const refreshProviders = vi.fn();
+    const dispose = registerFocusStateTracking({
+      setDocumentVisible: vi.fn(),
+      postFocusState: vi.fn(),
+      isLoading: () => false,
+      getActiveSessionId: () => 'session-1',
+      recheckSessionStatus: vi.fn(),
+      syncSessionMessages,
+      syncFocusedSessionMessages,
+      refreshProviders,
+    });
+    try {
+      window.dispatchEvent(new Event('blur'));
+      window.dispatchEvent(new Event('focus'));
+      expect(syncFocusedSessionMessages).toHaveBeenCalledExactlyOnceWith('session-1');
+      window.dispatchEvent(new Event('blur'));
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('focus'));
+      expect(syncSessionMessages).toHaveBeenCalledExactlyOnceWith('session-1');
+      expect(syncFocusedSessionMessages).toHaveBeenCalledOnce();
+      expect(refreshProviders).toHaveBeenCalledTimes(2);
+    } finally {
+      dispose();
       Object.defineProperty(document, 'visibilityState', {
         configurable: true,
         value: originalVisibility,

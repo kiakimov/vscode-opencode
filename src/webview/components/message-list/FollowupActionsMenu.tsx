@@ -1,7 +1,12 @@
 import { For, onSettled } from 'solid-js';
 import { observePopupViewport } from '../../lib/popup-position';
 
-export type ActionsMenuItem = { label: string; title?: string; onSelect: () => void };
+export type ActionsMenuItem = {
+  label: string;
+  title?: string;
+  disabled?: boolean;
+  onSelect: () => void;
+};
 
 export function FollowupActionsMenu(props: {
   x: number;
@@ -58,7 +63,7 @@ export function ActionsMenu(props: {
     // Positioning reveals the menu in a microtask. Hidden menu items cannot receive focus.
     queueMicrotask(() => {
       if (menu.isConnected)
-        menu.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+        menu.querySelector<HTMLButtonElement>('button:enabled')?.focus({ preventScroll: true });
     });
     const outside = (event: Event) => {
       if (event.target instanceof Node && menu.contains(event.target)) return;
@@ -104,7 +109,7 @@ export function ActionsMenu(props: {
         } else if (['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) {
           event.preventDefault();
           event.stopPropagation();
-          const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button'));
+          const items = Array.from(menu.querySelectorAll<HTMLButtonElement>('button:enabled'));
           const index = items.findIndex((item) => item === document.activeElement);
           const next =
             event.key === 'Home'
@@ -121,6 +126,7 @@ export function ActionsMenu(props: {
           <button
             type="button"
             role="menuitem"
+            disabled={item.disabled}
             title={item.title}
             onClick={(event) => {
               event.stopPropagation();

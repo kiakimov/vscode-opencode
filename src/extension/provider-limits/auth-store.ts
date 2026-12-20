@@ -4,7 +4,7 @@ import { resolveOpenCodeDataDirectory } from '../opencode-data-directory';
 import { parseProviderAuthStore } from './provider-metadata';
 import { type ProviderAuthRecord } from './types';
 
-/** V2 keeps credentials in SQLite; auth.json is only the legacy V1 store. */
+/** OpenCode stores credentials in SQLite. */
 export async function readOpenCodeV2AuthStore(
   databasePath = process.env.OPENCODE_DB ?? join(resolveOpenCodeDataDirectory(), 'opencode.db')
 ): Promise<Record<string, ProviderAuthRecord>> {

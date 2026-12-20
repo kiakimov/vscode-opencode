@@ -28,7 +28,7 @@ final class TrayStatusIndicator {
     for row in attention.sorted(by: {
       $0.session.updatedAt == $1.session.updatedAt ? $0.id < $1.id : $0.session.updatedAt > $1.session.updatedAt
     }) {
-      // Permissions and questions share blue, so show that color only once per cycle.
+      // Permissions and questions share orange, so show that color only once per cycle.
       let status = row.session.status == .question ? .permission : row.session.status
       if !statuses.contains(status) { statuses.append(status) }
     }
@@ -100,13 +100,12 @@ private final class StatusDotView: NSView {
     guard let status = status, let button = superview as? NSButton,
           let imageRect = button.cell?.imageRect(forBounds: button.bounds),
           let context = NSGraphicsContext.current?.cgContext else { return }
-    // Match the webview's default completed, plan-ready, error, and attention colors.
+    // Match the webview's default completed, error, and attention colors.
     let rgb: (CGFloat, CGFloat, CGFloat)
     switch status {
     case .completed: rgb = (0x73, 0xc9, 0x91)
-    case .planReady: rgb = (0xcc, 0xa7, 0x00)
     case .error: rgb = (0xf4, 0x47, 0x47)
-    case .permission, .question: rgb = (0x00, 0x7f, 0xd4)
+    case .permission, .question: rgb = (0xd1, 0x86, 0x16)
     case .running: return
     }
     context.saveGState()

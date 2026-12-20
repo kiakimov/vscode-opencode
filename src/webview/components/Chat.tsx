@@ -22,11 +22,9 @@ import {
   sessionSearchFocusKey,
   isLoading,
   isSessionAwaitingInput,
-  isSessionUnread,
-  getSessionPlanUpdatedAt,
   isActiveSessionWorking,
+  publishSessionReads,
   getSessionTreeRootId,
-  getSelectedAgentForSession,
   persistLastOpenedView,
   setShowModels,
   showPermissionSettings,
@@ -37,24 +35,21 @@ import {
   setShowMcpSettings,
   requestComposerFocus,
 } from '../lib/state';
-import { selectSession, deleteSessionImmediately, refreshRoutingState } from '../hooks/useOpenCode';
+import { selectSession, refreshRoutingState } from '../hooks/useOpenCode';
 import { normalizeSessionTitle } from '../../shared/session-title';
 import { ChatWorkspace } from './chat/ChatWorkspace';
 import { ConnectionSetup, type ConnectionChoice } from './ConnectionSetup';
 import { createProviderSetupPrompt } from './chat/provider-setup-prompt';
 import { ralphStore } from '../lib/stores/ralph-store';
 import {
-  getDiscardableActiveBlankSessionId,
+  newChatDirectory,
   startNewChatDraft,
   restoreComposerSelectionForView,
 } from '../lib/new-chat-draft';
-import {
-  shouldHideEmptySessionFromList,
-  isEmptySession as isEmptySessionMetadata,
-  shouldPruneEmptySession,
-} from '../lib/empty-session';
+import { shouldHideEmptySessionFromList } from '../lib/empty-session';
 import {
   createStableSessionIndicators,
+  sameSessionIndicators,
   deriveSessionIndicators,
   getRecentSessions,
   getRecycleBinSessionIds,
@@ -83,7 +78,7 @@ import {
   postMessage,
   type SlowApiRequest,
 } from '../lib/bridge';
-import { compareSessionsForDisplay } from '../lib/session-order';
+import { sortSessionsForDisplay } from '../lib/session-order';
 import {
   consumeProviderConnectionRequest,
   providerConnectionRequest,
@@ -115,17 +110,15 @@ type HeaderSessionCounts = {
   running: number;
   attention: number;
   failed: number;
-  planReady: number;
   completed: number;
   sidebarRunning: number;
   sidebarAttention: number;
   sidebarFailed: number;
-  sidebarPlanReady: number;
   sidebarCompleted: number;
 };
 
 type PublishedUnreadState = {
-  kind: 'completed' | 'plan-ready';
+  kind: 'completed';
   unread: boolean;
   markerAt: number;
 };
@@ -133,7 +126,6 @@ type PublishedUnreadState = {
 const DESKTOP_SESSION_LAYOUT_MEDIA_QUERY = '(min-width: 1400px)';
 const RECONNECT_BANNER_SHOW_DELAY_MS = 10_000;
 const RECONNECT_BANNER_MIN_VISIBLE_MS = 2000;
-const EMPTY_SESSION_DELETE_DELAY_MS = 0;
 const SESSION_LIST_CLOCK_INTERVAL_MS = 60_000;
 
 function isDesktopSessionPaneRight() {
@@ -218,8 +210,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         state.activeSessionId !== view.sessionID ||
         session?.directory !== view.directory ||
         state.serverStatus.state !== 'running' ||
-        state.serverStatus.url !== view.serverURL ||
-        state.serverStatus.apiVersion !== 2
+        state.serverStatus.url !== view.serverURL
       );
     },
     (close) => {
@@ -286,8 +277,9 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   });
   const [sessionListNow, setSessionListNow] = createSignal(Date.now());
   const pendingBackgroundIds = createPendingBackgroundSessionIds(() => state.sessionStatus);
-  const rawSessionIndicators = createMemo(() =>
-    deriveSessionIndicators(state.sessions, pendingBackgroundIds())
+  const rawSessionIndicators = createMemo(
+    () => deriveSessionIndicators(state.sessions, pendingBackgroundIds()),
+    { equals: sameSessionIndicators }
   );
   const sessionIndicators = createStableSessionIndicators(rawSessionIndicators);
   // Keep direct activity visible through the same settle window as completion,
@@ -313,7 +305,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       const workspacePath = state.editorContext.workspacePath;
       // Publish from the settled indicators, and never while a session's turn is
       // still running (including the settle window between steps). Raw indicators
-      // drop in and out of plan-ready/completed in the idle gaps of a stepping
+      // drop in and out of completed in the idle gaps of a stepping
       // turn, and mirroring those flaps to the host makes its attention state -
       // and the status bar item - flicker for the whole turn.
       const indicators = sessionIndicators();
@@ -323,47 +315,17 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       for (const session of state.sessions) {
         if (!isPrimarySession(session)) continue;
         if (indicators.runningIds.has(session.id)) continue;
-        const previous =
-          publishedUnreadWorkspace === workspacePath
-            ? publishedUnreadStates.get(session.id)
-            : undefined;
         const completedAt = state.completedSessionResponses[session.id];
         const seenAt = state.lastSeenSessions[session.id];
-        const kind = indicators.planReadyIds.has(session.id)
-          ? 'plan-ready'
-          : indicators.newlyCompletedIds.has(session.id)
-            ? 'completed'
-            : undefined;
-        let next: PublishedUnreadState | undefined;
-        if (kind) {
-          if (kind === 'completed') {
-            if (completedAt === undefined) continue;
-            next = { kind, unread: true, markerAt: completedAt };
-          } else {
-            const updatedAt = getSessionPlanUpdatedAt(session.id, session.time.updated);
-            const unread = isSessionUnread(session.id, updatedAt);
-            next = {
-              kind,
-              unread,
-              markerAt: unread ? updatedAt : (seenAt ?? updatedAt),
-            };
-          }
-        } else if (
-          seenAt !== undefined &&
-          (completedAt === undefined || seenAt >= completedAt) &&
-          getSelectedAgentForSession(session.id) !== 'plan'
-        ) {
-          next = {
-            kind: 'completed',
-            unread: false,
-            markerAt: seenAt,
-          };
-        } else if (completedAt !== undefined && seenAt !== undefined && seenAt >= completedAt) {
-          next = { kind: 'plan-ready', unread: false, markerAt: seenAt };
-        } else if (previous?.kind === 'plan-ready') {
-          next = { kind: 'plan-ready', unread: false, markerAt: session.time.updated };
+        // Plan replies are ordinary completed replies.
+        let next: PublishedUnreadState;
+        if (indicators.newlyCompletedIds.has(session.id) && completedAt !== undefined) {
+          next = { kind: 'completed', unread: true, markerAt: completedAt };
+        } else if (seenAt !== undefined && (completedAt === undefined || seenAt >= completedAt)) {
+          next = { kind: 'completed', unread: false, markerAt: seenAt };
+        } else {
+          continue;
         }
-        if (!next) continue;
         updates.push({ sessionId: session.id, directory: session.directory, next });
       }
       return { workspacePath, updates };
@@ -375,6 +337,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         publishedUnreadWorkspace = workspacePath;
         publishedUnreadStates.clear();
       }
+      const reads: { sessionId: string; seenAt: number }[] = [];
       for (const { sessionId, directory, next } of updates) {
         const previous = publishedUnreadStates.get(sessionId);
         if (
@@ -385,6 +348,13 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           continue;
         }
         publishedUnreadStates.set(sessionId, next);
+        if (!next.unread) {
+          // Explicit reads already reached the host through session-read-state/update.
+          if (previous && next.markerAt >= previous.markerAt) continue;
+          // Restored read markers go to the host in one batch instead of one write per session.
+          reads.push({ sessionId, seenAt: next.markerAt });
+          continue;
+        }
         postMessage({
           type: 'session-unread-state/update',
           payload: {
@@ -394,6 +364,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           },
         });
       }
+      publishSessionReads(reads);
     }
   );
   const recycleBinSessionIds = createMemo(() => getRecycleBinSessionIds(state.recycleBinEntries));
@@ -419,7 +390,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         (sessionId) => indicators.runningIds.has(sessionId),
         (sessionId) => indicators.attentionIds.has(sessionId),
         (sessionId) => indicators.failedIds.has(sessionId),
-        (session) => indicators.planReadyIds.has(session.id),
         (session) => indicators.newlyCompletedIds.has(session.id),
         sessionListNow(),
         (sessionId) => state.pinnedSessionIds.includes(sessionId),
@@ -503,7 +473,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   let reconnectBannerShowTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectBannerHideTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectBannerVisibleSince = 0;
-  const pendingEmptySessionDeleteTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   createEffect(
     () => {
@@ -559,7 +528,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       if (!isEditorSurface || !connectionInitialized()) return null;
       const sessionId = state.activeSessionId;
       const title = activeSession()?.title;
-      const directory = activeSession()?.directory;
+      const directory = sessionId ? activeSession()?.directory : newChatDirectory();
       const rootSessionId = sessionId ? getSessionTreeRootId(sessionId) || sessionId : undefined;
       const initialRoute = webviewContext.initialRoute;
       const restorePending =
@@ -591,14 +560,14 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           ? directory
             ? { type: 'session', sessionId, directory }
             : { type: 'session', sessionId }
-          : { type: 'new-session' }
+          : { type: 'new-session', directory }
       );
       postMessage({
         type: 'editor/route-changed',
         payload: {
           route: sessionId
             ? { type: 'session', sessionId, directory, rootSessionId, title }
-            : { type: 'new-session' },
+            : { type: 'new-session', directory },
         },
       });
     }
@@ -718,49 +687,9 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     { defer: true }
   );
 
-  createEffect(
-    () => {
-      const indicators = sessionIndicators();
-      return state.sessions
-        .filter((session) =>
-          shouldAutoDeleteEmptySession(session, state.activeSessionId, indicators)
-        )
-        .map((session) => session.id);
-    },
-    (candidates) => {
-      const candidateIds = new Set(candidates);
-      for (const sessionId of candidates) {
-        if (pendingEmptySessionDeleteTimers.has(sessionId)) continue;
-
-        const timer = setTimeout(() => {
-          pendingEmptySessionDeleteTimers.delete(sessionId);
-          const latestSession = state.sessions.find((item) => item.id === sessionId);
-          if (!latestSession) return;
-          if (
-            !shouldAutoDeleteEmptySession(latestSession, state.activeSessionId, sessionIndicators())
-          ) {
-            return;
-          }
-          void deleteEmptySession(sessionId);
-        }, EMPTY_SESSION_DELETE_DELAY_MS);
-        pendingEmptySessionDeleteTimers.set(sessionId, timer);
-      }
-
-      for (const [sessionId, timer] of pendingEmptySessionDeleteTimers) {
-        if (candidateIds.has(sessionId)) continue;
-        clearTimeout(timer);
-        pendingEmptySessionDeleteTimers.delete(sessionId);
-      }
-    }
-  );
-
   onCleanup(() => {
     clearReconnectBannerShowTimer();
     clearReconnectBannerHideTimer();
-    for (const timer of pendingEmptySessionDeleteTimers.values()) {
-      clearTimeout(timer);
-    }
-    pendingEmptySessionDeleteTimers.clear();
   });
 
   const activeTitle = () => {
@@ -779,9 +708,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         isStablyDirectlyRunningSession(sessionId) && !indicators.pendingIds.has(sessionId),
       (sessionId) => indicators.attentionIds.has(sessionId),
       (sessionId) => indicators.failedIds.has(sessionId) && isSessionFailureUnread(sessionId),
-      (session) =>
-        indicators.planReadyIds.has(session.id) &&
-        isSessionUnread(session.id, getSessionPlanUpdatedAt(session.id, session.time.updated)),
       (session) => indicators.newlyCompletedIds.has(session.id)
     );
   });
@@ -795,18 +721,15 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       (sessionId) => indicators.pendingIds.has(sessionId),
       () => false,
       () => false,
-      () => false,
       () => false
     );
   });
   const attentionSessionsCount = () => headerSessionCounts().attention;
   const failedSessionsCount = () => headerSessionCounts().failed;
-  const planReadySessionsCount = () => headerSessionCounts().planReady;
   const completedSessionsCount = () => headerSessionCounts().completed;
   const sessionSidebarRunningCount = () => headerSessionCounts().sidebarRunning;
   const sessionSidebarAttentionCount = () => headerSessionCounts().sidebarAttention;
   const sessionSidebarFailedCount = () => headerSessionCounts().sidebarFailed;
-  const sessionSidebarPlanReadyCount = () => headerSessionCounts().sidebarPlanReady;
   const sessionSidebarCompletedCount = () => headerSessionCounts().sidebarCompleted;
   const primarySessionsCount = () => primarySessions().length;
 
@@ -818,6 +741,13 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   };
 
   const openSessionFilter = async (filter: SessionListFilter) => {
+    if (filter === 'active') {
+      setSubagentParentId(null);
+      setSidebarSubagentParentId(null);
+      setSessionFilter(sessionFilter() === 'active' ? null : 'active');
+      setShowSessionPicker(true);
+      return;
+    }
     const indicators = sessionIndicators();
     const matchingSessions = getPrimarySessionsForFilter(
       recentSessions(),
@@ -827,7 +757,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         : (sessionId) => indicators.runningIds.has(sessionId),
       (sessionId) => indicators.attentionIds.has(sessionId),
       (sessionId) => indicators.failedIds.has(sessionId),
-      (session) => indicators.planReadyIds.has(session.id),
       (session) => indicators.newlyCompletedIds.has(session.id),
       (sessionId) => indicators.pendingIds.has(sessionId)
     );
@@ -843,7 +772,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         : (sessionId) => indicators.runningIds.has(sessionId),
       (sessionId) => indicators.attentionIds.has(sessionId),
       (sessionId) => indicators.failedIds.has(sessionId),
-      (session) => indicators.planReadyIds.has(session.id),
       (session) => indicators.newlyCompletedIds.has(session.id),
       (sessionId) => indicators.pendingIds.has(sessionId)
     );
@@ -915,12 +843,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       setShowSessionPicker(true);
       return;
     }
-    const discardableActiveBlankSessionId = getDiscardableActiveBlankSessionId();
-    if (sessionId && discardableActiveBlankSessionId) {
-      setShowSessionPicker(true);
-      await deleteEmptySession(discardableActiveBlankSessionId);
-      return;
-    }
     setShowSessionPicker(true);
   };
 
@@ -931,9 +853,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     if (!activeSessionId) return;
 
     const now = Date.now();
-    const orderedSessions = primarySessions().toSorted((left, right) =>
-      compareSessionsForDisplay(left, right, now, state.pinnedSessionIds)
-    );
+    const orderedSessions = sortSessionsForDisplay(primarySessions(), now, state.pinnedSessionIds);
     if (orderedSessions.length < 2) return;
 
     const activeIndex = orderedSessions.findIndex((session) => session.id === activeSessionId);
@@ -1104,20 +1024,11 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       void openSessionFilter('attention');
       return;
     }
-    const failedCount = failedSessionsCount();
-    if (failedCount > 0) {
-      void openSessionFilter('failed');
-      return;
-    }
-    void openSessionFilter('plan-ready');
+    if (failedSessionsCount() > 0) void openSessionFilter('failed');
   };
 
   const openFailedSessions = () => {
     void openSessionFilter('failed');
-  };
-
-  const openPlanReadySessions = () => {
-    void openSessionFilter('plan-ready');
   };
 
   const openCompletedSessions = () => {
@@ -1292,20 +1203,17 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           primarySessionsCount={primarySessionsCount()}
           shouldShowFailedBadge={shouldShowHeaderBadge('failed')}
           shouldShowAttentionBadge={shouldShowHeaderBadge('attention')}
-          shouldShowPlanReadyBadge={shouldShowHeaderBadge('plan-ready')}
           shouldShowCompletedBadge={shouldShowHeaderBadge('completed')}
           shouldShowRunningBadge={shouldShowHeaderBadge('running')}
           shouldShowPendingBadge={shouldShowHeaderBadge('pending')}
           failedSessionsCount={failedSessionsCount()}
           attentionSessionsCount={attentionSessionsCount()}
-          planReadySessionsCount={planReadySessionsCount()}
           completedSessionsCount={completedSessionsCount()}
           runningSessionsCount={runningSessionsCount()}
           pendingSessionsCount={pendingSessionCounts().running}
           activePending={sessionIndicators().pendingIds.has(state.activeSessionId ?? '')}
           sessionSidebarFailedCount={sessionSidebarFailedCount()}
           sessionSidebarAttentionCount={sessionSidebarAttentionCount()}
-          sessionSidebarPlanReadyCount={sessionSidebarPlanReadyCount()}
           sessionSidebarCompletedCount={sessionSidebarCompletedCount()}
           sessionSidebarRunningCount={sessionSidebarRunningCount()}
           sessionSidebarPendingCount={pendingSessionCounts().sidebarRunning}
@@ -1331,9 +1239,9 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           onOpenTopLevelSidebarSessions={openTopLevelSidebarSessions}
           onOpenFailedSessions={openFailedSessions}
           onOpenAttentionSessions={openAttentionSessions}
-          onOpenPlanReadySessions={openPlanReadySessions}
           onOpenCompletedSessions={openCompletedSessions}
           onOpenRunningSessions={openRunningSessions}
+          onOpenActiveSessions={() => void openSessionFilter('active')}
           onOpenPendingSessions={openPendingSessions}
           onSendFromPicker={() => setShowSessionPicker(false)}
           onCreateSession={startNewChatDraft}
@@ -1389,28 +1297,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   );
 }
 
-async function deleteEmptySession(sessionId: string) {
-  await deleteSessionImmediately(sessionId);
-}
-
-export {
-  SessionListSectionHeader,
-  archiveSessionGroup,
-  deriveSessionIndicators,
-  getDiffSummaryStats,
-  getPrimarySessionsForFilter,
-  getRecentSessions,
-  getRecycleBinSessionIds,
-  getSessionListFilterLabel,
-  getSessionSummaryStats,
-  getSubagentSessionsForParent,
-  groupSessions,
-  isFailedSession,
-  isRunningSession,
-  shouldShowSessionHeaderBadge,
-} from './chat/SessionListView';
-export type { SessionListFilter } from '../lib/session-history';
-
 export function getAttentionSessions(
   sessions: typeof state.sessions,
   isNeedingAttention: (sessionId: string) => boolean
@@ -1420,13 +1306,12 @@ export function getAttentionSessions(
 
 export function getAutoOpenSessionIdForFilter(
   sessions: typeof state.sessions,
-  filter: SessionListFilter,
+  filter: Exclude<SessionListFilter, 'active'>,
   activeSessionId: string | null,
   isSessionPickerOpen: boolean,
   isRunning: (sessionId: string) => boolean,
   isNeedingAttention: (sessionId: string) => boolean,
   isFailed: (sessionId: string) => boolean,
-  isPlanReady: (session: (typeof state.sessions)[number]) => boolean,
   isCompleted: (session: (typeof state.sessions)[number]) => boolean,
   isPending: (sessionId: string) => boolean = () => false
 ) {
@@ -1438,19 +1323,11 @@ export function getAutoOpenSessionIdForFilter(
     isRunning,
     isNeedingAttention,
     isFailed,
-    isPlanReady,
     isCompleted,
     isPending
   ).filter((session) => session.id !== activeSessionId);
 
   return matchingSessions.length === 1 ? matchingSessions[0]?.id || null : null;
-}
-
-export function getOtherSessions(
-  sessions: typeof state.sessions,
-  isNeedingAttention: (sessionId: string) => boolean
-) {
-  return sessions.filter((session) => !isNeedingAttention(session.id));
 }
 
 export function getHeaderAttentionCount(
@@ -1466,36 +1343,11 @@ export function getHeaderAttentionCount(
   }, 0);
 }
 
-export function isEmptySession(session: (typeof state.sessions)[number]) {
-  return isEmptySessionMetadata(session);
-}
-
-export function shouldAutoDeleteEmptySession(
-  session: (typeof state.sessions)[number],
-  activeSessionId: string | null,
-  indicators: Pick<
-    ReturnType<typeof deriveSessionIndicators>,
-    'runningIds' | 'attentionIds' | 'failedIds' | 'planReadyIds'
-  >
-) {
-  return shouldPruneEmptySession(session, {
-    activeSessionId,
-    isQueued: (sessionId) => state.queuedMessages.some((item) => item.sessionId === sessionId),
-    isAwaitingInput: isSessionAwaitingInput,
-    isRunning: (sessionId) => indicators.runningIds.has(sessionId),
-    needsAttention: (sessionId) => indicators.attentionIds.has(sessionId),
-    isFailed: (sessionId) => indicators.failedIds.has(sessionId),
-    isPlanReady: (item) => indicators.planReadyIds.has(item.id),
-    preserve: ralphStore.isRalphSession(session.id),
-    statusType: state.sessionStatus[session.id]?.type,
-  });
-}
-
 function shouldHideSessionFromList(
   session: (typeof state.sessions)[number],
   indicators: Pick<
     ReturnType<typeof deriveSessionIndicators>,
-    'runningIds' | 'attentionIds' | 'failedIds' | 'planReadyIds'
+    'runningIds' | 'attentionIds' | 'failedIds'
   >
 ) {
   return shouldHideEmptySessionFromList(session, {
@@ -1504,84 +1356,29 @@ function shouldHideSessionFromList(
     isRunning: (sessionId) => indicators.runningIds.has(sessionId),
     needsAttention: (sessionId) => indicators.attentionIds.has(sessionId),
     isFailed: (sessionId) => indicators.failedIds.has(sessionId),
-    isPlanReady: (item) => indicators.planReadyIds.has(item.id),
-    preserve: ralphStore.isRalphSession(session.id),
+    preserve:
+      state.openEditorSessionIds.includes(session.id) || ralphStore.isRalphSession(session.id),
     statusType: state.sessionStatus[session.id]?.type,
   });
 }
 
-export function getHeaderFailedCount(
-  sessions: typeof state.sessions,
-  isFailed: (sessionId: string) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
-) {
-  return sessions.reduce((count, session) => {
-    if (!isPrimarySession(session) || !isFailed(session.id)) return count;
-    if (!isSessionPickerOpen && session.id === activeSessionId) return count;
-    return count + 1;
-  }, 0);
-}
-
-export function getHeaderRunningCount(
-  sessions: typeof state.sessions,
-  isRunning: (sessionId: string) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
-) {
-  return sessions.reduce((count, session) => {
-    if (!isPrimarySession(session) || !isRunning(session.id)) return count;
-    if (!isSessionPickerOpen && session.id === activeSessionId) return count;
-    return count + 1;
-  }, 0);
-}
-
-export function getHeaderPlanReadyCount(
-  sessions: typeof state.sessions,
-  isPlanReady: (session: (typeof state.sessions)[number]) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
-) {
-  return sessions.reduce((count, session) => {
-    if (!isPrimarySession(session) || !isPlanReady(session)) return count;
-    if (!isSessionPickerOpen && session.id === activeSessionId) return count;
-    return count + 1;
-  }, 0);
-}
-
-export function getHeaderCompletedCount(
-  sessions: typeof state.sessions,
-  isCompleted: (session: (typeof state.sessions)[number]) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
-) {
-  return sessions.reduce((count, session) => {
-    if (!isPrimarySession(session) || !isCompleted(session)) return count;
-    if (!isSessionPickerOpen && session.id === activeSessionId) return count;
-    return count + 1;
-  }, 0);
-}
-
-function getHeaderSessionCounts(
+export function getHeaderSessionCounts(
   sessions: typeof state.sessions,
   activeSessionId: string | null,
   isSessionPickerOpen: boolean,
   isRunning: (sessionId: string) => boolean,
   isNeedingAttention: (sessionId: string) => boolean,
   isFailed: (sessionId: string) => boolean,
-  isPlanReady: (session: (typeof state.sessions)[number]) => boolean,
   isCompleted: (session: (typeof state.sessions)[number]) => boolean
 ): HeaderSessionCounts {
   const counts: HeaderSessionCounts = {
     running: 0,
     attention: 0,
     failed: 0,
-    planReady: 0,
     completed: 0,
     sidebarRunning: 0,
     sidebarAttention: 0,
     sidebarFailed: 0,
-    sidebarPlanReady: 0,
     sidebarCompleted: 0,
   };
 
@@ -1592,10 +1389,6 @@ function getHeaderSessionCounts(
     if (isFailed(session.id)) {
       counts.sidebarFailed += 1;
       if (includeHeader) counts.failed += 1;
-    }
-    if (isPlanReady(session)) {
-      counts.sidebarPlanReady += 1;
-      if (includeHeader) counts.planReady += 1;
     }
     if (isCompleted(session)) {
       counts.sidebarCompleted += 1;
@@ -1612,8 +1405,4 @@ function getHeaderSessionCounts(
   }
 
   return counts;
-}
-
-export function getArchiveSessionGroupConfirmationMessage(label: string, count: number) {
-  return `Archive ${count} session${count === 1 ? '' : 's'} in ${label}? This cannot be undone.`;
 }

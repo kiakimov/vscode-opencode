@@ -113,6 +113,7 @@ function createTransport(
 function createPendingEventResponse(signal: AbortSignal) {
   return {
     ok: true,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
     body: {
       getReader() {
         return {
@@ -134,6 +135,7 @@ function createEventResponse(signal: AbortSignal, payload: unknown) {
   let delivered = false;
   return {
     ok: true,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
     body: {
       getReader() {
         return {
@@ -163,6 +165,7 @@ function createDelayedEventResponse(signal: AbortSignal, payload: unknown, delay
   let delivered = false;
   return {
     ok: true,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
     body: {
       getReader() {
         return {
@@ -197,6 +200,7 @@ function createDelayedEventResponse(signal: AbortSignal, payload: unknown, delay
 function createClosedEventResponse() {
   return {
     ok: true,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
     body: {
       getReader() {
         return {
@@ -209,25 +213,20 @@ function createClosedEventResponse() {
 
 describe('transport connection admission', () => {
   beforeEach(() => vi.stubGlobal('fetch', vi.fn()));
-  it.each([1, 2])(
-    'reuses only the existing admission window across a v%s request',
-    async (version) => {
-      const authorizeConnection = vi.fn(async () => ({ expiresAt: Date.now() + 1000 }));
-      const transport = createTransport({ authorizeConnection });
-      (transport as unknown as { apiVersion: number }).apiVersion = version;
-      vi.mocked(fetch).mockResolvedValue(Response.json({ data: [] }));
-      await transport.request('GET', '/api/example');
-      expect(authorizeConnection).toHaveBeenCalledOnce();
-      await transport.request('GET', '/api/example');
-      expect(authorizeConnection).toHaveBeenCalledTimes(2);
-    }
-  );
+  it('reuses only the existing admission window across a v2 request', async () => {
+    const authorizeConnection = vi.fn(async () => ({ expiresAt: Date.now() + 1000 }));
+    const transport = createTransport({ authorizeConnection });
+    vi.mocked(fetch).mockResolvedValue(Response.json({ data: [] }));
+    await transport.request('GET', '/api/example');
+    expect(authorizeConnection).toHaveBeenCalledOnce();
+    await transport.request('GET', '/api/example');
+    expect(authorizeConnection).toHaveBeenCalledTimes(2);
+  });
 
   it('shares admission across adapter wire requests without extending its expiry', async () => {
     vi.useFakeTimers();
     const authorizeConnection = vi.fn(async () => ({ expiresAt: Date.now() + 1000 }));
     const transport = createTransport({ authorizeConnection });
-    (transport as unknown as { apiVersion: number }).apiVersion = 2;
     vi.mocked(fetch).mockImplementation(async () => Response.json({ data: [] }));
     await transport.request('GET', '/provider/auth');
     expect(fetch).toHaveBeenCalledTimes(2);
@@ -248,7 +247,6 @@ describe('transport connection admission', () => {
       .mockResolvedValueOnce({ expiresAt: Date.now() + 1000 })
       .mockRejectedValue(new Error('listener changed'));
     const transport = createTransport({ authorizeConnection });
-    (transport as unknown as { apiVersion: number }).apiVersion = 2;
     vi.mocked(fetch).mockImplementation(async () => {
       vi.setSystemTime(Date.now() + 1001);
       return Response.json({ data: [] });
@@ -265,31 +263,27 @@ describe('transport connection admission', () => {
     expect(authorizeConnection).toHaveBeenCalledTimes(2);
   });
 
-  it.each([1, 2])(
-    'tracks and drains a cancelled v%s request waiting for admission',
-    async (version) => {
-      let approve!: () => void;
-      const admission = new Promise<void>((resolve) => {
-        approve = resolve;
-      });
-      const transport = createTransport({ authorizeConnection: () => admission });
-      (transport as unknown as { apiVersion: number }).apiVersion = version;
-      const request = transport.request('DELETE', '/session/blocked');
-      const rejected = expect(request).rejects.toThrow();
-      transport.abortRequests();
-      let drained = false;
-      const drain = transport.waitForRequestsToSettle().then(() => {
-        drained = true;
-      });
-      await Promise.resolve();
-      expect(drained).toBe(false);
-      expect(fetch).not.toHaveBeenCalled();
-      approve();
-      await Promise.all([rejected, drain]);
-      expect(drained).toBe(true);
-      expect(fetch).not.toHaveBeenCalled();
-    }
-  );
+  it('tracks and drains a cancelled v2 request waiting for admission', async () => {
+    let approve!: () => void;
+    const admission = new Promise<void>((resolve) => {
+      approve = resolve;
+    });
+    const transport = createTransport({ authorizeConnection: () => admission });
+    const request = transport.request('DELETE', '/session/blocked');
+    const rejected = expect(request).rejects.toThrow();
+    transport.abortRequests();
+    let drained = false;
+    const drain = transport.waitForRequestsToSettle().then(() => {
+      drained = true;
+    });
+    await Promise.resolve();
+    expect(drained).toBe(false);
+    expect(fetch).not.toHaveBeenCalled();
+    approve();
+    await Promise.all([rejected, drain]);
+    expect(drained).toBe(true);
+    expect(fetch).not.toHaveBeenCalled();
+  });
 
   it('keeps retrying fresh SSE admission after timeouts without sending unverified traffic', async () => {
     vi.useFakeTimers();
@@ -445,9 +439,15 @@ describe('credential recovery', () => {
       if (new Headers(init?.headers).get('Authorization') !== 'Basic new-fixture')
         return new Response(null, { status: 401 });
       const path = new URL(String(input)).pathname;
-      if (path === '/global/event') return createPendingEventResponse(init!.signal!);
-      if (path === '/global/health') return Response.json({ healthy: true, version: '1.18.31' });
-      return Response.json({ id: 'created-session' });
+      if (path === '/api/event') return createPendingEventResponse(init!.signal!);
+      if (path === '/api/info') return Response.json({ pid: 1234, version: '2.0.31' });
+      return Response.json({
+        data: {
+          id: 'created-session',
+          location: { directory: '/repo' },
+          time: { created: 1, updated: 1 },
+        },
+      });
     });
     const request = transport.request('POST', '/session', { title: 'Fixture' });
     const health = transport.readHealthInfo();
@@ -456,8 +456,8 @@ describe('credential recovery', () => {
       await vi.waitFor(() => expect(refreshAuthorization).toHaveBeenCalledOnce());
       expect(fetchMock).toHaveBeenCalledTimes(3);
       finishRefresh();
-      await expect(request).resolves.toEqual({ id: 'created-session' });
-      await expect(health).resolves.toEqual({ healthy: true, version: '1.18.31' });
+      await expect(request).resolves.toMatchObject({ id: 'created-session' });
+      await expect(health).resolves.toEqual({ healthy: true, version: '2.0.31' });
       await vi.waitFor(() => expect(updateEventStreamStateMock).toHaveBeenCalledWith('healthy'));
       expect(fetchMock).toHaveBeenCalledTimes(6);
       const sends = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
@@ -538,49 +538,17 @@ describe('credential recovery', () => {
   });
 });
 
-describe('v1 session compatibility', () => {
-  it.each(['/session?limit=100', '/session/parent/children'])(
-    'hides v2 headers in %s without hiding empty or older sessions',
-    async (path) => {
-      const visible = [
-        { id: 'legacy', version: '1.18.31' },
-        { id: 'old', version: '0.15.0' },
-        { id: 'dev', version: 'dev' },
-        { id: 'empty' },
-      ];
-      vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-        Response.json([...visible, { id: 'v2', version: '2.0.6' }])
-      );
-      expect(await createTransport().request('GET', path)).toEqual(visible);
-    }
-  );
-
-  it('preserves the next cursor when an entire page is incompatible', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      Response.json([{ id: 'v2', version: '2.0.6' }], { headers: { 'x-next-cursor': 'next-page' } })
+describe('OpenCode version admission', () => {
+  it('rejects an unsupported major version with a V2 requirement', async () => {
+    const transport = createTransport();
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      String(url).endsWith('/api/info')
+        ? Response.json({ ready: true, version: '3.0.0' })
+        : new Response(null, { status: 404 })
     );
-    expect(
-      await createTransport().request('GET', '/session?limit=1', undefined, {
-        captureNextCursor: true,
-      })
-    ).toEqual({ data: [], nextCursor: 'next-page' });
+    expect(await transport.readHealthInfo()).toEqual({ healthy: false });
+    expect(transport.healthError).toContain('OpenCode V2 is required');
   });
-
-  it.each(['session.created', 'session.updated'])(
-    'does not reintroduce incompatible sessions through %s events',
-    async (type) => {
-      const transport = createTransport();
-      const event = { type, properties: { info: { id: 'v2', version: '2.0.6' } } };
-      vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) =>
-        createEventResponse(init!.signal!, event)
-      );
-      const started = transport.startEventStream();
-      await vi.waitFor(() => expect(updateEventStreamStateMock).toHaveBeenCalledWith('healthy'));
-      transport.stopEventStream();
-      await started;
-      expect(emitEventMock).not.toHaveBeenCalled();
-    }
-  );
 });
 
 describe('AI test server isolation', () => {
@@ -629,7 +597,12 @@ describe('OpenCodeTransport request timeouts', () => {
         { type: 'server.connected', properties: { text: 'x'.repeat(32_768) } },
         { type: 'server.connected', properties: { text: 'second' } },
       ];
-      const wire = events.map((event) => `data: ${JSON.stringify(event)}${delimiter}`).join('');
+      const wire = events
+        .map(
+          (event) =>
+            `data: ${JSON.stringify({ type: event.type, data: event.properties })}${delimiter}`
+        )
+        .join('');
       const scan = vi.spyOn(serverUtils, 'findSseChunkBoundary');
       // The first 28 KiB arrive at once. The rest, with every delimiter, arrive one character at a
       // time, so each read lands on a buffer that is already large.
@@ -639,6 +612,7 @@ describe('OpenCodeTransport request timeouts', () => {
         'fetch',
         vi.fn(async () => ({
           ok: true,
+          headers: new Headers({ 'content-type': 'text/event-stream' }),
           body: {
             getReader: () => ({
               read: async () => {
@@ -685,6 +659,7 @@ describe('OpenCodeTransport request timeouts', () => {
         'fetch',
         vi.fn(async () => ({
           ok: true,
+          headers: new Headers({ 'content-type': 'text/event-stream' }),
           body: {
             getReader: () => ({
               read: async () =>
@@ -692,7 +667,7 @@ describe('OpenCodeTransport request timeouts', () => {
                   ? {
                       done: false,
                       value: new TextEncoder().encode(
-                        `data: ${JSON.stringify({ type: 'server.connected', properties: { index: nextEvent++ } })}\n\n`
+                        `data: ${JSON.stringify({ type: 'server.connected', data: { index: nextEvent++ } })}\n\n`
                       ),
                     }
                   : { done: true, value: undefined },
@@ -732,12 +707,12 @@ describe('OpenCodeTransport request timeouts', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (url: string, init?: RequestInit) => {
-        if (url.includes('/global/health'))
-          return new Response(JSON.stringify({ healthy: true, version: '1.18.4' }));
-        if (url.includes('/global/event')) {
+        if (url.includes('/api/info'))
+          return new Response(JSON.stringify({ pid: 1234, version: '2.0.14' }));
+        if (url.includes('/api/event')) {
           eventAttempts += 1;
           if (eventAttempts === 1) return new Response('', { status: 503 });
-          return createEventResponse(init!.signal!, { type: 'server.connected', properties: {} });
+          return createEventResponse(init!.signal!, { type: 'server.connected', data: {} });
         }
         return new Response(JSON.stringify({ message: 'private response api_key=secret' }), {
           status: 500,
@@ -761,7 +736,7 @@ describe('OpenCodeTransport request timeouts', () => {
       expect(report).toContain('stream-healthy');
       expect(report).not.toContain('Last stream activity: not observed');
       expect(report).toContain('rest-failure');
-      expect(report).toContain('/session/:id/prompt_async');
+      expect(report).toContain('"route":"/api/session/:id"');
       expect(report.indexOf('stream-retry')).toBeLessThan(report.indexOf('stream-healthy'));
       expect(report).not.toMatch(
         /private prompt|private response|private-id|secret|\/repo\/private/
@@ -893,7 +868,7 @@ describe('OpenCodeTransport reconnect delay', () => {
       'fetch',
       vi.fn(async (_input, init) => {
         signal = init?.signal as AbortSignal;
-        return createEventResponse(signal, { type: 'server.connected', properties: {} });
+        return createEventResponse(signal, { type: 'server.connected', data: {} });
       })
     );
     const transport = createTransport() as unknown as {
@@ -921,11 +896,7 @@ describe('OpenCodeTransport reconnect delay', () => {
       'fetch',
       vi.fn(async (_input, init) => {
         signal = init?.signal as AbortSignal;
-        return createDelayedEventResponse(
-          signal,
-          { type: 'server.connected', properties: {} },
-          15_000
-        );
+        return createDelayedEventResponse(signal, { type: 'server.connected', data: {} }, 15_000);
       })
     );
     const transport = createTransport() as unknown as {
@@ -991,6 +962,7 @@ describe('OpenCodeTransport event stream path', () => {
         let delivered = false;
         return Promise.resolve({
           ok: true,
+          headers: new Headers({ 'content-type': 'text/event-stream' }),
           body: {
             getReader: () => ({
               read: () => {
@@ -1032,6 +1004,7 @@ describe('OpenCodeTransport event stream path', () => {
         let delivered = false;
         return Promise.resolve({
           ok: true,
+          headers: new Headers({ 'content-type': 'text/event-stream' }),
           body: {
             getReader: () => ({
               read: () => {
@@ -1101,10 +1074,10 @@ describe('OpenCodeTransport event stream path', () => {
 
       await transport.startEventStream();
 
-      expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:4096/global/event');
+      expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:4096/api/event');
       expect(scopeOpenCodeRequest).toHaveBeenCalledWith(
         'http://localhost:4096',
-        '/global/event',
+        '/api/event',
         undefined
       );
       expect(getOpenCodeDirectoryHeaders).toHaveBeenCalledWith(undefined);
@@ -1117,21 +1090,41 @@ describe('OpenCodeTransport event stream path', () => {
       processSseChunk(chunk: string): void;
     };
     await transport.rescopeEventStream('/repo-b');
-    const siblingEvent = {
-      directory: '/repo-a',
-      payload: { type: 'session.created', properties: { info: { id: 'session-1' } } },
-    };
-    const activeEvent = {
-      directory: '/repo-b',
-      payload: { type: 'session.created', properties: { info: { id: 'session-2' } } },
-    };
+    for (const directory of ['/repo-a', '/repo-b']) {
+      transport.processSseChunk(
+        `data: ${JSON.stringify({ type: 'session.status.updated', location: { directory }, data: { sessionID: 'session-1', status: { type: 'busy' } } })}`
+      );
+    }
+    expect(emitEventMock.mock.calls.map(([event]) => event.workspaceDirectory)).toEqual([
+      '/repo-a',
+      '/repo-b',
+    ]);
+  });
 
-    transport.processSseChunk(`data: ${JSON.stringify(siblingEvent)}`);
-    transport.processSseChunk(`data: ${JSON.stringify(activeEvent)}`);
+  it('bounds observed session directories and keeps the most recently observed sessions', () => {
+    const transport = createTransport() as unknown as {
+      observeServerEvent(event: unknown): void;
+      getObservedSessionDirectories(): ReadonlyMap<string, string>;
+    };
+    const observe = (sessionID: string) =>
+      transport.observeServerEvent({
+        type: 'session.status',
+        directory: `/repo-${sessionID}`,
+        properties: { sessionID, status: { type: 'idle' } },
+      });
 
-    expect(emitEventMock).toHaveBeenCalledTimes(2);
-    expect(emitEventMock).toHaveBeenNthCalledWith(1, siblingEvent);
-    expect(emitEventMock).toHaveBeenNthCalledWith(2, activeEvent);
+    observe('session-0');
+    for (let index = 1; index < 4096 + 100; index += 1) {
+      observe(`session-${index}`);
+      if (index === 4000) observe('session-0');
+    }
+
+    const directories = transport.getObservedSessionDirectories();
+    expect(directories.size).toBe(4096);
+    expect(directories.get('session-0')).toBe('/repo-session-0');
+    expect(directories.has('session-100')).toBe(false);
+    expect(directories.get('session-101')).toBe('/repo-session-101');
+    expect(directories.get('session-4195')).toBe('/repo-session-4195');
   });
 
   it('tracks direct v2 permission events from properties payloads', () => {
@@ -1312,8 +1305,15 @@ describe('OpenCodeTransport event stream path', () => {
     vi.useFakeTimers();
     vi.spyOn(Math, 'random').mockReturnValue(0.5);
     const reconnectedQuestion = {
-      type: 'question.asked',
-      properties: { id: 'question-new', sessionID: 'session-new' },
+      type: 'form.created',
+      data: {
+        form: {
+          id: 'question-new',
+          sessionID: 'session-new',
+          title: 'Question',
+          fields: [{ key: 'answer', type: 'string', title: 'Answer' }],
+        },
+      },
     };
     const fetchMock = vi
       .fn()
@@ -1350,8 +1350,8 @@ describe('OpenCodeTransport event stream path', () => {
     let eventRequests = 0;
     const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
-      if (url.pathname !== '/global/event') {
-        return Promise.resolve({ ok: true, text: async () => '{}' } as Response);
+      if (url.pathname !== '/api/event') {
+        return Promise.resolve(Response.json({}));
       }
       eventRequests += 1;
       eventSignal = init!.signal as AbortSignal;
@@ -1368,15 +1368,15 @@ describe('OpenCodeTransport event stream path', () => {
     });
     expect(scopeOpenCodeRequest).toHaveBeenCalledWith(
       'http://localhost:4096',
-      '/global/event',
+      '/api/event',
       undefined
     );
 
-    await transport.request('POST', '/session', {});
+    await transport.request('GET', '/api/location');
     expect(scopeOpenCodeRequest).toHaveBeenLastCalledWith(
       'http://localhost:4096',
-      '/session',
-      '/repo-b'
+      '/api/location?location%5Bdirectory%5D=%2Frepo-b',
+      undefined
     );
     expect(eventRequests).toBe(1);
     expect(eventSignal?.aborted).toBe(false);
@@ -1393,8 +1393,8 @@ describe('OpenCodeTransport event stream path', () => {
     const healthy = new Promise<void>((done) => (connected = done));
     const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
-      if (url.pathname !== '/global/event') {
-        return Promise.resolve({ ok: true, text: async () => '{}' } as Response);
+      if (url.pathname !== '/api/event') {
+        return Promise.resolve(Response.json({}));
       }
       eventSignal = init!.signal as AbortSignal;
       return new Promise<Response>((resolve) => {
@@ -1419,11 +1419,11 @@ describe('OpenCodeTransport event stream path', () => {
     // Let work the handshake queued in the same turn land before the next request.
     await new Promise<void>((done) => setImmediate(done));
     expect(updateEventStreamStateMock).toHaveBeenCalledWith('healthy');
-    await transport.request('POST', '/session', {});
+    await transport.request('GET', '/api/location');
     expect(scopeOpenCodeRequest).toHaveBeenLastCalledWith(
       'http://localhost:4096',
-      '/session',
-      '/repo-b'
+      '/api/location?location%5Bdirectory%5D=%2Frepo-b',
+      undefined
     );
     transport.stopEventStream();
   });
@@ -1432,8 +1432,8 @@ describe('OpenCodeTransport event stream path', () => {
     let eventRequests = 0;
     const fetchMock = vi.fn((input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
-      if (url.pathname !== '/global/event') {
-        return Promise.resolve({ ok: true, text: async () => '{}' } as Response);
+      if (url.pathname !== '/api/event') {
+        return Promise.resolve(Response.json({}));
       }
       eventRequests += 1;
       return Promise.resolve(createPendingEventResponse(init!.signal as AbortSignal));
@@ -1448,11 +1448,11 @@ describe('OpenCodeTransport event stream path', () => {
 
     await expect(scopeB).resolves.toEqual({ state: 'connected', directory: '/repo-b' });
     await expect(scopeC).resolves.toEqual({ state: 'connected', directory: '/repo-c' });
-    await transport.request('POST', '/session', {});
+    await transport.request('GET', '/api/location');
     expect(scopeOpenCodeRequest).toHaveBeenLastCalledWith(
       'http://localhost:4096',
-      '/session',
-      '/repo-c'
+      '/api/location?location%5Bdirectory%5D=%2Frepo-c',
+      undefined
     );
     expect(eventRequests).toBe(1);
     transport.stopEventStream();
@@ -1500,7 +1500,7 @@ describe('OpenCodeTransport health', () => {
       vi.stubGlobal('fetch', fetchMock);
       const transport = createTransport({ getUrl: () => url });
       const read = transport.readHealthInfo(controller.signal);
-      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledOnce());
       const result =
         reason === 'cancelled'
           ? expect(read).rejects.toThrow('cancelled')
@@ -1534,12 +1534,11 @@ describe('OpenCodeTransport health', () => {
     const fetchMock = vi
       .fn()
       .mockRejectedValueOnce(new DOMException('Probe timed out', 'TimeoutError'))
-      .mockResolvedValueOnce(new Response('', { status: 404 }))
       .mockResolvedValueOnce(new Response(JSON.stringify({ version: '2.0.20', pid: 1234 })));
     vi.stubGlobal('fetch', fetchMock);
     const transport = createTransport();
     await expect(transport.readHealthInfo()).resolves.toEqual({ healthy: true, version: '2.0.20' });
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(transport.healthError).toBeUndefined();
   });
 
@@ -1596,7 +1595,7 @@ describe('OpenCodeTransport health', () => {
         return request.pathname === '/api/info'
           ? new Response(JSON.stringify({ version: '2.0.20', pid: 1234 }))
           : new Response('', { status: 404 });
-      return new Response(JSON.stringify({ healthy: true, version: '1.18.33' }));
+      return new Response(JSON.stringify({ pid: 1234, version: '2.0.33' }));
     });
     vi.stubGlobal('fetch', fetchMock);
     const transport = createTransport({
@@ -1608,17 +1607,17 @@ describe('OpenCodeTransport health', () => {
     fetchMock.mockClear();
     await expect(transport.readHealthInfo()).resolves.toEqual({
       healthy: true,
-      version: '1.18.33',
+      version: '2.0.33',
     });
     expect(fetchMock.mock.calls.map(([input]) => String(input))).toEqual([
-      'http://localhost:4097/global/health',
+      'http://localhost:4097/api/info',
     ]);
   });
 
   it.each([
     [
-      { healthy: true, version: '1.2.3' },
-      { healthy: true, version: '1.2.3' },
+      { ready: true, version: '2.2.3' },
+      { healthy: true, version: '2.2.3' },
     ],
     [{ healthy: false }, { healthy: false }],
   ])('preserves valid health response %#', async (value, expected) => {
@@ -1630,7 +1629,7 @@ describe('OpenCodeTransport health', () => {
     await expect(createTransport().readHealthInfo()).resolves.toEqual(expected);
   });
 
-  it.each([null, {}, { healthy: 'true', version: '1.2.3' }, { healthy: true, version: 123 }])(
+  it.each([null, {}, { healthy: 'true', version: '2.2.3' }, { healthy: true, version: 123 }])(
     'treats malformed successful response %# as unhealthy',
     async (value) => {
       vi.stubGlobal(
@@ -1683,15 +1682,14 @@ describe('OpenCodeTransport requests', () => {
   });
 
   it('only sends JSON content type when forwarding a request body', async () => {
-    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => ({
-      ok: true,
-      text: async () => '{}',
-    }));
+    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
+      Response.json({})
+    );
     vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
     const transport = createTransport();
 
-    await transport.request('GET', '/session');
-    await transport.request('POST', '/session', {});
+    await transport.request('GET', '/api/session');
+    await transport.request('POST', '/api/session', {});
 
     expect(fetchMock.mock.calls[0]?.[1]?.headers).toEqual({});
     expect(fetchMock.mock.calls[1]?.[1]?.headers).toEqual({ 'Content-Type': 'application/json' });
@@ -1712,23 +1710,6 @@ describe('OpenCodeTransport requests', () => {
     await expect(
       createTransport().request('PATCH', '/session/session-1', { title: 'x' })
     ).rejects.toThrow('400 Unsupported content type');
-  });
-
-  it('captures the next message cursor when requested', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
-        ok: true,
-        text: async () => '[]',
-        headers: new Headers({ 'x-next-cursor': 'cursor-2' }),
-      })) as unknown as typeof fetch
-    );
-
-    await expect(
-      createTransport().request('GET', '/session/session-1/message?limit=200', undefined, {
-        captureNextCursor: true,
-      })
-    ).resolves.toEqual({ data: [], nextCursor: 'cursor-2' });
   });
 
   it('rejects oversized responses before reading their bodies', async () => {
@@ -1753,410 +1734,57 @@ describe('OpenCodeTransport requests', () => {
     expect(cancel).toHaveBeenCalledOnce();
   });
 
-  it('streams oversized message responses while removing diff arrays', async () => {
-    const payload = [
-      {
-        info: {
-          id: 'message-1',
-          summary: {
-            title: 'Keep this title',
-            diffs: [
-              {
-                file: 'node_modules/package/index.js',
-                before: 'x'.repeat(10_000),
-                after: 'y'.repeat(10_000),
-              },
-            ],
-          },
-        },
-        parts: [{ type: 'text', text: 'Keep this prompt' }],
-      },
-    ];
+  it('bounds projected UTF-8 bytes even when a code point spans network chunks', async () => {
+    const payload = { data: '🙂' };
+    const bytes = new TextEncoder().encode(JSON.stringify(payload));
+    const split = bytes.indexOf(0xf0) + 2;
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => new Response(JSON.stringify(payload)))
-    );
-
-    await expect(
-      createTransport().request('GET', '/session/session-1/message?limit=200', undefined, {
-        maxResponseBytes: 64 * 1024,
-        maxProjectedResponseBytes: 1024,
-        stripSummaryDiffs: true,
-      })
-    ).resolves.toEqual([
-      {
-        info: {
-          id: 'message-1',
-          summary: {
-            title: 'Keep this title',
-            diffs: [],
-            diffsOmitted: true,
-            diffsTruncated: true,
-          },
-        },
-        parts: [{ type: 'text', text: 'Keep this prompt' }],
-      },
-    ]);
-  });
-
-  it('skips large escaped diff bodies while preserving the surrounding page', async () => {
-    const payload = [
-      {
-        info: {
-          id: 'message-1',
-          summary: {
-            diffs: [
-              {
-                file: 'node_modules/package/index.js',
-                before: 'quoted \\" [] {} \\\\'.repeat(1_000_000),
-              },
-            ],
-          },
-        },
-        parts: [{ type: 'text', text: 'Preserved prompt' }],
-      },
-    ];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify(payload)))
-    );
-
-    await expect(
-      createTransport().request('GET', '/session/session-1/message?limit=10', undefined, {
-        maxResponseBytes: 64 * 1024 * 1024,
-        maxProjectedResponseBytes: 1024,
-        stripSummaryDiffs: true,
-      })
-    ).resolves.toEqual([
-      {
-        info: {
-          id: 'message-1',
-          summary: {
-            diffs: [],
-            diffsOmitted: true,
-            diffsTruncated: true,
-          },
-        },
-        parts: [{ type: 'text', text: 'Preserved prompt' }],
-      },
-    ]);
-  });
-
-  it('strips message parts while preserving usage info', async () => {
-    const payload = [
-      {
-        info: { id: 'message-1', role: 'assistant', tokens: { total: 42 } },
-        parts: [{ type: 'text', text: 'x'.repeat(10_000) }],
-      },
-    ];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify(payload)))
-    );
-
-    await expect(
-      createTransport().request('GET', '/session/session-1/message', undefined, {
-        maxResponseBytes: 64 * 1024,
-        maxProjectedResponseBytes: 1024,
-        stripMessageParts: true,
-      })
-    ).resolves.toEqual([
-      {
-        info: { id: 'message-1', role: 'assistant', tokens: { total: 42 } },
-        parts: [],
-      },
-    ]);
-  });
-
-  it('strips tool attachments while preserving visible message content', async () => {
-    const payload = [
-      {
-        info: { id: 'message-1', role: 'assistant' },
-        parts: [
-          {
-            type: 'tool',
-            state: {
-              status: 'completed',
-              input: { path: 'src/index.ts' },
-              output: 'Tool output',
-              metadata: { count: 1 },
-              attachments: [
-                {
-                  type: 'file',
-                  mime: 'image/png',
-                  url: `data:image/png;base64,${'x'.repeat(10_000)}`,
-                },
-              ],
+      async () =>
+        new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(bytes.slice(0, split));
+              controller.enqueue(bytes.slice(split));
+              controller.close();
             },
-          },
-          {
-            type: 'file',
-            mime: 'image/png',
-            url: 'data:image/png;base64,keep-standalone-file',
-          },
-        ],
-      },
-    ];
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => new Response(JSON.stringify(payload)))
+          })
+        )
     );
-
-    await expect(
-      createTransport().request('GET', '/session/session-1/message?limit=200', undefined, {
-        maxResponseBytes: 64 * 1024,
-        maxProjectedResponseBytes: 1024,
-        stripSummaryDiffs: true,
-        stripToolAttachments: true,
-      })
-    ).resolves.toEqual([
-      {
-        info: { id: 'message-1', role: 'assistant' },
-        parts: [
-          {
-            type: 'tool',
-            state: {
-              status: 'completed',
-              input: { path: 'src/index.ts' },
-              output: 'Tool output',
-              metadata: { count: 1 },
-              attachments: [],
-            },
-          },
-          {
-            type: 'file',
-            mime: 'image/png',
-            url: 'data:image/png;base64,keep-standalone-file',
-          },
-        ],
-      },
-    ]);
-  });
-
-  it('counts multibyte projected responses in UTF-8 bytes', async () => {
-    const payload = [
-      {
-        info: {
-          id: 'message-1',
-          summary: {
-            title: 'Keep this 🙂 title',
-            diffs: [{ before: 'x'.repeat(2_000) }],
-          },
-        },
-      },
-    ];
-    const projected = [
-      {
-        info: {
-          id: 'message-1',
-          summary: {
-            title: 'Keep this 🙂 title',
-            diffs: [],
-            diffsOmitted: true,
-            diffsTruncated: true,
-          },
-        },
-      },
-    ];
-    const sourceBytes = new TextEncoder().encode(JSON.stringify(payload));
-    const emojiBytes = new TextEncoder().encode('🙂');
-    const emojiStart = sourceBytes.findIndex((_, index) =>
-      emojiBytes.every((emojiByte, offset) => sourceBytes[index + offset] === emojiByte)
+    const request = (maxProjectedResponseBytes: number) =>
+      createTransport().request('GET', '/api/session', undefined, {
+        maxResponseBytes: bytes.length,
+        maxProjectedResponseBytes,
+      });
+    await expect(request(bytes.length)).resolves.toEqual(payload);
+    await expect(request(bytes.length - 1)).rejects.toThrow(
+      `${bytes.length - 1}-byte safety limit`
     );
-    const splitAt = emojiStart + 2;
-    const createResponse = () =>
-      new Response(
-        new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(sourceBytes.slice(0, splitAt));
-            controller.enqueue(sourceBytes.slice(splitAt));
-            controller.close();
-          },
-        })
-      );
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => createResponse())
-    );
-    const projectedBytes = Buffer.byteLength(JSON.stringify(projected), 'utf8');
-    const options = {
-      maxResponseBytes: sourceBytes.byteLength,
-      maxProjectedResponseBytes: projectedBytes,
-      stripSummaryDiffs: true,
-    };
-
-    await expect(
-      createTransport().request('GET', '/session/session-1/message', undefined, options)
-    ).resolves.toEqual(projected);
-    await expect(
-      createTransport().request('GET', '/session/session-1/message', undefined, {
-        ...options,
-        maxProjectedResponseBytes: projectedBytes - 1,
-      })
-    ).rejects.toThrow(`OpenCode response exceeded the ${projectedBytes - 1}-byte safety limit`);
   });
 });
 
 describe('OpenCodeTransport request scoping', () => {
-  it('keeps session reads scoped on non-Windows platforms', async () => {
-    stubPlatform('darwin');
-    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => '[]' }));
-    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
-
-    const transport = createTransport({
-      getWorkspaceCwd: () => 'C:\\Users\\Andrew\\Projects\\Varro',
-    });
-
-    await transport.request('GET', '/session');
-    await transport.request('DELETE', '/session/session-1');
-
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      1,
-      'http://localhost:4096',
-      '/session',
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      2,
-      'http://localhost:4096',
-      '/session/session-1',
-      undefined
-    );
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(
-      1,
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(2, undefined);
-  });
-
-  it('keeps session reads unscoped on Windows while still scoping writes', async () => {
-    stubPlatform('win32');
-    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => '{}' }));
-    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
-
-    const transport = createTransport({
-      getWorkspaceCwd: () => 'C:\\Users\\Andrew\\Projects\\Varro',
-    });
-
-    await transport.request('GET', '/session');
-    await transport.request('POST', '/session', {});
-    await transport.request('GET', '/session/session-1/message');
-    await transport.request('POST', '/session/session-1/prompt_async', { parts: [] });
-
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      1,
-      'http://localhost:4096',
-      '/session',
-      undefined
-    );
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      2,
-      'http://localhost:4096',
-      '/session',
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      3,
-      'http://localhost:4096',
-      '/session/session-1/message',
-      undefined
-    );
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      4,
-      'http://localhost:4096',
-      '/session/session-1/prompt_async',
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(1, undefined);
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(
-      4,
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-  });
-
-  it('does not scope session metadata and message fetches on Windows', async () => {
-    stubPlatform('win32');
-    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => '[]' }));
-    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
-
-    const transport = createTransport({
-      getWorkspaceCwd: () => 'C:\\Users\\Andrew\\Projects\\Varro',
-    });
-
-    await transport.request('GET', '/session/session-1');
-    await transport.request('GET', '/session/session-1/message');
-
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      1,
-      'http://localhost:4096',
-      '/session/session-1',
-      undefined
-    );
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      2,
-      'http://localhost:4096',
-      '/session/session-1/message',
-      undefined
-    );
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(1, undefined);
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(2, undefined);
-  });
-
-  it('keeps session metadata and message fetches scoped on non-Windows platforms', async () => {
-    stubPlatform('darwin');
-    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => '[]' }));
-    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
-
-    const transport = createTransport({
-      getWorkspaceCwd: () => 'C:\\Users\\Andrew\\Projects\\Varro',
-    });
-
-    await transport.request('GET', '/session/session-1');
-    await transport.request('GET', '/session/session-1/message');
-
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      1,
-      'http://localhost:4096',
-      '/session/session-1',
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-    expect(scopeOpenCodeRequest).toHaveBeenNthCalledWith(
-      2,
-      'http://localhost:4096',
-      '/session/session-1/message',
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(
-      1,
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenNthCalledWith(
-      2,
-      'C:\\Users\\Andrew\\Projects\\Varro'
-    );
-  });
-
-  it('uses a request-specific workspace directory instead of the global workspace', async () => {
-    const fetchMock = vi.fn(async () => ({ ok: true, text: async () => '{}' }));
-    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
-    const transport = createTransport({ getWorkspaceCwd: () => '/repo-a' });
-
-    await transport.request(
-      'POST',
-      '/session/session-b/prompt_async',
-      { parts: [] },
-      {
-        directory: '/repo-b',
-      }
-    );
-
-    expect(scopeOpenCodeRequest).toHaveBeenLastCalledWith(
-      'http://localhost:4096',
-      '/session/session-b/prompt_async',
-      '/repo-b'
-    );
-    expect(getOpenCodeDirectoryHeaders).toHaveBeenLastCalledWith('/repo-b');
-  });
+  it.each(['darwin', 'win32'] as const)(
+    'scopes native session lists and writes on %s',
+    async (platform) => {
+      stubPlatform(platform);
+      const requests: URL[] = [];
+      vi.stubGlobal('fetch', async (url: string) => {
+        requests.push(new URL(url));
+        return Response.json({ data: [] });
+      });
+      const transport = createTransport({ getWorkspaceCwd: () => '/repo-a' });
+      await transport.request('GET', '/session');
+      await transport.request('GET', '/api/location', undefined, { directory: '/repo-b' });
+      await transport.request('GET', '/api/session/active', undefined, { unscoped: true });
+      expect(requests[0]?.pathname).toBe('/api/session');
+      expect(requests[0]?.searchParams.get('directory')).toBe(
+        platform === 'win32' ? null : '/repo-a'
+      );
+      expect(requests[1]?.searchParams.get('location[directory]')).toBe('/repo-b');
+      expect(requests[2]?.search).toBe('');
+    }
+  );
 });
 
 describe.skipIf(HOST_PLATFORM === 'win32')('OpenCodeTransport symlinked workspaces', () => {
@@ -2178,55 +1806,31 @@ describe.skipIf(HOST_PLATFORM === 'win32')('OpenCodeTransport symlinked workspac
     await rm(root, { recursive: true, force: true });
   });
 
-  it('scopes OpenCode to the physical directory and reports the workspace spelling', async () => {
-    const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) => ({
-      ok: true,
-      text: async () => JSON.stringify({ id: 'session-1', directory: physical }),
-    }));
-    vi.stubGlobal('fetch', fetchMock as unknown as typeof fetch);
-    const transport = createTransport({ getWorkspaceCwd: () => logical });
-
-    await expect(
-      transport.request('POST', '/session', { path: join(logical, 'README.md') })
-    ).resolves.toEqual({ id: 'session-1', directory: logical });
-
-    expect(scopeOpenCodeRequest).toHaveBeenLastCalledWith(
-      'http://localhost:4096',
-      '/session',
-      physical
+  it.each([true, false])('resolves workspace aliases only for local access: %s', async (local) => {
+    const directory = local ? physical : logical;
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) =>
+      Response.json({ directory })
     );
-    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
-      path: join(physical, 'README.md'),
-    });
-
-    (transport as unknown as { processSseChunk(chunk: string): void }).processSseChunk(
-      `data: ${JSON.stringify({
-        directory: physical,
-        payload: { type: 'session.idle', properties: { sessionID: 'session-1' } },
-      })}`
-    );
-    expect(emitEventMock).toHaveBeenLastCalledWith({
-      directory: logical,
-      payload: { type: 'session.idle', properties: { sessionID: 'session-1' } },
-    });
-  });
-
-  it('keeps exact workspace paths for attach-only servers', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({ ok: true, text: async () => '[]' })) as unknown as typeof fetch
-    );
+    vi.stubGlobal('fetch', fetchMock);
     const transport = createTransport({
       getWorkspaceCwd: () => logical,
-      canAliasWorkspacePaths: () => false,
+      canAliasWorkspacePaths: () => local,
     });
-
-    await transport.request('GET', '/session');
-
-    expect(scopeOpenCodeRequest).toHaveBeenLastCalledWith(
-      'http://localhost:4096',
-      '/session',
-      logical
+    await expect(
+      transport.request('POST', '/api/session', { path: join(logical, 'README.md') })
+    ).resolves.toEqual({ directory: logical });
+    expect(new URL(fetchMock.mock.calls[0]![0]).searchParams.get('location[directory]')).toBe(
+      directory
+    );
+    expect(JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body))).toEqual({
+      path: join(directory, 'README.md'),
+    });
+    (transport as unknown as { processSseChunk(chunk: string): void }).processSseChunk(
+      `data: ${JSON.stringify({ location: { directory }, type: 'session.status.updated', data: { sessionID: 'session-1', status: { type: 'idle' } } })}`
+    );
+    expect(emitEventMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceDirectory: logical, type: 'session.status' }),
+      expect.objectContaining({ workspaceDirectory: logical, type: 'session.status' })
     );
   });
 });

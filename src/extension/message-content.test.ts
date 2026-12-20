@@ -350,7 +350,7 @@ describe('deferred history content', () => {
       { kind: 'edited', countsUnknown: true },
     ]);
 
-    // V1 diagnostics can exhaust the metadata summary before `exists`.
+    // Diagnostics can exhaust the metadata summary before `exists`.
     const history = projectDeferredPart<ToolPart>({
       ...tool,
       tool: 'write',

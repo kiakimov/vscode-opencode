@@ -19,21 +19,18 @@ const DECISION_PATH = '/api/experimental/generate/decisions';
 /** Explicitly opted-in server-owned decisions. No credentials or sessions are created locally. */
 export class NativeDecisions {
   constructor(
-    private readonly server: Pick<OpenCodeServer, 'request' | 'apiVersion'>,
+    private readonly server: Pick<OpenCodeServer, 'request'>,
     private readonly getConfiguredModel: () => string
   ) {}
 
   /** The configured OpenCode decision model; a direct TypeSafe route never reaches this API. */
   get model() {
     const configured = this.getConfiguredModel();
-    return this.server.apiVersion === 2 && directJevModelID(configured) === null
-      ? parseModelRoute(configured)
-      : null;
+    return directJevModelID(configured) === null ? parseModelRoute(configured) : null;
   }
 
   async status(): Promise<NonNullable<DecisionProviderStatus['native']>> {
     const model = this.model;
-    if (this.server.apiVersion !== 2) return { supported: false, model: null, models: [] };
     try {
       const signal = AbortSignal.timeout(5000);
       if (!(await this.supported(signal))) return { supported: false, model, models: [] };
@@ -71,7 +68,6 @@ export class NativeDecisions {
     permission: UnknownRecord,
     priorUserDecisions: AutoApproveJudgeReference[]
   ): Promise<AutoApproveJudgeResponse> {
-    if (this.server.apiVersion !== 2) throw new Error('Native decisions require OpenCode V2');
     const signal = AbortSignal.timeout(5000);
     if (!(await this.supported(signal)))
       throw new Error('Native decision generation is unavailable');

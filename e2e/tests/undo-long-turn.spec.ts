@@ -304,3 +304,18 @@ test('undo at the beginning of the chat keeps the rewind and can still be restor
   await expect(rewind).toHaveCount(0);
   for (const index of [0, 1, 2, 3]) await expect(row(page, index)).toBeVisible();
 });
+
+test('undo to a selected prompt rewinds it and all later turns in one operation', async ({
+  page,
+}) => {
+  await open(page, { lastIndex: 5 });
+  await row(page, 2).getByRole('button', { name: 'Message actions' }).click();
+  await page.getByRole('menuitem', { name: 'Undo to here' }).click();
+  await expect(page.getByRole('group', { name: 'Staged rewind' })).toContainText(
+    'Rewound 2 prompts'
+  );
+  expect(await stagedBoundaries(page)).toEqual([id(2)]);
+  await expect(row(page, 1)).toBeVisible();
+  await page.getByRole('button', { name: 'Restore rewound messages' }).click();
+  await expect(row(page, 5)).toBeVisible();
+});

@@ -78,7 +78,7 @@ beforeEach(() => {
   document.body.append(container);
   mocks.redoSession.mockReset();
   mocks.redoSession.mockResolvedValue(undefined);
-  apply(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+  apply(storePath('serverStatus', { state: 'running' }));
   apply(
     storePath('messages', [
       message('msg_01', 'user'),
@@ -132,7 +132,7 @@ describe('SessionRewindRow', () => {
     expect(commitRevert).toHaveBeenCalledWith('ses_one', { directory: '/repo' });
   });
 
-  it('offers only Restore on V1 and reports a failed apply inline', async () => {
+  it('keeps Restore available and reports a failed apply inline', async () => {
     vi.spyOn(client.session, 'commitRevert').mockRejectedValue(new Error('409 busy'));
     apply(storePath('sessions', [session({ messageID: 'msg_03' })]));
     cleanup = render(() => <SessionRewindRow sessionID="ses_one" directory="/repo" />, container);
@@ -142,8 +142,6 @@ describe('SessionRewindRow', () => {
     await settle();
     expect(container.querySelector('[role="alert"]')?.textContent).toBe('409 busy');
 
-    apply(storePath('serverStatus', { state: 'running', apiVersion: 1 }));
-    expect(button('Apply rewind')).toBeNull();
     expect(button('Restore rewound messages')).not.toBeNull();
   });
 });

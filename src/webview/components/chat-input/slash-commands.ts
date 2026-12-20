@@ -187,7 +187,7 @@ export function getSlashCommands(props: {
   ];
 
   if (props.hasCurrentSession) {
-    if (state.serverStatus.state === 'running' && state.serverStatus.apiVersion === 2) {
+    if (state.serverStatus.state === 'running') {
       commands.push({
         name: 'btw',
         aliases: [],
@@ -295,9 +295,7 @@ export function getSlashCommands(props: {
       aliases: [],
       description: command.description || 'Runs according to its OpenCode definition',
       help:
-        command.source === 'command' &&
-        state.serverStatus.state === 'running' &&
-        state.serverStatus.apiVersion === 2
+        command.source === 'command' && state.serverStatus.state === 'running'
           ? 'OpenCode decides whether this command runs here or in a background child. Follow children in the session list; their results return to the parent. Agent and model overrides follow the command definition.'
           : undefined,
       acceptsArguments: command.source === 'command' || (command.hints?.length ?? 0) > 0,

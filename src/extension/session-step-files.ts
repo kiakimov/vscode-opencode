@@ -24,7 +24,7 @@ import {
   normalizeWorkspaceIdentity,
 } from '../shared/workspace-path';
 import { logger } from './logger';
-import type { OpenCodeApiVersion } from './opencode-connection';
+
 import { OpenCodeResponseTooLargeError } from './opencode-response-error';
 import {
   parsePlacement,
@@ -108,7 +108,7 @@ type StepLocation = {
 };
 
 type SessionStep = {
-  /** Absent for v1 history, and when the session's folder at that time is unknown. */
+  /** Absent when the session's folder at that time is unknown. */
   location?: StepLocation;
   startedAt: number;
   completedAt?: number;
@@ -339,7 +339,7 @@ function isCompleteStep(step: SessionStep, readableStores: ReadonlySet<string>):
     !!step.start &&
     !!step.end &&
     step.completedAt !== undefined &&
-    // V1 history migrated to v2 has no list for a step without changes.
+    // A step without changes may have no file list.
     (!!step.files || step.start === step.end) &&
     !!store &&
     readableStores.has(store)
@@ -941,7 +941,7 @@ function resolveStepFiles(
       if (previous !== null) resolved.push(previous);
       continue;
     }
-    // V1 stores absolute paths, also after its history was migrated to v2.
+    // A snapshot may already contain absolute paths.
     const absolute = isAbsolutePath(file);
     if (!absolute && !checkout) continue;
     const path = absolute ? normalizePath(file) : `${checkout!.replace(/\/$/, '')}/${file}`;
@@ -1351,72 +1351,10 @@ async function readForkOrigin(
   }
 }
 
-/** V1 stores each step's changed files as `patch` parts with absolute paths. Pages are oldest first. */
-export async function readV1SessionStepRecord(
-  session: StepSession,
-  readPage: (
-    cursor: string | undefined,
-    limit: number,
-    maxBytes: number
-  ) => Promise<{ data: unknown; nextCursor?: string }>,
-  budget = createStepFilesBudget()
-): Promise<SessionStepRecord> {
-  const entries: Array<HistoryEntry & { id: string }> = [];
-  const filterRewound = createRewindFilter(session.revertID);
-  const { complete, omitted } = await readHistory<unknown>(
-    async (cursor, limit, maxBytes) => {
-      const page = await readPage(cursor, limit, maxBytes);
-      if (!Array.isArray(page?.data)) throw new Error('Invalid OpenCode message history');
-      return { messages: page.data.toReversed(), next: page.nextCursor };
-    },
-    budget,
-    (message) => {
-      const info = asRecord(asRecord(message)?.info);
-      const parts = asRecord(message)?.parts;
-      const id = typeof info?.id === 'string' ? info.id : '';
-      const event = filterRewound(
-        id,
-        parseStepEvent(info?.role, { time: info?.time, snapshot: { files: [] } })
-      );
-      let omittedFiles = false;
-      const calls: Array<ReturnType<typeof readToolCall>> = [];
-      for (const value of Array.isArray(parts) ? parts : []) {
-        const part = asRecord(value);
-        if (
-          part?.type === 'patch' &&
-          event?.type === 'step' &&
-          event.files &&
-          Array.isArray(part.files)
-        ) {
-          if (part.files.length > budget.files - event.files.length) {
-            delete event.files;
-            omittedFiles = true;
-          } else {
-            for (const file of part.files) event.files.push(file);
-          }
-        }
-        if (part?.type === 'tool') calls.push(readToolCall(part.tool, part.state));
-      }
-      entries.push({
-        id,
-        event,
-        ranShell: calls.some((call) => call.ranShell),
-        spawned: calls.flatMap((call) => call.spawned ?? []),
-      });
-      return omittedFiles ? 'omitted' : event;
-    }
-  );
-  hideRewound(entries, session.revertID);
-  const record = createStepRecord(session, undefined, entries, complete);
-  if (omitted) record.truncated = true;
-  return record;
-}
-
 /** Returns null when the local database cannot answer, so the caller reads the API instead. */
 export async function readLocalSessionStepRecords(
   sessionID: string,
-  databasePath = process.env.OPENCODE_DB ?? join(resolveOpenCodeDataDirectory(), 'opencode.db'),
-  apiVersion: OpenCodeApiVersion = 1
+  databasePath = process.env.OPENCODE_DB ?? join(resolveOpenCodeDataDirectory(), 'opencode.db')
 ): Promise<SessionStepRecord[] | null> {
   if (!existsSync(databasePath)) return null;
   return new Promise((resolve) => {
@@ -1425,7 +1363,7 @@ export async function readLocalSessionStepRecords(
       workerData: {
         databasePath,
         sessionID,
-        apiVersion,
+
         maxSessions: STEP_FILES_MAX_SESSIONS,
         maxSteps: STEP_FILES_MAX_STEPS,
         maxFiles: STEP_FILES_MAX_ENTRIES,
@@ -1512,19 +1450,17 @@ const { parentPort, workerData } = require('node:worker_threads');
 const { sessionID, maxSessions, maxSteps, maxFiles } = workerData;
 
 const read = (database) => {
-  const v2 = workerData.apiVersion === 2;
   const columns = (table) =>
     new Set(database.prepare('PRAGMA table_info(' + table + ')').all().map((row) => row.name));
   const has = (table, names) => {
     const found = columns(table);
     return names.every((name) => found.has(name));
   };
-  const sessionTable = v2 ? 'session_v2' : 'session';
-  if (!has(sessionTable, ['id', 'parent_id', 'time_created', 'revert']) || (v2
-    ? !has('session_v2', ['project_id', 'directory', 'path', 'fork_session_id']) ||
+  const sessionTable = 'session_v2';
+  if (!has(sessionTable, ['id', 'parent_id', 'time_created', 'revert']) ||
+    !has('session_v2', ['project_id', 'directory', 'path', 'fork_session_id']) ||
       !has('session_message', ['id', 'session_id', 'type', 'seq', 'data'])
-    : !has('message', ['id', 'session_id', 'time_created', 'data']) ||
-      !has('part', ['message_id', 'session_id', 'data']))) {
+  ) {
     return { fallbackReason: 'Unsupported OpenCode database schema' };
   }
   const hasRuns = has(sessionTable, ['time_busy', 'time_idle']);
@@ -1532,7 +1468,7 @@ const read = (database) => {
     'WITH RECURSIVE tree(id) AS (SELECT id FROM ' + sessionTable + ' WHERE id = ?' +
     ' UNION SELECT s.id FROM ' + sessionTable + ' s JOIN tree ON s.parent_id = tree.id)' +
     ' SELECT s.id,s.parent_id,s.time_created,s.revert' +
-    (v2 ? ',s.project_id,s.directory,s.path,s.fork_session_id' : '') +
+    ',s.project_id,s.directory,s.path,s.fork_session_id' +
     (hasRuns ? ',s.time_busy,s.time_idle' : '') +
     ' FROM ' + sessionTable + ' s JOIN tree ON s.id = tree.id LIMIT ?'
   ).all(sessionID, maxSessions + 1);
@@ -1543,12 +1479,10 @@ const read = (database) => {
     return { fallbackReason: 'Forked history requires the API' };
   }
 
-  // OpenCode keeps messages behind a staged rewind until it is committed. V2 orders them by seq,
-  // V1 by ID. IDs also decide when the boundary message itself is gone.
+  // Prefer sequence order, falling back to the next ID if the boundary is gone.
   const boundaries = new Map(sessions.map((session) => {
     const id = session.revert && JSON.parse(session.revert)?.messageID;
     if (!id) return [session.id, null];
-    if (!v2) return [session.id, id];
     const row = database.prepare(
       'SELECT seq FROM session_message WHERE session_id = ? AND id = ?' +
       ' UNION ALL SELECT min(seq) FROM session_message WHERE session_id = ? AND id >= ?'
@@ -1562,35 +1496,24 @@ const read = (database) => {
   // is known to fit, so neither a long history nor huge steps are held in memory beyond the limits.
   const count = (data, path) =>
     " CASE json_type(" + data + ", '" + path + "') WHEN 'array' THEN json_array_length(" + data + ", '" + path + "') END AS count";
-  const events = database.prepare(v2
-    ? "SELECT seq AS position, type," +
+  const events = database.prepare(
+    "SELECT seq AS position, type," +
       " CASE WHEN type = 'location-switched' THEN data ELSE json_object('time', json_extract(data, '$.time')) END AS data," +
       " json_extract(data, '$.snapshot.start') AS start, json_extract(data, '$.snapshot.end') AS end," +
       count('data', '$.snapshot.files') + ", rowid AS source" +
-      " FROM session_message WHERE session_id = ? AND type IN ('assistant', 'location-switched', 'idle', 'user') ORDER BY seq DESC"
-    : "SELECT m.id AS position, 'assistant' AS type, json_object('time', json_extract(m.data, '$.time')) AS data," +
-      " p.count AS count, p.source AS source FROM message m LEFT JOIN (" +
-      "SELECT message_id, rowid AS source," + count('data', '$.files') +
-      " FROM part WHERE session_id = ? AND json_extract(data, '$.type') = 'patch'" +
-      ") p ON p.message_id = m.id WHERE m.session_id = ? AND json_extract(m.data, '$.role') = 'assistant'" +
-      " ORDER BY m.time_created DESC, m.id DESC");
-  const fileList = database.prepare(v2
-    ? "SELECT json_extract(data, '$.snapshot.files') AS files FROM session_message WHERE rowid = ?"
-    : "SELECT json_extract(data, '$.files') AS files FROM part WHERE rowid = ?");
+      " FROM session_message WHERE session_id = ? AND type IN ('assistant', 'location-switched', 'idle', 'user') ORDER BY seq DESC");
+  const fileList = database.prepare(
+    "SELECT json_extract(data, '$.snapshot.files') AS files FROM session_message WHERE rowid = ?"
+  );
   let remaining = maxFiles;
   let remainingSteps = maxSteps;
   const readEvents = (id) => {
     let truncated = false;
     let unread = false;
     const read = [];
-    for (const row of events.iterate(...(v2 ? [id] : [id, id]))) {
+    for (const row of events.iterate(id)) {
       const hidden = isHidden(id, row.position);
       const data = JSON.parse(row.data);
-      const previous = read.at(-1);
-      if (!v2 && previous && previous.position === row.position) {
-        // One v1 message can have several patches.
-        if (hidden) continue;
-      } else {
         if (remainingSteps <= 0) {
           unread = true;
           break;
@@ -1599,7 +1522,6 @@ const read = (database) => {
         read.push({ position: row.position, type: row.type, hidden, data });
         if (row.type !== 'assistant') continue;
         data.snapshot = hidden ? {} : { start: row.start, end: row.end };
-      }
       if (hidden || row.count === null) continue;
       const snapshot = read.at(-1).data.snapshot;
       if (row.count > remaining) {
@@ -1609,7 +1531,7 @@ const read = (database) => {
       }
       remaining -= row.count;
       const files = row.count > 0 ? JSON.parse(fileList.get(row.source).files) : [];
-      snapshot.files = [...(snapshot.files || []), ...files];
+      snapshot.files = files;
     }
     return { events: read, truncated, unread };
   };
@@ -1631,10 +1553,6 @@ const read = (database) => {
     const boundary = boundaries.get(id);
     const visible = (column) => boundary === null ? "" : " AND " + column + " < ?";
     const tools = [];
-    if (!v2) {
-      tools.push(call('tool', 'p.data') + " FROM part p" + nested('tool', 'p.data') +
-        " WHERE p.session_id = ? AND json_extract(p.data, '$.type') = 'tool'" + visible('p.message_id'));
-    } else {
       // Older v2 rows keep tool calls inline instead of in session_part.
       tools.push(call('name', 'content.value') +
         " FROM session_message m JOIN json_each(m.data, '$.content') content" + nested('name', 'content.value') +
@@ -1645,7 +1563,6 @@ const read = (database) => {
           (boundary === null ? "" : " JOIN session_message m ON m.id = p.message_id") + nested('name', 'p.data') +
           " WHERE p.session_id = ? AND p.type = 'tool'" + visible('m.seq'));
       }
-    }
     const bound = boundary === null ? [id] : [id, boundary];
     const rows = tools.flatMap((sql) => database.prepare(sql).all(...bound));
     const messages = (select, type, limit) => database.prepare(
@@ -1656,11 +1573,11 @@ const read = (database) => {
       tools: rows.flatMap((row) => [row.tool, row.nested]),
       spawned: rows.map((row) => row.child),
       // A subagent's report names it, also when a command started it without a tool call.
-      reports: v2 ? messages("json_extract(m.data, '$.time.created') || ' ' || substr(json_extract(m.data, '$.text'), 1, 500)", 'synthetic', 10000) : [],
-      ranShell: v2 && messages('1', 'shell', 1).length > 0,
+      reports: messages("json_extract(m.data, '$.time.created') || ' ' || substr(json_extract(m.data, '$.text'), 1, 500)", 'synthetic', 10000),
+      ranShell: messages('1', 'shell', 1).length > 0,
     };
   };
-  const hasParts = v2 && has('session_part', ['message_id', 'session_id', 'type', 'data']);
+  const hasParts = has('session_part', ['message_id', 'session_id', 'type', 'data']);
 
   // Subagents share what the root leaves of the file limit.
   sessions.sort((a, b) => Number(b.id === sessionID) - Number(a.id === sessionID));

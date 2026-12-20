@@ -1,6 +1,5 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- Provider console responses require runtime validation before quota extraction. */
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Provider responses are field-validated before quota use. */
-import * as fs from 'fs/promises';
 import { createHash } from 'crypto';
 import type { ProviderLimitStatus, ProviderLimitUpdate, ServerStatus } from '../../shared/protocol';
 import { PROVIDER_LIMIT_STALE_RETENTION_MS } from '../../shared/provider-limit-config';
@@ -21,7 +20,6 @@ import type { OpenCodeServer } from '../server';
 import {
   extractOpenCodeConsoleLimit,
   extractOpenCodeProviderLimit,
-  getOpenCodeAuthFilePath,
   parseProviderAuthStore,
 } from './provider-metadata';
 import { type ProviderAuthRecord, type ProviderMetadata } from './types';
@@ -77,7 +75,7 @@ export class ProviderLimitService {
 
   constructor(
     private readonly server: Pick<OpenCodeServer, 'request'> &
-      Partial<Pick<OpenCodeServer, 'apiVersion' | 'url' | 'isAttachOnly'>>,
+      Partial<Pick<OpenCodeServer, 'url' | 'isAttachOnly'>>,
     private readonly coordinator = new ProviderQuotaCoordinator(),
     private readonly directory?: string,
     private readonly onUpdate?: (update: ProviderLimitUpdate) => void,
@@ -326,18 +324,7 @@ export class ProviderLimitService {
       JSON.stringify([this.directory ?? null, providerID, modelID])
     );
     const checkedAt = Date.now();
-    const attachedOpenAI =
-      this.server.isAttachOnly && this.server.apiVersion === 2 && providerID === 'openai';
-    if (this.server.isAttachOnly && this.server.apiVersion !== 2) {
-      return createProviderLimitLoadResult({
-        providerID,
-        modelID,
-        status: 'unsupported',
-        source: 'provider',
-        checkedAt,
-        note: 'Provider quota checks need server-side credentials and are not supported in attach-only mode. Check usage with your provider or on the OpenCode server host.',
-      });
-    }
+    const attachedOpenAI = this.server.isAttachOnly && providerID === 'openai';
     // Provider limits are best-effort metadata: no failure in this subsystem
     // may surface as a rejected request. Metadata and adapter errors are
     // contained into `error` statuses so callers always get a renderable
@@ -369,10 +356,9 @@ export class ProviderLimitService {
     const provider = providers.find((item) => item.id === providerID);
 
     if (
-      this.server.apiVersion === 2 &&
-      (providerID === 'opencode' ||
-        providerID === 'opencode-go' ||
-        provider?.integrationID === 'opencode')
+      providerID === 'opencode' ||
+      providerID === 'opencode-go' ||
+      provider?.integrationID === 'opencode'
     ) {
       try {
         const response = asRecord(
@@ -567,17 +553,6 @@ export class ProviderLimitService {
           }
           return status;
         },
-        // V2 owns OAuth rotation and has no API for replacing credential secrets.
-        setProviderAuth:
-          this.server.apiVersion === 2
-            ? undefined
-            : async (id, auth) => {
-                signal.throwIfAborted();
-                await this.server.request('PUT', `/auth/${encodeURIComponent(id)}`, auth, {
-                  directory: this.directory,
-                  signal,
-                });
-              },
       });
       signal.throwIfAborted();
     } catch (err) {
@@ -761,44 +736,36 @@ export class ProviderLimitService {
 
     const generation = this.providerSnapshotGeneration;
     const promise = (async () => {
-      if (this.server.apiVersion === 2) {
-        if (this.server.isAttachOnly) {
-          // Read the connected server's selected account, never this host's database
-          // or Codex files. Attachment grants no process lifecycle authority.
-          const response = asRecord(
-            await this.server.request('GET', '/api/credential', undefined, { signal })
-          );
-          if (!Array.isArray(response?.data)) {
-            throw new Error('Invalid OpenCode V2 credential response');
-          }
-          const active = response.data
-            .map((entry) => asRecord(entry))
-            .find((entry) => entry?.integrationID === 'openai' && entry.active === true);
-          const value = asRecord(active?.value);
-          if (!value) return {};
-          const metadata = asRecord(value.metadata);
-          return parseProviderAuthStore(
-            JSON.stringify({
-              openai: {
-                ...value,
-                credentialID: active?.id,
-                accountId: metadata?.accountID ?? metadata?.accountId,
-              },
-            })
-          );
+      if (this.server.isAttachOnly) {
+        // Read the connected server's selected account, never this host's database
+        // or Codex files. Attachment grants no process lifecycle authority.
+        const response = asRecord(
+          await this.server.request('GET', '/api/credential', undefined, { signal })
+        );
+        if (!Array.isArray(response?.data)) {
+          throw new Error('Invalid OpenCode V2 credential response');
         }
-        const hostname = this.server.url ? new URL(this.server.url).hostname : '';
-        if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
-          throw new Error('OpenCode V2 credentials are only available for local servers');
-        }
-        return readOpenCodeV2AuthStore();
+        const active = response.data
+          .map((entry) => asRecord(entry))
+          .find((entry) => entry?.integrationID === 'openai' && entry.active === true);
+        const value = asRecord(active?.value);
+        if (!value) return {};
+        const metadata = asRecord(value.metadata);
+        return parseProviderAuthStore(
+          JSON.stringify({
+            openai: {
+              ...value,
+              credentialID: active?.id,
+              accountId: metadata?.accountID ?? metadata?.accountId,
+            },
+          })
+        );
       }
-      try {
-        const raw = await fs.readFile(getOpenCodeAuthFilePath(), 'utf-8');
-        return parseProviderAuthStore(raw);
-      } catch {
-        return {};
+      const hostname = this.server.url ? new URL(this.server.url).hostname : '';
+      if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
+        throw new Error('OpenCode V2 credentials are only available for local servers');
       }
+      return readOpenCodeV2AuthStore();
     })();
 
     if (generation === this.providerSnapshotGeneration) {

@@ -2,7 +2,6 @@
 import type { ServerStatus } from '../shared/protocol';
 import { asRecord, isNumber, isString, type UnknownRecord } from '../shared/type-utils';
 import { getRelativePathWithinWorkspace } from '../shared/workspace-path';
-import type { OpenCodeApiVersion } from './opencode-connection';
 import type { OpenCodeRequestOptions } from './open-code-transport';
 
 /** Polls while the Schedules tab is visible; faster while a run is in progress. */
@@ -50,11 +49,11 @@ export type ScheduleInfo = {
 };
 
 export type SchedulesSnapshot = {
-  /** `unknown` until the first answer; `unavailable` on V1, a stopped server, or a missing route. */
+  /** `unknown` until the first answer; `unavailable` on a stopped server, or a missing route. */
   availability: 'unknown' | 'available' | 'unavailable';
   /** Why schedules are unavailable. */
   reason?: string;
-  /** True on V1, without the automation routes, or with automations turned off; not while stopped. */
+  /** True without the automation routes, or with automations turned off; not while stopped. */
   unsupported: boolean;
   schedules: readonly ScheduleInfo[];
   /** The last refresh failure. Earlier rows stay visible. */
@@ -68,7 +67,6 @@ export type SchedulesSnapshot = {
 export type ScheduleControl = 'pause' | 'resume' | 'run';
 
 export interface SchedulesServer {
-  readonly apiVersion: OpenCodeApiVersion;
   readonly status: ServerStatus;
   request(
     method: string,
@@ -88,7 +86,6 @@ export type SchedulesServiceOptions = {
   now?: () => number;
 };
 
-const V1_REASON = 'Schedules need an OpenCode V2 server.';
 const STOPPED_REASON = 'OpenCode is not running.';
 const MISSING_ROUTE_REASON =
   'This OpenCode server does not provide automations. Update OpenCode to 2.3.1 or newer.';
@@ -349,7 +346,6 @@ export class SchedulesService {
       previous.state === 'running' &&
       status.state === 'running' &&
       previous.url === status.url &&
-      previous.apiVersion === status.apiVersion &&
       previous.eventStream !== status.eventStream
     )
       return;
@@ -376,7 +372,6 @@ export class SchedulesService {
 
   private unavailableReason(): string | undefined {
     if (this.disposed || this.server.status.state !== 'running') return STOPPED_REASON;
-    if (this.server.apiVersion !== 2) return V1_REASON;
     if (this.routeMissing) return MISSING_ROUTE_REASON;
     return undefined;
   }

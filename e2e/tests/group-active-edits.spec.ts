@@ -15,7 +15,7 @@ const PATCH_TEXT =
   '*** Begin Patch\n*** Update File: /workspace/src/bom.ts\n@@\n-const a = 1;\n+const a = 2;\n*** End Patch';
 
 // Edit tool calls as each backend delivers them to the webview. OpenCode v2 projects claude-agent
-// `edit`/`write` and OpenAI `patch` by name; OpenCode v1 OpenAI sessions use `apply_patch`.
+// `edit`/`write` and OpenAI `patch` by name; OpenAI sessions use `apply_patch`.
 // `grep` is the non-edit baseline that every edit must match when grouped.
 const backendEdits = {
   'claude-agent-edit': {
@@ -29,7 +29,7 @@ const backendEdits = {
     input: { path: '/workspace/src/bom.ts', content: 'export const a = 2;\n' },
   },
   'v2-patch': { providerID: 'openai', tool: 'patch', input: { patchText: PATCH_TEXT } },
-  'v1-apply_patch': { providerID: 'openai', tool: 'apply_patch', input: { patchText: PATCH_TEXT } },
+  apply_patch: { providerID: 'openai', tool: 'apply_patch', input: { patchText: PATCH_TEXT } },
   'grep-baseline': { providerID: 'claude-agent', tool: 'grep', input: { pattern: 'const a' } },
 } as const;
 type BackendEdit = keyof typeof backendEdits;

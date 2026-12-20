@@ -10,7 +10,8 @@ import type * as OsModule from 'os';
 import { tmpdir } from 'os';
 import { dirname, join } from 'path';
 import { MINIMUM_SUPPORTED_OPENCODE_VERSION } from '../shared/opencode-compatibility';
-import type { ServerStatus } from '../shared/protocol';
+import type * as Protocol from '../shared/protocol';
+import type { ServerEvent, ServerStatus } from '../shared/protocol';
 import type { ManagedServerOwnershipLease } from '../shared/server-ownership';
 
 import type { ServerLaunch } from './server-launch';
@@ -123,6 +124,16 @@ import type { ServerConnectionAdmission } from './server-connection-admission';
 import type * as ProcessInspection from './process-inspection';
 import { getVarroStateDirectory } from './varro-state-paths';
 
+// Wraps the real parser so stream tests can count parses without changing results.
+const { parseServerEventMock } = vi.hoisted(() => ({
+  parseServerEventMock: vi.fn<(value: unknown) => ServerEvent | null>(),
+}));
+vi.mock('../shared/protocol', async (importOriginal) => {
+  const actual = await importOriginal<typeof Protocol>();
+  parseServerEventMock.mockImplementation(actual.parseServerEvent);
+  return { ...actual, parseServerEvent: parseServerEventMock };
+});
+
 vi.mock('./process-inspection', async (importOriginal) => ({
   ...(await importOriginal<typeof ProcessInspection>()),
   inspectLocalServerAccount: vi.fn(async () => ({
@@ -140,7 +151,7 @@ class OpenCodeServer extends RealOpenCodeServer {
     command?: string,
     simulateMissingCli = false,
     secrets?: vscode.SecretStorage,
-    legacyDefaultEndpoint = false
+    _legacyDefaultEndpoint = false
   ) {
     super(
       port,
@@ -148,8 +159,7 @@ class OpenCodeServer extends RealOpenCodeServer {
       command,
       simulateMissingCli,
       join('/tmp', `varro-server-test-${process.pid}-${++serverOwnershipPathSequence}.json`),
-      secrets,
-      legacyDefaultEndpoint
+      secrets
     );
     // Filesystem coordination is exercised with real private files in process tests.
     const { processManager } = this as unknown as { processManager: OpenCodeProcess };
@@ -175,6 +185,50 @@ async function flushMicrotasks() {
   for (let index = 0; index < 60; index += 1) await Promise.resolve();
 }
 
+describe('OpenCodeServer event parsing', () => {
+  it('parses each raw stream event once before notifying listeners', () => {
+    const server = new OpenCodeServer(4096, true);
+    const { transport } = server as unknown as {
+      transport: { processSseChunk(chunk: string): void };
+    };
+    const raw = { id: 'evt_parse', type: 'server.connected', data: { text: 'ready' } };
+    const received: unknown[][] = [];
+    server.on('event', (...args: unknown[]) => received.push(args));
+    parseServerEventMock.mockClear();
+
+    transport.processSseChunk(`data: ${JSON.stringify(raw)}`);
+
+    // The transport and the server each used to parse the projected event.
+    expect(parseServerEventMock).toHaveBeenCalledTimes(1);
+    expect(received).toHaveLength(1);
+    const [event, parsed] = received[0]!;
+    expect(parsed).toEqual(parseServerEventMock.getMockImplementation()!(event));
+    expect(parsed).toMatchObject({
+      id: 'evt_parse',
+      type: 'server.connected',
+      properties: { text: 'ready' },
+    });
+  });
+
+  it('parses a passthrough V2 event once while projecting it', () => {
+    const server = new OpenCodeServer(4096, true);
+    const { transport } = server as unknown as {
+      transport: { processSseChunk(chunk: string): void };
+    };
+    const raw = { id: 'evt_todo', type: 'todo.updated', data: { sessionID: 's', todos: [] } };
+    const received: unknown[][] = [];
+    server.on('event', (...args: unknown[]) => received.push(args));
+    parseServerEventMock.mockClear();
+
+    transport.processSseChunk(`data: ${JSON.stringify(raw)}`);
+
+    // Projection recognized the event, then the transport parsed it again (2 calls).
+    expect(parseServerEventMock).toHaveBeenCalledTimes(1);
+    expect(received).toHaveLength(1);
+    expect(received[0]![1]).toMatchObject({ type: 'todo.updated', properties: { sessionID: 's' } });
+  });
+});
+
 describe('OpenCodeServer port validation', () => {
   it.each([0, -1, 1.5, 65_536, Number.NaN, Number.POSITIVE_INFINITY])(
     'rejects invalid runtime port %s',
@@ -182,6 +236,32 @@ describe('OpenCodeServer port validation', () => {
       expect(() => new OpenCodeServer(port, true)).toThrow('varro.server.port');
     }
   );
+});
+
+describe('existing local OpenCode service', () => {
+  it('does not probe a fallback endpoint or launch when the registration cannot be verified', async () => {
+    const server = new RealOpenCodeServer(
+      4096,
+      false,
+      undefined,
+      false,
+      undefined,
+      undefined,
+      'local'
+    );
+    const { processManager } = server as unknown as { processManager: OpenCodeProcess };
+    vi.spyOn(processManager, 'connectLocalService').mockRejectedValue(
+      new Error('No verified local OpenCode V2 service')
+    );
+    try {
+      await expect(server.start()).rejects.toThrow('No verified local OpenCode V2 service');
+      expect(fetch).not.toHaveBeenCalled();
+      expect(spawnMock).not.toHaveBeenCalled();
+      expect(server.hasSharedLocalAccess).toBe(false);
+    } finally {
+      await server.disconnect();
+    }
+  });
 });
 
 describe('offline database maintenance', () => {
@@ -770,7 +850,6 @@ describe('reused managed stream timeout', () => {
     state._status = { state: 'running', url: server.url };
     state.preserveExistingProcess = true;
     state.processManager.managedProcess = true;
-    vi.spyOn(state.transport, 'version', 'get').mockReturnValue(2);
     vi.spyOn(state, 'readHealthInfo').mockResolvedValue({ healthy: true, version: '2.0.20' });
     const wire = vi
       .spyOn(state.transport, 'request')
@@ -973,6 +1052,7 @@ function waitForAbort(signal: AbortSignal): Promise<never> {
 function createPendingEventResponse(signal: AbortSignal) {
   return {
     ok: true,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
     body: {
       getReader() {
         return {
@@ -989,6 +1069,7 @@ function createChunkedEventResponse(signal: AbortSignal, chunks: Uint8Array[]) {
   let index = 0;
   return {
     ok: true,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
     body: {
       getReader() {
         return {
@@ -1007,6 +1088,7 @@ function createImmediateEventResponse(payload: string) {
   let delivered = false;
   return {
     ok: true,
+    headers: new Headers({ 'content-type': 'text/event-stream' }),
     body: {
       getReader() {
         return {
@@ -1372,7 +1454,7 @@ describe('automatic-port migration and admission', () => {
       .spyOn(api.processManager, 'verifyManagedServerConnection')
       .mockReturnValue(ownership.promise);
     const verifyAccount = vi.spyOn(api.admission, 'verify').mockReturnValue(account.promise);
-    vi.mocked(fetch).mockResolvedValue(new Response('{}'));
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ data: [] }));
     const request = server.request('GET', '/config');
     await flushMicrotasks();
     expect(verifyOwnership).toHaveBeenCalledOnce();
@@ -1432,7 +1514,7 @@ describe('automatic-port migration and admission', () => {
       expect(stopStream).not.toHaveBeenCalled();
       expect(server.status.state).toBe('running');
       expect(vscodeMock.window.showWarningMessage).not.toHaveBeenCalled();
-      vi.mocked(fetch).mockResolvedValue(new Response('{}'));
+      vi.mocked(fetch).mockImplementation(async () => Response.json({ data: [] }));
       await server.request('GET', '/config');
       expect(fetch).toHaveBeenCalledOnce();
       expect(server.status.state).toBe('running');
@@ -1550,7 +1632,7 @@ describe('automatic-port migration and admission', () => {
     const { api } = configureManagedStartup(server);
     const { processManager } = server as unknown as { processManager: OpenCodeProcess };
     vi.mocked(processManager.refreshStartupRegistration).mockResolvedValue(true);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.34' });
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.34' });
     vi.spyOn(processManager, 'hasOwnershipLeaseCandidate', 'get').mockReturnValue(true);
     const recover = vi
       .spyOn(processManager, 'recoverManagedServerOwnership')
@@ -1574,7 +1656,7 @@ describe('automatic-port migration and admission', () => {
     const { api } = configureManagedStartup(server);
     const { processManager } = server as unknown as { processManager: OpenCodeProcess };
     vi.mocked(processManager.refreshStartupRegistration).mockResolvedValue(true);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.33' });
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.33' });
     const preparation = deferred<void>();
     vi.spyOn(processManager, 'prepareForHealthyExistingServer').mockImplementation(
       () => preparation.promise
@@ -1598,7 +1680,7 @@ describe('automatic-port migration and admission', () => {
     const { api } = configureManagedStartup(server);
     const { processManager } = server as unknown as { processManager: OpenCodeProcess };
     vi.mocked(processManager.refreshStartupRegistration).mockResolvedValue(true);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.34' });
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.34' });
     const preparation = deferred<void>();
     vi.spyOn(processManager, 'prepareForHealthyExistingServer').mockImplementation(async () => {
       await preparation.promise;
@@ -1608,7 +1690,7 @@ describe('automatic-port migration and admission', () => {
     await server.start();
     // A launch-setting update can make attachment look external during handoff.
     server.updateLaunchSettings({ autoStart: false, command: '' });
-    expect(server.isAttachOnly).toBe(true);
+    expect(server.isAttachOnly).toBe(false);
     const start = vi.spyOn(server, 'start').mockResolvedValue(server.url);
     const restart = server.restart({ force: true });
     await flushMicrotasks();
@@ -1621,19 +1703,18 @@ describe('automatic-port migration and admission', () => {
   });
 
   it('does not grant lifecycle rights to a verified same-user manual server', async () => {
-    const server = new OpenCodeServer(4096, true);
+    const server = new OpenCodeServer(4096, false);
     const { api } = configureManagedStartup(server);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.33' });
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.33' });
+
     await server.start();
     expect(server.isAttachOnly).toBe(true);
-    await expect(server.restart({ force: true })).rejects.toThrow(
-      'Varro has not established ownership of this server'
-    );
+    await expect(server.restart({ force: true })).rejects.toThrow('attach-only');
     expect(vscodeMock.window.showWarningMessage).not.toHaveBeenCalled();
     await server.disconnect();
   });
 
-  it.each(['1.15.13', '2.0.5'])(
+  it.each(['2.0.4', '2.0.5'])(
     'leaves an unsupported registered %s server running without applying an update',
     async (version) => {
       const server = new OpenCodeServer('auto', true);
@@ -1667,7 +1748,7 @@ describe('automatic-port migration and admission', () => {
     const { processManager } = server as unknown as { processManager: OpenCodeProcess };
     vi.mocked(processManager.refreshStartupRegistration).mockResolvedValue(true);
     vi.spyOn(processManager, 'prepareForHealthyExistingServer').mockResolvedValue(undefined);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.33' });
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.33' });
     await expect(server.start()).resolves.toBe(server.url);
     await runMaintenanceTick(server);
     expect(children).toHaveLength(0);
@@ -1677,7 +1758,7 @@ describe('automatic-port migration and admission', () => {
   });
 
   it.each([
-    { platform: 'win32', serverVersion: '1.17.13', cliVersion: '1.18.34' },
+    { platform: 'win32', serverVersion: '2.17.13', cliVersion: '2.18.34' },
     { platform: 'linux', serverVersion: '2.0.20', cliVersion: '2.0.22' },
   ] as const)(
     'restarts a reused owned server from $serverVersion to $cliVersion on $platform',
@@ -1739,7 +1820,7 @@ describe('automatic-port migration and admission', () => {
     // It reconnects by itself once the process answers again.
     vi.mocked(processManager.readReplacementEvidence).mockResolvedValue('lease:same-process');
     vi.spyOn(processManager, 'prepareForHealthyExistingServer').mockResolvedValue(undefined);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.33' });
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.33' });
     await vi.advanceTimersByTimeAsync(3_000);
     expect(server.status.state).toBe('running');
     expect(children).toHaveLength(0);
@@ -1749,7 +1830,11 @@ describe('automatic-port migration and admission', () => {
   it('keeps business requests blocked while foreign-user consent is pending or dismissed', async () => {
     const server = new OpenCodeServer(4096, true);
     const { api, children } = configureManagedStartup(server);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.33' });
+    vi.mocked(
+      (server as unknown as { processManager: OpenCodeProcess }).processManager
+        .refreshStartupRegistration
+    ).mockResolvedValue(true);
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.33' });
     vi.mocked(inspectLocalServerAccount).mockResolvedValue({
       kind: 'different-user',
       identity: 'foreign',
@@ -1781,7 +1866,11 @@ describe('automatic-port migration and admission', () => {
   it('does not turn connection consent into lifecycle ownership', async () => {
     const server = new OpenCodeServer(4096, true);
     const { api } = configureManagedStartup(server);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.33' });
+    vi.mocked(
+      (server as unknown as { processManager: OpenCodeProcess }).processManager
+        .refreshStartupRegistration
+    ).mockResolvedValue(true);
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.33' });
     vi.mocked(inspectLocalServerAccount).mockResolvedValue({
       kind: 'different-user',
       identity: 'foreign',
@@ -1798,7 +1887,7 @@ describe('automatic-port migration and admission', () => {
   it('allows a migrated default-port user to choose a separate automatic server', async () => {
     const server = new OpenCodeServer('auto', true, '', false, undefined, true);
     const { api, children } = configureManagedStartup(server);
-    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '1.18.33' });
+    vi.mocked(api.readHealthInfo).mockResolvedValue({ healthy: true, version: '2.18.33' });
     vi.mocked(inspectLocalServerAccount).mockResolvedValue({
       kind: 'different-user',
       identity: 'foreign',
@@ -1836,7 +1925,7 @@ describe('established connection background monitoring', () => {
       .spyOn(api.processManager, 'verifyManagedServerConnection')
       .mockResolvedValue();
     vi.mocked(inspectLocalServerAccount).mockResolvedValue(account);
-    vi.mocked(fetch).mockResolvedValue(new Response('{}'));
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ data: [] }));
     setRunning(server);
     await flushMicrotasks();
     await server.request('GET', '/config');
@@ -2234,8 +2323,8 @@ describe('OpenCodeServer event stream', () => {
     setRunning(server);
 
     const payload = JSON.stringify({
-      type: 'sync',
-      properties: { content: 'x'.repeat(2_500_000) },
+      type: 'server.connected',
+      data: { content: 'x'.repeat(2_500_000) },
     });
     const encoded = new TextEncoder().encode(`data: ${payload}\n\n`);
     const chunks: Uint8Array[] = [];
@@ -2251,7 +2340,7 @@ describe('OpenCodeServer event stream', () => {
     await vi.waitFor(() => expect(events).toHaveLength(1));
 
     const event = events[0] as { type?: string; properties?: { content?: string } };
-    expect(event.type).toBe('sync');
+    expect(event.type).toBe('server.connected');
     expect(event.properties?.content).toHaveLength(2_500_000);
     expect(
       statuses.some((status) => status.state === 'running' && status.eventStream === 'degraded')
@@ -2295,6 +2384,7 @@ describe('OpenCodeServer event stream', () => {
         let chunkDelivered = false;
         return {
           ok: true,
+          headers: new Headers({ 'content-type': 'text/event-stream' }),
           body: {
             getReader() {
               return {
@@ -2489,10 +2579,8 @@ describe('OpenCodeServer runtime config injection', () => {
     ).processManager.serializeInjectedConfig();
     const config = JSON.parse(configText);
     expect(config).not.toHaveProperty('compaction');
-    expect(config).toMatchObject({
-      experimental: { continue_loop_on_deny: true },
-      agent: { ask: { mode: 'primary' } },
-    });
+    expect(config).not.toHaveProperty('experimental');
+    expect(config).toMatchObject({ agent: { ask: { mode: 'primary' } } });
     expect(String(configText)).not.toContain('"example"');
 
     const spawnCall = spawnMock.mock.calls.find((call) =>
@@ -2648,7 +2736,7 @@ describe('OpenCodeServer maintenance', () => {
     }
   });
 
-  describe.each(['shared-service', 'manual-fixed-port', 'auto-start-disabled'] as const)(
+  describe.each(['shared-service', 'auto-start-disabled'] as const)(
     'attach-only %s diagnostics',
     (mode) => {
       it.each(['installed', 'missing', 'failed'] as const)(
@@ -2715,8 +2803,8 @@ describe('OpenCodeServer maintenance', () => {
     };
     setRunning(server);
     api.managedProcess = false;
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.18.2');
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.17.18' });
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.18.2');
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.17.18' });
     api.request = vi.fn().mockImplementation(async (_method, path) => {
       if (path === '/experimental/session?limit=100') {
         return [{ directory: '/repo-a' }, { directory: '/repo-b' }];
@@ -2794,7 +2882,7 @@ describe('OpenCodeServer maintenance', () => {
       readHealthInfo: () => Promise<{ healthy: boolean; version?: string }>;
     };
     api._status = { state: 'starting' };
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.18.15');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.18.15');
     api.readHealthInfo = vi.fn(() => health.promise);
 
     const infoPromise = server.readServerInfo();
@@ -2854,22 +2942,6 @@ describe('OpenCodeServer maintenance', () => {
       running: '2.0.18',
       busy: false,
       healthy: false,
-      restart: false,
-      checks: false,
-    },
-    {
-      installed: '2.0.22',
-      running: '1.18.33',
-      busy: false,
-      healthy: true,
-      restart: false,
-      checks: false,
-    },
-    {
-      installed: '1.18.34',
-      running: '2.0.18',
-      busy: false,
-      healthy: true,
       restart: false,
       checks: false,
     },
@@ -2953,22 +3025,22 @@ describe('OpenCodeServer maintenance', () => {
   );
 
   it('restarts a managed idle server when the installed CLI is newer', async () => {
-    const server = new OpenCodeServer(4096, false);
+    const server = new OpenCodeServer(4096, true);
     const restartServerForCliUpdate = vi.fn().mockResolvedValue(undefined);
     const api = server as unknown as CliUpdateRestartApi;
 
     setRunning(server);
     api.process = {};
     api.managedProcess = true;
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.14.22');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.14.22');
     api.maybeSuggestCliUpdate = vi.fn().mockResolvedValue(null);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.14.20' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.14.20' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.restartServerForCliUpdate = restartServerForCliUpdate;
 
     await runMaintenanceTick(server);
 
-    expect(restartServerForCliUpdate).toHaveBeenCalledWith('1.14.20', '1.14.22');
+    expect(restartServerForCliUpdate).toHaveBeenCalledWith('2.14.20', '2.14.22');
   });
 
   it('checks for a deferred CLI restart when a session becomes idle', () => {
@@ -2988,7 +3060,10 @@ describe('OpenCodeServer maintenance', () => {
 
     api.handleServerEvent(event);
 
-    expect(listener).toHaveBeenCalledWith(event);
+    expect(listener).toHaveBeenCalledWith(event, {
+      type: 'session.status',
+      properties: event.properties,
+    });
     expect(requestMaintenanceCheck).toHaveBeenCalledOnce();
   });
 
@@ -3012,11 +3087,15 @@ describe('OpenCodeServer maintenance', () => {
 
     api.handleServerEvent(envelope);
 
-    expect(listener).toHaveBeenCalledWith(envelope);
+    expect(listener).toHaveBeenCalledWith(envelope, {
+      type: 'session.status',
+      properties: envelope.payload.properties,
+      workspaceDirectory: '/repo',
+    });
     expect(requestMaintenanceCheck).toHaveBeenCalledOnce();
   });
 
-  it.each(['1.14.22', '2.0.6'])(
+  it.each(['2.14.22', '2.0.6'])(
     'restarts a managed process for CLI %s without emitting a stopped status',
     async (cliVersion) => {
       const server = new OpenCodeServer(4096, false);
@@ -3038,12 +3117,12 @@ describe('OpenCodeServer maintenance', () => {
       server.on('status', (status) => statuses.push(status));
       api.process = { kill: vi.fn(), exitCode: 0, signalCode: null };
       api.managedProcess = true;
-      api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.14.20' });
+      api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.14.20' });
       api.hasActiveSessions = vi.fn().mockResolvedValue(false);
       api.stopServerForRestart = vi.fn().mockResolvedValue(undefined);
       api.start = vi.fn().mockResolvedValue(server.url);
 
-      await api.restartServerForCliUpdate('1.14.20', cliVersion);
+      await api.restartServerForCliUpdate('2.14.20', cliVersion);
 
       expect(api.stopServerForRestart).toHaveBeenCalledTimes(1);
       expect(api.start).toHaveBeenCalledTimes(1);
@@ -3060,9 +3139,9 @@ describe('OpenCodeServer maintenance', () => {
     setRunning(server);
     api.process = {};
     api.managedProcess = true;
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.14.22');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.14.22');
     api.maybeSuggestCliUpdate = vi.fn().mockResolvedValue(null);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.14.20' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.14.20' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(true);
     api.restartServerForCliUpdate = restartServerForCliUpdate;
 
@@ -3079,9 +3158,9 @@ describe('OpenCodeServer maintenance', () => {
     setRunning(server);
     api.process = null;
     api.managedProcess = false;
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.14.22');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.14.22');
     api.maybeSuggestCliUpdate = vi.fn().mockResolvedValue(null);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.14.20' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.14.20' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.restartServerForCliUpdate = restartServerForCliUpdate;
 
@@ -3112,9 +3191,9 @@ describe('OpenCodeServer maintenance', () => {
     setRunning(server);
     api.process = null;
     api.managedProcess = false;
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.17.19');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.17.19');
     api.maybeSuggestCliUpdate = vi.fn().mockResolvedValue(null);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.17.18' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.17.18' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.processManager.takeOwnershipOfExistingServer = vi.fn().mockResolvedValue(false);
     api.restartServerForCliUpdate = restartServerForCliUpdate;
@@ -3124,12 +3203,12 @@ describe('OpenCodeServer maintenance', () => {
     expect(restartServerForCliUpdate).not.toHaveBeenCalled();
     expect(server.status.state).toBe('running');
     expect(loggerMock.info).toHaveBeenCalledWith(
-      'OpenCode CLI 1.17.19 is newer than running server 1.17.18, but Varro does not own the server; continuing with the existing server'
+      'OpenCode CLI 2.17.19 is newer than running server 2.17.18, but Varro does not own the server; continuing with the existing server'
     );
   });
 
   it.each([
-    { platform: 'linux', installed: '1.14.20', latest: '1.14.22', busy: false },
+    { platform: 'linux', installed: '2.14.20', latest: '2.14.22', busy: false },
     { platform: 'win32', installed: '2.0.21', latest: '2.0.22', busy: false },
     { platform: 'win32', installed: '2.0.21', latest: '2.0.22', busy: true },
   ] as const)(
@@ -3197,12 +3276,12 @@ describe('OpenCodeServer maintenance', () => {
     setRunning(server);
     api.process = {};
     api.managedProcess = true;
-    api.readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.14.20' });
+    api.readLatestCliVersion = vi.fn().mockResolvedValue('2.14.22');
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.14.20' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.restartServerForCliUpdate = restartServerForCliUpdate;
     // Exits 0 for `upgrade`, but `--version` still reports the old build.
-    stubCliSpawn({ version: '1.14.20' });
+    stubCliSpawn({ version: '2.14.20' });
 
     await runMaintenanceTick(server);
     await flushMicrotasks();
@@ -3210,7 +3289,7 @@ describe('OpenCodeServer maintenance', () => {
     expect(restartServerForCliUpdate).not.toHaveBeenCalled();
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledOnce();
     expect(vscodeMock.window.showWarningMessage.mock.calls[0]?.[0]).toContain(
-      'could not update the OpenCode CLI to 1.14.22'
+      'could not update the OpenCode CLI to 2.14.22'
     );
   });
 
@@ -3233,11 +3312,11 @@ describe('OpenCodeServer maintenance', () => {
     setRunning(server);
     api.process = {};
     api.managedProcess = true;
-    api.readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.14.20' });
+    api.readLatestCliVersion = vi.fn().mockResolvedValue('2.14.22');
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.14.20' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     stubCliSpawn({
-      version: '1.14.20',
+      version: '2.14.20',
       stderr: "EACCES: permission denied, mkdir '/usr/local/lib/node_modules'",
     });
 
@@ -3256,16 +3335,16 @@ describe('OpenCodeServer maintenance', () => {
 
   it('suggests a newer CLI version only on the slower update cadence', async () => {
     const server = new OpenCodeServer(4096, false);
-    const readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
+    const readLatestCliVersion = vi.fn().mockResolvedValue('2.14.22');
     stubLatestCli(server, readLatestCliVersion);
 
-    await maybeSuggestCliUpdate(server, '1.14.20');
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
 
     expect(readLatestCliVersion).toHaveBeenCalledTimes(1);
     expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringMatching(
-        /OpenCode CLI 1\.14\.22 is available \(installed: 1\.14\.20\)\. Update with: .* upgrade 1\.14\.22$/
+        /OpenCode CLI 2\.14\.22 is available \(installed: 2\.14\.20\)\. Update with: .* upgrade 2\.14\.22$/
       ),
       'Run Upgrade'
     );
@@ -3278,16 +3357,16 @@ describe('OpenCodeServer maintenance', () => {
     const readLatestCliVersion = vi
       .fn<() => Promise<string | null>>()
       .mockResolvedValueOnce(null)
-      .mockResolvedValue('1.14.22');
+      .mockResolvedValue('2.14.22');
     stubLatestCli(server, readLatestCliVersion);
 
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     await vi.advanceTimersByTimeAsync(4 * 60_000);
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     expect(readLatestCliVersion).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(60_000);
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     expect(readLatestCliVersion).toHaveBeenCalledTimes(2);
   });
 
@@ -3299,11 +3378,11 @@ describe('OpenCodeServer maintenance', () => {
       show: vi.fn(),
       sendText: vi.fn(),
     };
-    stubLatestCli(server, '1.14.22');
+    stubLatestCli(server, '2.14.22');
     vscodeMock.window.showInformationMessage.mockResolvedValueOnce('Run Upgrade');
     vscodeMock.window.createTerminal.mockReturnValueOnce(terminal);
 
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     await vi.waitFor(() => expect(terminal.sendText).toHaveBeenCalledOnce());
 
     expect(vscodeMock.window.createTerminal).toHaveBeenCalledWith({
@@ -3312,59 +3391,34 @@ describe('OpenCodeServer maintenance', () => {
     });
     expect(terminal.show).toHaveBeenCalledWith(false);
     expect(terminal.sendText).toHaveBeenCalledWith(
-      expect.stringMatching(/^'.+' upgrade 1\.14\.22$/),
+      expect.stringMatching(/^'.+' upgrade 2\.14\.22$/),
       true
     );
   });
 
-  it('uses the running server upgrade endpoint when the notification action is selected', async () => {
-    const server = new OpenCodeServer(4096, false);
-    const readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
-    const request = vi.fn().mockResolvedValue({ success: true, version: '1.14.22' });
-    const requestMaintenanceCheck = vi.fn();
-    const api = server as unknown as {
-      readLatestCliVersion: () => Promise<string | null>;
-      request: typeof request;
-      requestMaintenanceCheck: () => void;
-    };
-
-    api.readLatestCliVersion = readLatestCliVersion;
-    api.request = request;
-    api.requestMaintenanceCheck = requestMaintenanceCheck;
-    setRunning(server);
-    vscodeMock.window.showInformationMessage.mockResolvedValueOnce('Run Upgrade');
-
-    await maybeSuggestCliUpdate(server, '1.14.20');
-    await flushMicrotasks();
-
-    expect(request).toHaveBeenCalledWith('POST', '/global/upgrade', { target: '1.14.22' });
-    expect(requestMaintenanceCheck).toHaveBeenCalledOnce();
-    expect(vscodeMock.window.createTerminal).not.toHaveBeenCalled();
-  });
-
   it('can auto-update the CLI in background when enabled', async () => {
-    // Background v1 auto-update is disabled on win32, so pin a POSIX platform.
+    // The POSIX updater uses the upgrade subcommand, so pin a POSIX platform.
     stubPlatform('linux');
 
-    const server = new OpenCodeServer(4096, false);
+    const server = new OpenCodeServer(4096, true);
     setAutoUpdate(true);
-    stubLatestCli(server, '1.14.22');
-    stubCliSpawn({ version: '1.14.22' });
+    stubLatestCli(server, '2.14.22');
+    stubCliSpawn({ version: '2.14.22' });
 
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     await flushMicrotasks();
 
     expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
     expect(spawnMock).toHaveBeenCalledWith(
       expect.any(String),
-      expect.arrayContaining(['upgrade', '1.14.22']),
+      expect.arrayContaining(['upgrade', '2.14.22']),
       expect.any(Object)
     );
   });
 
   it('auto-updates beyond the tested manifest version when enabled', async () => {
     stubPlatform('linux');
-    const server = new OpenCodeServer(4096, false);
+    const server = new OpenCodeServer(4096, true);
     const nextVersion = nextPatchVersion(MANIFEST_OPENCODE_VERSION);
     setAutoUpdate(true);
     stubLatestCli(server, nextVersion);
@@ -3384,7 +3438,7 @@ describe('OpenCodeServer maintenance', () => {
   it('auto-updates Windows v2 directly through the resolved CLI without stopping the server', async () => {
     stubPlatform('win32');
     const command = 'C:\\OpenCode Install\\opencode2.exe';
-    const server = new OpenCodeServer(4096, false, command);
+    const server = new OpenCodeServer(4096, true, command);
     const request = vi.fn().mockResolvedValue({ success: true, version: '2.0.22' });
     const api = server as unknown as {
       readLatestCliVersion: () => Promise<string | null>;
@@ -3411,7 +3465,7 @@ describe('OpenCodeServer maintenance', () => {
 
   it('reports a Windows v2 update that exits successfully without replacing the CLI', async () => {
     stubPlatform('win32');
-    const server = new OpenCodeServer(4096, false, 'C:\\OpenCode\\opencode2.exe');
+    const server = new OpenCodeServer(4096, true, 'C:\\OpenCode\\opencode2.exe');
     setAutoUpdate(true);
     stubLatestCli(server, '2.0.22');
     stubCliSpawn({ version: '2.0.21', stderr: 'EPERM: binary is being used by another process' });
@@ -3452,42 +3506,11 @@ describe('OpenCodeServer maintenance', () => {
     );
   });
 
-  it('auto-updates through the running server upgrade endpoint when available', async () => {
+  it('upgrades directly through the managed CLI without a server request', async () => {
     stubPlatform('linux');
 
-    const server = new OpenCodeServer(4096, false);
-    const readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
-    const request = vi.fn().mockResolvedValue({ success: true, version: '1.14.22' });
-    const api = server as unknown as {
-      readLatestCliVersion: () => Promise<string | null>;
-      request: typeof request;
-    };
-
-    setAutoUpdate(true);
-    api.readLatestCliVersion = readLatestCliVersion;
-    api.request = request;
-    setRunning(server);
-    stubCliSpawn({ version: '1.14.22' });
-
-    await maybeSuggestCliUpdate(server, '1.14.20');
-    await flushMicrotasks();
-
-    expect(request).toHaveBeenCalledWith('POST', '/global/upgrade', { target: '1.14.22' });
-    // The endpoint replaces the `upgrade` spawn, not the read-back that
-    // confirms the binary actually changed.
-    expect(spawnMock).not.toHaveBeenCalledWith(
-      expect.any(String),
-      expect.arrayContaining(['upgrade']),
-      expect.any(Object)
-    );
-    expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
-  });
-
-  it('falls back to background CLI upgrade when the server upgrade endpoint is unavailable', async () => {
-    stubPlatform('linux');
-
-    const server = new OpenCodeServer(4096, false);
-    const readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
+    const server = new OpenCodeServer(4096, true);
+    const readLatestCliVersion = vi.fn().mockResolvedValue('2.14.22');
     const request = vi.fn().mockRejectedValue(new Error('404 Not Found'));
     const api = server as unknown as {
       readLatestCliVersion: () => Promise<string | null>;
@@ -3498,12 +3521,12 @@ describe('OpenCodeServer maintenance', () => {
     api.readLatestCliVersion = readLatestCliVersion;
     api.request = request;
     setRunning(server);
-    stubCliSpawn({ version: '1.14.22' });
+    stubCliSpawn({ version: '2.14.22' });
 
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     await flushMicrotasks();
 
-    expect(request).toHaveBeenCalledWith('POST', '/global/upgrade', { target: '1.14.22' });
+    expect(request).not.toHaveBeenCalled();
     expect(spawnMock).toHaveBeenCalledWith(
       expect.any(String),
       expect.arrayContaining(['upgrade']),
@@ -3511,11 +3534,11 @@ describe('OpenCodeServer maintenance', () => {
     );
   });
 
-  it('uses opencode upgrade on Windows when suggesting and running a CLI upgrade', async () => {
+  it('uses opencode update on Windows when suggesting and running a CLI upgrade', async () => {
     stubPlatform('win32');
 
     const server = new OpenCodeServer(4096, false);
-    const readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
+    const readLatestCliVersion = vi.fn().mockResolvedValue('2.14.22');
     const api = server as unknown as {
       readLatestCliVersion: () => Promise<string | null>;
       readHealthInfo: ReturnType<typeof vi.fn>;
@@ -3525,17 +3548,17 @@ describe('OpenCodeServer maintenance', () => {
     api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: false });
     vscodeMock.window.showInformationMessage.mockResolvedValueOnce('Run Upgrade');
 
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     await vi.waitFor(() => expect(runWindowsCliUpdate).toHaveBeenCalledOnce());
 
     expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringMatching(
-        /OpenCode CLI 1\.14\.22 is available \(installed: 1\.14\.20\)\. Update with: & '.+' upgrade 1\.14\.22$/
+        /OpenCode CLI 2\.14\.22 is available \(installed: 2\.14\.20\)\. Update with: & '.+' update 2\.14\.22$/
       ),
       'Run Upgrade'
     );
     expect(runWindowsCliUpdate).toHaveBeenCalledWith(
-      expect.stringMatching(/^& '.+' upgrade 1\.14\.22$/),
+      expect.stringMatching(/^& '.+' update 2\.14\.22$/),
       'OpenCode Upgrade',
       getVarroStateDirectory('scratch'),
       expect.any(Function)
@@ -3546,7 +3569,7 @@ describe('OpenCodeServer maintenance', () => {
     stubPlatform('win32');
 
     const server = new OpenCodeServer(4096, false);
-    const readLatestCliVersion = vi.fn().mockResolvedValue('1.14.22');
+    const readLatestCliVersion = vi.fn().mockResolvedValue('2.14.22');
     const kill = vi.fn();
     const statuses: ServerStatus[] = [];
     server.on('status', (status) => statuses.push(status));
@@ -3569,7 +3592,7 @@ describe('OpenCodeServer maintenance', () => {
 
     api.readLatestCliVersion = readLatestCliVersion;
     api.request = vi.fn().mockRejectedValue(new Error('404 Not Found'));
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.14.20' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.14.20' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.process = {
       kill,
@@ -3586,14 +3609,14 @@ describe('OpenCodeServer maintenance', () => {
     setRunning(server);
     vscodeMock.window.showInformationMessage.mockResolvedValueOnce('Run Upgrade');
 
-    await maybeSuggestCliUpdate(server, '1.14.20');
+    await maybeSuggestCliUpdate(server, '2.14.20');
     await flushMicrotasks();
     await flushMicrotasks();
 
     expect(kill).not.toHaveBeenCalled();
     expect(statuses.some((status) => status.state === 'stopped')).toBe(true);
     expect(runWindowsCliUpdate).toHaveBeenCalledWith(
-      expect.stringMatching(/^& '.+' upgrade 1\.14\.22$/),
+      expect.stringMatching(/^& '.+' update 2\.14\.22$/),
       'OpenCode Upgrade',
       getVarroStateDirectory('scratch'),
       expect.any(Function)
@@ -3611,7 +3634,7 @@ describe('OpenCodeServer maintenance', () => {
       stopManagedProcessForRestart: typeof stopManagedProcessForRestart;
     };
     api.managedProcess = true;
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.18.8' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.18.8' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(true);
     api.stopManagedProcessForRestart = stopManagedProcessForRestart;
     setRunning(server);
@@ -3690,9 +3713,9 @@ describe('OpenCodeServer maintenance', () => {
       transport: { request: ReturnType<typeof vi.fn> };
     };
     api.managedProcess = true;
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.17.0' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.17.0' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.17.0');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.17.0');
     api.stopManagedProcessForRestart = vi.fn(async () => {
       api.managedProcess = false;
     });
@@ -3702,13 +3725,13 @@ describe('OpenCodeServer maintenance', () => {
     api.transport.request = vi.fn().mockResolvedValue([]);
     setRunning(server);
 
-    await server.prepareForWindowsCliUpgrade('1.18.0');
+    await server.prepareForWindowsCliUpgrade('2.18.0');
     await server.finishWindowsCliUpgrade();
 
     expect(clearResolvedCommandCache).toHaveBeenCalledOnce();
     expect(api.readInstalledCliVersion).toHaveBeenCalledOnce();
     expect(loggerMock.warn).toHaveBeenCalledWith(
-      'Windows OpenCode terminal update closed, but CLI 1.17.0 is older than requested 1.18.0'
+      'Windows OpenCode terminal update closed, but CLI 2.17.0 is older than requested 2.18.0'
     );
     expect(startOperation).toHaveBeenCalledOnce();
     expect(api.transport.request).toHaveBeenCalledWith('GET', '/session', undefined, undefined);
@@ -3730,7 +3753,7 @@ describe('OpenCodeServer maintenance', () => {
       pendingTerminalCliUpgrades: number;
     };
     api.managedProcess = true;
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.17.0' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.17.0' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.readInstalledCliVersion = vi.fn().mockRejectedValue(new Error('update was cancelled'));
     api.stopManagedProcessForRestart = vi.fn(async () => {
@@ -3740,7 +3763,7 @@ describe('OpenCodeServer maintenance', () => {
     api.getWorkspaceCwd = vi.fn(() => workspacePath);
     setRunning(server);
 
-    await server.prepareForWindowsCliUpgrade('1.18.0');
+    await server.prepareForWindowsCliUpgrade('2.18.0');
     workspacePath = '/other-repo';
     await server.finishWindowsCliUpgrade();
 
@@ -3766,12 +3789,12 @@ describe('OpenCodeServer maintenance', () => {
       pendingTerminalCliUpgrades: number;
     };
     api.managedProcess = true;
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.17.0' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.17.0' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.readInstalledCliVersion = vi
       .fn()
       .mockImplementationOnce(() => firstVersion.promise)
-      .mockResolvedValue('1.18.0');
+      .mockResolvedValue('2.18.0');
     api.stopManagedProcessForRestart = vi.fn(async () => {
       api.managedProcess = false;
     });
@@ -3782,13 +3805,13 @@ describe('OpenCodeServer maintenance', () => {
     api.getWorkspaceCwd = vi.fn(() => '/repo');
     setRunning(server);
 
-    await server.prepareForWindowsCliUpgrade('1.18.0');
+    await server.prepareForWindowsCliUpgrade('2.18.0');
     const firstFinish = server.finishWindowsCliUpgrade();
-    const secondPrepare = server.prepareForWindowsCliUpgrade('1.18.0');
+    const secondPrepare = server.prepareForWindowsCliUpgrade('2.18.0');
     await Promise.resolve();
 
     expect(api.stopManagedProcessForRestart).toHaveBeenCalledOnce();
-    firstVersion.resolve('1.18.0');
+    firstVersion.resolve('2.18.0');
     await firstFinish;
     await secondPrepare;
 
@@ -3815,9 +3838,9 @@ describe('OpenCodeServer maintenance', () => {
       };
     };
     api.managedProcess = true;
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.17.0' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.17.0' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.18.0');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.18.0');
     api.stopManagedProcessForRestart = vi.fn(async () => {
       api.managedProcess = false;
     });
@@ -3825,7 +3848,7 @@ describe('OpenCodeServer maintenance', () => {
     api.transport.request = vi.fn();
     api.transport.waitForRequestsToSettle = vi.fn(() => requestsSettled.promise);
 
-    const preparation = server.prepareForWindowsCliUpgrade('1.18.0');
+    const preparation = server.prepareForWindowsCliUpgrade('2.18.0');
     await Promise.resolve();
 
     await expect(server.request('POST', '/session')).rejects.toThrow(
@@ -3835,7 +3858,7 @@ describe('OpenCodeServer maintenance', () => {
 
     requestsSettled.resolve();
     await preparation;
-    await expect(server.prepareForWindowsCliUpgrade('1.18.0')).rejects.toThrow(
+    await expect(server.prepareForWindowsCliUpgrade('2.18.0')).rejects.toThrow(
       'update terminal is already open'
     );
     await server.finishWindowsCliUpgrade();
@@ -3876,7 +3899,7 @@ describe('OpenCodeServer maintenance', () => {
 });
 
 describe('OpenCodeServer compatibility gate', () => {
-  it.each(['1.18.31', '2.0.10'])(
+  it.each(['2.18.31', '2.0.10'])(
     'attaches to %s without local ownership, CLI checks, or process control',
     async (version) => {
       const server = new OpenCodeServer(4096, false);
@@ -3942,7 +3965,7 @@ describe('OpenCodeServer compatibility gate', () => {
         hasOwnershipLeaseCandidate: boolean;
       };
     };
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.18.26' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.18.26' });
     api.requestMaintenanceCheck = requestMaintenanceCheck;
     Object.defineProperty(api.processManager, 'hasOwnershipLeaseCandidate', {
       configurable: true,
@@ -3971,6 +3994,11 @@ describe('OpenCodeServer compatibility gate', () => {
 
   it('uses a healthy supported v2 server without a compatibility prompt', async () => {
     const server = new OpenCodeServer(4096, true);
+    vi.mocked(
+      (server as unknown as { processManager: OpenCodeProcess }).processManager
+        .refreshStartupRegistration
+    ).mockResolvedValue(true);
+    configureManagedStartup(server);
     const prepareForHealthyExistingServer = vi.fn().mockResolvedValue(undefined);
     const api = server as unknown as {
       readHealthInfo: () => Promise<{ healthy: boolean; version?: string }>;
@@ -3993,11 +4021,10 @@ describe('OpenCodeServer compatibility gate', () => {
     expect(server.status).toEqual({
       state: 'running',
       url: server.url,
-      apiVersion: server.apiVersion,
       eventStream: 'degraded',
     });
-    expect(prepareForHealthyExistingServer).not.toHaveBeenCalled();
-    expect(server.isAttachOnly).toBe(true);
+    expect(prepareForHealthyExistingServer).toHaveBeenCalledOnce();
+    expect(server.isAttachOnly).toBe(false);
     expect(spawnMock).not.toHaveBeenCalled();
     expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
   });
@@ -4027,7 +4054,7 @@ describe('OpenCodeServer compatibility gate', () => {
     const generation = api.lifecycle.beginStart();
     const signal = new AbortController().signal;
     await api.admission.admit();
-    await api.replaceIncompatibleServer('1.15.13', generation, signal);
+    await api.replaceIncompatibleServer('2.0.5', generation, signal);
     await api.ensureCompatibleCliForLaunch(undefined, generation, signal);
     return api.launchManagedServer(generation, false, signal);
   }
@@ -4036,13 +4063,11 @@ describe('OpenCodeServer compatibility gate', () => {
     setAutoUpdate(true);
     const server = new OpenCodeServer(4096, true);
     const hasActiveSessions = vi.fn().mockResolvedValue(false);
-    const upgradeRunningServer = vi.fn().mockResolvedValue(true);
     const stopServerForRestart = vi.fn().mockResolvedValue(undefined);
     const launchManagedServer = vi.fn().mockResolvedValue(server.url);
     const api = server as unknown as {
       readHealthInfo: () => Promise<{ healthy: boolean; version?: string }>;
       hasActiveSessions: typeof hasActiveSessions;
-      upgradeRunningServer: typeof upgradeRunningServer;
       stopServerForRestart: typeof stopServerForRestart;
       ensureCompatibleCliForLaunch: () => Promise<void>;
       launchManagedServer: typeof launchManagedServer;
@@ -4050,9 +4075,8 @@ describe('OpenCodeServer compatibility gate', () => {
         foreignActiveOwnership: boolean;
       };
     };
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.15.13' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.0.5' });
     api.hasActiveSessions = hasActiveSessions;
-    api.upgradeRunningServer = upgradeRunningServer;
     api.stopServerForRestart = stopServerForRestart;
     api.ensureCompatibleCliForLaunch = vi.fn().mockResolvedValue(undefined);
     api.launchManagedServer = launchManagedServer;
@@ -4061,7 +4085,6 @@ describe('OpenCodeServer compatibility gate', () => {
     await expect(remediateIncompatibleServer(server)).resolves.toBe(server.url);
 
     expect(hasActiveSessions).toHaveBeenCalledTimes(2);
-    expect(upgradeRunningServer).toHaveBeenCalledOnce();
     expect(stopServerForRestart).toHaveBeenCalledOnce();
     expect(launchManagedServer).toHaveBeenCalledOnce();
   });
@@ -4073,7 +4096,7 @@ describe('OpenCodeServer compatibility gate', () => {
       syncInjectedConfigFile: () => Promise<void>;
     };
     api.syncInjectedConfigFile = vi.fn().mockResolvedValue(undefined);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.15.13' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.0.5' });
 
     await expect(remediateIncompatibleServer(server)).rejects.toThrow('OpenCode update required');
 
@@ -4097,23 +4120,19 @@ describe('OpenCodeServer compatibility gate', () => {
     setAutoUpdate(true);
     const server = new OpenCodeServer(4096, true);
     const stopServerForRestart = vi.fn().mockResolvedValue(undefined);
-    const upgradeRunningServer = vi.fn().mockResolvedValue(true);
     const api = server as unknown as {
       readHealthInfo: () => Promise<{ healthy: boolean; version?: string }>;
       syncInjectedConfigFile: () => Promise<void>;
       hasActiveSessions: () => Promise<boolean>;
       stopServerForRestart: () => Promise<void>;
-      upgradeRunningServer: () => Promise<boolean>;
     };
     api.syncInjectedConfigFile = vi.fn().mockResolvedValue(undefined);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.15.13' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.0.5' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(true);
     api.stopServerForRestart = stopServerForRestart;
-    api.upgradeRunningServer = upgradeRunningServer;
 
     await expect(remediateIncompatibleServer(server)).rejects.toThrow('has active sessions');
 
-    expect(upgradeRunningServer).not.toHaveBeenCalled();
     expect(stopServerForRestart).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
   });
@@ -4122,22 +4141,18 @@ describe('OpenCodeServer compatibility gate', () => {
     setAutoUpdate(true);
     const server = new OpenCodeServer(4096, true);
     const stopServerForRestart = vi.fn().mockResolvedValue(undefined);
-    const upgradeRunningServer = vi.fn().mockResolvedValue(true);
     const api = server as unknown as {
       readHealthInfo: () => Promise<{ healthy: boolean; version?: string }>;
       hasActiveSessions: ReturnType<typeof vi.fn>;
       stopServerForRestart: typeof stopServerForRestart;
-      upgradeRunningServer: typeof upgradeRunningServer;
     };
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.15.13' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.0.5' });
     api.hasActiveSessions = vi.fn().mockResolvedValueOnce(false).mockResolvedValueOnce(true);
     api.stopServerForRestart = stopServerForRestart;
-    api.upgradeRunningServer = upgradeRunningServer;
 
     await expect(remediateIncompatibleServer(server)).rejects.toThrow('has active sessions');
 
     expect(api.hasActiveSessions).toHaveBeenCalledTimes(2);
-    expect(upgradeRunningServer).toHaveBeenCalledOnce();
     expect(stopServerForRestart).not.toHaveBeenCalled();
   });
 
@@ -4145,27 +4160,24 @@ describe('OpenCodeServer compatibility gate', () => {
     setAutoUpdate(true);
     const server = new OpenCodeServer(4096, true, 'opencode');
     const stopServerForRestart = vi.fn().mockResolvedValue(undefined);
-    const upgradeRunningServer = vi.fn().mockResolvedValue(false);
     const upgradeCli = vi.fn().mockResolvedValue(undefined);
     const readInstalledCliVersion = vi
       .fn<() => Promise<string | null>>()
-      .mockResolvedValueOnce('1.15.13')
+      .mockResolvedValueOnce('2.0.5')
       .mockResolvedValue(MINIMUM_SUPPORTED_OPENCODE_VERSION);
     const api = server as unknown as {
       readHealthInfo: () => Promise<{ healthy: boolean; version?: string }>;
       syncInjectedConfigFile: () => Promise<void>;
       hasActiveSessions: () => Promise<boolean>;
       stopServerForRestart: () => Promise<void>;
-      upgradeRunningServer: () => Promise<boolean>;
       readInstalledCliVersion: () => Promise<string | null>;
       launch: Pick<ServerLaunch, 'pollHealth'>;
       processManager: { upgradeCli: (targetVersion: string) => Promise<void> };
     };
     api.syncInjectedConfigFile = vi.fn().mockResolvedValue(undefined);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.15.13' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.0.5' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.stopServerForRestart = stopServerForRestart;
-    api.upgradeRunningServer = upgradeRunningServer;
     api.readInstalledCliVersion = readInstalledCliVersion;
     api.processManager.upgradeCli = upgradeCli;
     api.launch.pollHealth = (_startAttemptId, _disposeGeneration, resolve) => resolve(server.url);
@@ -4180,7 +4192,6 @@ describe('OpenCodeServer compatibility gate', () => {
 
     await expect(remediateIncompatibleServer(server)).resolves.toBe(server.url);
 
-    expect(upgradeRunningServer).toHaveBeenCalledWith(MINIMUM_SUPPORTED_OPENCODE_VERSION);
     expect(api.hasActiveSessions).toHaveBeenCalledTimes(2);
     expect(stopServerForRestart).toHaveBeenCalledOnce();
     expect(upgradeCli).toHaveBeenCalledWith(MINIMUM_SUPPORTED_OPENCODE_VERSION);
@@ -4192,7 +4203,6 @@ describe('OpenCodeServer compatibility gate', () => {
     syncInjectedConfigFile: () => Promise<void>;
     hasActiveSessions: () => Promise<boolean>;
     stopServerForRestart: () => Promise<void>;
-    upgradeRunningServer: () => Promise<boolean>;
     readInstalledCliVersion: () => Promise<string | null>;
     processManager: {
       upgradeCli: (targetVersion: string) => Promise<void>;
@@ -4208,11 +4218,10 @@ describe('OpenCodeServer compatibility gate', () => {
   ): CompatibilityGateApi {
     const api = server as unknown as CompatibilityGateApi;
     api.syncInjectedConfigFile = vi.fn().mockResolvedValue(undefined);
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.15.13' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.0.5' });
     api.hasActiveSessions = vi.fn().mockResolvedValue(false);
     api.stopServerForRestart = vi.fn().mockResolvedValue(undefined);
-    api.upgradeRunningServer = vi.fn().mockResolvedValue(false);
-    api.readInstalledCliVersion = vi.fn().mockResolvedValue('1.15.13');
+    api.readInstalledCliVersion = vi.fn().mockResolvedValue('2.0.5');
     api.processManager.getInstallInfo = vi.fn().mockReturnValue({
       resolvedCommand: '/Users/me/.npm-global/bin/opencode',
       configuredCommand: '',
@@ -4241,13 +4250,13 @@ describe('OpenCodeServer compatibility gate', () => {
     // The whole point: never re-recommend the command that just failed.
     expect(status.message).not.toContain('opencode upgrade');
     expect(status.message).toContain(
-      'npm install -g --allow-scripts=opencode-ai opencode-ai@latest'
+      'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest'
     );
     expect(status.detail).toEqual(
       expect.objectContaining({
         kind: 'update-failed',
         installMethod: 'npm',
-        suggestedCommand: 'npm install -g --allow-scripts=opencode-ai opencode-ai@latest',
+        suggestedCommand: 'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
         required: MINIMUM_SUPPORTED_OPENCODE_VERSION,
       })
     );
@@ -4313,7 +4322,7 @@ describe('OpenCodeServer compatibility gate', () => {
         blockedBy: 'auto-update-disabled',
         settingId: 'varro.server.autoUpdate',
         installMethod: 'npm',
-        suggestedCommand: 'npm install -g --allow-scripts=opencode-ai opencode-ai@latest',
+        suggestedCommand: 'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
       })
     );
     expect(status.message).toContain('Enable varro.server.autoUpdate');
@@ -4365,21 +4374,21 @@ describe('OpenCodeServer startup health polling', () => {
     const os = await vi.importActual<typeof OsModule>('os');
     const directory = fs.mkdtempSync(join(os.tmpdir(), 'varro-cli-startup-'));
     onTestFinished(() => fs.rmSync(directory, { recursive: true, force: true }));
-    const v1 = join(directory, 'opencode');
+    const alternate = join(directory, 'opencode');
     const v2 = join(directory, 'opencode2');
-    fs.writeFileSync(v1, '');
-    return { directory, v1, v2, installV2: () => fs.writeFileSync(v2, '') };
+    fs.writeFileSync(alternate, '');
+    return { directory, alternate, v2, installV2: () => fs.writeFileSync(v2, '') };
   }
 
   it.each([
-    { cached: '1.18.26', installed: '2.0.20', configured: false },
-    { cached: '2.0.20', installed: '1.18.26', configured: true },
+    { cached: '2.18.26', installed: '2.0.20', configured: false },
+    { cached: '2.0.20', installed: '2.18.26', configured: true },
   ])('launches CLI $installed despite cached version $cached', async (versions) => {
     stubPlatform('linux');
     const fixture = await createCliFixture();
     fixture.installV2();
-    const executable = versions.configured ? fixture.v1 : fixture.v2;
-    const server = new OpenCodeServer('auto', true, versions.configured ? fixture.v1 : '');
+    const executable = versions.configured ? fixture.alternate : fixture.v2;
+    const server = new OpenCodeServer('auto', true, versions.configured ? fixture.alternate : '');
     const { api } = configureManagedStartup(server);
     const { processManager } = server as unknown as { processManager: OpenCodeProcess };
     processManager.rememberInstalledCliVersion(versions.cached);
@@ -4416,7 +4425,7 @@ describe('OpenCodeServer startup health polling', () => {
     expect(Number(new URL(server.url).port)).toBeGreaterThanOrEqual(49152);
   });
 
-  it('discovers v2 installed while a v1 server was running on crash recovery', async () => {
+  it('discovers v2 installed while another server was running on crash recovery', async () => {
     stubPlatform('linux');
     const fixture = await createCliFixture();
     const server = new OpenCodeServer('auto', true);
@@ -4432,7 +4441,7 @@ describe('OpenCodeServer startup health polling', () => {
       const child = createMockChildProcess();
       if (args[0] === '--version') {
         queueMicrotask(() => {
-          child.stdout.emit('data', Buffer.from(command === fixture.v2 ? '2.0.20' : '1.18.26'));
+          child.stdout.emit('data', Buffer.from(command === fixture.v2 ? '2.0.20' : '2.18.26'));
           child.emit('close', 0, null);
         });
       } else {
@@ -4508,6 +4517,7 @@ describe('OpenCodeServer restart blockers', () => {
     const nestedDirectory = '/repo/packages/app';
     const request = vi.fn(
       async (_method: string, path: string, _body?: unknown, options?: { directory?: string }) => {
+        if (path === '/api/debug/location') return [{ directory: nestedDirectory }];
         if (path.startsWith('/experimental/session')) {
           return [{ id: 'nested-session', directory: nestedDirectory }];
         }
@@ -4553,6 +4563,7 @@ describe('OpenCodeServer restart blockers', () => {
     const nestedDirectory = '/repo/packages/app';
     const request = vi.fn(
       async (_method: string, path: string, _body?: unknown, options?: { directory?: string }) => {
+        if (path === '/api/debug/location') return [{ directory: nestedDirectory }];
         if (path.startsWith('/experimental/session')) {
           return [{ id: 'nested-session', directory: nestedDirectory }];
         }
@@ -4610,12 +4621,10 @@ describe('OpenCodeServer restart blockers', () => {
       );
       const api = server as unknown as {
         transport: {
-          apiVersion: number;
           request: typeof request;
           getPendingAttentionSessionIDs: () => string[];
         };
       };
-      api.transport.apiVersion = 2;
       api.transport.request = request;
       api.transport.getPendingAttentionSessionIDs = () =>
         state === 'attention' ? ['old-session'] : [];
@@ -4641,9 +4650,8 @@ describe('OpenCodeServer restart blockers', () => {
       }
     );
     const api = server as unknown as {
-      transport: { apiVersion: number; request: typeof request };
+      transport: { request: typeof request };
     };
-    api.transport.apiVersion = 2;
     api.transport.request = request;
 
     await expect(server.readRestartBlockers()).rejects.toThrow('500 Internal Server Error');
@@ -4675,13 +4683,11 @@ describe('OpenCodeServer restart blockers', () => {
       );
       const api = server as unknown as {
         transport: {
-          apiVersion: number;
           request: typeof request;
           getPendingAttentionSessionIDs: () => string[];
           getObservedSessionDirectories: () => Map<string, string>;
         };
       };
-      api.transport.apiVersion = 2;
       api.transport.request = request;
       api.transport.getPendingAttentionSessionIDs = () =>
         state === 'observed' ? ['old-session'] : [];
@@ -4721,9 +4727,8 @@ describe('OpenCodeServer restart blockers', () => {
         }
       );
       const api = server as unknown as {
-        transport: { apiVersion: number; request: typeof request };
+        transport: { request: typeof request };
       };
-      api.transport.apiVersion = 2;
       api.transport.request = request;
 
       await expect(server.readRestartBlockers()).resolves.toEqual({
@@ -4741,9 +4746,8 @@ describe('OpenCodeServer restart blockers', () => {
     async (locations) => {
       const server = new OpenCodeServer(4096, true);
       const api = server as unknown as {
-        transport: { apiVersion: number; request: ReturnType<typeof vi.fn> };
+        transport: { request: ReturnType<typeof vi.fn> };
       };
-      api.transport.apiVersion = 2;
       api.transport.request = vi.fn(async (_method: string, path: string) => {
         if (path === '/api/debug/location') return locations;
         return path === '/session/status' ? {} : [];
@@ -4757,9 +4761,8 @@ describe('OpenCodeServer restart blockers', () => {
     const server = new OpenCodeServer(4096, true);
     const directory = '\\\\mac\\Home\\repo';
     const api = server as unknown as {
-      transport: { apiVersion: number; request: ReturnType<typeof vi.fn> };
+      transport: { request: ReturnType<typeof vi.fn> };
     };
-    api.transport.apiVersion = 2;
     api.transport.request = vi.fn(
       async (_method: string, path: string, _body?: unknown, options?: { directory?: string }) => {
         if (path === '/api/debug/location') return [{ directory }];
@@ -4777,8 +4780,10 @@ describe('OpenCodeServer restart blockers', () => {
   it('groups unique blocking sessions by normalized directory', async () => {
     const server = new OpenCodeServer(4096, true);
     setRunning(server);
-    vi.mocked(fetch).mockImplementation(async (input) => {
-      const pathname = new URL(String(input)).pathname;
+    vi.spyOn(
+      (server as unknown as { transport: Pick<OpenCodeServer, 'request'> }).transport,
+      'request'
+    ).mockImplementation(async (_method, pathname) => {
       const body =
         pathname === '/session/status'
           ? {
@@ -4793,7 +4798,7 @@ describe('OpenCodeServer restart blockers', () => {
                 { id: 'session-2', directory: 'c:/repo/' },
                 { id: 'session-3', directory: '/other' },
               ];
-      return new Response(JSON.stringify(body), { status: 200 });
+      return pathname === '/api/debug/location' ? [] : body;
     });
 
     await expect(server.readRestartBlockers()).resolves.toEqual({
@@ -4826,6 +4831,7 @@ describe('OpenCodeServer restart blockers', () => {
   it('merges unscoped status, question, permission, and observed session IDs', async () => {
     const server = new OpenCodeServer(4096, true);
     const request = vi.fn(async (_method: string, path: string) => {
+      if (path === '/api/debug/location') return [];
       if (path.startsWith('/experimental/session')) return [];
       if (path === '/session/status') return { 'session-1': { type: 'busy' } };
       if (path === '/question') return [{ sessionID: 'session-2' }];
@@ -4854,6 +4860,7 @@ describe('OpenCodeServer restart blockers', () => {
   it('includes a synchronized attention ask when restart snapshots are empty', async () => {
     const server = new OpenCodeServer(4096, true);
     const request = vi.fn(async (_method: string, path: string) => {
+      if (path === '/api/debug/location') return [];
       if (path.startsWith('/experimental/session')) return [];
       if (path === '/session/status') return {};
       if (path === '/question' || path === '/permission' || path === '/session') return [];
@@ -4967,6 +4974,10 @@ describe('OpenCodeServer restart blockers', () => {
         discoverServerCredentials: ReturnType<typeof vi.fn>;
       };
     };
+    vi.mocked(
+      (server as unknown as { processManager: OpenCodeProcess }).processManager
+        .refreshStartupRegistration
+    ).mockResolvedValue(true);
     api._status = { state: 'error', message: 'OpenCode server authentication failed' };
     api.startEventStream = startEventStreamMock;
     api.requestMaintenanceCheck = vi.fn();
@@ -5163,7 +5174,6 @@ describe('OpenCodeServer registered server follow recovery', () => {
     expect(server.status).toEqual({
       state: 'running',
       url: server.url,
-      apiVersion: server.apiVersion,
       eventStream: 'degraded',
     });
     await vi.advanceTimersByTimeAsync(5000);
@@ -5211,7 +5221,6 @@ describe('OpenCodeServer adopted process recovery', () => {
     expect(server.status).toEqual({
       state: 'running',
       url: server.url,
-      apiVersion: server.apiVersion,
       eventStream: 'degraded',
     });
     expect(startOperation).not.toHaveBeenCalled();
@@ -5250,7 +5259,6 @@ describe('OpenCodeServer adopted process recovery', () => {
     expect(server.status).toEqual({
       state: 'running',
       url: server.url,
-      apiVersion: server.apiVersion,
       eventStream: 'degraded',
     });
   });
@@ -5280,7 +5288,6 @@ describe('OpenCodeServer managed process lifecycle', () => {
     const { api, children } = configureManagedStartup(server, false);
     api.readHealthInfo = vi
       .fn<() => Promise<{ healthy: boolean; version?: string }>>()
-      .mockResolvedValueOnce({ healthy: false })
       .mockRejectedValueOnce(new Error('health read failed'));
 
     const startResult = expect(server.start()).rejects.toThrow('health read failed');
@@ -5344,7 +5351,6 @@ describe('OpenCodeServer managed process lifecycle', () => {
     const { api, children } = configureManagedStartup(server, false);
     api.readHealthInfo = vi
       .fn<() => Promise<{ healthy: boolean; version?: string }>>()
-      .mockResolvedValueOnce({ healthy: false })
       .mockResolvedValueOnce({
         healthy: true,
         version: MINIMUM_SUPPORTED_OPENCODE_VERSION,
@@ -5382,7 +5388,6 @@ describe('OpenCodeServer managed process lifecycle', () => {
     const { api, children } = configureManagedStartup(server, false);
     api.readHealthInfo = vi
       .fn()
-      .mockResolvedValueOnce({ healthy: false })
       .mockResolvedValue({ healthy: true, version: MINIMUM_SUPPORTED_OPENCODE_VERSION });
     const { processManager } = server as unknown as { processManager: OpenCodeProcess };
     const ownership = vi
@@ -5690,7 +5695,7 @@ describe('OpenCodeServer managed process lifecycle', () => {
 
     expect(disposeSettled).toBe(false);
     expect(disposeProcess).not.toHaveBeenCalled();
-    expect(readHealthInfo).toHaveBeenCalledTimes(1);
+    expect(readHealthInfo).not.toHaveBeenCalled();
 
     configWork.resolve();
 
@@ -5700,7 +5705,7 @@ describe('OpenCodeServer managed process lifecycle', () => {
     await disposePromise;
     await vi.runAllTimersAsync();
     expect(disposeProcess).toHaveBeenCalledTimes(1);
-    expect(readHealthInfo).toHaveBeenCalledTimes(1);
+    expect(readHealthInfo).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
     expect(statuses.map((status) => status.state)).toEqual(['starting', 'stopped']);
     expect(server.status.state).toBe('stopped');
@@ -5755,7 +5760,7 @@ describe('OpenCodeServer managed process lifecycle', () => {
     const stopServerForRestart = vi.fn().mockResolvedValue(undefined);
     api.readInstalledCliVersion = vi
       .fn<() => Promise<string | null>>()
-      .mockResolvedValueOnce('1.15.13')
+      .mockResolvedValueOnce('2.0.5')
       .mockResolvedValue(MINIMUM_SUPPORTED_OPENCODE_VERSION);
     const processManager = (
       server as unknown as {
@@ -5802,7 +5807,7 @@ describe('OpenCodeServer managed process lifecycle', () => {
       start: typeof start;
       processManager: { stopServerForRestart: typeof stopServerForRestart };
     };
-    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '1.18.8' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '2.18.8' });
     api.hasActiveSessions = vi.fn().mockResolvedValueOnce(true).mockResolvedValueOnce(false);
     api.start = start;
     api.processManager.stopServerForRestart = stopServerForRestart;
@@ -5932,10 +5937,7 @@ describe('OpenCodeServer managed process lifecycle', () => {
     api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: false });
     api.start = start;
     api.processManager.stopServerForRestart = stopServerForRestart;
-    const fetchMock = vi.mocked(fetch).mockResolvedValue({
-      ok: true,
-      text: async () => '{}',
-    } as Response);
+    const fetchMock = vi.mocked(fetch).mockResolvedValue(Response.json({ data: [] }));
 
     const restart = server.restart();
     const request = server.request('GET', '/session');
@@ -5947,7 +5949,7 @@ describe('OpenCodeServer managed process lifecycle', () => {
 
     stopping.resolve();
     await expect(restart).resolves.toBe(server.url);
-    await expect(request).resolves.toEqual({});
+    await expect(request).resolves.toEqual([]);
     expect(fetchMock).toHaveBeenCalledOnce();
   });
 
@@ -6589,7 +6591,7 @@ describe('OpenCodeServer crash recovery', () => {
     await crash(children[1]!);
     const restarted = vi.fn();
     void restart.then(restarted);
-    vi.mocked(fetch).mockImplementation(async () => new Response('{}'));
+    vi.mocked(fetch).mockImplementation(async () => Response.json({ data: [] }));
     const request = server.request('GET', '/session');
     releasing.resolve();
     await flushMicrotasks();
@@ -6600,7 +6602,7 @@ describe('OpenCodeServer crash recovery', () => {
     await expect(restart).resolves.toBe(server.url);
     expect(server.status.state).toBe('running');
     // A request that waited for the restart was sent only to the server that works.
-    await expect(request).resolves.toEqual({});
+    await expect(request).resolves.toEqual([]);
     expect(children).toHaveLength(3);
     await server.disconnect();
   });
@@ -7287,7 +7289,6 @@ describe('OpenCodeServer startup recovery', () => {
     const { api, children } = configureFailingStartup(server, { resolveAfterAttempt: null });
     api.readHealthInfo = vi
       .fn()
-      .mockResolvedValueOnce({ healthy: false })
       .mockResolvedValue({ healthy: true, version: MINIMUM_SUPPORTED_OPENCODE_VERSION });
     const processManager = getProcessManager(server);
     (
@@ -7308,10 +7309,7 @@ describe('OpenCodeServer startup recovery', () => {
   it('rejects an incompatible server that comes up during startup recovery', async () => {
     const server = new OpenCodeServer(4096, true);
     const { api, children } = configureFailingStartup(server, { resolveAfterAttempt: null });
-    api.readHealthInfo = vi
-      .fn()
-      .mockResolvedValueOnce({ healthy: false })
-      .mockResolvedValue({ healthy: true, version: '0.0.1' });
+    api.readHealthInfo = vi.fn().mockResolvedValue({ healthy: true, version: '0.0.1' });
 
     const startResult = server.start();
     await flushMicrotasks();
@@ -7323,4 +7321,44 @@ describe('OpenCodeServer startup recovery', () => {
     expect(server.status.state).toBe('error');
     expect(children).toHaveLength(1);
   });
+});
+
+describe('OpenCodeServer CLI version preflight', () => {
+  it.each([
+    [
+      true,
+      'Could not verify the OpenCode V2 CLI: its --version output is not a recognized version.',
+    ],
+    [false, 'OpenCode CLI not found'],
+  ])(
+    'reports an unreadable version from a present CLI (%s) without calling it missing',
+    async (found, message) => {
+      const server = new OpenCodeServer(4096, true);
+      const api = server as unknown as {
+        lifecycle: { beginStart: () => number };
+        readInstalledCliVersion: () => Promise<string | null>;
+        processManager: { getInstallInfo: () => { found: boolean } };
+        ensureCompatibleCliForLaunch: (
+          version: undefined,
+          generation: number,
+          signal: AbortSignal
+        ) => Promise<void>;
+      };
+      api.readInstalledCliVersion = vi.fn().mockResolvedValue(null);
+      const installInfo = api.processManager.getInstallInfo();
+      vi.spyOn(api.processManager, 'getInstallInfo').mockReturnValue({ ...installInfo, found });
+
+      await expect(
+        api.ensureCompatibleCliForLaunch(
+          undefined,
+          api.lifecycle.beginStart(),
+          new AbortController().signal
+        )
+      ).rejects.toThrow(message);
+      expect(server.status).toMatchObject({
+        state: 'error',
+        message: expect.stringContaining(message),
+      });
+    }
+  );
 });

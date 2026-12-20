@@ -100,6 +100,93 @@ const markIdle = (manager: SessionStateManager, sessionID: string) =>
   markStatus(manager, sessionID, 'idle');
 
 describe('SessionStateManager notifications', () => {
+  it('persists a batch of explicit reads with one write', async () => {
+    const { workspaceState } = memoryWorkspaceState();
+    const onStatusChange = vi.fn();
+    const manager = new SessionStateManager(
+      workspaceState as never,
+      { onStatusChange },
+      { shouldShow: () => false }
+    );
+    manager.acknowledgeCompletedSessions(
+      Array.from({ length: 1000 }, (_, index) => ({ sessionId: `session-${index}`, seenAt: index }))
+    );
+    await manager.flush();
+    const writes = workspaceState.set.mock.calls.filter(
+      ([key]) => key === 'varro.acknowledgedCompletions'
+    );
+    expect(writes).toHaveLength(1);
+    expect(onStatusChange).not.toHaveBeenCalled();
+  });
+
+  it('acknowledges a large batch against many completed sessions in one status update', () => {
+    const onStatusChange = vi.fn();
+    const manager = new SessionStateManager(
+      fixedWorkspaceState() as never,
+      { onStatusChange },
+      { shouldShow: () => false }
+    );
+    const count = 5_000;
+    // Without a directory, setup does not churn the bounded session metadata cache.
+    for (let index = 0; index < count; index += 1) {
+      manager.setSessionUnreadState(`session-${index}`, 'completed', true, undefined, 100);
+    }
+    manager.setSessionUnreadState('late', 'completed', true, undefined, 300);
+    onStatusChange.mockClear();
+
+    manager.acknowledgeCompletedSessions([
+      ...Array.from({ length: count }, (_, index) => ({
+        sessionId: `session-${index}`,
+        seenAt: 200,
+      })),
+      { sessionId: 'session-1', seenAt: 200 },
+      { sessionId: 'late', seenAt: 200 },
+    ]);
+
+    // The late reply is newer than its read marker, so only it stays unread.
+    expect([...manager.completed]).toEqual(['late']);
+    expect(onStatusChange).toHaveBeenCalledOnce();
+  });
+
+  it('keeps an old parent of a busy child when both arrive on one large page', () => {
+    const manager = createManager();
+    markBusy(manager, 'child');
+    manager.rememberSessionPage([
+      { id: 'parent', title: 'Old parent', directory: '/repo', time: { updated: 1 } },
+      ...Array.from({ length: 250 }, (_, index) => ({
+        id: `between-${index}`,
+        title: `Between ${index}`,
+        directory: '/repo',
+        time: { updated: index + 2 },
+      })),
+      { id: 'child', title: 'Busy child', parentID: 'parent', directory: '/repo' },
+    ]);
+
+    // The child's parent link appears after 250 newer rows; eviction must wait for it.
+    expect(manager.titleFor('parent')).toBe('Old parent');
+    expect(manager.directoryFor('parent')).toBe('/repo');
+    expect(manager.titleFor('between-0')).toBeUndefined();
+    expect(manager.titleFor('between-249')).toBe('Between 249');
+  });
+
+  it('retains a replacement question when an earlier HTTP response arrives late', () => {
+    const manager = createManager();
+    const question = { id: 'form', sessionID: 'session-1', questions: [] };
+    emit(manager, 'question.asked', question);
+    const first = manager.pending.get(question.id);
+    if (!first) throw new Error('Expected the pending question');
+
+    emit(manager, 'question.replied', { requestID: question.id, sessionID: question.sessionID });
+    emit(manager, 'question.asked', question);
+    manager.confirmQuestionResponse(question.id, first);
+    const second = manager.pending.get(question.id);
+    if (!second) throw new Error('Expected the replacement question');
+    expect(second).not.toBe(first);
+
+    manager.confirmQuestionResponse(question.id, second);
+    expect(manager.pending.has(question.id)).toBe(false);
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -297,7 +384,7 @@ describe('SessionStateManager notifications', () => {
     }
   });
 
-  it('shows a plan-ready notification for completed terminal plan steps', () => {
+  it('completes terminal plan steps without a separate notification', () => {
     const manager = createManager();
 
     emit(manager, 'session.updated', { info: { id: 'session-1', title: 'Auth cleanup' } });
@@ -315,10 +402,7 @@ describe('SessionStateManager notifications', () => {
 
     expect(manager.busy.has('session-1')).toBe(false);
     expect(manager.completed.has('session-1')).toBe(true);
-    expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
-      'Varro has a plan ready for review for "Auth cleanup".',
-      'Open Chat'
-    );
+    expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
   });
 
   it('keeps v2 execution busy after a provider step ends', () => {
@@ -351,7 +435,6 @@ describe('SessionStateManager notifications', () => {
 
     expect(manager.busy.has('session-1')).toBe(false);
     expect(manager.completed.has('session-1')).toBe(true);
-    // Only plan sessions raise the info notification; this one isn't plan.
     expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
   });
 
@@ -773,16 +856,18 @@ describe('SessionStateManager notifications', () => {
 
     expect(manager.busy.has('session-1')).toBe(false);
     expect(manager.completed.has('session-1')).toBe(true);
-    expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
-      'Varro has a plan ready for review for "Auth cleanup".',
-      'Open Chat'
-    );
+    expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
   });
 
   it.each(['assistant completion', 'terminal step end', 'server idle'])(
     'updates busy after %s without announcing the same turn twice',
     (completionKind) => {
-      const manager = createManager();
+      const onSessionCompleted = vi.fn();
+      const manager = new SessionStateManager(
+        fixedWorkspaceState() as never,
+        { onStatusChange: vi.fn(), onSessionCompleted },
+        { shouldShow: () => true }
+      );
       emit(manager, 'session.updated', { info: { id: 'session-1', title: 'Auth cleanup' } });
       emit(manager, 'message.updated', {
         info: { sessionID: 'session-1', role: 'assistant', agent: 'plan' },
@@ -817,12 +902,12 @@ describe('SessionStateManager notifications', () => {
 
       expect(manager.busy.has('session-1')).toBe(true);
       expect(manager.completed.has('session-1')).toBe(false);
-      expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledTimes(1);
+      expect(onSessionCompleted).toHaveBeenCalledExactlyOnceWith('session-1', 'completed');
 
       markIdle(manager, 'session-1');
 
       expect(manager.completed.has('session-1')).toBe(true);
-      expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledTimes(1);
+      expect(onSessionCompleted).toHaveBeenCalledTimes(1);
 
       emit(manager, 'session.next.prompt.admitted', {
         sessionID: 'session-1',
@@ -831,7 +916,7 @@ describe('SessionStateManager notifications', () => {
       });
       markBusy(manager, 'session-1');
       markIdle(manager, 'session-1');
-      expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledTimes(2);
+      expect(onSessionCompleted).toHaveBeenCalledTimes(2);
     }
   );
 
@@ -895,16 +980,11 @@ describe('SessionStateManager notifications', () => {
     expect(manager.completed.has('session-2')).toBe(true);
   });
 
-  it('keeps plan-ready conversations until the plan is acknowledged', () => {
+  it('clears completed plans with other workspace replies', () => {
     const manager = createManager();
-    manager.setSessionUnreadState('plan-1', 'plan-ready', true, '/repo');
+    manager.setSessionUnreadState('plan-1', 'completed', true, '/repo');
 
-    manager.acknowledgeCompletedSession('plan-1');
     manager.clearCompletedInWorkspace('/repo');
-
-    expect(manager.getSiblingAlertCandidates()[0]?.kinds).toEqual(['plan-ready']);
-
-    manager.acknowledgePlanSession('plan-1');
 
     expect(manager.getSiblingAlertCandidates()).toEqual([]);
   });
@@ -924,17 +1004,7 @@ describe('SessionStateManager notifications', () => {
     expect(manager.getSiblingAlertCandidates()[0]?.kinds).toEqual(['completed']);
   });
 
-  it('does not let a plan acknowledgement suppress a later skewed ordinary completion', () => {
-    const manager = createManager();
-    manager.setSessionUnreadState('session-1', 'plan-ready', true, '/repo', 500);
-    manager.setSessionUnreadState('session-1', 'plan-ready', false, '/repo', 600);
-
-    manager.setSessionUnreadState('session-1', 'completed', true, '/repo', 100);
-
-    expect(manager.getSiblingAlertCandidates()[0]?.kinds).toEqual(['completed']);
-  });
-
-  it.each(['completed', 'plan-ready'] as const)(
+  it.each(['completed'] as const)(
     'keeps %s updates ordered across stale webview reports',
     (kind) => {
       const manager = createManager();
@@ -958,17 +1028,6 @@ describe('SessionStateManager notifications', () => {
       expect(manager.completed.has('session-1')).toBe(true);
     }
   );
-
-  it('does not let a stale plan report reclassify a newer completion', () => {
-    const manager = createManager();
-    manager.setSessionUnreadState('session-1', 'plan-ready', false, '/repo', 200);
-    manager.setSessionUnreadState('session-1', 'completed', true, '/repo', 300);
-
-    manager.setSessionUnreadState('session-1', 'plan-ready', true, '/repo', 100);
-
-    expect(manager.completed.has('session-1')).toBe(true);
-    expect(manager.isPlanSession('session-1')).toBe(false);
-  });
 
   it('lets a persisted seen marker clear a timestamp-less host completion', () => {
     const manager = createManager();
@@ -1010,7 +1069,7 @@ describe('SessionStateManager notifications', () => {
     expect(manager.completed.has('session-1')).toBe(false);
   });
 
-  it.each(['completed', 'plan-ready'] as const)(
+  it.each(['completed'] as const)(
     'keeps %s acknowledgements across extension-host restarts',
     async (kind) => {
       const { workspaceState, values } = memoryWorkspaceState();
@@ -1036,24 +1095,19 @@ describe('SessionStateManager notifications', () => {
     }
   );
 
-  it('keeps plan and ordinary acknowledgements separate across restarts', async () => {
-    const { workspaceState, values } = memoryWorkspaceState();
-    const create = () => createQuietManager(workspaceState);
-    const manager = create();
-    manager.setSessionUnreadState('session-1', 'plan-ready', false, '/repo', 600);
-    manager.setSessionUnreadState('session-1', 'completed', false, '/repo', 150);
-    await manager.flush();
-
-    expect(values.get('varro.acknowledgedCompletions')).toEqual({
-      'session-1': { completed: 150, 'plan-ready': 600 },
+  it('merges legacy plan acknowledgements into ordinary completions on restart', () => {
+    const { workspaceState } = memoryWorkspaceState({
+      'varro.acknowledgedCompletions': {
+        'session-1': { completed: 150, 'plan-ready': 600 },
+        'session-2': { 'plan-ready': 500 },
+      },
     });
-
-    const recovered = create();
-    recovered.setSessionUnreadState('session-1', 'plan-ready', true, '/repo', 500);
-    recovered.setSessionUnreadState('session-1', 'completed', true, '/repo', 100);
+    const recovered = createQuietManager(workspaceState);
+    recovered.setSessionUnreadState('session-1', 'completed', true, '/repo', 500);
+    recovered.setSessionUnreadState('session-2', 'completed', true, '/repo', 500);
     expect(recovered.getSiblingAlertCandidates()).toEqual([]);
 
-    recovered.setSessionUnreadState('session-1', 'completed', true, '/repo', 151);
+    recovered.setSessionUnreadState('session-1', 'completed', true, '/repo', 601);
     expect(recovered.getSiblingAlertCandidates()[0]?.kinds).toEqual(['completed']);
   });
 
@@ -1073,13 +1127,13 @@ describe('SessionStateManager notifications', () => {
     };
     const manager = createQuietManager(workspaceState);
 
-    manager.setSessionUnreadState('session-1', 'plan-ready', false, '/repo', 200);
+    manager.setSessionUnreadState('session-1', 'completed', false, '/repo', 200);
     await manager.flush();
-    manager.setSessionUnreadState('session-1', 'plan-ready', false, '/repo', 200);
+    manager.setSessionUnreadState('session-1', 'completed', false, '/repo', 200);
     await manager.flush();
 
     expect(values.get('varro.acknowledgedCompletions')).toEqual({
-      'session-1': { 'plan-ready': 200 },
+      'session-1': { completed: 200 },
     });
   });
 
@@ -1090,28 +1144,25 @@ describe('SessionStateManager notifications', () => {
     const manager = createQuietManager(workspaceState);
 
     manager.setSessionUnreadState('ordinary-1', 'completed', true, '/repo', 100);
-    manager.setSessionUnreadState('plan-1', 'plan-ready', true, '/repo', 100);
+    manager.setSessionUnreadState('plan-1', 'completed', true, '/repo', 100);
 
     expect(manager.getSiblingAlertCandidates().map((candidate) => candidate.kinds)).toEqual([
       ['completed'],
-      ['plan-ready'],
+      ['completed'],
     ]);
   });
 
-  it.each(['completed', 'plan-ready'] as const)(
-    'does not synchronize %s state for child sessions',
-    (kind) => {
-      const manager = createManager();
-      emit(manager, 'session.created', {
-        info: { id: 'child-1', parentID: 'session-1', directory: '/repo' },
-      });
+  it.each(['completed'] as const)('does not synchronize %s state for child sessions', (kind) => {
+    const manager = createManager();
+    emit(manager, 'session.created', {
+      info: { id: 'child-1', parentID: 'session-1', directory: '/repo' },
+    });
 
-      manager.setSessionUnreadState('child-1', kind, true, '/repo');
+    manager.setSessionUnreadState('child-1', kind, true, '/repo');
 
-      expect(manager.completed.has('child-1')).toBe(false);
-      expect(manager.getSiblingAlertCandidates()).toEqual([]);
-    }
-  );
+    expect(manager.completed.has('child-1')).toBe(false);
+    expect(manager.getSiblingAlertCandidates()).toEqual([]);
+  });
 
   it('removes a synchronized completion when later metadata identifies a child session', () => {
     const manager = createManager();
@@ -1452,6 +1503,63 @@ describe('SessionStateManager notifications', () => {
     expect(loggerMock.warn).toHaveBeenCalledWith(
       expect.stringContaining('Failed to persist session state: write failed')
     );
+  });
+
+  it('writes only changed session-state keys across repeated status changes', async () => {
+    const { workspaceState } = memoryWorkspaceState();
+    const manager = createQuietManager(workspaceState);
+
+    for (let cycle = 0; cycle < 10; cycle += 1) {
+      markBusy(manager, 'session-1');
+      markIdle(manager, 'session-1');
+    }
+    await manager.persist();
+    await manager.flush();
+
+    const writesFor = (key: string) =>
+      workspaceState.set.mock.calls.filter((call) => call[0] === key).length;
+    // Twenty status changes alternate the interrupted snapshot; the other keys never change.
+    expect(writesFor('varro.interruptedSessions')).toBe(20);
+    expect(writesFor('varro.blockingRequests')).toBe(1);
+    expect(writesFor('varro.acknowledgedCompletions')).toBe(1);
+    expect(workspaceState.set).toHaveBeenCalledTimes(22);
+  });
+
+  it('rewrites an unchanged session-state key after its previous write failed', async () => {
+    let failBlockingWrite = true;
+    const { workspaceState, values } = memoryWorkspaceState();
+    const write = workspaceState.set.getMockImplementation();
+    workspaceState.set.mockImplementation((key: string, value: unknown) => {
+      if (key === 'varro.blockingRequests' && failBlockingWrite) {
+        failBlockingWrite = false;
+        return Promise.reject(new Error('write failed'));
+      }
+      return write!(key, value);
+    });
+    const manager = createQuietManager(workspaceState);
+
+    await manager.persist();
+    expect(values.has('varro.blockingRequests')).toBe(false);
+    await manager.persist();
+    expect(values.get('varro.blockingRequests')).toEqual([]);
+    await manager.persist();
+
+    const blockingWrites = workspaceState.set.mock.calls.filter(
+      (call) => call[0] === 'varro.blockingRequests'
+    );
+    expect(blockingWrites).toHaveLength(2);
+  });
+
+  it('rewrites blocking requests after recovery removed the stored key', async () => {
+    const { workspaceState, values } = memoryWorkspaceState();
+    const manager = createQuietManager(workspaceState);
+
+    await manager.persist();
+    await manager.consumeRecoverySnapshot();
+    expect(values.has('varro.blockingRequests')).toBe(false);
+    await manager.persist();
+
+    expect(values.get('varro.blockingRequests')).toEqual([]);
   });
 
   it('serializes interrupted-session acknowledgement between overlapping writes', async () => {
@@ -1805,7 +1913,7 @@ describe('SessionStateManager notifications', () => {
     manager.reconcilePendingAttention('question', []);
     expect([...manager.pending.keys()]).toEqual(['permission-live']);
 
-    manager.setSessionUnreadState('session-2', 'plan-ready', true, '/repo', 100);
+    manager.setSessionUnreadState('session-2', 'completed', true, '/repo', 100);
     expect(manager.completed.has('session-2')).toBe(false);
     manager.reconcilePendingAttention('question', [
       { id: 'question-live', sessionID: 'session-2', questions: [] },
@@ -1813,7 +1921,7 @@ describe('SessionStateManager notifications', () => {
     expect(manager.pending.has('question-live')).toBe(false);
 
     emit(manager, 'session.idle', { sessionID: 'session-2' });
-    manager.setSessionUnreadState('session-2', 'plan-ready', true, '/repo', 100);
+    manager.setSessionUnreadState('session-2', 'completed', true, '/repo', 100);
     expect(manager.completed.has('session-2')).toBe(true);
   });
 
@@ -1827,11 +1935,11 @@ describe('SessionStateManager notifications', () => {
     emit(manager, 'question.replied', { requestID: 'question-2', sessionID: 'child-2' });
 
     markBusy(manager, 'child-1');
-    manager.setSessionUnreadState('root-1', 'plan-ready', true, '/repo', 100);
+    manager.setSessionUnreadState('root-1', 'completed', true, '/repo', 100);
     expect(manager.completed.has('root-1')).toBe(false);
 
     markBusy(manager, 'child-2');
-    manager.setSessionUnreadState('root-1', 'plan-ready', true, '/repo', 100);
+    manager.setSessionUnreadState('root-1', 'completed', true, '/repo', 100);
     expect(manager.completed.has('root-1')).toBe(true);
   });
 
@@ -1852,13 +1960,13 @@ describe('SessionStateManager notifications', () => {
     expect(manager.pending.has(question.id)).toBe(true);
   });
 
-  it('suppresses plan-ready reports while an answered question resumes', () => {
+  it('suppresses completion reports while an answered question resumes', () => {
     const manager = createManager(() => false);
     emit(manager, 'session.updated', { info: { id: 'plan-1', directory: '/repo', agent: 'plan' } });
     emit(manager, 'question.asked', { id: 'question-1', sessionID: 'plan-1', questions: [] });
     emit(manager, 'question.replied', { requestID: 'question-1', sessionID: 'plan-1' });
 
-    manager.setSessionUnreadState('plan-1', 'plan-ready', true, '/repo', 500);
+    manager.setSessionUnreadState('plan-1', 'completed', true, '/repo', 500);
 
     expect(manager.completed.has('plan-1')).toBe(false);
 
@@ -1868,16 +1976,16 @@ describe('SessionStateManager notifications', () => {
     expect(manager.completed.has('plan-1')).toBe(true);
   });
 
-  it('suppresses plan-ready after a reply whose ask was missed', () => {
+  it('suppresses completion after a reply whose ask was missed', () => {
     const manager = createManager(() => false);
     emit(manager, 'question.replied', { requestID: 'question-1', sessionID: 'plan-1' });
 
-    manager.setSessionUnreadState('plan-1', 'plan-ready', true, '/repo', 500);
+    manager.setSessionUnreadState('plan-1', 'completed', true, '/repo', 500);
     expect(manager.completed.has('plan-1')).toBe(false);
 
     emit(manager, 'session.idle', { sessionID: 'plan-1' });
     emit(manager, 'question.replied', { requestID: 'question-1', sessionID: 'plan-1' });
-    manager.setSessionUnreadState('plan-1', 'plan-ready', true, '/repo', 500);
+    manager.setSessionUnreadState('plan-1', 'completed', true, '/repo', 500);
 
     expect(manager.completed.has('plan-1')).toBe(true);
   });
@@ -2223,8 +2331,6 @@ describe('SessionStateManager notifications', () => {
     expect(manager.titleFor('session-49')).toBeUndefined();
     expect(manager.titleFor('session-50')).toBe('Session 50');
     expect(manager.titleFor('session-249')).toBe('Session 249');
-    expect(manager.isPlanSession('session-0')).toBe(false);
-    expect(manager.isPlanSession('session-249')).toBe(true);
   });
 
   it('refreshes session metadata recency on access and update', () => {
@@ -2276,7 +2382,6 @@ describe('SessionStateManager notifications', () => {
       expect(manager.rootSessionIdFor('leaf')).toBe('ancestor');
       expect(manager.titleFor('ancestor')).toBe('Root chat');
       expect(manager.directoryFor('leaf')).toBe('/repo');
-      expect(manager.isPlanSession('ancestor')).toBe(true);
       emit(manager, 'session.deleted', { info: { id: 'leaf' } });
       loadCatalog('later');
       expect(manager.directoryFor('ancestor')).toBeUndefined();
@@ -2301,6 +2406,48 @@ describe('SessionStateManager notifications', () => {
 
     expect(manager.isSessionInWorkspace('busy-session', '/repo')).toBe(true);
     expect(manager.isSessionInWorkspace('pending-session', '/repo')).toBe(true);
+  });
+
+  it('builds the pinned session set once for a 1,000-session page', () => {
+    const manager = createManager(() => false);
+    manager.markSessionBusy('busy-session');
+    // Each pinned-set build spreads the busy set once; count those iterations.
+    const busySessions = (manager as unknown as { busySessions: Set<string> }).busySessions;
+    const iterate = busySessions[Symbol.iterator].bind(busySessions);
+    let pinnedBuilds = 0;
+    busySessions[Symbol.iterator] = () => {
+      pinnedBuilds += 1;
+      return iterate();
+    };
+
+    for (let i = 0; i < 1000; i += 1) {
+      emit(manager, 'session.updated', {
+        info: { id: `chat-${i}`, title: `Chat ${i}`, directory: '/repo', parentID: `root-${i}` },
+      });
+    }
+
+    expect(manager.titleFor('chat-999')).toBe('Chat 999');
+    expect(manager.titleFor('chat-0')).toBeUndefined();
+    expect(pinnedBuilds).toBe(1);
+    manager.dispose();
+  });
+
+  it('pins a parent learned for a pinned session after the pinned set was built', () => {
+    const manager = createManager(() => false);
+    manager.markSessionBusy('leaf');
+    const loadCatalog = (prefix: string) => {
+      for (let index = 0; index < 250; index += 1) {
+        emit(manager, 'session.updated', { info: { id: `${prefix}-${index}`, title: 'Old' } });
+      }
+    };
+    loadCatalog('history');
+    emit(manager, 'session.updated', { info: { id: 'parent', title: 'Parent chat' } });
+    emit(manager, 'session.updated', { info: { id: 'leaf', parentID: 'parent' } });
+    loadCatalog('later');
+
+    expect(manager.rootSessionIdFor('leaf')).toBe('parent');
+    expect(manager.titleFor('parent')).toBe('Parent chat');
+    manager.dispose();
   });
 
   it('scopes pending session state to the current workspace directory', () => {
@@ -2356,7 +2503,7 @@ describe('SessionStateManager notifications', () => {
         sessionID: 'plan',
         rootSessionID: 'plan',
         directory: '/repo-c',
-        kinds: ['plan-ready'],
+        kinds: ['completed'],
       },
       {
         sessionID: 'regular',
@@ -2374,16 +2521,10 @@ describe('SessionStateManager notifications', () => {
         directory: '/repo-b',
         kinds: ['attention', 'error'],
       },
-      {
-        sessionID: 'plan',
-        rootSessionID: 'plan',
-        directory: '/repo-c',
-        kinds: ['plan-ready'],
-      },
     ]);
   });
 
-  it('updates a completed sibling event when its agent switches to plan', () => {
+  it('preserves a completed sibling event when its agent switches to plan', () => {
     const manager = createManager(() => false);
     emit(manager, 'session.created', { info: { id: 'session-1', directory: '/repo-b' } });
     markBusy(manager, 'session-1');
@@ -2393,7 +2534,7 @@ describe('SessionStateManager notifications', () => {
 
     emit(manager, 'session.next.agent.switched', { sessionID: 'session-1', agent: 'plan' });
 
-    expect(manager.getSiblingAlertCandidates()[0]?.kinds).toEqual(['plan-ready']);
+    expect(manager.getSiblingAlertCandidates()[0]?.kinds).toEqual(['completed']);
   });
 
   it('alerts for a sibling permission only while it is actionable and pending', () => {

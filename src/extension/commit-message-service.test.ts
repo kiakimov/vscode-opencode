@@ -194,6 +194,8 @@ function createHiddenSessions() {
 
 function createRequest(options: RequestOptions = {}) {
   const request = vi.fn<OpenCodeServer['request']>(async (method, path) => {
+    // A server without stateless generation, so the helper session generates the message.
+    if (method === 'GET' && path === '/openapi.json') return { paths: {} };
     if (method === 'POST' && path.startsWith('/session?')) {
       return resolveOption(
         Object.prototype.hasOwnProperty.call(options, 'sessionResponse')
@@ -378,14 +380,16 @@ describe('CommitMessageService', () => {
       const original = request.getMockImplementation()!;
       request.mockImplementation((...args) => {
         if (args[1] === '/openapi.json')
-          return Promise.resolve({ paths: { '/api/experimental/generate': { post: {} } } });
+          return Promise.resolve({
+            paths: native ? { '/api/experimental/generate': { post: {} } } : {},
+          });
         if (args[1] === '/api/experimental/generate')
           return Promise.resolve({ data: { text: '{"subject":"fix: trace generation"}' } });
         return original(...args);
       });
       try {
         const service = new CommitMessageService(
-          { request, apiVersion: native ? 2 : 1 },
+          { request },
           createHiddenSessions(),
           async () => {},
           () => '/repo',
@@ -451,7 +455,7 @@ describe('CommitMessageService', () => {
     setGitRepositories([repository]);
     const request = statelessGenerateRequest('{"subject":"fix: validate totals"}');
     const service = new CommitMessageService(
-      { request, apiVersion: 2 },
+      { request },
       createHiddenSessions(),
       async () => {},
       () => '/repo',
@@ -634,7 +638,7 @@ describe('CommitMessageService', () => {
     const hidden = createHiddenSessions();
     const request = statelessGenerateRequest('{"subject":"fix: validate order totals"}');
     const service = new CommitMessageService(
-      { request, apiVersion: 2 },
+      { request },
       hidden,
       async () => {},
       () => '/repo'
@@ -699,6 +703,7 @@ describe('CommitMessageService', () => {
 
     const directory = 'directory=%2Frepo%20with%20spaces';
     expect(request.mock.calls.map(([method, path]) => [method, path])).toEqual([
+      ['GET', '/openapi.json'],
       ['POST', `/session?${directory}`],
       ['POST', `/session/helper-1/message?${directory}`],
       ['DELETE', `/session/helper-1?${directory}`],
@@ -752,8 +757,11 @@ describe('CommitMessageService', () => {
       'feat: generated subject\n\nExplain this.\n\nMore context.'
     );
     expect(hiddenSessions.registerPendingTitle).toHaveBeenCalledOnce();
+    const createIndex = request.mock.calls.findIndex(
+      ([method, path]) => method === 'POST' && path.startsWith('/session?')
+    );
     expect(hiddenSessions.registerPendingTitle.mock.invocationCallOrder[0]).toBeLessThan(
-      request.mock.invocationCallOrder[0] || Infinity
+      request.mock.invocationCallOrder[createIndex] ?? Infinity
     );
     expect(hiddenSessions.hide).toHaveBeenCalledWith('helper-1');
     expect(hiddenSessions.forgetPendingTitle).toHaveBeenCalledOnce();
@@ -1236,8 +1244,11 @@ describe('CommitMessageService', () => {
 
     expect(selectedRepository.status).toHaveBeenCalledTimes(2);
     expect(editorRepository.status).not.toHaveBeenCalled();
+    // The server-wide API description is the only unscoped request.
     expect(
-      request.mock.calls.every(([_method, path]) => path.includes('directory=%2Fselected'))
+      request.mock.calls.every(
+        ([_method, path]) => path === '/openapi.json' || path.includes('directory=%2Fselected')
+      )
     ).toBe(true);
   });
 

@@ -42,36 +42,31 @@ describe('getSlashCommands', () => {
     expect(onOpenMcps).toHaveBeenCalledWith('at');
   });
 
-  it.each([1, 2] as const)(
-    'reserves /btw and offers it only for an existing V2 conversation on API %s',
-    (apiVersion) => {
-      setState(
-        storePath('serverStatus', { state: 'running', url: 'http://localhost:4096', apiVersion })
-      );
-      flushSolid();
-      const onSideQuestion = vi.fn();
-      const commands = getSlashCommands({
-        hasCurrentSession: true,
-        canInit: false,
-        onConnectProvider: () => {},
-        onOpenMcps: () => {},
-        onOpenSettings: () => {},
-        onExportSession: () => {},
-        onPauseSession: vi.fn(async () => {}),
-        onGenerateStats: () => {},
-        onSideQuestion,
-        customCommands: [{ name: 'btw', template: 'Do not run' }],
-      });
-      const aside = commands.filter((command) => command.name === 'btw');
-      expect(aside).toHaveLength(apiVersion === 2 ? 1 : 0);
-      if (apiVersion === 2) {
-        void aside[0]!.action('Why?');
-        expect(onSideQuestion).toHaveBeenCalledWith('Why?');
-        expect(aside[0]!.acceptsArguments).toBe(true);
-        expect(aside[0]!.argumentHint).toBe('[question]');
-      }
+  it('reserves /btw and offers it only for an existing V2 conversation on API 2', () => {
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
+    flushSolid();
+    const onSideQuestion = vi.fn();
+    const commands = getSlashCommands({
+      hasCurrentSession: true,
+      canInit: false,
+      onConnectProvider: () => {},
+      onOpenMcps: () => {},
+      onOpenSettings: () => {},
+      onExportSession: () => {},
+      onPauseSession: vi.fn(async () => {}),
+      onGenerateStats: () => {},
+      onSideQuestion,
+      customCommands: [{ name: 'btw', template: 'Do not run' }],
+    });
+    const aside = commands.filter((command) => command.name === 'btw');
+    expect(aside).toHaveLength(1);
+    {
+      void aside[0]!.action('Why?');
+      expect(onSideQuestion).toHaveBeenCalledWith('Why?');
+      expect(aside[0]!.acceptsArguments).toBe(true);
+      expect(aside[0]!.argumentHint).toBe('[question]');
     }
-  );
+  });
 
   it('includes init but hides session actions in new chats', () => {
     // /problems is offered only while Problems context is on, which is off by default.
@@ -156,10 +151,8 @@ describe('getSlashCommands', () => {
     expect(commands.some((command) => command.name === 'abort')).toBe(false);
   });
 
-  it.each([1, 2] as const)('keeps command presentation neutral on API %s', (apiVersion) => {
-    setState(
-      storePath('serverStatus', { state: 'running', url: 'http://localhost:4096', apiVersion })
-    );
+  it('keeps command presentation neutral on API 2', () => {
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
     flushSolid();
     const commands = getSlashCommands({
       hasCurrentSession: true,
@@ -184,9 +177,7 @@ describe('getSlashCommands', () => {
     const audit = commands.find((command) => command.name === 'audit-background');
     expect(audit?.description).toBe('Runs according to its OpenCode definition');
     expect(audit?.acceptsArguments).toBe(true);
-    expect(audit?.help).toEqual(
-      apiVersion === 2 ? expect.stringContaining('OpenCode decides') : undefined
-    );
+    expect(audit?.help).toEqual(expect.stringContaining('OpenCode decides'));
     expect(commands.find((command) => command.name === 'ordinary')?.description).toBe(
       'Review code'
     );
@@ -245,29 +236,22 @@ describe('getSlashCommands', () => {
   });
 
   it.each([
-    [2, true, true],
-    [1, true, false],
-    [undefined, true, false],
-    [2, false, false],
-  ] as const)(
-    'gates /pause on API %s and current session %s',
-    (apiVersion, hasCurrentSession, visible) => {
-      setState(
-        storePath('serverStatus', { state: 'running', url: 'http://localhost:4096', apiVersion })
-      );
-      flushSolid();
-      const commands = getSlashCommands({
-        hasCurrentSession,
-        canInit: false,
-        onConnectProvider: () => {},
-        onOpenMcps: () => {},
-        onOpenSettings: () => {},
-        onExportSession: () => {},
-        onPauseSession: vi.fn(async () => {}),
-        onGenerateStats: () => {},
-        customCommands: [{ name: 'pause', template: 'Do not send pause to the model' }],
-      });
-      expect(commands.some((command) => command.name === 'pause')).toBe(visible);
-    }
-  );
+    [true, true],
+    [false, false],
+  ] as const)('gates /pause on current session %s', (hasCurrentSession, visible) => {
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
+    flushSolid();
+    const commands = getSlashCommands({
+      hasCurrentSession,
+      canInit: false,
+      onConnectProvider: () => {},
+      onOpenMcps: () => {},
+      onOpenSettings: () => {},
+      onExportSession: () => {},
+      onPauseSession: vi.fn(async () => {}),
+      onGenerateStats: () => {},
+      customCommands: [{ name: 'pause', template: 'Do not send pause to the model' }],
+    });
+    expect(commands.some((command) => command.name === 'pause')).toBe(visible);
+  });
 });

@@ -50,7 +50,9 @@ async function fixture() {
   const session: TranscriptArchiveSession = { id: 'test', directory: root, updated: 100 };
   const progress = vi.fn();
   const controller = new AbortController();
-  const archive = new SessionTranscriptArchive({ apiVersion: 1, request: async () => [] });
+  const archive = new SessionTranscriptArchive({
+    request: async () => ({ data: [], cursor: {} }),
+  });
   return { session, progress, controller, archive };
 }
 
@@ -120,7 +122,9 @@ describe('transcript worker lifetime', () => {
     const f = await fixture();
     const operation = f.archive.archive([f.session], { onProgress: f.progress });
     await vi.advanceTimersByTimeAsync(0);
-    const worker = workers.instances[0]!;
+    workers.instances[0]!.listeners.get('message')?.({ histories: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    const worker = workers.instances[1]!;
     worker.listeners.get('message')?.({ progress: 'Writing 1000 turns' });
     expect(worker.terminate).not.toHaveBeenCalled();
     worker.listeners.get('message')?.({ saved: 1 });
@@ -138,7 +142,9 @@ describe('transcript worker lifetime', () => {
     });
     const rejected = expect(operation).rejects.toThrow('cancelled');
     await vi.advanceTimersByTimeAsync(0);
-    const worker = workers.instances[0]!;
+    workers.instances[0]!.listeners.get('message')?.({ histories: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    const worker = workers.instances[1]!;
     let release = () => {};
     worker.terminate.mockImplementation(
       () =>
@@ -168,7 +174,9 @@ describe('transcript worker lifetime', () => {
     const operation = f.archive.archive([f.session]);
     const rejected = expect(operation).rejects.toThrow('write timed out');
     await vi.advanceTimersByTimeAsync(0);
-    const worker = workers.instances[0]!;
+    workers.instances[0]!.listeners.get('message')?.({ histories: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    const worker = workers.instances[1]!;
     await vi.advanceTimersByTimeAsync(30_000);
     await rejected;
     expect(worker.terminate).toHaveBeenCalledOnce();

@@ -305,10 +305,10 @@ describe('ServerStatus', () => {
 
   it('retains the legacy upgrade command before any failure', () => {
     failure(
-      'OpenCode update required. Varro requires OpenCode 1.16.0 or newer, but the running server is 1.15.13.'
+      'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the running server is 2.0.5.'
     );
     expect(container.querySelector('.server-status-heading')?.textContent).toContain(
-      'Varro requires OpenCode 1.16.0 or newer.'
+      'Varro requires OpenCode 2.0.6 or newer.'
     );
     expect(container.querySelector('.server-status-command-text')?.textContent).toBe(
       'opencode upgrade'
@@ -316,7 +316,7 @@ describe('ServerStatus', () => {
   });
 
   it('explains the Windows lock and offers only the install-specific recovery', () => {
-    const command = 'npm install -g opencode-ai@latest';
+    const command = 'npm install -g @opencode/cli@latest';
     failure('The automatic update failed.', {
       kind: 'update-failed',
       cause: 'windows-file-locked',
@@ -355,10 +355,10 @@ describe('ServerStatus', () => {
     failure('Update required', {
       kind: 'update-blocked',
       blockedBy: 'auto-update-disabled',
-      required: '1.16.0',
+      required: '2.0.6',
       settingId: 'varro.server.autoUpdate',
       installMethod: 'brew',
-      suggestedCommand: 'brew upgrade opencode',
+      suggestedCommand: 'brew upgrade anomalyco/tap/opencode-v2',
     });
     expect(container.textContent).toContain('keep automatic updates off');
     expect(container.textContent).toContain('Homebrew');
@@ -370,7 +370,7 @@ describe('ServerStatus', () => {
     click('Run update in terminal');
     expect(post).toHaveBeenLastCalledWith({
       type: 'terminal/run',
-      payload: { command: 'brew upgrade opencode', title: 'OpenCode Update' },
+      payload: { command: 'brew upgrade anomalyco/tap/opencode-v2', title: 'OpenCode Update' },
     });
   });
 });

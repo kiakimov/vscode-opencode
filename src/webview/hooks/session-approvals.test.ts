@@ -1,9 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { PermissionMode } from '../../shared/protocol';
-import type { Permission, QuestionRequest, Session } from '../types';
+import type { Permission, Session } from '../types';
 import {
   autoApprovePermissionsForSessionWithDependencies,
-  getQuestionById,
   rejectQuestionWithDependencies,
   respondPermissionWithDependencies,
   respondQuestionWithDependencies,
@@ -38,20 +37,6 @@ function session(id = 'session-1'): Session {
     title: 'Session',
     version: '1',
     time: { created: 0, updated: 0 },
-  };
-}
-
-function question(id: string): QuestionRequest {
-  return {
-    id,
-    sessionID: 'session-1',
-    questions: [
-      {
-        header: 'Question',
-        question: 'Continue?',
-        options: [{ label: 'Yes', description: 'Approve' }],
-      },
-    ],
   };
 }
 
@@ -837,12 +822,5 @@ describe('session-approvals helpers', () => {
     );
 
     expect(setError).toHaveBeenCalledWith('Failed to update permissions');
-  });
-
-  it('finds questions by id and returns null for missing requests', () => {
-    const questions = [question('question-1'), question('question-2')];
-
-    expect(getQuestionById(questions, 'question-2')).toEqual(question('question-2'));
-    expect(getQuestionById(questions, 'question-3')).toBeNull();
   });
 });

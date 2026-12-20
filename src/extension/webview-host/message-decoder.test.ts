@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-unsafe-dictionary-type, anti-slop/require-safety-comment-for-type-assertion -- SAFETY: These tests deliberately pass open, malformed webview payloads through the parser. */
 import { describe, expect, it } from 'vitest';
-import type { WebviewMessage } from '../../shared/protocol';
+import { MAX_SESSION_READ_BATCH, type WebviewMessage } from '../../shared/protocol';
 import { MAX_PROMPT_CACHE_SAMPLES, parseWebviewMessage } from './message-decoder';
 import { WEBVIEW_MESSAGE_TYPES } from './message-types';
 import { isAllowedApiRequest } from './api-policy';
@@ -267,14 +267,7 @@ describe('webview message validation', () => {
     'bun add -g --trust @opencode/cli@latest',
     'brew upgrade anomalyco/tap/opencode-v2',
     'curl -fsSL https://opencode.ai/v2/install | bash',
-    'npm i -g --allow-scripts=opencode-ai opencode-ai',
     'opencode upgrade',
-    'npm install -g --allow-scripts=opencode-ai opencode-ai@latest',
-    'pnpm add -g opencode-ai@latest',
-    'yarn global add opencode-ai@latest',
-    'bun add -g opencode-ai@latest',
-    'brew upgrade opencode',
-    'curl -fsSL https://opencode.ai/install | bash',
     'claude auth login',
   ])('accepts the recovery command %s', (command) => {
     expect(parseWebviewMessage({ type: 'terminal/run', payload: { command } })).toEqual({
@@ -307,6 +300,8 @@ describe('webview message validation', () => {
     'http://[::1]:8001',
   ])('allows the external URL %s', (url) => {
     expect(isAllowedExternalUrl(url)).toBe(true);
+    const chatLink = { type: 'vscode/open-external', payload: { url, fromChat: true } };
+    expect(parseWebviewMessage(chatLink)).toEqual(chatLink);
     expect(parseWebviewMessage({ type: 'vscode/open-external', payload: { url } })).toEqual({
       type: 'vscode/open-external',
       payload: { url },
@@ -1447,6 +1442,11 @@ describe('webview message validation', () => {
 
   it('validates editor panel actions and routes', () => {
     expect(parseWebviewMessage({ type: 'chat/new-editor' })).toEqual({ type: 'chat/new-editor' });
+    const plan = { type: 'chat/new-editor', payload: { prompt: 'Implement', text: 'Step 1' } };
+    expect(parseWebviewMessage(plan)).toEqual(plan);
+    expect(
+      parseWebviewMessage({ type: plan.type, payload: { prompt: 'Implement', text: 1 } })
+    ).toBeNull();
     expect(
       parseWebviewMessage({
         type: 'session/open-in-editor',
@@ -1834,7 +1834,9 @@ describe('parseWebviewMessage protocol coverage', () => {
     'promptCache/sync',
   ]);
   const GARBAGE_PAYLOAD_TYPES = new Set<WebviewMessage['type']>(
-    [...OPTIONAL_PAYLOAD_TYPES].filter((type) => type !== 'vscode/open-folder')
+    [...OPTIONAL_PAYLOAD_TYPES].filter(
+      (type) => type !== 'vscode/open-folder' && type !== 'chat/new-editor'
+    )
   );
 
   it('tolerates a garbage payload only for the types that opt into it', () => {
@@ -2024,6 +2026,27 @@ describe('parseWebviewMessage rejection paths', () => {
     ).toBeNull();
   });
 
+  it('parses bounded batches of shared read timestamps', () => {
+    const markers = [
+      { sessionId: 'first', seenAt: 1 },
+      { sessionId: 'second', seenAt: 2 },
+    ];
+    expect(parseWebviewMessage({ type: 'session-read-state/update', payload: markers })).toEqual({
+      type: 'session-read-state/update',
+      payload: markers,
+    });
+    for (const payload of [
+      [],
+      [...markers, { sessionId: 'bad', seenAt: -1 }],
+      Array.from({ length: MAX_SESSION_READ_BATCH + 1 }, (_, index) => ({
+        sessionId: `s${index}`,
+        seenAt: index,
+      })),
+    ]) {
+      expect(parseWebviewMessage({ type: 'session-read-state/update', payload })).toBeNull();
+    }
+  });
+
   it('parses bounded session unread state updates', () => {
     expect(
       parseWebviewMessage({
@@ -2043,7 +2066,14 @@ describe('parseWebviewMessage rejection paths', () => {
     expect(
       parseWebviewMessage({
         type: 'session-unread-state/update',
-        payload: { sessionId: 'session-1', kind: 'plan-ready', unread: 'yes' },
+        payload: { sessionId: 'session-1', kind: 'completed', unread: 'yes' },
+      })
+    ).toBeNull();
+    // The removed plan kind is rejected even when every other field is valid.
+    expect(
+      parseWebviewMessage({
+        type: 'session-unread-state/update',
+        payload: { sessionId: 'session-1', kind: 'plan-ready', unread: true, markerAt: 123 },
       })
     ).toBeNull();
     expect(

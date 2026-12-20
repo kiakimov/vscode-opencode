@@ -74,7 +74,7 @@ export class BackgroundProcessJudge {
     boundedSignal.throwIfAborted();
     if (!model) return null;
     const result = await tryGenerateOneShot(
-      { apiVersion: 2, request: this.request },
+      { request: this.request },
       {
         directory,
         signal: boundedSignal,

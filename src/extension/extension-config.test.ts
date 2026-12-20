@@ -50,6 +50,7 @@ import {
   readPromptCompletionModel,
   readPromptTrace,
   readServerCommand,
+  readServerMode,
 } from './extension-config';
 
 describe('readExtensionConfigState', () => {
@@ -58,6 +59,32 @@ describe('readExtensionConfigState', () => {
     mocks.workspaceValues.clear();
     mocks.folderValues.clear();
     vi.clearAllMocks();
+  });
+
+  it('attaches to the local service by default and ignores repository settings', () => {
+    mocks.workspaceValues.set('varro.server.mode', 'managed');
+    mocks.workspaceValues.set('varro.server.autoStart', true);
+    expect(readServerMode(mocks.getConfiguration('varro'))).toBe('local');
+  });
+
+  it.each([
+    [false, 'remote'],
+    [true, 'managed'],
+  ] as const)(
+    'preserves explicit autoStart=%s until the user selects a mode',
+    (autoStart, mode) => {
+      const config = mocks.getConfiguration('varro');
+      mocks.values.set('varro.server.autoStart', autoStart);
+      expect(readServerMode(config)).toBe(mode);
+      mocks.values.set('varro.server.mode', 'local');
+      expect(readServerMode(config)).toBe('local');
+    }
+  );
+
+  it('defaults to Plain even when old user and workspace grouping settings exist', () => {
+    mocks.values.set('varro.chat.sessionGrouping', 'day');
+    mocks.workspaceValues.set('varro.chat.sessionGrouping', 'ticket');
+    expect(readExtensionConfigState().sessionList?.grouping).toBe('none');
   });
 
   it('reads the VS Code chat font size and font family', () => {

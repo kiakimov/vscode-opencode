@@ -129,20 +129,17 @@ export function ChatWorkspace(props: {
   primarySessionsCount: number;
   shouldShowFailedBadge: boolean;
   shouldShowAttentionBadge: boolean;
-  shouldShowPlanReadyBadge: boolean;
   shouldShowCompletedBadge: boolean;
   shouldShowRunningBadge: boolean;
   shouldShowPendingBadge: boolean;
   failedSessionsCount: number;
   attentionSessionsCount: number;
-  planReadySessionsCount: number;
   completedSessionsCount: number;
   runningSessionsCount: number;
   pendingSessionsCount: number;
   activePending: boolean;
   sessionSidebarFailedCount: number;
   sessionSidebarAttentionCount: number;
-  sessionSidebarPlanReadyCount: number;
   sessionSidebarCompletedCount: number;
   sessionSidebarRunningCount: number;
   sessionSidebarPendingCount: number;
@@ -163,9 +160,9 @@ export function ChatWorkspace(props: {
   onOpenTopLevelSidebarSessions: () => void;
   onOpenFailedSessions: () => void;
   onOpenAttentionSessions: () => void;
-  onOpenPlanReadySessions: () => void;
   onOpenCompletedSessions: () => void;
   onOpenRunningSessions: () => void;
+  onOpenActiveSessions: () => void;
   onOpenPendingSessions: () => void;
   onSendFromPicker: () => void;
   onCreateSession: () => void;
@@ -218,16 +215,12 @@ export function ChatWorkspace(props: {
       backTitle={useSidebarCounts ? 'Back to sessions' : undefined}
       showFailedBadge={props.shouldShowFailedBadge}
       showAttentionBadge={props.shouldShowAttentionBadge}
-      showPlanReadyBadge={props.shouldShowPlanReadyBadge}
       showCompletedBadge={props.shouldShowCompletedBadge}
       showRunningBadge={props.shouldShowRunningBadge}
       showPendingBadge={props.shouldShowPendingBadge}
       failedCount={useSidebarCounts ? props.sessionSidebarFailedCount : props.failedSessionsCount}
       attentionCount={
         useSidebarCounts ? props.sessionSidebarAttentionCount : props.attentionSessionsCount
-      }
-      planReadyCount={
-        useSidebarCounts ? props.sessionSidebarPlanReadyCount : props.planReadySessionsCount
       }
       completedCount={
         useSidebarCounts ? props.sessionSidebarCompletedCount : props.completedSessionsCount
@@ -246,10 +239,12 @@ export function ChatWorkspace(props: {
       }
       onOpenFailedSessions={props.onOpenFailedSessions}
       onOpenAttentionSessions={props.onOpenAttentionSessions}
-      onOpenPlanReadySessions={props.onOpenPlanReadySessions}
       onOpenCompletedSessions={props.onOpenCompletedSessions}
       onOpenRunningSessions={props.onOpenRunningSessions}
       onOpenPendingSessions={props.onOpenPendingSessions}
+      onOpenActiveSessions={
+        props.sessionFilter === 'active' ? undefined : props.onOpenActiveSessions
+      }
       onCreateSession={props.onCreateSession}
     />
   );
@@ -265,7 +260,6 @@ export function ChatWorkspace(props: {
       activeSubagentLabel={props.activeSubagentLabel}
       failedCount={props.failedSessionsCount}
       attentionCount={props.attentionSessionsCount}
-      planReadyCount={props.planReadySessionsCount}
       completedCount={props.completedSessionsCount}
       runningCount={props.runningSessionsCount}
       pendingCount={props.pendingSessionsCount}
@@ -274,7 +268,6 @@ export function ChatWorkspace(props: {
       onOpenSubagents={props.onOpenSubagentSessions}
       onOpenFailedSessions={props.onOpenFailedSessions}
       onOpenAttentionSessions={props.onOpenAttentionSessions}
-      onOpenPlanReadySessions={props.onOpenPlanReadySessions}
       onOpenCompletedSessions={props.onOpenCompletedSessions}
       onOpenRunningSessions={props.onOpenRunningSessions}
       onOpenPendingSessions={props.onOpenPendingSessions}
@@ -353,7 +346,7 @@ export function ChatWorkspace(props: {
       <WindowChatThemeToggle />
       <Show when={props.showSessionHeader}>
         <div
-          class={`chat-header ${props.shouldRenderWorkspace ? 'chat-header-centered chat-header-chat-layout' : ''}`}
+          class={`chat-header ${props.shouldRenderWorkspace ? 'chat-header-centered chat-header-chat-layout' : 'chat-header-session-picker'}`}
         >
           <div class="chat-header-inner">
             <Show
@@ -511,9 +504,11 @@ export function ChatWorkspace(props: {
               onPrimarySessionsCountChange={setVisiblePrimarySessionsCount}
               onMarkAllReadChange={updateMarkAllRead}
             />
-            <div class="session-list-new-session">
-              <ChatInput newSession onBeforeSend={props.onSendFromPicker} />
-            </div>
+            <Show when={state.sessionList.showComposer}>
+              <div class="session-list-new-session">
+                <ChatInput newSession onBeforeSend={props.onSendFromPicker} />
+              </div>
+            </Show>
           </>
         }
       >

@@ -171,7 +171,7 @@ describe('UsageReportService', () => {
         .map((event) => `data: ${JSON.stringify(event)}\n\n`)
         .join('');
     });
-    const service = new UsageReportService({ request, apiVersion: 2, isAttachOnly: true }, vi.fn());
+    const service = new UsageReportService({ request, isAttachOnly: true }, vi.fn());
     await service.openReport(true);
     expect(reportSection(reportContent(), 'Today')).toContain('| **Total** |  | 0 | 21 | - |');
     expect(reportSection(reportContent(), 'All time')).toContain('| **Total** |  | 0 | 42 | - |');
@@ -212,7 +212,7 @@ describe('UsageReportService', () => {
           .join('');
       throw new Error(`Unexpected path ${path}`);
     });
-    const service = new UsageReportService({ request, apiVersion: 2, isAttachOnly: true }, vi.fn());
+    const service = new UsageReportService({ request, isAttachOnly: true }, vi.fn());
     await service.openReport();
     expect(reportSection(reportContent(), 'Today')).toContain('| **Total** |  | 0 | 21 | - |');
     events = [event('side-question'), event('warming')];
@@ -257,10 +257,7 @@ describe('UsageReportService', () => {
           (kind === 'truncated' ? '' : 'data: {"type":"log.synced","aggregateID":"one"}\n\n')
         );
       });
-      await new UsageReportService(
-        { request, apiVersion: 2, isAttachOnly: true },
-        vi.fn()
-      ).openReport();
+      await new UsageReportService({ request, isAttachOnly: true }, vi.fn()).openReport();
       expect(reportContent()).toContain('Could not read auxiliary usage');
       expect(reportContent()).not.toContain('| Unattributed |');
       expect(reportSection(reportContent(), 'Today')).toContain('| **Total** |  | 1 | 190 |');
@@ -808,8 +805,9 @@ describe('UsageReportService', () => {
       }
       expect(reportContent()).not.toContain('Cache write');
       expect(reportContent()).not.toMatch(/tok\/s|TTFT/i);
-      expect(request).toHaveBeenCalledTimes(2);
+      expect(request).toHaveBeenCalledTimes(3);
       expect(request.mock.calls[1]?.[3]).toMatchObject({ stripMessageParts: true });
+      expect(request.mock.calls[2]?.[1]).toContain('/log?follow=false&after=0');
     }
   );
 
@@ -933,10 +931,7 @@ describe('UsageReportService', () => {
     const today = NOW.getTime() - 60_000;
     const eightDaysAgo = NOW.getTime() - 8 * 24 * 60 * 60 * 1000;
     const request = vi.fn<Request>(async (method, path) => {
-      if (
-        method === 'GET' &&
-        path === `/experimental/session?archived=true&limit=1000&start=${RECENT_START}`
-      ) {
+      if (method === 'GET' && path === `/experimental/session?archived=true&limit=1000`) {
         return {
           data: [session('session-1', '/repo one', 10)],
           nextCursor: 'page-2',
@@ -944,8 +939,7 @@ describe('UsageReportService', () => {
       }
       if (
         method === 'GET' &&
-        path ===
-          `/experimental/session?archived=true&limit=1000&start=${RECENT_START}&cursor=page-2`
+        path === `/experimental/session?archived=true&limit=1000&cursor=page-2`
       ) {
         return { data: [session('session-2', '/repo-two', 20)] };
       }
@@ -964,7 +958,7 @@ describe('UsageReportService', () => {
     expect(ensureServerStarted).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledWith(
       'GET',
-      `/experimental/session?archived=true&limit=1000&start=${RECENT_START}`,
+      `/experimental/session?archived=true&limit=1000`,
       undefined,
       { unscoped: true, captureNextCursor: true }
     );
@@ -976,7 +970,6 @@ describe('UsageReportService', () => {
         maxResponseBytes: 256 * 1024 * 1024,
         maxProjectedResponseBytes: 16 * 1024 * 1024,
         stripMessageParts: true,
-        stripSummaryDiffs: true,
       }
     );
     expect(reportSection(reportContent(), 'Today')).toContain(
@@ -999,7 +992,7 @@ describe('UsageReportService', () => {
     expect(mocks.executeCommand).toHaveBeenCalledWith('markdown.showPreview', mocks.documentUri);
   });
 
-  it('reuses cached usage until the session update timestamp changes', async () => {
+  it('refreshes native usage even when the session timestamp is unchanged', async () => {
     let updated = 10;
     const request = vi.fn<Request>(async (method, path) => {
       if (method === 'GET' && path.startsWith('/experimental/session')) {
@@ -1019,7 +1012,7 @@ describe('UsageReportService', () => {
 
     expect(
       request.mock.calls.filter(([, path]) => path.startsWith('/session/session-1/message'))
-    ).toHaveLength(2);
+    ).toHaveLength(3);
   });
 
   it('prunes cached usage when a session is deleted or ages out of a recent listing', async () => {
@@ -1391,11 +1384,7 @@ describe('UsageReportService session report', () => {
         .map((event) => `data: ${JSON.stringify(event)}\n\n`)
         .join('');
     });
-    const service = new UsageReportService(
-      { request, apiVersion: 2, isAttachOnly: true },
-      vi.fn(),
-      null
-    );
+    const service = new UsageReportService({ request, isAttachOnly: true }, vi.fn(), null);
 
     await service.openSessionReport('root');
 

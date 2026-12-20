@@ -23,7 +23,7 @@ For targeted native cold-scroll, retained-text paint, and pagination-top checks,
 [native paint regressions](native-paint-regressions.md). Those checks keep failed frames
 even when a later pagination re-grab succeeds.
 
-Verify the controller against each installed v1/v2 executable with:
+Verify the controller against each installed V2 executable with:
 
 ```sh
 VARRO_OPENCODE_TEST_BINARY=/absolute/path/to/opencode node --test scripts/ai-opencode-client.integration.test.mjs
@@ -69,7 +69,7 @@ recreate a rendering boundary already available in a capture.
    the editor actually loaded and run focused checks for the later changes.
 2. Prepare inputs before starting timed scenarios. Inspect capture boundaries with `node scripts/ai-streaming.mjs inspect`.
    Verify the isolated server, fixture, host identity, and actual model request for live work. Check the
-   backend version explicitly. The live and precondition clients detect v1/v2 and use the extension's
+   backend version explicitly. The live and precondition clients detect V2 and use the extension's
    v2 adapter for native v2 requests. Isolation records the exact backend version. V2 requires
    `VARRO_AI_DATA_DIR` because its location endpoint does not expose the database path; native listener
    and database ownership checks still apply. Never substitute a different backend for requested coverage.
@@ -123,7 +123,7 @@ node scripts/ai-streaming.mjs run --capture <capture.json> --output artifacts/ai
 
 Use `afterEvents` values from inspection, not the example numbers. The host arms before delivery. The
 inspector includes native v2 text/reasoning starts and tool pending/running/completed/error boundaries,
-as well as v1 part updates, without exposing their bodies. The
+ without exposing their bodies. The
 controlling AI attaches to the target in `run.json`, starts playback, and manages the remaining commands:
 
 ```sh

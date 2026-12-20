@@ -173,70 +173,15 @@ export function flipPopupDownIfNeeded(el: HTMLElement, margin = 8): boolean {
   return true;
 }
 
-/**
- * Position a full-width dropdown (a `.dropdown-anchor` wrapping a
- * `.dropdown-menu`) that opens above its host input container by default.
- *
- * Flips the anchor below the host when the menu would be clipped above and
- * there is more room below, moving the gap padding to the matching side, and
- * caps the menu height to whichever side it ends up on.
- *
- * When `liftAboveEl` is given, an upward-opening menu is raised so its bottom
- * clears that element's top instead of the host's top. The composer relocates
- * inline for message editing with an "Editing message" banner stacked above
- * the input host; without this the menu would paint on top of that banner
- * rather than above the whole editing block.
- */
-export function placeDropdownAnchor(
-  anchorEl: HTMLElement,
-  menuEl: HTMLElement,
-  gap: number,
-  margin = 8,
-  liftAboveEl?: HTMLElement | null
-): void {
-  let lift = 0;
-  if (liftAboveEl) {
-    const host = anchorEl.offsetParent;
-    if (host instanceof HTMLElement) {
-      lift = Math.max(
-        0,
-        Math.round(host.getBoundingClientRect().top - liftAboveEl.getBoundingClientRect().top)
-      );
-    }
-  }
-
-  anchorEl.style.bottom = lift > 0 ? `calc(100% + ${lift}px)` : '100%';
-  anchorEl.style.top = 'auto';
-  anchorEl.style.paddingTop = '0px';
-  anchorEl.style.paddingBottom = `${gap}px`;
-  menuEl.style.maxHeight = '';
-
-  const rect = menuEl.getBoundingClientRect();
-  const topBound = getPopupTopBound(menuEl, margin);
-  if (rect.top >= topBound) return;
-
-  const host = anchorEl.offsetParent instanceof HTMLElement ? anchorEl.offsetParent : null;
-  if (host) {
-    const hostRect = host.getBoundingClientRect();
-    const bottomBound = window.innerHeight - margin;
-    const spaceAbove = hostRect.top - topBound;
-    const spaceBelow = bottomBound - hostRect.bottom;
-    if (spaceBelow > spaceAbove) {
-      anchorEl.style.bottom = 'auto';
-      anchorEl.style.top = '100%';
-      anchorEl.style.paddingTop = `${gap}px`;
-      anchorEl.style.paddingBottom = '0px';
-      const flippedRect = menuEl.getBoundingClientRect();
-      if (flippedRect.bottom > bottomBound) {
-        menuEl.style.maxHeight = `${Math.max(0, bottomBound - flippedRect.top)}px`;
-      }
-      return;
-    }
-  }
-
-  // Stay anchored above; cap the menu to the space between the top bound and
-  // its bottom edge so it scrolls instead of escaping the safe area.
-  menuEl.style.maxHeight = `${Math.max(0, rect.bottom - topBound)}px`;
+/** Keeps a menu opened at a click point inside the window, above the point if it does not fit below. */
+export function placeMenuAtPoint(menu: HTMLElement, point: { x: number; y: number }, margin = 8) {
+  const { width, height } = menu.getBoundingClientRect();
+  const maxLeft = window.innerWidth - margin - width;
+  const maxTop = window.innerHeight - margin - height;
+  // Flip above the click if possible, otherwise slide up just enough to fit.
+  const top = point.y > maxTop && point.y - height >= margin ? point.y - height : point.y;
+  menu.style.left = `${Math.max(margin, Math.min(point.x, maxLeft))}px`;
+  menu.style.top = `${Math.max(margin, Math.min(top, maxTop))}px`;
 }
 
 export function observePopupViewport(

@@ -42,7 +42,6 @@ import type {
   EditorContext,
   InlineProblemAttachment,
   DroppedFile,
-  LspStatus,
   McpDefaults,
   McpStatus,
   PermissionMode,
@@ -58,6 +57,7 @@ import type {
 import { isPermissionMode } from '../../shared/protocol';
 import type { LearnedPromptCacheLifetimes } from '../../shared/prompt-cache-lifetime';
 import { DEFAULT_PROMPT_CACHE_WARNING_TOKENS } from '../../shared/provider-limit-config';
+import { readSessionListOptions, type SessionListOptions } from '../../shared/session-list-options';
 import { parseRemoteImageMode } from '../../shared/remote-images';
 import type { RemoteImageMode } from '../../shared/remote-images';
 import { isInlineProblem } from './editor-problems';
@@ -147,6 +147,7 @@ export interface AppState {
   issuesEnabled: boolean;
   autoAttachProblems: boolean;
   autoAttachActiveFile: boolean;
+  sessionList: SessionListOptions;
   busySendMode: BusySendMode;
   promptCompletionModel: string;
   followupsEnabled: boolean;
@@ -174,14 +175,22 @@ export interface AppState {
   pinnedSessionIds: string[];
   /** Sessions marked to come back to; the host clears a marker on the session's next prompt. */
   todoSessionIds: string[];
+  workingSessionIds: string[];
+  pendingQuestionSessionIds: string[];
   recycleBinEntries: RecycleBinEntry[];
   activeSessionId: string | null;
   transferredSessions: Record<string, string>;
   editorTabsOpen: boolean;
   /** Root session ids currently visible in editor tabs. */
   editorSessionIds: string[];
+  activeEditorSessionId: string | null;
   /** Root session ids open in editor tabs, including hidden tabs. */
   openEditorSessionIds: string[];
+  /** Editor tab titles that replace placeholder titles in the session list. */
+  editorSessionTitles: Record<string, string>;
+  /** Unsent New Chat Editor drafts listed above the sessions. */
+  editorDraftViewIds: string[];
+  activeEditorDraftViewId: string | null;
   siblingWorkspaceAlerts: SiblingWorkspaceAlert[];
   /** Unfinished OpenCode V2 schedules in this view's folder; null hides the composer count. */
   schedulesSummary: SchedulesSummary | null;
@@ -212,7 +221,6 @@ export interface AppState {
   mcpStatus: Record<string, McpStatus>;
   editorMcpName: string | null;
   mcpDefaults: McpDefaults | null;
-  lspStatus: LspStatus[];
   providerDefaults: Record<string, string>;
   sessionPermissionModes: Record<string, PermissionMode>;
   permissionModeRecoverySessionIds: string[];
@@ -476,6 +484,7 @@ export function createAppState(): AppStateInstance {
         : [],
     autoAttachProblems: initialWebviewState.autoAttachProblems ?? false,
     autoAttachActiveFile: initialWebviewState.autoAttachActiveFile ?? true,
+    sessionList: readSessionListOptions(initialWebviewState.sessionList),
     busySendMode: initialWebviewState.busySendMode === 'steer' ? 'steer' : 'queue',
     promptCompletionModel: initialWebviewState.promptCompletionModel ?? '',
     followupsEnabled: initialWebviewState.followupsEnabled ?? true,
@@ -511,11 +520,17 @@ export function createAppState(): AppStateInstance {
     pendingSessionSelectionId: null,
     pinnedSessionIds: initialWebviewState.pinnedSessionIds ?? [],
     todoSessionIds: initialWebviewState.todoSessionIds ?? [],
+    workingSessionIds: initialWebviewState.workingSessionIds ?? [],
+    pendingQuestionSessionIds: [],
     recycleBinEntries: initialWebviewState.recycleBinEntries ?? [],
     activeSessionId: null,
     editorTabsOpen: initialWebviewState.editorTabsOpen ?? false,
     editorSessionIds: initialWebviewState.editorSessionIds ?? [],
+    activeEditorSessionId: initialWebviewState.activeEditorSessionId ?? null,
     openEditorSessionIds: initialWebviewState.openEditorSessionIds ?? [],
+    editorSessionTitles: {},
+    editorDraftViewIds: [],
+    activeEditorDraftViewId: null,
     siblingWorkspaceAlerts: initialWebviewState.siblingWorkspaceAlerts ?? [],
     schedulesSummary: null,
     quotaContinuations: null,
@@ -539,7 +554,6 @@ export function createAppState(): AppStateInstance {
     mcpStatus: {},
     editorMcpName: null,
     mcpDefaults: null,
-    lspStatus: [],
     providerDefaults: {},
     sessionPermissionModes: initialWebviewState.sessionPermissionModes ?? {},
     permissionModeRecoverySessionIds: initialWebviewState.permissionModeRecoverySessionIds ?? [],

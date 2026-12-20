@@ -109,6 +109,34 @@ describe('ChatInput perf helpers', () => {
     expect(readCount).toBe(2);
   });
 
+  it.each([
+    ['completed', null],
+    ['running', 'before-compaction'],
+    ['failed', 'before-compaction'],
+  ] as const)('treats context usage after a %s compaction as %s', (status, expected) => {
+    const compaction = {
+      info: userMessage('compaction'),
+      parts: [
+        {
+          id: 'compaction-part',
+          sessionID: 'session-1',
+          messageID: 'compaction',
+          type: 'compaction' as const,
+          auto: false,
+          status,
+        },
+      ],
+    };
+    const entries = [
+      { info: assistantMessage('before-compaction', { input: 900, output: 50 }) },
+      compaction,
+    ];
+
+    expect(getLatestAssistantMessageInfoWithTokens(entries)?.id ?? null).toBe(expected);
+    entries.push({ info: assistantMessage('after-compaction', { input: 120, output: 10 }) });
+    expect(getLatestAssistantMessageInfoWithTokens(entries)?.id).toBe('after-compaction');
+  });
+
   it('skips subagent messages when finding latest assistant', () => {
     const entries = [
       { info: assistantMessage('primary', { input: 10, output: 5 }) },

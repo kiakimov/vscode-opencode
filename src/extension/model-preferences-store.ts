@@ -1,6 +1,7 @@
 import type { Persistence } from '../shared/persistence';
 import type { ModelPreferences } from '../shared/protocol';
 import { parseModelPreferences, parseRequiredModelPreferences } from '../shared/model-preferences';
+import { asRecord } from '../shared/type-utils';
 
 const MODEL_PREFERENCES_KEY = 'varro.modelPreferences';
 const MODEL_PREFERENCES_MIGRATION_KEY = 'varro.modelPreferences.hostMigration.v1';
@@ -20,23 +21,23 @@ export class ModelPreferencesStore {
     const storedMigrationComplete =
       persistence.get<boolean>(MODEL_PREFERENCES_MIGRATION_KEY) === true;
     const storedMigrationBase = persistence.get<unknown>(MODEL_PREFERENCES_MIGRATION_BASE_KEY);
-    const hasGlobalState =
-      storedPreferences !== undefined ||
-      storedMigrationComplete ||
-      storedMigrationBase !== undefined;
+    // A standalone migration base may be left by a failed write in an older host.
+    const hasGlobalState = storedPreferences !== undefined || storedMigrationComplete;
     const source = hasGlobalState ? persistence : legacyWorkspacePersistence;
 
-    this.preferences = parseModelPreferences(
-      hasGlobalState ? storedPreferences : source?.get<unknown>(MODEL_PREFERENCES_KEY)
-    );
+    const snapshot = hasGlobalState
+      ? storedPreferences
+      : source?.get<unknown>(MODEL_PREFERENCES_KEY);
+    this.preferences = parseModelPreferences(snapshot);
     this.migrationComplete = hasGlobalState
       ? storedMigrationComplete
       : source?.get<boolean>(MODEL_PREFERENCES_MIGRATION_KEY) === true;
-    if (!this.migrationComplete) {
+    if (!this.migrationComplete && parseRequiredModelPreferences(snapshot)) {
       this.migrationBase = parseRequiredModelPreferences(
-        hasGlobalState
-          ? storedMigrationBase
-          : source?.get<unknown>(MODEL_PREFERENCES_MIGRATION_BASE_KEY)
+        asRecord(snapshot)?.migrationBase ??
+          (hasGlobalState
+            ? storedMigrationBase
+            : source?.get<unknown>(MODEL_PREFERENCES_MIGRATION_BASE_KEY))
       );
     }
     if (!hasGlobalState && source) {
@@ -54,13 +55,15 @@ export class ModelPreferencesStore {
 
   update(base: ModelPreferences, preferences: ModelPreferences): Promise<ModelPreferences> {
     return this.mutate(async () => {
-      if (!this.migrationComplete && !this.migrationBase) {
-        this.migrationBase = cloneModelPreferences(base);
-        this.preferences = cloneModelPreferences(preferences);
-      } else {
-        this.preferences = mergeModelPreferences(this.preferences, base, preferences);
-      }
-      await this.persist(this.migrationComplete);
+      const initial = !this.migrationComplete && !this.migrationBase;
+      const next = initial
+        ? cloneModelPreferences(preferences)
+        : mergeModelPreferences(this.preferences, base, preferences);
+      const migrationBase = initial ? cloneModelPreferences(base) : this.migrationBase;
+      if (this.migrationComplete) await this.persistence.set(MODEL_PREFERENCES_KEY, next);
+      else await this.persist(false, next, migrationBase);
+      this.preferences = next;
+      this.migrationBase = migrationBase;
       return this.get();
     });
   }
@@ -68,10 +71,11 @@ export class ModelPreferencesStore {
   migrateLegacy(preferences: ModelPreferences): Promise<ModelPreferences> {
     return this.mutate(async () => {
       if (this.migrationComplete) return this.get();
-      this.preferences = this.migrationBase
+      const next = this.migrationBase
         ? mergeModelPreferences(preferences, this.migrationBase, this.preferences)
         : cloneModelPreferences(preferences);
-      await this.persist(true);
+      await this.persist(true, next);
+      this.preferences = next;
       this.migrationBase = null;
       return this.get();
     });
@@ -81,15 +85,19 @@ export class ModelPreferencesStore {
     return this.mutationQueue;
   }
 
-  private async persist(completeMigration: boolean) {
-    if (!completeMigration && this.migrationBase) {
-      await this.persistence.set(MODEL_PREFERENCES_MIGRATION_BASE_KEY, this.migrationBase);
-    }
-    await this.persistence.set(MODEL_PREFERENCES_KEY, this.preferences);
+  private async persist(
+    completeMigration: boolean,
+    next = this.preferences,
+    base = this.migrationBase
+  ) {
+    await this.persistence.set(
+      MODEL_PREFERENCES_KEY,
+      !completeMigration && base ? { ...next, migrationBase: base } : next
+    );
     if (!completeMigration) return;
     await this.persistence.set(MODEL_PREFERENCES_MIGRATION_KEY, true);
-    this.migrationComplete = true;
     await this.persistence.remove(MODEL_PREFERENCES_MIGRATION_BASE_KEY);
+    this.migrationComplete = true;
   }
 
   private mutate<T>(operation: () => Promise<T>): Promise<T> {

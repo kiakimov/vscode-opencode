@@ -37,8 +37,7 @@ describe('v2 follow-up usage route', () => {
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
         const url = new URL(String(input));
-        if (url.pathname === '/global/health')
-          return Response.json({ healthy: true, version: '2.3.2' });
+        if (url.pathname === '/api/info') return Response.json({ pid: 123, version: '2.3.2' });
         requests.push(url.pathname + url.search);
         if (url.pathname.endsWith('/inbox'))
           return Response.json({ data: [{ id: 'msg_queued', type: 'user' }] });

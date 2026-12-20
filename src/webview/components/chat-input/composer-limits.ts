@@ -95,11 +95,6 @@ export function createComposerLimits(options: QuotaOptions) {
     ).length;
   });
   const showMcpControl = createMemo(() => availableMcpNames().length > 0);
-  const activeLspNames = createMemo(() =>
-    state.lspStatus
-      .map((status) => status.name)
-      .toSorted((left, right) => left.localeCompare(right))
-  );
   createEffect(
     () => !showCurrentProviderLimit() && showProviderLimitPopup(),
     (close) => {
@@ -232,7 +227,6 @@ export function createComposerLimits(options: QuotaOptions) {
     availableMcpNames,
     enabledMcpCount,
     showMcpControl,
-    activeLspNames,
     visibleUsageLimit,
     activeUsageLimitPresentation,
     activeUsageLimitAction,

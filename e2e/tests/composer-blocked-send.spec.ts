@@ -23,7 +23,7 @@ for (const theme of ['dark', 'light', 'high-contrast', 'high-contrast-light']) {
 
     const menu = page.locator('.busy-menu');
     const actions = menu.locator('button');
-    await expect(actions).toHaveCount(3);
+    await expect(actions).toHaveText([/^Queue/, /^Steer/, 'Side question', 'Stop and Send']);
     for (const action of await actions.all()) {
       await expect(action).toBeEnabled();
       await action.hover();

@@ -10,7 +10,6 @@ import type { ServerStatus } from '../shared/protocol';
 import { logger } from './logger';
 import { getOpenCodeConfigPaths } from './open-code-process';
 import type { OpenCodeServer } from './server';
-import { getOpenCodeAuthFilePath } from './provider-limits/provider-metadata';
 
 type ProviderFileStats = {
   size: number;
@@ -69,7 +68,6 @@ export class ProviderFileRefreshController {
   private static readonly SIGNATURE_TIMEOUT_MS = 1_000;
 
   private configWatchers: vscode.FileSystemWatcher[] = [];
-  private authWatcher: vscode.FileSystemWatcher | null = null;
   private refreshTimer: ReturnType<typeof setTimeout> | null = null;
   private busyRetryMs = ProviderFileRefreshController.RETRY_MS;
   private refreshGeneration = 0;
@@ -78,15 +76,10 @@ export class ProviderFileRefreshController {
   private readonly pendingWorkspaceDirectories = new Set<string>();
   private readonly workspaceRoutingBaselines = new Map<string, OpenCodeModelRouting>();
   private workspaceRoutingBaseline: OpenCodeModelRouting | null = null;
-  private authChangePending = false;
-  private configChangePending = false;
-  private pendingAuthOnlyInvalidation = false;
-  private authRevalidationPending = false;
   private pendingStatusPosted = false;
   private invalidationInFlight = false;
   private pendingRevision = 0;
   private persistenceOperation: Promise<void> = Promise.resolve();
-  private authIdleCandidate: { generation: number; since: number } | null = null;
   private unmanagedServerSynchronized = false;
   private pendingReason = 'pending provider refresh';
   private disposed = false;
@@ -109,14 +102,13 @@ export class ProviderFileRefreshController {
     const pendingState = dependencies.persistence.get<unknown>(
       ProviderFileRefreshController.PENDING_STATE_KEY
     );
-    if (!dependencies.server.isAttachOnly && isPersistedPendingState(pendingState)) {
+    if (
+      !dependencies.server.isAttachOnly &&
+      isPersistedPendingState(pendingState) &&
+      ('source' in pendingState ? pendingState.source === 'config' : !pendingState.revalidateAuth)
+    ) {
       this.pendingScope = pendingState.version === 1 ? 'global' : pendingState.scope;
       this.pendingRevision = 1;
-      this.authRevalidationPending = pendingState.revalidateAuth;
-      this.pendingAuthOnlyInvalidation =
-        pendingState.version === 3 || pendingState.version === 4
-          ? pendingState.source === 'auth'
-          : this.pendingScope === 'global' && pendingState.revalidateAuth;
       if (pendingState.version === 4) {
         for (const directory of pendingState.workspaceDirectories) {
           this.pendingWorkspaceDirectories.add(directory);
@@ -143,10 +135,9 @@ export class ProviderFileRefreshController {
   setActive(active: boolean) {
     if (this.dependencies.server.isAttachOnly) active = false;
     if (active) {
-      if (this.configWatchers.length > 0 || this.authWatcher) return;
+      if (this.configWatchers.length > 0) return;
       const generation = ++this.refreshGeneration;
       this.configWatchers = getOpenCodeConfigPaths().map((path) => this.createFileWatcher(path));
-      this.authWatcher = this.createFileWatcher(getOpenCodeAuthFilePath(), true);
       void this.activate(generation).catch((err) => {
         logger.warn(
           `Failed to activate provider file observation: ${err instanceof Error ? err.message : String(err)}`
@@ -186,7 +177,6 @@ export class ProviderFileRefreshController {
       this.refreshTimer = null;
     }
     this.busyRetryMs = ProviderFileRefreshController.RETRY_MS;
-    this.authIdleCandidate = null;
     await this.maybeInvalidate(generation, 0);
   }
 
@@ -257,42 +247,12 @@ export class ProviderFileRefreshController {
     await this.maybeInvalidate(generation, 0);
   }
 
-  async acknowledgeEmbeddedAuthChange() {
-    const generation = ++this.refreshGeneration;
-    this.authIdleCandidate = null;
-    if (this.refreshTimer) {
-      clearTimeout(this.refreshTimer);
-      this.refreshTimer = null;
-    }
-    const signature = await this.readFilesSignature();
-    if (this.disposed || generation !== this.refreshGeneration) return;
-    if (!this.configChangePending) this.observedFilesSignature = signature;
-    this.authChangePending = false;
-    this.authRevalidationPending = true;
-    this.dependencies.clearProviderLimitCache();
-    this.dependencies.postRefresh();
-    if (this.configChangePending) {
-      await this.refreshState(++this.refreshGeneration, true);
-      return;
-    }
-    this.pendingAuthOnlyInvalidation = this.pendingScope ? this.pendingAuthOnlyInvalidation : true;
-    this.pendingReason = 'provider sign-in completed';
-    await this.markRefreshPending('global');
-    if (this.disposed || generation !== this.refreshGeneration) return;
-    this.postStatus();
-    await this.maybeInvalidate(generation, 0);
-  }
-
   async refreshState(generation = ++this.refreshGeneration, requireSignatureChange = false) {
     if (this.disposed || generation !== this.refreshGeneration) return;
     const signature = await this.readFilesSignature();
     if (this.disposed || generation !== this.refreshGeneration) return;
     if (requireSignatureChange && this.observedFilesSignature === null) {
       this.observedFilesSignature = signature;
-      this.updatePendingInvalidationSource(requireSignatureChange);
-      this.authRevalidationPending ||= this.authChangePending;
-      this.authChangePending = false;
-      this.configChangePending = false;
       this.dependencies.clearProviderLimitCache();
       this.pendingReason = 'provider files changed before observation started';
       await this.markRefreshPending('global');
@@ -301,7 +261,6 @@ export class ProviderFileRefreshController {
       return;
     }
     if (requireSignatureChange && signature === this.observedFilesSignature) {
-      this.authChangePending = false;
       if (this.pendingScope) {
         await this.maybeInvalidate(generation, 0);
       }
@@ -318,20 +277,13 @@ export class ProviderFileRefreshController {
       // Every Varro window watches these files. The window that owns the shared
       // server reloads it once; reloading from each window would rebuild every
       // workspace repeatedly and briefly empty the provider list everywhere.
-      const revalidateAuth = this.authChangePending;
-      this.authChangePending = false;
-      this.configChangePending = false;
       logger.info(
         `OpenCode provider files changed (${changedFiles}); the Varro window that owns the shared server reloads it`
       );
-      this.dependencies.postRefresh(revalidateAuth ? { revalidateAuth: true } : undefined);
+      this.dependencies.postRefresh();
       return;
     }
     this.pendingReason = `${changedFiles} changed`;
-    this.updatePendingInvalidationSource(requireSignatureChange);
-    this.authRevalidationPending ||= this.authChangePending;
-    this.authChangePending = false;
-    this.configChangePending = false;
     await this.markRefreshPending('global');
     this.dependencies.postRefresh();
     await this.maybeInvalidate(generation, 0);
@@ -340,7 +292,7 @@ export class ProviderFileRefreshController {
   async readFilesSignature() {
     if (this.dependencies.server.isAttachOnly) return '';
     const signatures = await Promise.all(
-      [...getOpenCodeConfigPaths(), getOpenCodeAuthFilePath()].map(async (path) => {
+      getOpenCodeConfigPaths().map(async (path) => {
         try {
           const stats = await this.withSignatureTimeout(this.fileSystem.stat(path));
           if (!stats.isFile()) return `${path}:ignored`;
@@ -369,13 +321,13 @@ export class ProviderFileRefreshController {
     return signatures.join('|');
   }
 
-  private createFileWatcher(path: string, watchesAuth = false) {
+  private createFileWatcher(path: string) {
     const watcher = vscode.workspace.createFileSystemWatcher(
       new vscode.RelativePattern(vscode.Uri.file(dirname(path)), basename(path))
     );
-    watcher.onDidCreate(() => this.scheduleRefresh(watchesAuth));
-    watcher.onDidChange(() => this.scheduleRefresh(watchesAuth));
-    watcher.onDidDelete(() => this.scheduleRefresh(watchesAuth));
+    watcher.onDidCreate(() => this.scheduleRefresh());
+    watcher.onDidChange(() => this.scheduleRefresh());
+    watcher.onDidDelete(() => this.scheduleRefresh());
     return watcher;
   }
 
@@ -386,14 +338,10 @@ export class ProviderFileRefreshController {
       this.refreshTimer = null;
     }
     for (const watcher of this.configWatchers) watcher.dispose();
-    this.authWatcher?.dispose();
     this.configWatchers = [];
-    this.authWatcher = null;
   }
 
-  private scheduleRefresh(authChanged: boolean) {
-    if (authChanged) this.authChangePending = true;
-    else this.configChangePending = true;
+  private scheduleRefresh() {
     const generation = ++this.refreshGeneration;
     if (this.refreshTimer) clearTimeout(this.refreshTimer);
     this.refreshTimer = setTimeout(() => {
@@ -450,12 +398,10 @@ export class ProviderFileRefreshController {
       return;
     }
     if (this.dependencies.server.status.state === 'starting') {
-      this.authIdleCandidate = null;
       this.scheduleInvalidationRetry(generation, retryCount, false);
       return;
     }
     if (this.dependencies.server.status.state !== 'running') {
-      this.authIdleCandidate = null;
       return;
     }
 
@@ -474,7 +420,6 @@ export class ProviderFileRefreshController {
       const idle = idleResults.includes(false) ? false : idleResults.includes(null) ? null : true;
       if (this.disposed || generation !== this.refreshGeneration) return;
       if (idle === false) {
-        this.authIdleCandidate = null;
         this.postPendingStatus();
         const delay = this.busyRetryMs;
         this.busyRetryMs = Math.min(delay * 2, ProviderFileRefreshController.BUSY_RETRY_MAX_MS);
@@ -482,28 +427,11 @@ export class ProviderFileRefreshController {
         return;
       }
       if (idle === null) {
-        this.authIdleCandidate = null;
         this.scheduleInvalidationRetry(generation, retryCount);
         return;
       }
-      if (this.authRevalidationPending && this.authWatcher) {
-        const now = Date.now();
-        if (
-          this.authIdleCandidate?.generation !== generation ||
-          now - this.authIdleCandidate.since < ProviderFileRefreshController.RETRY_MS
-        ) {
-          if (this.authIdleCandidate?.generation !== generation) {
-            this.authIdleCandidate = { generation, since: now };
-          }
-          this.postPendingStatus();
-          this.scheduleInvalidationRetry(generation, retryCount, false);
-          return;
-        }
-      }
-      this.authIdleCandidate = null;
 
       const pendingRevision = this.pendingRevision;
-      const revalidateAuth = this.authRevalidationPending;
       if (pendingScope === 'workspace') {
         const directories = [...this.pendingWorkspaceDirectories];
         logger.info(`Reloading OpenCode workspace provider state (${this.pendingReason})`);
@@ -519,26 +447,17 @@ export class ProviderFileRefreshController {
           );
         }
       } else {
-        const managedState = revalidateAuth ? await this.readManagedServerState() : false;
-        if (this.disposed || generation !== this.refreshGeneration) return;
-        if (managedState === true) {
-          logger.info(
-            `Restarting the managed OpenCode server to reload provider credentials (${this.pendingReason})`
+        try {
+          logger.info(`Reloading OpenCode provider state (${this.pendingReason})`);
+          await this.dependencies.server.request('POST', '/global/dispose');
+        } catch (disposeError) {
+          const fallbackManagedState = await this.readManagedServerState();
+          if (this.disposed || generation !== this.refreshGeneration) return;
+          if (fallbackManagedState !== true) throw disposeError;
+          logger.warn(
+            `Provider global dispose failed; restarting managed server: ${disposeError instanceof Error ? disposeError.message : String(disposeError)}`
           );
           await this.dependencies.server.restart();
-        } else {
-          try {
-            logger.info(`Reloading OpenCode provider state (${this.pendingReason})`);
-            await this.dependencies.server.request('POST', '/global/dispose');
-          } catch (disposeError) {
-            const fallbackManagedState = await this.readManagedServerState();
-            if (this.disposed || generation !== this.refreshGeneration) return;
-            if (fallbackManagedState !== true) throw disposeError;
-            logger.warn(
-              `Provider global dispose failed; restarting managed server: ${disposeError instanceof Error ? disposeError.message : String(disposeError)}`
-            );
-            await this.dependencies.server.restart();
-          }
         }
         this.unmanagedServerSynchronized = true;
       }
@@ -548,8 +467,6 @@ export class ProviderFileRefreshController {
         this.pendingReason = 'pending provider refresh';
         this.pendingWorkspaceDirectories.clear();
         this.workspaceRoutingBaselines.clear();
-        this.pendingAuthOnlyInvalidation = false;
-        this.authRevalidationPending = false;
         await this.clearPersistedPendingState();
         if (
           !this.disposed &&
@@ -562,7 +479,7 @@ export class ProviderFileRefreshController {
       }
       if (this.disposed || generation !== this.refreshGeneration) return;
       this.dependencies.clearProviderLimitCache();
-      this.dependencies.postRefresh(revalidateAuth ? { revalidateAuth: true } : undefined);
+      this.dependencies.postRefresh();
     } catch (err) {
       if (this.disposed || generation !== this.refreshGeneration) return;
       logger.warn(
@@ -591,13 +508,6 @@ export class ProviderFileRefreshController {
     } catch {
       return null;
     }
-  }
-
-  private updatePendingInvalidationSource(requireSignatureChange: boolean) {
-    const authOnly = requireSignatureChange && this.authChangePending && !this.configChangePending;
-    this.pendingAuthOnlyInvalidation = this.pendingScope
-      ? this.pendingAuthOnlyInvalidation && authOnly
-      : authOnly;
   }
 
   private async isServerIdle(directory?: string): Promise<boolean | null> {
@@ -655,7 +565,7 @@ export class ProviderFileRefreshController {
       this.disposed ||
       generation !== this.refreshGeneration ||
       !this.pendingScope ||
-      (this.configWatchers.length === 0 && !this.authWatcher)
+      this.configWatchers.length === 0
     ) {
       return;
     }
@@ -692,8 +602,8 @@ export class ProviderFileRefreshController {
     try {
       const common = {
         scope: this.pendingScope,
-        revalidateAuth: this.authRevalidationPending,
-        source: this.pendingAuthOnlyInvalidation ? ('auth' as const) : ('config' as const),
+        revalidateAuth: false,
+        source: 'config' as const,
       };
       const state =
         this.pendingWorkspaceDirectories.size > 0
@@ -806,7 +716,7 @@ function isPersistedPendingState(value: unknown): value is PersistedPendingRefre
 /** Names the provider files whose content differs between two observed signatures. */
 function describeChangedProviderFiles(previous: string | null, next: string): string {
   if (previous === null) return 'provider files';
-  const paths = [...getOpenCodeConfigPaths(), getOpenCodeAuthFilePath()];
+  const paths = getOpenCodeConfigPaths();
   const before = previous.split('|');
   const after = next.split('|');
   const changed = paths

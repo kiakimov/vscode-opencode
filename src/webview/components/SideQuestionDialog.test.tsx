@@ -118,9 +118,7 @@ beforeEach(() => {
   flushSolid();
   setState(storePath('activeSessionId', 'ses_side'));
   flushSolid();
-  setState(
-    storePath('serverStatus', { state: 'running', apiVersion: 2, url: 'http://localhost:4096' })
-  );
+  setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
   flushSolid();
   setInputText('Unsent task draft');
   flushSolid();

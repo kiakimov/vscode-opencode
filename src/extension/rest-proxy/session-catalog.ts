@@ -143,7 +143,11 @@ function getSessionActivityTime(session: Record<string, unknown>): number {
       : 0;
 }
 
+type NestedCatalogSource = Promise<unknown> | { sessions: unknown; loadedAt: number };
+
 export class SessionCatalog {
+  // A shared response has one projection per endpoint. Each root still filters and grants separately.
+  private readonly nestedProjections = new WeakMap<NestedCatalogSource, WorkspaceSession[]>();
   private sessionDirectories = new Map<string, string>();
 
   private authorizedSessionDirectories = new Map<string, AuthorizedSessionDirectory>();
@@ -812,6 +816,8 @@ export class SessionCatalog {
     );
     while (true) {
       signal?.throwIfAborted();
+      // Every Nested root reads the same machine-wide page before applying its own scope.
+      let nestedPage: Promise<unknown> | undefined;
       const settledRootResults = await Promise.allSettled(
         roots.map(async (root) => {
           const rootUrl = new URL(url.toString());
@@ -819,20 +825,22 @@ export class SessionCatalog {
           this.applySessionCatalogScope(rootUrl, scope);
           const catalogLimit = Math.min(perRootLimit + 1, FULL_SESSION_LIST_LIMIT);
           rootUrl.searchParams.set('limit', String(catalogLimit));
-          const response = await this.requestSessionCatalog(
-            `${rootUrl.pathname}${rootUrl.search}`,
-            scope,
-            root,
-            signal
-          );
+          const page = `${rootUrl.pathname}${rootUrl.search}`;
+          const response = await (scope.kind === 'descendants'
+            ? (nestedPage ??= this.requestSessionCatalog(page, scope, root, signal))
+            : this.requestSessionCatalog(page, scope, root, signal));
           if (!Array.isArray(response)) throw new Error('Malformed session list response');
           let catalogValid = true;
-          const scopedSessions = this.readSessionCatalog(response, scope, () => {
-            catalogValid = false;
-          }).filter(
-            (session) =>
-              !this.isDedicatedWorkspaceDirectory(root) ||
-              this.getSessionWorkspaceScope(session.id) === 'workspace'
+          const workspaceOnly = this.isDedicatedWorkspaceDirectory(root);
+          const scopedSessions = this.readSessionCatalog(
+            response,
+            scope,
+            () => {
+              catalogValid = false;
+            },
+            nestedPage
+          ).filter(
+            (session) => !workspaceOnly || this.getSessionWorkspaceScope(session.id) === 'workspace'
           );
           const reachedHardCap =
             catalogLimit === FULL_SESSION_LIST_LIMIT && response.length >= catalogLimit;
@@ -890,14 +898,8 @@ export class SessionCatalog {
       const sessions = this.mergeWorkspaceSessions(
         rootResults.flatMap((result) => result.sessions)
       );
-      for (const result of rootResults) {
-        if (catalogGeneration !== this.sessionCatalogGeneration) break;
-        this.rememberAuthorizedSessionCatalog(
-          result.root,
-          result.scope,
-          result.sessions,
-          result.catalogComplete
-        );
+      if (catalogGeneration === this.sessionCatalogGeneration) {
+        this.rememberAuthorizedSessionCatalogs(rootResults);
       }
       const hasUnavailableRoot = unavailableDirectories.length > 0;
       const hasIncompleteCatalog = rootResults.some((result) => result.incomplete);
@@ -981,12 +983,13 @@ export class SessionCatalog {
       resolvedScopes.flatMap((result, index) => {
         const root = roots[index];
         if (result.status !== 'fulfilled' || !root) return [];
-        const identity = this.getSessionCatalogIdentity(root, result.value);
+        const identity = this.getStatusCatalogKey(root, result.value);
         return identity ? [identity] : [];
       })
     );
     this.workspaceSessionStatusCoordinator.clearCatalogsOutside(openRootIdentities);
 
+    let loadedDirectories: Promise<Set<string> | undefined> | undefined;
     const settledResults = await Promise.allSettled(
       roots.map(async (root) => {
         const requestOptions = signal ? { signal, directory: root } : { directory: root };
@@ -1008,15 +1011,27 @@ export class SessionCatalog {
         const statusDirectories = new Map<string, string>();
         const rootIdentity = normalizeWorkspaceIdentity(root);
         if (rootIdentity) statusDirectories.set(rootIdentity, root);
+        const loaded =
+          scope.kind === 'exact'
+            ? undefined
+            : await (loadedDirectories ??= this.readLoadedStatusDirectories(signal));
         for (const session of statusSessions) {
           const sessionIdentity = normalizeWorkspaceIdentity(session.directory);
-          if (sessionIdentity) statusDirectories.set(sessionIdentity, session.directory);
+          if (
+            sessionIdentity &&
+            (!loaded || loaded.has(sessionIdentity) || transferredIDs.has(session.id))
+          )
+            statusDirectories.set(sessionIdentity, session.directory);
         }
-        const statusValues = await Promise.all([
+        const statusValues = [
           rootStatusValue,
-          ...[...statusDirectories.entries()]
-            .filter(([directoryIdentity]) => directoryIdentity !== rootIdentity)
-            .map(async ([, directory]) => {
+          ...(await mapWithConcurrency(
+            [...statusDirectories.entries()].filter(
+              ([directoryIdentity]) => directoryIdentity !== rootIdentity
+            ),
+            SESSION_VISIBILITY_LOOKUP_CONCURRENCY,
+            async ([, directory]) => {
+              signal?.throwIfAborted();
               try {
                 return await (identity
                   ? this.requestWorkspaceStatusForDirectory(identity, directory, signal)
@@ -1031,8 +1046,9 @@ export class SessionCatalog {
                 }
                 throw error;
               }
-            }),
-        ]);
+            }
+          )),
+        ];
         const statuses = Object.assign(
           {},
           ...statusValues.map((statusValue) => {
@@ -1142,12 +1158,18 @@ export class SessionCatalog {
       if (identity) directories.set(identity, directory);
     };
     for (const root of roots) rememberDirectory(root);
+    const loaded = catalogs.some((catalog) => catalog !== null)
+      ? await this.readLoadedStatusDirectories(signal)
+      : undefined;
     for (const catalog of catalogs) {
       if (!catalog) continue;
       if (!catalog.complete) {
         throw new Error('Cannot reconcile pending requests from an incomplete session catalog');
       }
-      for (const session of catalog.sessions) rememberDirectory(session.directory);
+      for (const session of catalog.sessions) {
+        const identity = normalizeWorkspaceIdentity(session.directory);
+        if (!loaded || (identity && loaded.has(identity))) rememberDirectory(session.directory);
+      }
     }
     // A conversation moved out of this folder keeps its pending requests in the destination
     // instance. After a reload its verification is gone, so re-verify visible links first;
@@ -1186,8 +1208,11 @@ export class SessionCatalog {
     this.assertSessionCatalogGeneration(generation);
     const requiredDirectories = new Set(roots.map((root) => normalizeWorkspaceIdentity(root)));
     const missingDirectories = new Set<string>();
-    const responses = await Promise.all(
-      [...directories.entries()].map(async ([identity, directory]) => {
+    const responses = await mapWithConcurrency(
+      [...directories.entries()],
+      SESSION_VISIBILITY_LOOKUP_CONCURRENCY,
+      async ([identity, directory]) => {
+        signal?.throwIfAborted();
         try {
           return await this.scope.request('GET', path, undefined, { directory, signal });
         } catch (error) {
@@ -1202,7 +1227,7 @@ export class SessionCatalog {
           }
           throw error;
         }
-      })
+      }
     );
     this.assertSessionCatalogGeneration(generation);
     // Host reconciliation may treat an omission as resolution only for catalog sessions
@@ -1221,12 +1246,11 @@ export class SessionCatalog {
       const identity = normalizeWorkspaceIdentity(authorized.directory);
       if (
         identity &&
-        directories.has(identity) &&
         isSameWorkspacePath(this.getAuthorizedSessionOwningRoot(sessionID), workspacePath)
       ) {
-        if (missingDirectories.has(identity)) {
+        if (missingDirectories.has(identity) || (loaded && !directories.has(identity))) {
           if (!this.isHiddenSession(sessionID)) unavailableSessionIDs.push(sessionID);
-        } else {
+        } else if (directories.has(identity)) {
           coveredSessionIDs.add(sessionID);
         }
       }
@@ -1268,6 +1292,28 @@ export class SessionCatalog {
     }
   }
 
+  /** Historical locations cannot hold live requests; polling them starts their plugins and MCP. */
+  private async readLoadedStatusDirectories(
+    signal?: AbortSignal
+  ): Promise<Set<string> | undefined> {
+    const server = this.callbacks.server;
+
+    const locations = await server.request('GET', '/api/debug/location', undefined, {
+      unscoped: true,
+      signal,
+    });
+    signal?.throwIfAborted();
+    if (!Array.isArray(locations)) throw new Error('Malformed loaded OpenCode locations');
+    const directories = new Set<string>();
+    for (const location of locations) {
+      const directory = asRecord(location)?.directory;
+      const identity = typeof directory === 'string' ? normalizeWorkspaceIdentity(directory) : null;
+      if (!identity) throw new Error('Malformed loaded OpenCode location');
+      directories.add(identity);
+    }
+    return directories;
+  }
+
   private requestWorkspaceStatusForDirectory(
     catalogIdentity: string,
     directory: string,
@@ -1290,7 +1336,7 @@ export class SessionCatalog {
   ) {
     const generation = this.sessionCatalogGeneration;
     const scope = resolvedScope ?? (await this.resolveSessionCatalogScope(root, signal));
-    const identity = this.getSessionCatalogIdentity(root, scope);
+    const identity = this.getStatusCatalogKey(root, scope);
     const scopedListPath = this.getScopedSessionListPath(FULL_SESSION_LIST_PATH, scope);
     const sharedCatalog = identity
       ? await this.workspaceSessionStatusCoordinator.requestCatalog(
@@ -1311,12 +1357,16 @@ export class SessionCatalog {
       )
     );
     let catalogValid = true;
-    const sessions = this.readSessionCatalog(sharedCatalog.sessions, scope, () => {
-      catalogValid = false;
-    }).filter(
-      (session) =>
-        !this.isDedicatedWorkspaceDirectory(root) ||
-        this.getSessionWorkspaceScope(session.id) === 'workspace'
+    const workspaceOnly = this.isDedicatedWorkspaceDirectory(root);
+    const sessions = this.readSessionCatalog(
+      sharedCatalog.sessions,
+      scope,
+      () => {
+        catalogValid = false;
+      },
+      sharedCatalog
+    ).filter(
+      (session) => !workspaceOnly || this.getSessionWorkspaceScope(session.id) === 'workspace'
     );
     // A load that finishes after invalidation, such as a narrower history scope, must not
     // restore the authorization the invalidation revoked. Report it incomplete instead.
@@ -1326,7 +1376,10 @@ export class SessionCatalog {
       loadedAt: sharedCatalog.loadedAt,
       sessions,
     };
-    if (current) this.rememberAuthorizedSessionCatalog(root, scope, sessions, catalog.complete);
+    if (current)
+      this.rememberAuthorizedSessionCatalogs([
+        { root, scope, sessions, catalogComplete: catalog.complete },
+      ]);
     return catalog;
   }
 
@@ -1376,6 +1429,10 @@ export class SessionCatalog {
       const identity = normalizeWorkspaceIdentity(root);
       if (root && identity) roots.set(identity, root);
     }
+    for (const path of this.callbacks.contextProvider.getSessionCatalogFolders?.() ?? []) {
+      const identity = normalizeWorkspaceIdentity(path);
+      if (identity && !roots.has(identity)) roots.set(identity, path);
+    }
     const workspaceDirectory = this.callbacks.contextProvider.context.workspaceDirectory;
     const workspaceIdentity = normalizeWorkspaceIdentity(workspaceDirectory);
     if (workspaceDirectory && workspaceIdentity) {
@@ -1400,25 +1457,30 @@ export class SessionCatalog {
   private readSessionCatalog(
     values: unknown[],
     scope: ResolvedSessionCatalogScope,
-    onMalformed?: () => void
+    onMalformed: () => void,
+    source?: NestedCatalogSource
   ) {
-    const sessions: WorkspaceSession[] = [];
-    let malformedRows = 0;
-    for (const value of values) {
-      const session = this.validateWorkspaceSession(value, scope);
-      if (!session) {
-        malformedRows += 1;
-        continue;
+    const shared = scope.kind === 'descendants' ? source : undefined;
+    let sessions = shared && this.nestedProjections.get(shared);
+    if (!sessions) {
+      sessions = [];
+      for (const value of values) {
+        const session = this.validateWorkspaceSession(value, scope);
+        if (session) sessions.push(session);
       }
-      if (this.isSessionInCatalogScope(session, scope)) sessions.push(session);
+      if (shared) this.nestedProjections.set(shared, sessions);
     }
+    const malformedRows = values.length - sessions.length;
     if (malformedRows > 0) {
-      onMalformed?.();
+      onMalformed();
       logger.warn(
         `Skipped ${malformedRows} malformed session catalog ${malformedRows === 1 ? 'row' : 'rows'} for ${scope.root}`
       );
     }
-    return sessions;
+    // Exact catalogs already reject foreign rows during validation.
+    return scope.kind === 'exact'
+      ? sessions
+      : sessions.filter((session) => this.isSessionInCatalogScope(session, scope));
   }
 
   private validateWorkspaceSession(
@@ -1576,48 +1638,54 @@ export class SessionCatalog {
     return this.scope.request('GET', path, undefined, options);
   }
 
-  private getSessionCatalogIdentity(root: string, scope?: ResolvedSessionCatalogScope) {
+  private getStatusCatalogKey(root: string, scope: ResolvedSessionCatalogScope) {
+    // Only the raw response is shared. Grants and status requests remain root-specific.
+    return scope.kind === 'descendants'
+      ? '/experimental/session'
+      : this.getSessionCatalogIdentity(root, scope);
+  }
+
+  private getSessionCatalogIdentity(root: string, scope: ResolvedSessionCatalogScope) {
     const identity = normalizeWorkspaceIdentity(root);
     if (!identity) return null;
-    if (!scope)
-      return `${identity}\0${this.callbacks.getSessionHistoryScope?.(root) ?? 'directory'}`;
     return scope.kind === 'project'
       ? `${identity}\0project\0${scope.projectID}`
       : `${identity}\0${scope.kind}`;
   }
 
-  private rememberAuthorizedSessionCatalog(
-    root: string,
-    scope: ResolvedSessionCatalogScope,
-    sessions: WorkspaceSession[],
-    complete: boolean
+  private rememberAuthorizedSessionCatalogs(
+    results: {
+      root: string;
+      scope: ResolvedSessionCatalogScope;
+      sessions: WorkspaceSession[];
+      catalogComplete: boolean;
+    }[]
   ) {
-    const identity = this.getSessionCatalogIdentity(root, scope);
-    const rootIdentity = normalizeWorkspaceIdentity(root);
-    if (!identity || !rootIdentity) return;
-    for (const [catalogIdentity, catalog] of this.authorizedSessionCatalogs) {
-      if (catalog.rootIdentity === rootIdentity && catalogIdentity !== identity) {
-        this.authorizedSessionCatalogs.delete(catalogIdentity);
+    for (const { root, scope, sessions, catalogComplete } of results) {
+      const identity = this.getSessionCatalogIdentity(root, scope);
+      const rootIdentity = normalizeWorkspaceIdentity(root);
+      if (!identity || !rootIdentity) continue;
+      for (const [catalogIdentity, catalog] of this.authorizedSessionCatalogs) {
+        if (catalog.rootIdentity === rootIdentity && catalogIdentity !== identity) {
+          this.authorizedSessionCatalogs.delete(catalogIdentity);
+        }
       }
+      const previous = this.authorizedSessionCatalogs.get(identity);
+      const authorized = catalogComplete ? new Map() : new Map(previous?.sessions);
+      for (const session of sessions) {
+        authorized.set(session.id, { directory: session.directory, catalogRoot: root });
+      }
+      this.authorizedSessionCatalogs.set(identity, {
+        rootIdentity,
+        sessions: authorized,
+      });
     }
-    const previous = this.authorizedSessionCatalogs.get(identity);
-    const authorized = complete ? new Map() : new Map(previous?.sessions);
-    for (const session of sessions) {
-      authorized.set(session.id, { directory: session.directory, catalogRoot: root });
-    }
-    this.authorizedSessionCatalogs.set(identity, {
-      rootIdentity,
-      sessions: authorized,
-    });
     // Overlapping catalogs, such as two roots of one project, resolve to the earlier open root
     // regardless of load order, so every view agrees on a session's catalog root.
-    const rootOrder = this.getOpenWorkspaceRoots().map((openRoot) =>
-      normalizeWorkspaceIdentity(openRoot)
+    const rootOrder = new Map(
+      this.getOpenWorkspaceRoots().map((root, index) => [normalizeWorkspaceIdentity(root), index])
     );
-    const rank = (catalogRootIdentity: string) => {
-      const index = rootOrder.indexOf(catalogRootIdentity);
-      return index < 0 ? rootOrder.length : index;
-    };
+    const rank = (identity: string) => rootOrder.get(identity) ?? rootOrder.size;
     this.authorizedSessionDirectories = new Map(
       [...this.authorizedSessionCatalogs.values()]
         .toSorted((left, right) => rank(right.rootIdentity) - rank(left.rootIdentity))
@@ -1833,11 +1901,9 @@ export class SessionCatalog {
     path: string,
     signal?: AbortSignal
   ): Promise<unknown> {
-    if (this.callbacks.server.apiVersion !== 2) return data;
     const page = asRecord(data);
     const items = Array.isArray(data) ? data : Array.isArray(page?.items) ? page.items : null;
-    const root = getExplicitWorkspaceDirectory(path) ?? this.getOpenWorkspaceRoots()[0];
-    if (!items || !root) return data;
+    if (!items) return data;
     const projectIDs = [
       ...new Set(
         items.flatMap((item) => {
@@ -1846,6 +1912,9 @@ export class SessionCatalog {
         })
       ),
     ];
+    if (!projectIDs.length) return data;
+    const root = getExplicitWorkspaceDirectory(path) ?? this.getOpenWorkspaceRoots()[0];
+    if (!root) return data;
     const inventories = new Map<string, ReadonlySet<string>>();
     await mapWithConcurrency(projectIDs, 4, async (projectID) => {
       try {
@@ -1910,14 +1979,21 @@ export class SessionCatalog {
   ) {
     this.recordSessionDirectories(sessions, complete, preserveCompleteSnapshot);
     this.observeInternalHelperSessions(hiddenSessionSnapshots);
-    for (const session of sessions) {
-      const info = asRecord(session);
-      if (!info) continue;
-      this.callbacks.sessionState.handleServerEvent({
-        type: 'session.updated',
-        properties: { info },
-      });
-    }
+    // Session state keeps bounded LRU metadata, so remember the newest sessions last.
+    // Pages arrive newest first; the stable sort keeps that assumption for equal times.
+    const oldestFirst = sessions
+      .toReversed()
+      .toSorted(
+        (left, right) =>
+          getSessionActivityTime(asRecord(left) ?? {}) -
+          getSessionActivityTime(asRecord(right) ?? {})
+      );
+    this.callbacks.sessionState.rememberSessionPage(
+      oldestFirst.flatMap((session) => {
+        const info = asRecord(session);
+        return info ? [info] : [];
+      })
+    );
   }
 
   observeInternalHelperSessions(sessions: unknown[]) {
@@ -2625,6 +2701,7 @@ export class SessionCatalog {
       throw new Error('404 Session not found');
     }
     const sessionIds = entry.sessions.map((session) => session.id);
+    this.callbacks.closeSessionEditors?.(sessionIds);
     await this.callbacks.removeSessionImages(sessionIds);
     this.callbacks.sessionState.removeSessions(sessionIds);
     return true;

@@ -5,7 +5,7 @@ import {
   isSessionUnreadMarker,
   isSkippedPlanSessionMarker,
   nextSessionMarkerTimestamp,
-  pruneSkippedPlanSessions,
+  pruneSessionMarkers,
   readInitialSessionMarkerScope,
   readMergedSessionMarkerState,
   readScopedSessionMarkerState,
@@ -196,9 +196,9 @@ describe('state session markers', () => {
       )
     ).toBe(false);
 
-    expect(pruneSkippedPlanSessions({ stale: 1, 'session-1': 2 }, new Set(['session-1']))).toEqual({
+    expect(pruneSessionMarkers({ stale: 1, 'session-1': 2 }, new Set(['session-1']))).toEqual({
       'session-1': 2,
     });
-    expect(pruneSkippedPlanSessions({ 'session-1': 2 }, new Set(['session-1']))).toBeNull();
+    expect(pruneSessionMarkers({ 'session-1': 2 }, new Set(['session-1']))).toBeNull();
   });
 });

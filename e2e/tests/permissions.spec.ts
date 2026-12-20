@@ -186,7 +186,8 @@ test('responds to a pending permission request', async ({ page }) => {
   await expect(page.locator('.permission-prompt-text')).toHaveText('Run command');
   await expect(page.locator('.permission-meta-value')).toHaveText('npm test');
   await page.getByRole('button', { name: 'Allow always' }).click();
-  await page.getByRole('menuitem', { name: /Until server restart/ }).click();
+  await page.getByRole('menuitem', { name: /For this session/ }).click();
+  await page.getByRole('button', { name: 'Save & allow' }).click();
 
   await expect(page.locator('.permission-prompt')).toHaveCount(0);
   await expect
@@ -200,7 +201,7 @@ test('responds to a pending permission request', async ({ page }) => {
         return value?.permissionResponses[0]?.response || null;
       })
     )
-    .toBe('always');
+    .toBe('once');
 });
 
 test('rejects a pending permission request', async ({ page }) => {
@@ -462,12 +463,15 @@ test('keeps grouped permission prompts bundled when rejecting them', async ({ pa
     ]);
 });
 
-test('clears every covered grouped permission after allowing always', async ({ page }) => {
+test('keeps other pending requests actionable after saving a session rule', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=grouped-permissions');
 
   await expect(page.locator('.permission-prompt-count')).toContainText('2');
   await page.getByRole('button', { name: 'Allow always' }).click();
-  await page.getByRole('menuitem', { name: /Until server restart/ }).click();
+  await page.getByRole('menuitem', { name: /For this session/ }).click();
+  await page.getByRole('button', { name: 'Save & allow' }).click();
+  await expect(page.locator('.permission-prompt-count')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Allow once' }).click();
 
   await expect(page.locator('.permission-prompt')).toHaveCount(0);
   await expect
@@ -492,7 +496,10 @@ test('clears every covered grouped permission after allowing always', async ({ p
     )
     .toEqual({
       pending: 0,
-      responses: [{ permissionId: 'permission-group-1', response: 'always' }],
+      responses: [
+        { permissionId: 'permission-group-1', response: 'once' },
+        { permissionId: 'permission-group-2', response: 'once' },
+      ],
     });
 });
 
@@ -506,8 +513,8 @@ test('offers always-allow scopes without a default approval', async ({ page }) =
   await expect(menu).toBeVisible();
   await expect(menu.getByRole('menuitem')).toHaveText([
     /For this session/,
-    /Until server restart/,
     /For this project/,
+    /Global/,
   ]);
   const projectScope = menu.getByRole('menuitem', { name: /For this project/ });
   const restingBackground = await projectScope.evaluate(
@@ -656,17 +663,8 @@ test('keeps permission actions on one responsive row', async ({ page }) => {
 test('right-aligns the two actions when a native permission has no savable pattern', async ({
   page,
 }) => {
-  await page.goto('/e2e/harness/index.html?scenario=pending-permission');
+  await page.goto('/e2e/harness/index.html?scenario=pending-permission&noSave=1');
   await expect(page.getByRole('button', { name: 'Allow once' })).toBeVisible();
-  await page.evaluate(() =>
-    window.postMessage(
-      {
-        type: 'server/status',
-        payload: { state: 'running', url: 'mock://opencode', apiVersion: 2 },
-      },
-      '*'
-    )
-  );
   await expect(page.getByRole('button', { name: 'Allow always' })).toHaveCount(0);
   for (const width of [500, 400, 260]) {
     await page.setViewportSize({ width, height: 700 });

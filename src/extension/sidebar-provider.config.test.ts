@@ -6,6 +6,7 @@ import {
   attachTestView,
   createServer,
   createSidebarProviderInstance,
+  createStoredWorkspaceState,
   getConfigurationValue,
   getVscodeMock,
 } from './sidebar-provider.test-support';
@@ -43,7 +44,7 @@ describe('SidebarProvider local config routing', () => {
       raw = new TextDecoder().decode(bytes);
     });
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -109,7 +110,7 @@ describe('SidebarProvider local config routing', () => {
         return undefined;
       });
       const { provider } = await createSidebarProviderInstance({
-        server: createServer({ apiVersion: 2, request }),
+        server: createServer({ request }),
       });
       const { posted } = attachTestView(provider);
       await provider.handleMessage({
@@ -181,7 +182,7 @@ describe('SidebarProvider local config routing', () => {
     async (conflict) => {
       mockGlobalConfigConflict(conflict);
       const { provider } = await createSidebarProviderInstance({
-        server: createServer({ apiVersion: 2 }),
+        server: createServer({}),
       });
       const { posted } = attachTestView(provider);
       await provider.handleMessage({
@@ -225,7 +226,7 @@ describe('SidebarProvider local config routing', () => {
       return undefined;
     });
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2, request }),
+      server: createServer({ request }),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -269,32 +270,29 @@ describe('SidebarProvider local config routing', () => {
     expect(raw).toContain('// keep provider settings');
   });
 
-  it.each([1, 2] as const)(
-    'rejects global config writes in attach-only mode on V%s',
-    async (apiVersion) => {
-      const { provider } = await createSidebarProviderInstance({
-        server: createServer({ apiVersion, isAttachOnly: true }),
-      });
-      const { posted } = attachTestView(provider);
-      vscodeMock.workspace.fs.writeFile.mockClear();
-      await provider.handleMessage({
-        type: 'api/request',
-        payload: {
-          id: 992,
-          method: 'POST',
-          path: '/varro/opencode-config/global-permissions',
-          body: { rules: [] },
-        },
-      });
-      expect(posted).toContainEqual({
-        type: 'api/response',
-        payload: { id: 992, error: expect.stringContaining('attach-only') },
-      });
-      expect(vscodeMock.workspace.fs.writeFile).not.toHaveBeenCalled();
-    }
-  );
+  it('rejects global config writes in attach-only mode on V2', async () => {
+    const { provider } = await createSidebarProviderInstance({
+      server: createServer({ isAttachOnly: true }),
+    });
+    const { posted } = attachTestView(provider);
+    vscodeMock.workspace.fs.writeFile.mockClear();
+    await provider.handleMessage({
+      type: 'api/request',
+      payload: {
+        id: 992,
+        method: 'POST',
+        path: '/varro/opencode-config/global-permissions',
+        body: { rules: [] },
+      },
+    });
+    expect(posted).toContainEqual({
+      type: 'api/response',
+      payload: { id: 992, error: expect.stringContaining('attach-only') },
+    });
+    expect(vscodeMock.workspace.fs.writeFile).not.toHaveBeenCalled();
+  });
 
-  describe.each([1, 2] as const)('permission config syntax on V%s', (apiVersion) => {
+  describe('permission config syntax on V2', () => {
     it.each(['missing', 'empty', 'unrelated', 'legacy', 'native'] as const)(
       'uses the expected syntax for project approval with %s config',
       async (kind) => {
@@ -318,7 +316,6 @@ describe('SidebarProvider local config routing', () => {
         vscodeMock.workspace.fs.stat.mockRejectedValue({ code: 'FileNotFound' });
         const { provider } = await createSidebarProviderInstance({
           server: createServer({
-            apiVersion,
             request: vi.fn(async (_method: string, path: string) => {
               if (path.startsWith('/session/session-1'))
                 return { id: 'session-1', projectID: 'project-1', directory: '/repo' };
@@ -350,7 +347,7 @@ describe('SidebarProvider local config routing', () => {
           Uint8Array,
         ];
         expect(uri.fsPath).toBe('/repo/opencode.json');
-        const native = kind === 'native' || (apiVersion === 2 && kind !== 'legacy');
+        const native = kind === 'native' || kind !== 'legacy';
         expect(JSON.parse(new TextDecoder().decode(bytes))).toEqual({
           ...JSON.parse(existing ?? '{}'),
           $schema: 'https://opencode.ai/config.json',
@@ -397,7 +394,7 @@ describe('SidebarProvider local config routing', () => {
         });
         vscodeMock.workspace.fs.stat.mockRejectedValue({ code: 'FileNotFound' });
         const { provider } = await createSidebarProviderInstance({
-          server: createServer({ apiVersion }),
+          server: createServer({}),
         });
         const { posted } = attachTestView(provider);
         const rules = [
@@ -416,7 +413,7 @@ describe('SidebarProvider local config routing', () => {
           },
         });
 
-        const native = kind === 'native' || (apiVersion === 2 && kind !== 'legacy');
+        const native = kind === 'native' || kind !== 'legacy';
         expect(JSON.parse(raw!)).toEqual({
           ...JSON.parse(existing ?? '{}'),
           $schema: 'https://opencode.ai/config.json',
@@ -450,7 +447,7 @@ describe('SidebarProvider local config routing', () => {
     vscodeMock.workspace.fs.readFile.mockRejectedValue({ code: 'FileNotFound' });
     vscodeMock.workspace.fs.stat.mockRejectedValue({ code: 'FileNotFound' });
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -524,7 +521,7 @@ describe('SidebarProvider local config routing', () => {
       return new TextEncoder().encode(raw);
     });
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -560,136 +557,130 @@ describe('SidebarProvider local config routing', () => {
     });
   });
 
-  it.each([1, 2] as const)(
-    'includes inherited global model tags on v%s while preserving project overrides',
-    async (apiVersion) => {
-      const globalPath = getOpenCodeConfigPaths()[1]!;
-      const files = new Map([
-        [
-          globalPath,
-          JSON.stringify({
-            small_model: 'openai/global-small',
-            agents: {
-              general: { model: 'openai/global-general' },
-              vision: { mode: 'subagent', model: 'openai/global-vision' },
-            },
-          }),
-        ],
-        [
-          '/repo/opencode.json',
-          JSON.stringify({
-            small_model: 'openai/project-small',
-            agent: { general: { model: 'openai/project-general' } },
-          }),
-        ],
-      ]);
-      vscodeMock.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
-        const raw = files.get(uri.fsPath);
-        if (raw === undefined) throw { code: 'FileNotFound' };
-        return new TextEncoder().encode(raw);
-      });
-      const { provider } = await createSidebarProviderInstance({
-        server: createServer({ apiVersion }),
-      });
-      const { posted } = attachTestView(provider);
-      await provider.handleMessage({
-        type: 'api/request',
-        payload: { id: 950, method: 'GET', path: '/varro/opencode-config' },
-      });
-      expect(posted).toContainEqual({
-        type: 'api/response',
-        payload: {
-          id: 950,
-          data: expect.objectContaining({
-            smallModel: { providerID: 'openai', modelID: 'project-small' },
-            agentModels: {
-              general: { providerID: 'openai', modelID: 'project-general' },
-              vision: { providerID: 'openai', modelID: 'global-vision' },
-            },
-          }),
-        },
-      });
-    }
-  );
-
-  it.each([1, 2] as const)(
-    'saves vision globally on v%s and makes it visible to a sibling workspace',
-    async (apiVersion) => {
-      const globalPath = getOpenCodeConfigPaths()[1]!;
-      const files = new Map([
-        [globalPath, '// Keep global settings\n' + JSON.stringify({ model: 'openai/default' })],
-        ['/repo/opencode.json', JSON.stringify({ small_model: 'openai/project-small' })],
-      ]);
-      vscodeMock.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
-        const raw = files.get(uri.fsPath);
-        if (raw === undefined) throw { code: 'FileNotFound' };
-        return new TextEncoder().encode(raw);
-      });
-      vscodeMock.workspace.fs.writeFile.mockImplementation(async (...args: unknown[]) => {
-        const [uri, bytes] = args as [{ fsPath: string }, Uint8Array];
-        files.set(uri.fsPath, new TextDecoder().decode(bytes));
-      });
-      const server = createServer({
-        apiVersion,
-        request: vi.fn(async (_method: string, path: string) =>
-          path === '/session/status' ? {} : []
-        ),
-      });
-      const { provider } = await createSidebarProviderInstance({ server });
-      await provider.handleMessage({
-        type: 'api/request',
-        payload: {
-          id: 951,
-          method: 'POST',
-          path: '/varro/opencode-config/model-routing',
-          body: { target: 'agent', agentName: 'vision', providerID: 'openai', modelID: 'viewer' },
-        },
-      });
-      expect(vscodeMock.workspace.fs.writeFile).toHaveBeenCalledTimes(1);
-      const writeArgs = vscodeMock.workspace.fs.writeFile.mock.calls[0] as unknown[] | undefined;
-      expect(writeArgs?.[0]).toEqual(expect.objectContaining({ fsPath: globalPath }));
-      expect(files.get(globalPath)).toContain('// Keep global settings');
-      expect(files.get(globalPath)).toContain('"mode": "subagent"');
-      expect(files.get(globalPath)).toContain(apiVersion === 2 ? '"system"' : '"prompt"');
-      expect(files.get('/repo/opencode.json')).toBe(
-        JSON.stringify({ small_model: 'openai/project-small' })
-      );
-      expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-
-      const { provider: sibling } = await createSidebarProviderInstance({
-        contextProvider: {
-          context: {
-            workspacePath: '/sibling',
-            activeFile: null,
-            selection: null,
-            diagnostics: [],
+  it('includes inherited global model tags on v2 while preserving project overrides', async () => {
+    const globalPath = getOpenCodeConfigPaths()[1]!;
+    const files = new Map([
+      [
+        globalPath,
+        JSON.stringify({
+          small_model: 'openai/global-small',
+          agents: {
+            general: { model: 'openai/global-general' },
+            vision: { mode: 'subagent', model: 'openai/global-vision' },
           },
-          getOpenWorkspaceRoot: vi.fn(() => '/sibling'),
-          readFile: vi.fn(),
-          terminalSelection: null,
-          clearTerminalSelection: vi.fn(),
-          openPath: vi.fn(),
-          selectWorkspace: vi.fn(async () => {}),
+        }),
+      ],
+      [
+        '/repo/opencode.json',
+        JSON.stringify({
+          small_model: 'openai/project-small',
+          agent: { general: { model: 'openai/project-general' } },
+        }),
+      ],
+    ]);
+    vscodeMock.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
+      const raw = files.get(uri.fsPath);
+      if (raw === undefined) throw { code: 'FileNotFound' };
+      return new TextEncoder().encode(raw);
+    });
+    const { provider } = await createSidebarProviderInstance({
+      server: createServer({}),
+    });
+    const { posted } = attachTestView(provider);
+    await provider.handleMessage({
+      type: 'api/request',
+      payload: { id: 950, method: 'GET', path: '/varro/opencode-config' },
+    });
+    expect(posted).toContainEqual({
+      type: 'api/response',
+      payload: {
+        id: 950,
+        data: expect.objectContaining({
+          smallModel: { providerID: 'openai', modelID: 'project-small' },
+          agentModels: {
+            general: { providerID: 'openai', modelID: 'project-general' },
+            vision: { providerID: 'openai', modelID: 'global-vision' },
+          },
+        }),
+      },
+    });
+  });
+
+  it('saves vision globally on v2 and makes it visible to a sibling workspace', async () => {
+    const globalPath = getOpenCodeConfigPaths()[1]!;
+    const files = new Map([
+      [globalPath, '// Keep global settings\n' + JSON.stringify({ model: 'openai/default' })],
+      ['/repo/opencode.json', JSON.stringify({ small_model: 'openai/project-small' })],
+    ]);
+    vscodeMock.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
+      const raw = files.get(uri.fsPath);
+      if (raw === undefined) throw { code: 'FileNotFound' };
+      return new TextEncoder().encode(raw);
+    });
+    vscodeMock.workspace.fs.writeFile.mockImplementation(async (...args: unknown[]) => {
+      const [uri, bytes] = args as [{ fsPath: string }, Uint8Array];
+      files.set(uri.fsPath, new TextDecoder().decode(bytes));
+    });
+    const server = createServer({
+      request: vi.fn(async (_method: string, path: string) =>
+        path === '/session/status' ? {} : []
+      ),
+    });
+    const { provider } = await createSidebarProviderInstance({ server });
+    await provider.handleMessage({
+      type: 'api/request',
+      payload: {
+        id: 951,
+        method: 'POST',
+        path: '/varro/opencode-config/model-routing',
+        body: { target: 'agent', agentName: 'vision', providerID: 'openai', modelID: 'viewer' },
+      },
+    });
+    expect(vscodeMock.workspace.fs.writeFile).toHaveBeenCalledTimes(1);
+    const writeArgs = vscodeMock.workspace.fs.writeFile.mock.calls[0] as unknown[] | undefined;
+    expect(writeArgs?.[0]).toEqual(expect.objectContaining({ fsPath: globalPath }));
+    expect(files.get(globalPath)).toContain('// Keep global settings');
+    expect(files.get(globalPath)).toContain('"mode": "subagent"');
+    expect(files.get(globalPath)).toContain('"system"');
+    expect(files.get('/repo/opencode.json')).toBe(
+      JSON.stringify({ small_model: 'openai/project-small' })
+    );
+    expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose');
+
+    const { provider: sibling } = await createSidebarProviderInstance({
+      contextProvider: {
+        context: {
+          workspacePath: '/sibling',
+          activeFile: null,
+          selection: null,
+          diagnostics: [],
         },
-        server: createServer({ apiVersion }),
-      });
-      const { posted } = attachTestView(sibling);
-      await sibling.handleMessage({
-        type: 'api/request',
-        payload: { id: 952, method: 'GET', path: '/varro/opencode-config' },
-      });
-      expect(posted).toContainEqual({
-        type: 'api/response',
-        payload: {
-          id: 952,
-          data: expect.objectContaining({
-            smallModel: null,
-            agentModels: { vision: { providerID: 'openai', modelID: 'viewer' } },
-          }),
-        },
-      });
-    }
-  );
+        getOpenWorkspaceRoot: vi.fn(() => '/sibling'),
+        getSessionFolders: vi.fn(() => []),
+        readFile: vi.fn(),
+        terminalSelection: null,
+        clearTerminalSelection: vi.fn(),
+        openPath: vi.fn(),
+        selectWorkspace: vi.fn(async () => {}),
+      },
+      server: createServer({}),
+    });
+    const { posted } = attachTestView(sibling);
+    await sibling.handleMessage({
+      type: 'api/request',
+      payload: { id: 952, method: 'GET', path: '/varro/opencode-config' },
+    });
+    expect(posted).toContainEqual({
+      type: 'api/response',
+      payload: {
+        id: 952,
+        data: expect.objectContaining({
+          smallModel: null,
+          agentModels: { vision: { providerID: 'openai', modelID: 'viewer' } },
+        }),
+      },
+    });
+  });
 
   it('unsets only the global vision model and preserves the agent and project configuration', async () => {
     const globalPath = getOpenCodeConfigPaths()[2]!;
@@ -705,7 +696,7 @@ describe('SidebarProvider local config routing', () => {
       throw { code: 'FileNotFound' };
     });
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     await provider.handleMessage({
       type: 'api/request',
@@ -760,36 +751,32 @@ describe('SidebarProvider local config routing', () => {
     }
   );
 
-  it.each([1, 2] as const)(
-    'reads v%s attach-only model routing from the server',
-    async (apiVersion) => {
-      const server = createServer({
-        apiVersion,
-        isAttachOnly: true,
-        request: vi.fn(async () => ({
-          small_model: 'remote/model',
-          agent: { build: { model: 'remote/build' } },
-        })),
-      });
-      const { provider } = await createSidebarProviderInstance({ server });
-      const { posted } = attachTestView(provider);
-      await provider.handleMessage({
-        type: 'api/request',
-        payload: { id: 901, method: 'GET', path: '/varro/opencode-config' },
-      });
-      expect(posted).toContainEqual({
-        type: 'api/response',
-        payload: {
-          id: 901,
-          data: expect.objectContaining({
-            smallModel: { providerID: 'remote', modelID: 'model' },
-            agentModels: { build: { providerID: 'remote', modelID: 'build' } },
-          }),
-        },
-      });
-      expect(vscodeMock.workspace.fs.readFile).not.toHaveBeenCalled();
-    }
-  );
+  it('reads v2 attach-only model routing from the server', async () => {
+    const server = createServer({
+      isAttachOnly: true,
+      request: vi.fn(async () => ({
+        small_model: 'remote/model',
+        agent: { build: { model: 'remote/build' } },
+      })),
+    });
+    const { provider } = await createSidebarProviderInstance({ server });
+    const { posted } = attachTestView(provider);
+    await provider.handleMessage({
+      type: 'api/request',
+      payload: { id: 901, method: 'GET', path: '/varro/opencode-config' },
+    });
+    expect(posted).toContainEqual({
+      type: 'api/response',
+      payload: {
+        id: 901,
+        data: expect.objectContaining({
+          smallModel: { providerID: 'remote', modelID: 'model' },
+          agentModels: { build: { providerID: 'remote', modelID: 'build' } },
+        }),
+      },
+    });
+    expect(vscodeMock.workspace.fs.readFile).not.toHaveBeenCalled();
+  });
 
   it('returns actionable errors for external file-based settings without reading or writing host config', async () => {
     const server = createServer({ isAttachOnly: true });
@@ -957,6 +944,27 @@ describe('SidebarProvider local config routing', () => {
       });
     }
   );
+  it('broadcasts a grouping change to the session list once', async () => {
+    const { provider } = await createSidebarProviderInstance({
+      globalState: createStoredWorkspaceState(new Map()),
+    });
+    const { posted } = attachTestView(provider);
+    await provider.handleMessage({
+      type: 'config/session-grouping',
+      payload: { grouping: 'ticket' },
+    });
+    expect(
+      posted.filter((message) => (message as { type: string }).type === 'config/update')
+    ).toEqual([
+      {
+        type: 'config/update',
+        payload: expect.objectContaining({
+          sessionList: expect.objectContaining({ grouping: 'ticket' }),
+        }),
+      },
+    ]);
+  });
+
   it.each(['varro.permissions.decisionModel', 'varro.debug.showDecisionModels'])(
     'notifies the Models view when %s changes externally',
     async (setting) => {
@@ -1115,7 +1123,6 @@ describe('SidebarProvider local config routing', () => {
     const server = createServer();
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
-    server.apiVersion = 2;
     await provider.handleMessage({
       type: 'api/request',
       payload: { id: 101, method: 'GET', path: '/varro/opencode-config' },
@@ -1169,7 +1176,7 @@ describe('SidebarProvider local config routing', () => {
     });
   });
 
-  it('writes small_model routing to project opencode.json', async () => {
+  it('writes native title routing to project opencode.json', async () => {
     vscodeMock.workspace.fs.readFile.mockRejectedValue({ code: 'FileNotFound' });
     vscodeMock.workspace.fs.stat.mockRejectedValueOnce({ code: 'FileNotFound' });
     vscodeMock.workspace.fs.stat.mockRejectedValueOnce({ code: 'FileNotFound' });
@@ -1203,7 +1210,7 @@ describe('SidebarProvider local config routing', () => {
     const written = JSON.parse(new TextDecoder().decode(encoded as Uint8Array<ArrayBuffer>));
     expect(written).toEqual({
       $schema: 'https://opencode.ai/config.json',
-      small_model: 'openai/gpt-5-mini',
+      agents: { title: { model: 'openai/gpt-5-mini' } },
     });
     expect(posted).toContainEqual({
       type: 'api/response',
@@ -1211,7 +1218,7 @@ describe('SidebarProvider local config routing', () => {
         id: 2,
         data: {
           smallModel: { providerID: 'openai', modelID: 'gpt-5-mini' },
-          agentModels: {},
+          agentModels: { title: { providerID: 'openai', modelID: 'gpt-5-mini' } },
           commitMessageModel: null,
           autoApproveModel: null,
           promptCompletionModel: null,
@@ -1273,7 +1280,7 @@ describe('SidebarProvider local config routing', () => {
     ['review', 'walkthrough.model', 'reviewModel'],
   ] as const)('writes %s routing to VS Code user settings', async (target, key, responseKey) => {
     vscodeMock.workspace.fs.readFile.mockRejectedValue({ code: 'FileNotFound' });
-    const server = createServer({ apiVersion: 2 });
+    const server = createServer({});
     server.request.mockImplementation(async (_method: string, path: string) => {
       if (path === '/config/providers')
         return {
@@ -1584,6 +1591,7 @@ describe('SidebarProvider local config routing', () => {
         diagnostics: [],
       },
       getOpenWorkspaceRoot: vi.fn(() => '/repo'),
+      getSessionFolders: vi.fn(() => []),
       readFile: vi.fn(),
       resolvePath: vi.fn(),
       terminalSelection: null,
@@ -1686,7 +1694,7 @@ describe('SidebarProvider local config routing', () => {
     expect(written).toContain('"git status*": "allow"');
   });
 
-  it('writes scalar-only project permissions as action strings', async () => {
+  it('writes native project permissions as ordered effects', async () => {
     vscodeMock.workspace.fs.readFile.mockImplementation((uri: { fsPath: string }) =>
       uri.fsPath === '/repo/opencode.json'
         ? Promise.resolve(new TextEncoder().encode('{}'))
@@ -1719,21 +1727,21 @@ describe('SidebarProvider local config routing', () => {
       Uint8Array,
     ];
     expect(JSON.parse(new TextDecoder().decode(encoded))).toMatchObject({
-      permission: {
-        todowrite: 'allow',
-        question: 'ask',
-        webfetch: 'allow',
-        websearch: 'deny',
-        doom_loop: 'ask',
-        bash: { '*': 'deny' },
-      },
+      permissions: [
+        { action: 'todowrite', resource: '*', effect: 'allow' },
+        { action: 'question', resource: '*', effect: 'ask' },
+        { action: 'webfetch', resource: '*', effect: 'allow' },
+        { action: 'websearch', resource: '*', effect: 'deny' },
+        { action: 'doom_loop', resource: '*', effect: 'ask' },
+        { action: 'shell', resource: '*', effect: 'deny' },
+      ],
     });
   });
 
-  it('rejects scoped rules for scalar-only project permissions', async () => {
+  it('rejects scoped rules in an existing scalar permission config', async () => {
     vscodeMock.workspace.fs.readFile.mockImplementation((uri: { fsPath: string }) =>
       uri.fsPath === '/repo/opencode.json'
-        ? Promise.resolve(new TextEncoder().encode('{}'))
+        ? Promise.resolve(new TextEncoder().encode('{"permission":{"webfetch":"ask"}}'))
         : Promise.reject({ code: 'FileNotFound' })
     );
     vscodeMock.workspace.fs.stat.mockResolvedValue({ mtime: 1, size: 2, type: 0, ctime: 0 });

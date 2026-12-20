@@ -90,7 +90,7 @@ export class AiOpenCodeClient {
   }
 
   async detectBackend() {
-    for (const route of ['/global/health', '/api/status', '/api/info']) {
+    for (const route of ['/api/info', '/api/status']) {
       const response = await fetch(new URL(route, this.server), {
         redirect: 'error',
         headers: aiServerHeaders(),
@@ -106,30 +106,25 @@ export class AiOpenCodeClient {
         throw new Error(`OpenCode detection ${route}: HTTP ${response.status}${hint}`);
       }
       const info = await response.json();
-      const healthy =
-        route === '/global/health'
-          ? info.healthy === true
-          : info.ready === true || Number.isSafeInteger(info.pid);
-      const major = /^(1|2)\./.exec(info.version ?? '')?.[1];
-      if (!healthy || !major) throw new Error(`Invalid OpenCode backend identity at ${route}`);
-      this.backend = { apiVersion: Number(major), version: info.version };
-      if (this.backend.apiVersion === 2) {
-        const { OpenCodeV2Adapter, OpenCodeV2SessionState } = await loadAdapter();
-        const key = createHash('sha256').update(`${this.server}\n${this.workspace}`).digest('hex');
-        const annotations = new OpenCodeV2SessionState(
-          path.join(root, 'artifacts/ai-test-data/controller-state', key)
-        );
-        this.adapter = new OpenCodeV2Adapter(this.wire.bind(this), annotations);
-      }
+      const healthy = info.ready === true || Number.isSafeInteger(info.pid);
+      if (!healthy || !/^2\.\d+\.\d+(?:[-+].*)?$/.test(info.version ?? ''))
+        throw new Error(`Invalid OpenCode backend identity at ${route}`);
+      this.backend = { version: info.version };
+
+      const { OpenCodeV2Adapter, OpenCodeV2SessionState } = await loadAdapter();
+      const key = createHash('sha256').update(`${this.server}\n${this.workspace}`).digest('hex');
+      const annotations = new OpenCodeV2SessionState(
+        path.join(root, 'artifacts/ai-test-data/controller-state', key)
+      );
+      this.adapter = new OpenCodeV2Adapter(this.wire.bind(this), annotations);
+      this.adapter.setServerVersion(info.version);
       return this.backend;
     }
-    throw new Error('Cannot identify an OpenCode v1 or v2 backend');
+    throw new Error('Cannot identify an OpenCode V2 backend');
   }
 
   async request(method, route, body) {
     await this.detect();
-    return this.adapter
-      ? this.adapter.request(method, route, body, { directory: this.workspace })
-      : this.wire(method, route, body);
+    return this.adapter.request(method, route, body, { directory: this.workspace });
   }
 }

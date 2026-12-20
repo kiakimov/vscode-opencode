@@ -15,11 +15,8 @@ import {
   formatVariantInitial,
   formatVariantLabel,
   getProviderLimitCompactBadges,
-  hasProviderLimitWindowWithinThreshold,
   getProviderLimitTone,
   getOrderedProviderLimitWindows,
-  getPrimaryProviderLimitWindow,
-  resolveProviderLimitWindow,
 } from './format';
 
 function availableLimit(
@@ -207,21 +204,7 @@ describe('format helpers', () => {
       win('tokens', 'Tokens', 'tokens', 12_000, 20_000, { resetAt: 90_000 }),
     ]);
 
-    expect(getPrimaryProviderLimitWindow(limit)).toEqual(limit.windows[0]);
-  });
-
-  it('falls back safely when there is no available primary provider window', () => {
-    expect(getPrimaryProviderLimitWindow(null)).toBeNull();
-    expect(
-      getPrimaryProviderLimitWindow({
-        providerID: 'provider-1',
-        status: 'unsupported',
-        source: 'provider',
-        checkedAt: 0,
-        note: 'Unavailable',
-      })
-    ).toBeNull();
-    expect(getPrimaryProviderLimitWindow(availableLimit([]))).toBeNull();
+    expect(getOrderedProviderLimitWindows(limit)[0]).toEqual(limit.windows[0]);
   });
 
   it('breaks tied provider windows by priority', () => {
@@ -231,7 +214,7 @@ describe('format helpers', () => {
       { id: 'credits', label: 'Credits', unit: 'credits', remaining: 3, limit: 6, resetAt: null },
     ]);
 
-    expect(getPrimaryProviderLimitWindow(limit)).toEqual(limit.windows[1]);
+    expect(getOrderedProviderLimitWindows(limit)[0]).toEqual(limit.windows[1]);
   });
 
   it('ranks unknown provider limit units after known ones when ratios tie', () => {
@@ -240,7 +223,7 @@ describe('format helpers', () => {
       { id: 'tokens', label: 'Tokens', unit: 'tokens', remaining: 5, limit: 10, resetAt: null },
     ]);
 
-    expect(getPrimaryProviderLimitWindow(limit)).toEqual(limit.windows[1]);
+    expect(getOrderedProviderLimitWindows(limit)[0]).toEqual(limit.windows[1]);
   });
 
   it('formats compact provider limit badges and tooltips', () => {
@@ -248,8 +231,8 @@ describe('format helpers', () => {
       win('requests', 'Requests', 'requests', 12, 50, { resetAt: 120_000 }),
     ]);
 
-    expect(formatProviderLimitCompactPrefix(limit)).toBe('D');
-    expect(formatProviderLimitCompact(limit)).toBe('24%');
+    expect(formatProviderLimitCompactPrefix(limit.windows[0])).toBe('D');
+    expect(formatProviderLimitCompact(limit.windows[0])).toBe('24%');
     expect(formatProviderLimitTitle(limit, 60_000)).toBe('Requests: 76% used, resets 1m');
   });
 
@@ -291,7 +274,7 @@ describe('format helpers', () => {
       win('messages', 'Messages', 'messages', 0, 40, { resetAt: 120_000 }),
     ]);
 
-    expect(formatProviderLimitCompactPrefix(limit)).toBe('');
+    expect(formatProviderLimitCompactPrefix(limit.windows[0])).toBe('');
     expect(getProviderLimitCompactBadges(limit)).toEqual([{ label: '0%', tone: 'error' }]);
     expect(formatProviderLimitTitle(limit, 60_000)).toBe('Messages: 100% used, resets 1m');
   });
@@ -413,42 +396,16 @@ describe('format helpers', () => {
 
   it('derives period prefixes for weekly and monthly windows', () => {
     expect(
-      formatProviderLimitCompactPrefix(
-        availableLimit([win('seven_day', 'Weekly All-Model', 'requests', 68, 100)])
-      )
+      formatProviderLimitCompactPrefix(win('seven_day', 'Weekly All-Model', 'requests', 68, 100))
     ).toBe('W');
 
     expect(
-      formatProviderLimitCompactPrefix(
-        availableLimit([win('monthly_limit', 'Monthly Limit', 'credits', 40, 100)])
-      )
+      formatProviderLimitCompactPrefix(win('monthly_limit', 'Monthly Limit', 'credits', 40, 100))
     ).toBe('M');
 
     expect(
-      formatProviderLimitCompactPrefix(
-        availableLimit([win('five_hour', '5-Hour Limit', 'requests', 60, 100)])
-      )
+      formatProviderLimitCompactPrefix(win('five_hour', '5-Hour Limit', 'requests', 60, 100))
     ).toBe('5h');
-  });
-
-  it('resolves the selected window and overrides when another has lower remaining', () => {
-    const limit = availableLimit([
-      win('five_hour', '5-Hour Limit', 'requests', 80, 100),
-      win('seven_day', 'Weekly All-Model', 'requests', 60, 100),
-      win('monthly_limit', 'Monthly Limit', 'requests', 90, 100),
-    ]);
-
-    // Selection respected when no smaller-remaining window exists.
-    expect(resolveProviderLimitWindow(limit, 'seven_day')?.id).toBe('seven_day');
-
-    // Manual selection is remembered even when another window is more constrained.
-    expect(resolveProviderLimitWindow(limit, 'monthly_limit')?.id).toBe('monthly_limit');
-
-    // No selection falls back to the narrowest period window.
-    expect(resolveProviderLimitWindow(limit, null)?.id).toBe('five_hour');
-
-    // Unknown selection falls back to the narrowest period window.
-    expect(resolveProviderLimitWindow(limit, 'does_not_exist')?.id).toBe('five_hour');
   });
 
   it('orders provider limit windows by narrowest period first', () => {
@@ -482,86 +439,44 @@ describe('format helpers', () => {
   });
 
   it('formats compact provider badges as remaining percent across units', () => {
-    expect(
-      formatProviderLimitCompact(availableLimit([win('tokens', 'Tokens', 'tokens', 1_200, 2_000)]))
-    ).toBe('60%');
+    expect(formatProviderLimitCompact(win('tokens', 'Tokens', 'tokens', 1_200, 2_000))).toBe('60%');
 
-    expect(
-      formatProviderLimitCompact(availableLimit([win('messages', 'Messages', 'messages', 9.4, 10)]))
-    ).toBe('94%');
-
-    expect(formatProviderLimitCompact(availableLimit([win('usd', 'USD', 'usd', 12.5, 40)]))).toBe(
-      '31%'
+    expect(formatProviderLimitCompact(win('messages', 'Messages', 'messages', 9.4, 10))).toBe(
+      '94%'
     );
+
+    expect(formatProviderLimitCompact(win('usd', 'USD', 'usd', 12.5, 40))).toBe('31%');
   });
 
   it('falls back to remaining count when no ratio is computable', () => {
-    expect(
-      formatProviderLimitCompact(
-        availableLimit([win('credits', 'Credits', 'credits', 12_000_000, null)])
-      )
-    ).toBe('12M cr');
+    expect(formatProviderLimitCompact(win('credits', 'Credits', 'credits', 12_000_000, null))).toBe(
+      '12M cr'
+    );
 
-    expect(
-      formatProviderLimitCompact(availableLimit([win('custom', 'Custom', 'unknown', 0.5, null)]))
-    ).toBe('0.5 left');
+    expect(formatProviderLimitCompact(win('custom', 'Custom', 'unknown', 0.5, null))).toBe(
+      '0.5 left'
+    );
 
     expect(formatProviderLimitCompact(null)).toBe('');
   });
 
   it('uses warning and error tones as remaining ratios shrink', () => {
-    expect(
-      getProviderLimitTone({
-        providerID: 'openai',
-        status: 'available',
-        source: 'provider',
-        checkedAt: 0,
-        windows: [win('requests', 'Requests', 'requests', 20, 100)],
-      })
-    ).toBe('warning');
+    expect(getProviderLimitTone(win('requests', 'Requests', 'requests', 20, 100))).toBe('warning');
+
+    expect(getProviderLimitTone(win('requests', 'Requests', 'requests', 5, 100))).toBe('error');
+
+    expect(getProviderLimitTone(win('messages', 'Messages', 'messages', 0, null))).toBe('error');
 
     expect(
-      getProviderLimitTone({
-        providerID: 'openai',
-        status: 'available',
-        source: 'provider',
-        checkedAt: 0,
-        windows: [win('requests', 'Requests', 'requests', 5, 100)],
-      })
-    ).toBe('error');
-
-    expect(
-      getProviderLimitTone({
-        providerID: 'openai',
-        status: 'available',
-        source: 'provider',
-        checkedAt: 0,
-        windows: [win('messages', 'Messages', 'messages', 0, null)],
-      })
-    ).toBe('error');
-
-    expect(
-      getProviderLimitTone({
-        providerID: 'openrouter',
-        status: 'available',
-        source: 'provider',
-        checkedAt: 0,
-        windows: [win('monthly-spend', 'Monthly Spend', 'usd', 8, null, { percent: 92 })],
-      })
+      getProviderLimitTone(win('monthly-spend', 'Monthly Spend', 'usd', 8, null, { percent: 92 }))
     ).toBe('error');
   });
 
   it('uses a default tone when there is no meaningful limit ratio', () => {
     expect(getProviderLimitTone(null)).toBe('default');
-    expect(
-      getProviderLimitTone(availableLimit([win('requests', 'Requests', 'requests', 80, 100)]))
-    ).toBe('default');
-    expect(
-      getProviderLimitTone(availableLimit([win('requests', 'Requests', 'requests', 80, null)]))
-    ).toBe('default');
-    expect(
-      getProviderLimitTone(availableLimit([win('requests', 'Requests', 'requests', 80, 0)]))
-    ).toBe('default');
+    expect(getProviderLimitTone(win('requests', 'Requests', 'requests', 80, 100))).toBe('default');
+    expect(getProviderLimitTone(win('requests', 'Requests', 'requests', 80, null))).toBe('default');
+    expect(getProviderLimitTone(win('requests', 'Requests', 'requests', 80, 0))).toBe('default');
   });
 
   it('formats provider limit titles for notes, multiple windows, and reset thresholds', () => {
@@ -594,32 +509,8 @@ describe('format helpers', () => {
       win('monthly-spend', 'Monthly Spend', 'usd', 12.5, 40, { resetAt: 60_000, percent: 68.75 }),
     ]);
 
-    expect(getPrimaryProviderLimitWindow(limit)).toEqual(limit.windows[1]);
     expect(formatProviderLimitTitle(limit, 0)).toBe(
       'Requests: 20% used\nMonthly Spend: 68.8% used, resets 1m'
     );
-  });
-
-  it('detects when any provider-limit window crosses the remaining threshold', () => {
-    const limit = availableLimit([
-      win('five_hour', '5-Hour Limit', 'requests', 45, 100),
-      win('month', 'Monthly Limit', 'requests', 20, 100),
-    ]);
-
-    expect(hasProviderLimitWindowWithinThreshold(limit, 40)).toBe(true);
-    expect(hasProviderLimitWindowWithinThreshold(limit, 10)).toBe(false);
-    expect(hasProviderLimitWindowWithinThreshold(null, 40)).toBe(false);
-  });
-
-  it('detects exhausted provider-limit windows without percentage metadata', () => {
-    const limit = availableLimit([win('requests', 'Requests', 'requests', 0, null)]);
-
-    expect(hasProviderLimitWindowWithinThreshold(limit, 40)).toBe(true);
-  });
-
-  it('treats a 100 percent threshold as show any available limit', () => {
-    const limit = availableLimit([win('requests', 'Requests', 'requests', 7, null)]);
-
-    expect(hasProviderLimitWindowWithinThreshold(limit, 100)).toBe(true);
   });
 });

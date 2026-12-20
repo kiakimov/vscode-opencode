@@ -40,11 +40,11 @@ test(
     await mkdir(production);
     const database = new DatabaseSync(path.join(data, 'opencode.db'));
     database.exec(
-      "CREATE TABLE session (id TEXT, time_updated INTEGER); INSERT INTO session VALUES ('test', 1)"
+      "CREATE TABLE session_v2 (id TEXT, time_updated INTEGER); INSERT INTO session_v2 VALUES ('test', 1)"
     );
     const source = new DatabaseSync(path.join(production, 'opencode.db'));
     source.exec(
-      "CREATE TABLE session (id TEXT, time_updated INTEGER); INSERT INTO session VALUES ('production', 123)"
+      "CREATE TABLE session_v2 (id TEXT, time_updated INTEGER); INSERT INTO session_v2 VALUES ('production', 123)"
     );
     let reportedData = data;
     const requests = [];
@@ -53,11 +53,14 @@ test(
       response.setHeader('content-type', 'application/json');
       response.end(
         JSON.stringify(
-          request.url === '/global/health'
-            ? { healthy: true, version: '1.18.32' }
-            : request.url.startsWith('/path')
+          request.url === '/api/info'
+            ? { pid: process.pid, version: '2.5.1' }
+            : request.url.startsWith('/api/location')
               ? { data: reportedData }
-              : {}
+              : request.url.startsWith('/api/shell') ||
+                  request.url.startsWith('/api/experimental/job')
+                ? { data: [] }
+                : { data: {} }
         )
       );
     });
@@ -153,7 +156,7 @@ test(
     await assert.rejects(requireIsolatedTestServer(url, '/fixture', testRoot, null), /hard link/);
     assert.ok(requests.every((request) => request.method === 'GET'));
     assert.deepEqual(
-      { ...source.prepare('SELECT * FROM session').get() },
+      { ...source.prepare('SELECT * FROM session_v2').get() },
       { id: 'production', time_updated: 123 }
     );
   }
@@ -192,7 +195,7 @@ test('v2 HTML fallback uses native location/status while preserving database own
   const url = `http://127.0.0.1:${server.address().port}`;
   await assert.rejects(requireIsolatedTestServer(url, '/fixture', root, null), /VARRO_AI_DATA_DIR/);
   const result = await requireIsolatedTestServer(url, '/fixture', root, data);
-  assert.deepEqual(result.backend, { apiVersion: 2, version: '2.0.15' });
+  assert.deepEqual(result.backend, { version: '2.0.15' });
   assert.deepEqual(result.activeSessionIds, ['ses_busy']);
   assert.equal(result.serverPid, process.pid);
   assert.ok(requests.some((route) => route.includes('location%5Bdirectory%5D=%2Ffixture')));

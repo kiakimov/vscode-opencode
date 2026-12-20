@@ -253,30 +253,25 @@ describe('catalog marker restoration', () => {
     expect(state.isSessionCompletedResponseUnread('chat')).toBe(true);
   });
 
-  it('uses the latest completion or metadata timestamp for plan markers', async () => {
+  it('tracks unread replies independently of skipped plan actions', async () => {
     const state = await import('./state');
     flushSolid();
     state.setSessions([session('plan', '/repo')]);
     flushSolid();
-    expect(state.getSessionPlanUpdatedAt('plan', 200)).toBe(200);
+    expect(state.isSessionCompletedResponseUnread('plan')).toBe(false);
     state.markSessionResponseCompleted('plan', 300);
     flushSolid();
-    expect(state.getSessionPlanUpdatedAt('plan', 200)).toBe(300);
-    expect(state.getSessionPlanUpdatedAt('plan', 400)).toBe(400);
     state.skipPlanSession('plan');
     flushSolid();
-    expect(state.isSkippedPlanSession('plan', state.getSessionPlanUpdatedAt('plan', 200))).toBe(
-      true
-    );
+    expect(state.isSkippedPlanSession('plan', 300)).toBe(true);
+    expect(state.isSessionCompletedResponseUnread('plan')).toBe(true);
     state.markSessionSeen('plan', 300);
     flushSolid();
-    expect(state.isSessionUnread('plan', state.getSessionPlanUpdatedAt('plan', 200))).toBe(false);
+    expect(state.isSessionCompletedResponseUnread('plan')).toBe(false);
     state.markSessionResponseCompleted('plan', 301);
     flushSolid();
-    expect(state.isSessionUnread('plan', state.getSessionPlanUpdatedAt('plan', 200))).toBe(true);
-    expect(state.isSkippedPlanSession('plan', state.getSessionPlanUpdatedAt('plan', 200))).toBe(
-      false
-    );
+    expect(state.isSessionCompletedResponseUnread('plan')).toBe(true);
+    expect(state.isSkippedPlanSession('plan', 301)).toBe(false);
   });
 
   it('keeps zero timestamps, skipped-plan updates, and selective removal synchronous', async () => {

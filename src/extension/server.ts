@@ -61,6 +61,7 @@ import { readLocalServerConnectionInfo } from './server-connection-info';
 import type { ServerConnectionInfo } from './server-connection-info';
 import { ServerConnectionAdmission } from './server-connection-admission';
 import { ServerConnectionMonitor } from './server-connection-monitor';
+import type { ServerMode } from './extension-config';
 import {
   isSupportedOpenCodeVersion,
   minimumVersion,
@@ -89,21 +90,6 @@ export interface OpenCodeServerInfo {
   activeAgentError: string | null;
   health: { healthy: boolean; version?: string };
   workspaceCwd: string | undefined;
-}
-
-function isSuccessfulUpgradeResult(value: unknown): value is { success: true; version: string } {
-  return (
-    !!value &&
-    typeof value === 'object' &&
-    (value as { success?: unknown }).success === true &&
-    typeof (value as { version?: unknown }).version === 'string'
-  );
-}
-
-function getUpgradeErrorMessage(value: unknown) {
-  if (!value || typeof value !== 'object') return '';
-  const error = (value as { error?: unknown }).error;
-  return typeof error === 'string' ? error : '';
 }
 
 function addActiveAgentIDs(value: unknown, activeAgentIDs: Set<string>) {
@@ -200,7 +186,7 @@ export class OpenCodeServer extends EventEmitter {
     simulateMissingCli = false,
     ownershipLeasePath?: string,
     private readonly secrets?: vscode.SecretStorage,
-    private readonly legacyDefaultEndpoint = false
+    readonly mode: ServerMode = autoStart ? 'managed' : 'remote'
   ) {
     super();
     this.processManager = new OpenCodeProcess(
@@ -208,11 +194,18 @@ export class OpenCodeServer extends EventEmitter {
       autoStart,
       command,
       simulateMissingCli,
-      ownershipLeasePath
+      ownershipLeasePath,
+      undefined,
+      mode
     );
     this.admission = new ServerConnectionAdmission(
       () => this.url,
-      () => inspectLocalServerAccount(this.processManager.port),
+      async () => {
+        const account = await inspectLocalServerAccount(this.processManager.port);
+        if (this.mode === 'local' && !this.processManager.matchesLocalListener(account))
+          throw new Error('The registered local OpenCode listener could not be verified.');
+        return account;
+      },
       async (account, url) => {
         // Background healing must not interrupt the user. The visible error offers a restart.
         if (this.recovery.quiet) return false;
@@ -234,6 +227,7 @@ export class OpenCodeServer extends EventEmitter {
         return answer === 'Connect anyway';
       },
       async () => {
+        if (this.mode !== 'managed') return false;
         const url = this.url;
         const generation = this.disposeGeneration;
         const managed = await this.processManager.verifyManagedServerAdmission();
@@ -282,6 +276,11 @@ export class OpenCodeServer extends EventEmitter {
             ),
             this.admission.verify(reconnect, force),
           ]);
+          if (
+            this.mode === 'local' &&
+            !this.processManager.matchesLocalListener(this.admission.confirmedAccount)
+          )
+            throw new Error('Local OpenCode service changed. Reconnect Varro.');
           if (url !== this.url || generation !== this.disposeGeneration)
             throw new Error('OpenCode connection changed during verification');
           if (this._status.state === 'running' && !this.isDisposing)
@@ -319,7 +318,7 @@ export class OpenCodeServer extends EventEmitter {
                 state: 'error',
                 message: error instanceof Error ? error.message : String(error),
               });
-              this.recovery.healLostConnection(this.managedConnection);
+              this.recovery.healLostConnection(this.managedConnection || this.mode !== 'managed');
             }
           }
           throw error;
@@ -333,7 +332,7 @@ export class OpenCodeServer extends EventEmitter {
       // and a refused restart must not cancel the reconnect of the server it left running.
       isDisposing: () => this.isDisposing && !this.isRunningDuringRestart,
       updateEventStreamState: (eventStream) => this.updateEventStreamState(eventStream),
-      emitEvent: (event) => this.handleServerEvent(event),
+      emitEvent: (event, parsed) => this.handleServerEvent(event, parsed),
       resolveBackgroundJudgeModel: (sessionModel, directory) =>
         this.backgroundJudgeModel
           ? this.backgroundJudgeModel(sessionModel, directory)
@@ -380,9 +379,9 @@ export class OpenCodeServer extends EventEmitter {
     });
   }
 
-  private handleServerEvent(event: unknown) {
-    const parsed = parseServerEvent(event);
-    this.emit('event', event);
+  private handleServerEvent(event: unknown, parsed = parseServerEvent(event)) {
+    // Listeners receive the transport's parse so each raw event is parsed once.
+    this.emit('event', event, parsed);
     if (parsed?.type !== 'session.status') return;
     const status = (parsed.properties as { status?: unknown } | undefined)?.status;
     if (status && typeof status === 'object' && (status as { type?: unknown }).type === 'idle') {
@@ -399,13 +398,10 @@ export class OpenCodeServer extends EventEmitter {
     this.backgroundJudgeModel = resolver;
   }
 
-  get apiVersion() {
-    return this.transport.version;
-  }
-
   get supportsEditorMcp() {
     return (
-      this.transport.supportsEditorMcp && !this.isAttachOnly && this.serverOwnership !== 'unmanaged'
+      this.transport.supportsEditorMcp &&
+      (this.hasSharedLocalAccess || (!this.isAttachOnly && this.serverOwnership !== 'unmanaged'))
     );
   }
 
@@ -497,7 +493,6 @@ export class OpenCodeServer extends EventEmitter {
     const status: Extract<ServerStatus, { state: 'running' }> = {
       state: 'running',
       url,
-      apiVersion: this.apiVersion,
     };
     if (eventStream) status.eventStream = eventStream;
     this.setStatus(status);
@@ -755,7 +750,36 @@ export class OpenCodeServer extends EventEmitter {
         if (!preserveRetryCount) {
           this.recovery.resetRetries();
         }
-        if (this.processManager.isSimulatingMissingCli) {
+        if (this.mode === 'local') {
+          this.setStatus({ state: 'starting' });
+          this.admission.reset();
+          this.connectionMonitor.reset();
+          const registration = await this.measureStartup('registration', () =>
+            this.processManager.connectLocalService(signal)
+          );
+          this.throwIfStartCancelled(disposeGeneration, signal);
+          await this.admission.admit();
+          this.throwIfStartCancelled(disposeGeneration, signal);
+          if (!this.processManager.matchesLocalListener(this.admission.confirmedAccount))
+            throw new Error('Local OpenCode listener changed during connection.');
+          const health = await this.measureStartup('health', () => this.readHealthInfo(signal));
+          this.throwIfStartCancelled(disposeGeneration, signal);
+          if (
+            !health.healthy ||
+            !isSupportedOpenCodeVersion(health.version) ||
+            this.transport.serverPid !== registration.pid ||
+            health.version !== registration.version
+          )
+            throw new Error(
+              this.transport.healthError ??
+                'Verify the local OpenCode V2 service and reconnect Varro.'
+            );
+          this.preserveExistingProcess = true;
+          this.externalEndpoint = true;
+          this.beginRunningEventStream();
+          return this.url;
+        }
+        if (this.mode === 'managed' && this.processManager.isSimulatingMissingCli) {
           this.stopEventStream();
           this.launch.cancelPollHealth();
           const { message, detail } = this.buildMissingCliError();
@@ -771,7 +795,7 @@ export class OpenCodeServer extends EventEmitter {
           await this.processManager.stopServerForRestart();
           this.throwIfStartCancelled(disposeGeneration, signal);
         }
-        if (this.secrets) {
+        if (this.mode === 'managed' && this.secrets) {
           try {
             await this.processManager.recoverLegacyConnectionCredentials(this.secrets, signal);
           } catch (error) {
@@ -793,22 +817,21 @@ export class OpenCodeServer extends EventEmitter {
             preserveRetryCount
           );
         }
-        let registered = await this.measureStartup('registration', () =>
-          this.processManager.refreshStartupRegistration(signal)
-        );
+        let registered =
+          this.mode === 'managed' &&
+          (await this.measureStartup('registration', () =>
+            this.processManager.refreshStartupRegistration(signal)
+          ));
         this.registeredEndpoint = registered;
         if (registered) await this.restoreRegistrationCredentials(signal);
         this.throwIfStartCancelled(disposeGeneration, signal);
-        const probeExistingEndpoint =
-          registered ||
-          !this.processManager.isAutomaticPort ||
-          (this.legacyDefaultEndpoint && !this.processManager.hasHistoricalRegistration) ||
-          !this.processManager.isAutoStartEnabled;
+        const probeExistingEndpoint = registered || this.mode === 'remote';
         let health = probeExistingEndpoint
           ? await this.measureStartup('health', () => this.readHealthInfo(signal))
           : { healthy: false };
         this.throwIfStartCancelled(disposeGeneration, signal);
         if (
+          this.mode === 'managed' &&
           !health.healthy &&
           probeExistingEndpoint &&
           this.transport.healthError?.includes('authentication')
@@ -1395,7 +1418,7 @@ export class OpenCodeServer extends EventEmitter {
         state: 'error',
         message: error instanceof Error ? error.message : String(error),
       });
-      this.recovery.healLostConnection(this.managedConnection);
+      this.recovery.healLostConnection(this.managedConnection || this.mode !== 'managed');
     });
   }
 
@@ -1490,7 +1513,6 @@ export class OpenCodeServer extends EventEmitter {
       this._status.state !== 'running'
     )
       return;
-    if (this.transport.version !== 2) return;
     const generation = this.disposeGeneration;
     const url = this.url;
     const current = () =>
@@ -1614,7 +1636,7 @@ export class OpenCodeServer extends EventEmitter {
       this.failForRequiredUpdate(
         observed,
         'Varro server auto-start is disabled, so Varro cannot safely replace the running server.',
-        { blockedBy: 'auto-start-disabled', settingId: 'varro.server.autoStart' }
+        { blockedBy: 'auto-start-disabled', settingId: 'varro.server.mode' }
       );
     }
 
@@ -1624,10 +1646,7 @@ export class OpenCodeServer extends EventEmitter {
       `OpenCode server ${serverVersion || 'unknown'} is older than required ${MINIMUM_SUPPORTED_OPENCODE_VERSION}; attempting a safe update`
     );
     this.throwIfStartCancelled(disposeGeneration, signal);
-    await this.upgradeRunningServer(minimumVersion(serverVersion));
-    this.throwIfStartCancelled(disposeGeneration, signal);
-    // The upgrade request can take long enough for another client to start
-    // work, so the initial check is not sufficient authorization to stop.
+    // Recheck immediately before stopping: another client may have admitted work.
     await this.ensureOldServerIsIdle(observed, disposeGeneration, signal);
     this.throwIfStartCancelled(disposeGeneration, signal);
     await this.stopServerForRestart();
@@ -1651,15 +1670,27 @@ export class OpenCodeServer extends EventEmitter {
       this.throwIfStartCancelled(disposeGeneration, signal);
     } catch (err) {
       this.throwIfStartCancelled(disposeGeneration, signal);
-      logger.warn(
-        `Could not verify the installed OpenCode CLI version before startup: ${err instanceof Error ? err.message : String(err)}`
+      throw new Error(
+        `Could not verify the OpenCode V2 CLI: ${err instanceof Error ? err.message : String(err)}`,
+        { cause: err }
       );
-      return;
     }
 
-    if (!installedVersion || isSupportedOpenCodeVersion(installedVersion)) return;
-    if (Number(installedVersion.split('.')[0]) > 2) {
-      const message = `Unsupported OpenCode CLI version: ${installedVersion}. Varro supports the v1 and v2 APIs.`;
+    if (!installedVersion) {
+      // A CLI that runs but prints an unrecognized version is present, not missing.
+      if (this.processManager.getInstallInfo().found) {
+        const message =
+          'Could not verify the OpenCode V2 CLI: its --version output is not a recognized version.';
+        this.setStatus({ state: 'error', message });
+        throw new Error(message);
+      }
+      const { message, detail } = this.buildMissingCliError();
+      this.setStatus({ state: 'error', message, detail });
+      throw new Error(message);
+    }
+    if (isSupportedOpenCodeVersion(installedVersion)) return;
+    if (Number(installedVersion.split('.')[0]) !== 2) {
+      const message = `Unsupported OpenCode CLI version: ${installedVersion}. Varro requires OpenCode V2.`;
       this.setStatus({ state: 'error', message });
       throw new Error(message);
     }
@@ -1952,30 +1983,27 @@ export class OpenCodeServer extends EventEmitter {
       probeDirectories.set(directoryIdentity, directory);
     }
 
-    if (this.transport.hasGlobalSessionStatus) {
-      // V2 attention and shells belong to loaded location services, not session
-      // history. Do not stat or initialize historical paths (including UNC shares).
-      // Global status and observed attention still cover their blocking sessions.
-      const locations = await this.transport.request(
-        'GET',
-        '/api/debug/location',
-        undefined,
-        signal ? { unscoped: true, signal } : { unscoped: true }
-      );
-      signal?.throwIfAborted();
-      if (!Array.isArray(locations)) {
+    // V2 attention and shells belong to loaded location services, not session
+    // history. Do not stat or initialize historical paths (including UNC shares).
+    // Global status and observed attention still cover their blocking sessions.
+    const locations = await this.transport.request(
+      'GET',
+      '/api/debug/location',
+      undefined,
+      signal ? { unscoped: true, signal } : { unscoped: true }
+    );
+    signal?.throwIfAborted();
+    if (!Array.isArray(locations)) {
+      throw new Error('OpenCode returned an invalid loaded location list');
+    }
+    probeDirectories.clear();
+    for (const location of locations) {
+      const directory = asRecord(location)?.directory;
+      const identity = typeof directory === 'string' ? normalizeWorkspaceIdentity(directory) : null;
+      if (typeof directory !== 'string' || !identity) {
         throw new Error('OpenCode returned an invalid loaded location list');
       }
-      probeDirectories.clear();
-      for (const location of locations) {
-        const directory = asRecord(location)?.directory;
-        const identity =
-          typeof directory === 'string' ? normalizeWorkspaceIdentity(directory) : null;
-        if (typeof directory !== 'string' || !identity) {
-          throw new Error('OpenCode returned an invalid loaded location list');
-        }
-        probeDirectories.set(identity, directory);
-      }
+      probeDirectories.set(identity, directory);
     }
 
     const directories = [...probeDirectories.values()];
@@ -2081,32 +2109,11 @@ export class OpenCodeServer extends EventEmitter {
   private async maybeSuggestCliUpdate(installedCliVersion: string | null) {
     return this.processManager.maybeSuggestCliUpdate(installedCliVersion, {
       readLatestCliVersion: () => this.readLatestCliVersion(installedCliVersion),
-      upgradeRunningServer: (targetVersion) => this.upgradeRunningServer(targetVersion),
-      requestMaintenanceCheck: () => this.requestMaintenanceCheck(true),
       getWorkspaceCwd: () => this.getWorkspaceCwd(),
       prepareForWindowsCliUpgrade: (targetVersion) =>
         this.prepareForWindowsCliUpgrade(targetVersion),
       finishWindowsCliUpgrade: () => this.finishWindowsCliUpgrade(),
     });
-  }
-
-  private async upgradeRunningServer(targetVersion: string) {
-    try {
-      const result = await this.request('POST', '/global/upgrade', { target: targetVersion });
-      if (isSuccessfulUpgradeResult(result)) {
-        logger.info(`Requested OpenCode upgrade to ${result.version} through the running server`);
-        return true;
-      }
-      logger.warn(
-        `OpenCode server upgrade failed: ${getUpgradeErrorMessage(result) || 'unknown error'}`
-      );
-      return false;
-    } catch (err) {
-      logger.warn(
-        `OpenCode server upgrade unavailable, falling back to CLI upgrade: ${err instanceof Error ? err.message : String(err)}`
-      );
-      return false;
-    }
   }
 
   /**
@@ -2277,7 +2284,26 @@ export class OpenCodeServer extends EventEmitter {
   }
 
   updateLaunchSettings(options: { autoStart: boolean; command: string }) {
-    this.processManager.updateLaunchSettings(options);
+    this.processManager.updateLaunchSettings({ ...options, autoStart: this.mode === 'managed' });
+  }
+
+  get hasSharedLocalAccess(): boolean {
+    return (
+      this.mode === 'local' &&
+      this._status.state === 'running' &&
+      this.processManager.matchesLocalListener(this.admission.confirmedAccount)
+    );
+  }
+
+  async localTerminalConnection() {
+    if (!this.hasSharedLocalAccess)
+      throw new Error('Connect to a verified local OpenCode service first.');
+    const url = this.url;
+    await this.admission.verify(true, true);
+    const password = this.processManager.localServicePassword;
+    if (!password || url !== this.url || !this.hasSharedLocalAccess)
+      throw new Error('Local OpenCode service changed. Reconnect Varro.');
+    return { url, password };
   }
 
   /** Which host runs the connected server: this window, another Varro window, or neither. */
@@ -2288,6 +2314,7 @@ export class OpenCodeServer extends EventEmitter {
   /** Attach-only endpoints may be Docker ports or tunnels, even on loopback. */
   get isAttachOnly(): boolean {
     return (
+      this.mode !== 'managed' ||
       this.externalEndpoint ||
       this.processManager.hasCredentialVerifiedConnection ||
       this.admission.isExternal ||

@@ -929,7 +929,7 @@ function authMethodPresentation(
       };
     }
     if (method.type === 'oauth') {
-      // V1 does not supply method IDs. Match only known labels in that case.
+      // Match only known labels when an integration omits method IDs.
       switch (method.id ?? method.label) {
         case 'chatgpt-browser':
         case 'Codex browser':

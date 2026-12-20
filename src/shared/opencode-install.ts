@@ -21,18 +21,14 @@ export type OpenCodeUpgradeFailureKind =
   | 'unknown';
 
 export const OPENCODE_INSTALL_DOCS_URL = 'https://opencode.ai/v2/docs/';
-export const OPENCODE_V1_MIGRATION_DOCS_URL = 'https://opencode.ai/docs/migrate-v1/';
-/** LSP setup lives in opencode.json; only v1 runs language servers, so link the v1 guide. */
-export const OPENCODE_LSP_DOCS_URL = 'https://opencode.ai/docs/lsp/';
 
-// Both npm packages copy the platform binary into their command in postinstall. npm 12 skips
+// The npm package copies the platform binary into their command in postinstall. npm 12 skips
 // install scripts that no allow-scripts entry covers, including global installs, and leaves a
 // placeholder that exits 1. Allow only the package being installed. npm 10 ignores the flag
 // and npm 11 releases before allow-scripts only warn.
 /** The command Varro offers when OpenCode is not installed at all. */
 export const OPENCODE_INSTALL_COMMAND = 'npm i -g --allow-scripts=@opencode/cli @opencode/cli';
 export const OPENCODE_SCRIPT_INSTALL_COMMAND = 'curl -fsSL https://opencode.ai/v2/install | bash';
-export const OPENCODE_V1_INSTALL_COMMAND = 'npm i -g --allow-scripts=opencode-ai opencode-ai';
 
 /** OpenCode's own updater, used until it has proven it cannot update this install. */
 export const OPENCODE_UPGRADE_COMMAND = 'opencode upgrade';
@@ -40,7 +36,6 @@ export const OPENCODE_UPGRADE_COMMAND = 'opencode upgrade';
 // This module is compiled into the webview bundle too, so it must not reach
 // for Node globals: callers pass the platform in.
 export type InstallPlatform = string;
-export type OpenCodeCliPackage = 'opencode-ai' | '@opencode/cli';
 
 function normalizeBinaryPath(command: string): string {
   return command.replace(/\\/g, '/').toLowerCase();
@@ -56,7 +51,7 @@ const METHOD_PATH_MARKERS: Array<{ method: OpenCodeInstallMethod; markers: strin
   },
   // Cellar outranks every npm marker: the homebrew/core formula runs `npm
   // install` into libexec, so a brew install really does live at
-  // `.../Cellar/opencode/<version>/libexec/lib/node_modules/opencode-ai/...`.
+  // `.../Cellar/opencode/<version>/libexec/lib/node_modules/@opencode/cli/...`.
   // Only the Cellar segment separates it from an npm global.
   { method: 'brew', markers: ['/cellar/'] },
   // npm is matched before the generic Homebrew prefixes on purpose: an npm
@@ -108,33 +103,23 @@ export function detectInstallMethod(options: {
  */
 export function getUpgradeCommand(
   method: OpenCodeInstallMethod,
-  platform: InstallPlatform,
-  packageName: OpenCodeCliPackage = 'opencode-ai'
+  platform: InstallPlatform
 ): string | null {
   switch (method) {
     case 'curl':
       // The shell installer is POSIX-only. Keep recovery in the installed CLI family.
       if (platform === 'win32') return null;
-      return packageName === '@opencode/cli'
-        ? OPENCODE_SCRIPT_INSTALL_COMMAND
-        : 'curl -fsSL https://opencode.ai/install | bash';
+      return OPENCODE_SCRIPT_INSTALL_COMMAND;
     case 'npm':
-      return `npm install -g --allow-scripts=${packageName} ${packageName}@latest`;
+      return `npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest`;
     case 'pnpm':
-      return packageName === '@opencode/cli'
-        ? 'pnpm add -g --allow-build=@opencode/cli @opencode/cli@latest'
-        : `pnpm add -g ${packageName}@latest`;
+      return 'pnpm add -g --allow-build=@opencode/cli @opencode/cli@latest';
     case 'yarn':
-      return `yarn global add ${packageName}@latest`;
+      return `yarn global add @opencode/cli@latest`;
     case 'bun':
-      return packageName === '@opencode/cli'
-        ? 'bun add -g --trust @opencode/cli@latest'
-        : `bun add -g ${packageName}@latest`;
+      return 'bun add -g --trust @opencode/cli@latest';
     case 'brew':
-      // V1 uses the core formula; v2 uses the separate upstream tap formula.
-      return packageName === '@opencode/cli'
-        ? 'brew upgrade anomalyco/tap/opencode-v2'
-        : 'brew upgrade opencode';
+      return 'brew upgrade anomalyco/tap/opencode-v2';
     case 'custom':
     case 'unknown':
       return null;
@@ -159,13 +144,9 @@ const ALL_INSTALL_METHODS: OpenCodeInstallMethod[] = [
  */
 export const OPENCODE_TERMINAL_COMMANDS: readonly string[] = [
   OPENCODE_INSTALL_COMMAND,
-  OPENCODE_V1_INSTALL_COMMAND,
   OPENCODE_UPGRADE_COMMAND,
   ...ALL_INSTALL_METHODS.flatMap((method) =>
-    ['darwin', 'linux', 'win32'].flatMap((platform) => [
-      getUpgradeCommand(method, platform),
-      getUpgradeCommand(method, platform, '@opencode/cli'),
-    ])
+    ['darwin', 'linux', 'win32'].map((platform) => getUpgradeCommand(method, platform))
   ).filter((command): command is string => command !== null),
 ];
 
@@ -249,11 +230,10 @@ export function classifyUpgradeFailure(
 export function getRecoveryCommand(
   kind: OpenCodeUpgradeFailureKind,
   method: OpenCodeInstallMethod,
-  platform: InstallPlatform,
-  packageName: OpenCodeCliPackage = 'opencode-ai'
+  platform: InstallPlatform
 ): string | null {
   if (kind === 'missing-package-manager') return null;
-  return getUpgradeCommand(method, platform, packageName);
+  return getUpgradeCommand(method, platform);
 }
 
 /**
@@ -263,10 +243,9 @@ export function getRecoveryCommand(
 export function describeUpgradeFailure(
   kind: OpenCodeUpgradeFailureKind,
   method: OpenCodeInstallMethod,
-  platform: InstallPlatform,
-  packageName: OpenCodeCliPackage = 'opencode-ai'
+  platform: InstallPlatform
 ): string {
-  const command = getUpgradeCommand(method, platform, packageName);
+  const command = getUpgradeCommand(method, platform);
   const fallback = command
     ? `Update it manually with: ${command}`
     : `Reinstall OpenCode using the method you originally used (${describeInstallMethod(method)}), then restart the server.`;

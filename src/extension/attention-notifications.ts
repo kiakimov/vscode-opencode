@@ -37,7 +37,7 @@ export interface AttentionNotificationHost {
 
 interface CompletedNotification {
   sessionID: string;
-  kind: 'completed' | 'plan-ready';
+  kind: 'completed';
   revision: number;
 }
 
@@ -210,7 +210,6 @@ export class AttentionNotifications {
       permission: 'Permission approval needed',
       question: 'Your answer is needed',
       completed: 'Response ready',
-      'plan-ready': 'Plan ready for review',
       'background-stuck': 'Background process may be stuck',
     };
     const events = [...requests, ...completions, ...stuck];

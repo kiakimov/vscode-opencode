@@ -79,8 +79,6 @@ export class PermissionRequests {
     const permissionId = typeof record?.permissionId === 'string' ? record.permissionId.trim() : '';
     if (!sessionId || !permissionId) throw new Error('Invalid permission scope request');
     if (record?.patterns === undefined) return { sessionId, permissionId };
-    if (this.callbacks.server.apiVersion !== 2)
-      throw new Error('Custom approval patterns require OpenCode V2');
     if (
       !Array.isArray(record.patterns) ||
       record.patterns.length === 0 ||

@@ -25,40 +25,31 @@ import { OpenCodeV2SessionState } from '../opencode/v2/session-state';
 import type { Session } from '../../shared/opencode-types';
 import { asRecord } from '../../shared/type-utils';
 describe('cross-project session references', () => {
-  it.each([1, 2] as const)(
-    'reads only metadata on API V%s without granting workspace access',
-    async (apiVersion) => {
-      const source = {
-        id: 'ses_other',
-        title: 'Other project',
-        directory: '/other',
-        permission: ['secret'],
-        metadata: { secret: true },
-      };
-      const server = {
-        ...createCallbacks().server,
-        apiVersion,
-        request: vi.fn(async () => source),
-      };
-      const { proxy, callbacks } = createProxy({ server });
-      await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_other/reference'));
-      expectApiResponse(callbacks, {
-        id: 1,
-        data: { id: source.id, title: source.title, directory: source.directory, external: true },
-      });
-      expect(server.request).toHaveBeenCalledExactlyOnceWith(
-        'GET',
-        '/session/ses_other',
-        undefined,
-        {
-          directory: '/repo',
-          signal: expect.any(AbortSignal),
-        }
-      );
-      expect(proxy.isSessionCatalogInventoryAuthorized(source.id, source.directory)).toBe(false);
-      expect(callbacks.sessionState.handleServerEvent).not.toHaveBeenCalled();
-    }
-  );
+  it('reads only metadata on API V2 without granting workspace access', async () => {
+    const source = {
+      id: 'ses_other',
+      title: 'Other project',
+      directory: '/other',
+      permission: ['secret'],
+      metadata: { secret: true },
+    };
+    const server = {
+      ...createCallbacks().server,
+      request: vi.fn(async () => source),
+    };
+    const { proxy, callbacks } = createProxy({ server });
+    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_other/reference'));
+    expectApiResponse(callbacks, {
+      id: 1,
+      data: { id: source.id, title: source.title, directory: source.directory, external: true },
+    });
+    expect(server.request).toHaveBeenCalledExactlyOnceWith('GET', '/session/ses_other', undefined, {
+      directory: '/repo',
+      signal: expect.any(AbortSignal),
+    });
+    expect(proxy.isSessionCatalogInventoryAuthorized(source.id, source.directory)).toBe(false);
+    expect(callbacks.sessionState.handleServerEvent).not.toHaveBeenCalled();
+  });
 
   it('keeps references to an open workspace folder local', async () => {
     const { proxy, callbacks } = createProxy();
@@ -122,7 +113,7 @@ describe('transferred session authorization', () => {
     known: boolean;
   };
 
-  function createWorktreeProxy(apiVersion: 1 | 2 = 2) {
+  function createWorktreeProxy() {
     const moved: Session = {
       id: 'moved',
       projectID: 'project-1',
@@ -136,8 +127,7 @@ describe('transferred session authorization', () => {
       canonical: { ...moved },
       projectID: 'project-1',
       projects: [{ id: 'project-1', vcs: 'git' }],
-      worktrees:
-        apiVersion === 1 ? [moved.directory] : [{ directory: moved.directory, strategy: 'git' }],
+      worktrees: [{ directory: moved.directory, strategy: 'git' }],
       roots: ['/repo'],
       known: true,
     };
@@ -154,7 +144,7 @@ describe('transferred session authorization', () => {
       }
     );
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion, request: serverRequest }),
+      server: callbackPart('server', { request: serverRequest }),
       getSessionHistoryScope: () => 'directory',
       getTransferredSessions: (): Session[] =>
         state.known
@@ -175,73 +165,67 @@ describe('transferred session authorization', () => {
     return { proxy, callbacks, serverRequest, state, moved };
   }
 
-  it.each([1, 2] as const)(
-    'sends to a moved non-Git folder on v%s without opening or listing that folder',
-    async (apiVersion) => {
-      const { proxy, callbacks, serverRequest, state, moved } = createWorktreeProxy(apiVersion);
-      moved.directory = '/outside';
-      state.canonical = { ...moved };
-      state.worktrees = [];
-      await proxy.handleRequest(
-        makePayload(9044, 'POST', '/session/moved/prompt_async?directory=%2Foutside', {
-          parts: [],
-        })
-      );
-      expectApiResponse(callbacks, { id: 9044, data: true });
-      expect(serverRequest).toHaveBeenCalledWith(
-        'POST',
-        expect.stringContaining('/session/moved/prompt_async'),
-        expect.objectContaining({ parts: [] }),
-        expect.objectContaining({ directory: '/outside' })
-      );
-      expect(serverRequest.mock.calls.some(([, path]) => path.startsWith('/session?'))).toBe(false);
-      expect(proxy.isSessionCatalogEventAuthorized('foreign', '/outside')).toBe(false);
-    }
-  );
+  it('sends to a moved non-Git folder on v2 without opening or listing that folder', async () => {
+    const { proxy, callbacks, serverRequest, state, moved } = createWorktreeProxy();
+    moved.directory = '/outside';
+    state.canonical = { ...moved };
+    state.worktrees = [];
+    await proxy.handleRequest(
+      makePayload(9044, 'POST', '/session/moved/prompt_async?directory=%2Foutside', {
+        parts: [],
+      })
+    );
+    expectApiResponse(callbacks, { id: 9044, data: true });
+    expect(serverRequest).toHaveBeenCalledWith(
+      'POST',
+      expect.stringContaining('/session/moved/prompt_async'),
+      expect.objectContaining({ parts: [] }),
+      expect.objectContaining({ directory: '/outside' })
+    );
+    expect(serverRequest.mock.calls.some(([, path]) => path.startsWith('/session?'))).toBe(false);
+    expect(proxy.isSessionCatalogEventAuthorized('foreign', '/outside')).toBe(false);
+  });
 
-  it.each([1, 2] as const)(
-    'follows only the known session into a saved Git worktree on v%s without widening history',
-    async (apiVersion) => {
-      const { proxy, callbacks, serverRequest, moved } = createWorktreeProxy(apiVersion);
-      await expect(proxy.authorizeSessionDirectory(moved.id, moved.directory)).resolves.toBe(true);
-      expect(proxy.isSessionCatalogEventAuthorized(moved.id, moved.directory)).toBe(true);
-      expect(proxy.isSessionCatalogEventAuthorized('foreign', moved.directory)).toBe(false);
-      expect(proxy.isSessionCatalogEventAuthorized(moved.id, '/worktrees/other')).toBe(false);
-      expect(
-        serverRequest.mock.calls.every(
-          ([method, , , options]) => method === 'GET' && options?.directory === '/repo'
-        )
-      ).toBe(true);
+  it('follows only the known session into a saved Git worktree on v2 without widening history', async () => {
+    const { proxy, callbacks, serverRequest, moved } = createWorktreeProxy();
+    await expect(proxy.authorizeSessionDirectory(moved.id, moved.directory)).resolves.toBe(true);
+    expect(proxy.isSessionCatalogEventAuthorized(moved.id, moved.directory)).toBe(true);
+    expect(proxy.isSessionCatalogEventAuthorized('foreign', moved.directory)).toBe(false);
+    expect(proxy.isSessionCatalogEventAuthorized(moved.id, '/worktrees/other')).toBe(false);
+    expect(
+      serverRequest.mock.calls.every(
+        ([method, , , options]) => method === 'GET' && options?.directory === '/repo'
+      )
+    ).toBe(true);
 
-      // An ordinary directory-only catalog refresh must not drop this session's verified grant.
-      await proxy.handleRequest(makePayload(9030, 'GET', '/session?limit=20&directory=%2Frepo'));
-      expect(proxy.isSessionCatalogEventAuthorized(moved.id, moved.directory)).toBe(true);
-      await proxy.handleRequest(
-        makePayload(9031, 'POST', '/varro/session/moved/activate', {
-          directory: moved.directory,
-        })
-      );
-      expect(callbacks.activateSession).toHaveBeenCalledWith(
-        moved.id,
-        moved.directory,
-        '/repo',
-        expect.any(AbortSignal)
-      );
-      await proxy.handleRequest(
-        makePayload(9032, 'POST', '/session/moved/prompt_async?directory=%2Fworktrees%2Ffeature', {
-          parts: [],
-        })
-      );
-      expectApiResponse(callbacks, { id: 9032, data: true });
-      expect(serverRequest).toHaveBeenCalledWith(
-        'POST',
-        expect.stringContaining('/session/moved/prompt_async'),
-        expect.anything(),
-        expect.objectContaining({ directory: moved.directory })
-      );
-      expect(callbacks.updatePermissionMode).not.toHaveBeenCalled();
-    }
-  );
+    // An ordinary directory-only catalog refresh must not drop this session's verified grant.
+    await proxy.handleRequest(makePayload(9030, 'GET', '/session?limit=20&directory=%2Frepo'));
+    expect(proxy.isSessionCatalogEventAuthorized(moved.id, moved.directory)).toBe(true);
+    await proxy.handleRequest(
+      makePayload(9031, 'POST', '/varro/session/moved/activate', {
+        directory: moved.directory,
+      })
+    );
+    expect(callbacks.activateSession).toHaveBeenCalledWith(
+      moved.id,
+      moved.directory,
+      '/repo',
+      expect.any(AbortSignal)
+    );
+    await proxy.handleRequest(
+      makePayload(9032, 'POST', '/session/moved/prompt_async?directory=%2Fworktrees%2Ffeature', {
+        parts: [],
+      })
+    );
+    expectApiResponse(callbacks, { id: 9032, data: true });
+    expect(serverRequest).toHaveBeenCalledWith(
+      'POST',
+      expect.stringContaining('/session/moved/prompt_async'),
+      expect.anything(),
+      expect.objectContaining({ directory: moved.directory })
+    );
+    expect(callbacks.updatePermissionMode).not.toHaveBeenCalled();
+  });
 
   it('authorizes a retained link through the actual v2 adapter response shapes and admits a prompt', async () => {
     const { proxy, callbacks, serverRequest, state, moved } = createWorktreeProxy();
@@ -590,7 +574,10 @@ describe('RestProxy session-authorization', () => {
       server: callbackPart('server', { request: vi.fn(async () => []) }),
     });
     await proxy.handleRequest(makePayload(9010, 'GET', '/session?limit=20&directory=%2Frepo'));
-    expectApiResponse(callbacks, { id: 9010, data: { items: [moved], hasMore: false } });
+    expectApiResponse(callbacks, {
+      id: 9010,
+      data: { items: [{ ...moved, isGitWorktree: false }], hasMore: false },
+    });
     expect(proxy.isSessionCatalogEventAuthorized('moved', '/outside')).toBe(false);
   });
 
@@ -737,7 +724,10 @@ describe('RestProxy session-authorization', () => {
       }),
     });
     await proxy.handleRequest(makePayload(9024, 'GET', '/session?limit=20&directory=%2Frepo'));
-    expectApiResponse(callbacks, { id: 9024, data: { items: [moved], hasMore: false } });
+    expectApiResponse(callbacks, {
+      id: 9024,
+      data: { items: [{ ...moved, isGitWorktree: false }], hasMore: false },
+    });
     await proxy.handleRequest(makePayload(9025, 'GET', '/session/moved?directory=%2Foutside'));
     expectApiResponse(callbacks, { id: 9025, data: moved });
     expect(proxy.isSessionCatalogEventAuthorized('moved', '/outside')).toBe(true);
@@ -1098,7 +1088,7 @@ describe('RestProxy session-authorization', () => {
     );
   });
 
-  it.each(['prompt_async', 'share'])(
+  it.each(['prompt_async'])(
     'rejects a direct %s request when the session does not belong to its explicit open root',
     async (route) => {
       const serverRequest = vi.fn(() => Promise.resolve({ id: 'session-a', directory: '/repo-a' }));

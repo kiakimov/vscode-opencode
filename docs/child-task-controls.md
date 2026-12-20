@@ -19,7 +19,7 @@ Running-tool history can omit progress. In that case, only progress observed in 
 connection establishes eligibility; reconnecting hides the action until fresh native evidence exists.
 The host rechecks native ancestry, directories, eligibility, and connection generation before dispatch.
 A finished job can make handoff a no-op; HTTP success alone is not presented as a successful handoff.
-V1 does not expose these new native actions. Cross-directory parent/child controls are unavailable.
+Cross-directory parent/child controls are unavailable.
 
 Interrupt acknowledgement does not prove settlement. Status, permissions, and questions reconcile
 from server events and fresh snapshots; stopping a child never locally removes an unresolved prompt.

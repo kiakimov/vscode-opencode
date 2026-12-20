@@ -181,7 +181,7 @@ for (const virtualized of [false, true]) {
   });
 }
 
-// Replays of v2 and v1 sessions clamped the bottom-pinned transcript by 1 px whenever a tool
+// Replays of V2 sessions clamped the bottom-pinned transcript by 1 px whenever a tool
 // tray with a fractional height grouped: its row lost a whole-pixel correction under the fixed
 // collapse target, but the reserve covered only the fractional tray height.
 for (const trayFraction of [0.1, 0.3, 0.6]) {

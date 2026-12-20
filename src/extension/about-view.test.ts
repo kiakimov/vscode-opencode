@@ -8,11 +8,11 @@ const data: AboutViewData = {
   description: 'OpenCode workbench',
   logoUri: 'webview:/icon.png',
   varroVersion: '0.31.0',
-  cliVersion: '1.18.4',
+  cliVersion: '2.1.4',
   installMethod: 'bun',
   installedOn: 'Oct 1, 2026, 9:45:12 AM',
   binary: '/bin/opencode',
-  serverVersion: '1.18.4',
+  serverVersion: '2.1.4',
   serverUrl: 'http://localhost:4096',
   serverProcessId: '1234',
   ownership: 'Managed by Varro',
@@ -29,7 +29,7 @@ const data: AboutViewData = {
   databaseAge: '9 months',
   databaseProjects: '12',
   databaseSessions: '345',
-  databaseNote: 'Stored V1 and V2 records. Size includes the SQLite WAL.',
+  databaseNote: 'Stored OpenCode V2 records. Size includes the SQLite WAL.',
   autoUpdate: true,
   vscodeVersion: '1.120.0',
   nodeVersion: 'v24.15.0',
@@ -232,7 +232,7 @@ describe('About page', () => {
       ...data,
       healthy: false,
       serverStatus: 'Error: disconnected',
-      cliVersion: '1.18.9',
+      cliVersion: '2.1.9',
       installMethod: 'npm',
       installedOn: 'Oct 2, 2026, 11:10:23 AM',
       binary: '/new/opencode',
@@ -256,7 +256,7 @@ describe('About page', () => {
       view.page.querySelector(`[data-about-field="${name}"]`)!.textContent;
     expect(field('statusLabel')).toBe('Needs attention');
     expect(field('serverStatus')).toBe('Error: disconnected');
-    expect(field('cliVersion')).toBe('1.18.9');
+    expect(field('cliVersion')).toBe('2.1.9');
     expect(field('installMethod')).toBe('npm');
     expect(field('installedOn')).toBe('Oct 2, 2026, 11:10:23 AM');
     expect(field('binary')).toBe('/new/opencode');

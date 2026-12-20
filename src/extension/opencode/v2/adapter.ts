@@ -109,7 +109,7 @@ import {
   projectV2ModelCost,
   projectV2Permission,
   projectV2Session,
-  v1Action,
+  varroAction,
   v2ModelRef,
   v2Rules,
   isV2TranscriptMessage,
@@ -147,7 +147,7 @@ function legacyRules(value: unknown): UnknownRecord[] | undefined {
   return value.map((item) => {
     const rule = asRecord(item) ?? {};
     return {
-      permission: v1Action(String(rule.action)),
+      permission: varroAction(String(rule.action)),
       pattern: rule.resource,
       action: rule.effect,
     };
@@ -173,7 +173,7 @@ function isNotFoundError(error: unknown) {
   return error instanceof Error && /^404\b/.test(error.message);
 }
 
-type V1AuthPromptBase = {
+type AuthPromptBase = {
   key: string;
   message: string;
   required?: boolean;
@@ -246,7 +246,7 @@ function isUnsupportedSubscriptionModel(provider: UnknownRecord, model: UnknownR
   );
 }
 
-function v1AuthMethods(integration: IntegrationInfo | undefined): ProviderAuthMethod[] {
+function projectAuthMethods(integration: IntegrationInfo | undefined): ProviderAuthMethod[] {
   return (
     integration?.methods
       .filter((item) => item.type === 'oauth' || item.type === 'key' || item.type === 'external')
@@ -256,7 +256,7 @@ function v1AuthMethods(integration: IntegrationInfo | undefined): ProviderAuthMe
         label: item.label ?? 'API key',
         prompts: item.form?.flatMap<NonNullable<ProviderAuthMethod['prompts']>[number]>((field) => {
           if (field.type === 'external') return [];
-          const base: V1AuthPromptBase = {
+          const base: AuthPromptBase = {
             key: field.key,
             message: field.title ?? field.description ?? field.key,
             required: field.required === true,
@@ -340,7 +340,7 @@ function v2AuthAnswers(form: FormFields | undefined, value: unknown) {
 }
 
 /**
- * V2 passes rejection feedback to the model verbatim as the tool error. Use V1's wording so
+ * V2 passes rejection feedback to the model verbatim as the tool error. Use the standard rejection wording so
  * the model reads it as a rejection with instructions, and Varro still labels the tool as
  * rejected after reloads.
  */
@@ -659,7 +659,6 @@ export class OpenCodeV2Adapter {
         unscoped: true,
         captureNextCursor: false,
         stripMessageParts: false,
-        stripSummaryDiffs: false,
         // Native v2 content is projected below; enforce its wire budget here.
         maxProjectedResponseBytes: maxResponseBytes,
         stripToolAttachments: false,
@@ -721,7 +720,11 @@ export class OpenCodeV2Adapter {
         if (existing >= 0) agents[existing] = normalized;
         else agents.push(normalized);
       }
-      return agents;
+      return agents.map((agent) =>
+        agent.name === config?.default_agent && !agent.hidden && agent.mode !== 'subagent'
+          ? { ...agent, configuredDefault: true }
+          : agent
+      );
     }
     if (route === '/provider' || route === '/config/providers')
       return this.providers(route, directory, options);
@@ -730,12 +733,12 @@ export class OpenCodeV2Adapter {
       const integrations = await data<IntegrationInfo[]>('GET', query('/api/integration', true));
       return {
         ...Object.fromEntries(
-          integrations.map((integration) => [integration.id, v1AuthMethods(integration)])
+          integrations.map((integration) => [integration.id, projectAuthMethods(integration)])
         ),
         ...Object.fromEntries(
           providers.map((provider) => [
             provider.id,
-            v1AuthMethods(
+            projectAuthMethods(
               integrations.find((item) => item.id === (provider.integrationID ?? provider.id))
             ),
           ])
@@ -2112,7 +2115,6 @@ export class OpenCodeV2Adapter {
       await raw('POST', query(`/api/experimental/mcp/${mcp[1]}/${mcp[2]}`, true), {});
       return true;
     }
-    if (route === '/lsp') return []; // V2 intentionally has no LSP service.
     if (route === '/experimental/workspace/status') return []; // V2 does not expose legacy workspace warp jobs.
     const auth = route.match(/^\/(?:auth|provider)\/([^/]+)(?:\/oauth\/(authorize|callback))?$/);
     if (auth)

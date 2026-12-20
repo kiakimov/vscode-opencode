@@ -68,7 +68,9 @@ export class ServerEventBridge {
   private readonly openCodeStatusBarItem: vscode.StatusBarItem;
   private status: ServerStatus = { state: 'stopped' };
   private serverStatusHandler: ((status: ServerStatus) => void) | undefined;
-  private serverEventHandler: ((event: unknown) => void) | undefined;
+  private serverEventHandler:
+    | ((event: unknown, serverParsed?: ServerEvent | null) => void)
+    | undefined;
   private readonly unknownEventLoggedAt = new Map<string, number>();
   private readonly recentEvents = new Map<string, RecentEventState>();
   private readonly pendingEvents = new Map<string, PendingEvent>();
@@ -136,8 +138,8 @@ export class ServerEventBridge {
       this.updateStatusBarItem();
     };
 
-    this.serverEventHandler = (event: unknown) => {
-      const parsed = parseServerEvent(event);
+    this.serverEventHandler = (event: unknown, serverParsed?: ServerEvent | null) => {
+      const parsed = serverParsed === undefined ? parseServerEvent(event) : serverParsed;
       if (!parsed) {
         this.flushPendingServerEvents();
         this.logUnknownEvent(event);

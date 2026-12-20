@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import type { ExtensionConfigState } from '../shared/provider-limit-config';
+import { readSessionListOptions } from '../shared/session-list-options';
 import {
   DEFAULT_PROMPT_CACHE_WARNING_TOKENS,
   DEFAULT_RESET_WARNING_DAYS,
@@ -15,6 +16,17 @@ import { parseRemoteImageMode } from '../shared/remote-images';
 import { readRenamedString } from './renamed-settings';
 
 const DEFAULT_CHAT_FONT_SIZE = 13;
+export type ServerMode = 'local' | 'managed' | 'remote';
+
+export function readServerMode(config: {
+  inspect?(key: string): { globalValue?: unknown } | undefined;
+}): ServerMode {
+  // Only an explicit user setting may change which process we trust.
+  const mode = config.inspect?.('server.mode')?.globalValue;
+  if (mode === 'local' || mode === 'remote' || mode === 'managed') return mode;
+  const legacy = config.inspect?.('server.autoStart')?.globalValue;
+  return legacy === false ? 'remote' : legacy === true ? 'managed' : 'local';
+}
 const DEFAULT_CHAT_EDITOR_FONT_SIZE = 12;
 const DEFAULT_CHAT_FONT_FAMILY = 'default';
 // These mirror the contributed defaults in package.json.
@@ -33,6 +45,12 @@ export function readExtensionConfigState(
     expandThinking: config.get<boolean>('chat.expandThinking', false),
     groupActiveEdits: config.get<boolean>('chat.groupActiveEdits', false),
     showChangedFiles: config.get<boolean>('chat.showChangedFiles', false),
+    sessionList: readSessionListOptions({
+      showComposer: config.get('chat.showSessionListNewMessage'),
+      ticketPattern: config.inspect?.('chat.sessionTicketPattern')?.globalValue,
+      defaultAction: config.get('chat.sessionDefaultAction'),
+      groupsPerPage: config.get('chat.sessionGroupsPerPage'),
+    }),
     showAutoApproveDots: config.get<boolean>('permissions.showAutoApproveDots', false),
     busySendMode: readBusySendMode(config),
     // Never let a repository opt the user into network requests through workspace settings.

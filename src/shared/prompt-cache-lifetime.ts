@@ -350,8 +350,8 @@ export function resolvePromptCacheLifetime(
 
 /**
  * When a completed response last used the cache. Providers count the lifetime from when a request
- * is sent, so a long response uses up part of it. A V2 step or a single-step V1 response is one
- * request, sent at `created`. A V1 response with several steps, or a step that holds several
+ * is sent, so a long response uses up part of it. A single step is one
+ * request, sent at `created`. A response with several steps, or a step that holds several
  * requests such as Claude Code's own loop, sent its last request at an unknown time; its
  * completion is the closest known bound.
  */

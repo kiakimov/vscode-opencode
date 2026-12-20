@@ -50,7 +50,7 @@ import {
 } from '../../../shared/context-files';
 import { getQueuedAttachmentSnapshot } from '../../hooks/session/session-send';
 import { setError } from '../../lib/app-state';
-import { beginFirstSend } from '../../lib/new-chat-draft';
+import { beginFirstSend, getNewChatWorkspaceTarget } from '../../lib/new-chat-draft';
 import { collapseExpandedDiffOverlays } from '../../lib/diff-overlay-state';
 import { showSessionActionFeedback } from '../chat/SessionActionFeedback';
 import { getLeadingSlashCommand } from './completion';
@@ -309,17 +309,8 @@ export function createComposerSend(options: SendOptions) {
       inlineProblems: state.inlineProblems,
     });
     const selectedPath = selectedWorkspacePath();
-    const workspaceFolders = state.editorContext.workspaceFolders ?? [];
     const newSessionWorkspace: SessionWorkspaceTarget | undefined = !sendSessionId
-      ? selectedPath || workspaceFolders.length <= 1
-        ? {
-            scope: 'folder',
-            directory: selectedPath ?? state.editorContext.workspacePath,
-          }
-        : {
-            scope: 'workspace',
-            directory: state.editorContext.workspaceDirectory ?? workspaceFolders[0]?.path ?? null,
-          }
+      ? getNewChatWorkspaceTarget(selectedPath)
       : undefined;
 
     const hasQueuedAttachments =

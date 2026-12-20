@@ -6,7 +6,6 @@ import { once } from 'node:events';
 import { performance } from 'node:perf_hooks';
 import test from 'node:test';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { createOpencodeClient } from '@opencode-ai/sdk/v2';
 import { createStreamingServer } from './ai-streaming-server.mjs';
 
 const directory = '/isolated/replay fixture';
@@ -72,7 +71,7 @@ test('replay accepts native-equivalent directory scopes and rejects other worksp
 });
 
 async function connect(server, t) {
-  const request = http.get(`${server.url}/global/event`);
+  const request = http.get(`${server.url}/api/event`);
   t.after(() => request.destroy());
   const [response] = await once(request, 'response');
   assert.match(response.headers['content-type'], /text\/event-stream/);
@@ -313,23 +312,23 @@ test('zero-gap bursts stop at each checkpoint and invalid checkpoints fail befor
   assert.equal((await run).canonicalMatch, true);
 });
 
-test('real SDK bootstrap, HTTP partial snapshots, SSE remapping and canonical completion', async (t) => {
+test('replay bootstrap, HTTP partial snapshots, SSE remapping and canonical completion', async (t) => {
   const input = fixture();
   const original = structuredClone(input);
-  // The SDK request can take longer than the gap between the two deltas.
+  // The snapshot request can take longer than the gap between the two deltas.
   const server = await createStreamingServer({ ...input, checkpoints: [1] });
   t.after(() => server.close());
   assert.ok(server.port > 0);
   assert.throws(() => server.start(), /subscriber/);
-  const client = createOpencodeClient({ baseUrl: server.url, directory });
-  const { data: catalog } = await client.session.list();
+  const get = async (route) => (await fetch(server.url + route)).json();
+  const catalog = await get('/session');
   const id = catalog[0].id;
   assert.notEqual(id, info.sessionID);
   assert.equal(catalog[0].directory, directory);
   assert.equal(catalog[0].parentID, undefined);
-  assert.deepEqual((await client.session.get({ sessionID: id })).data, catalog[0]);
+  assert.deepEqual(await get(`/session/${id}`), catalog[0]);
   for (const route of [
-    '/global/health',
+    '/api/info',
     '/config',
     '/global/config',
     '/config/providers',
@@ -343,15 +342,14 @@ test('real SDK bootstrap, HTTP partial snapshots, SSE remapping and canonical co
     '/mcp',
     '/permission',
     '/question',
-    '/lsp',
     '/formatter',
     '/vcs/status',
     '/skill',
   ]) {
     assert.equal((await fetch(server.url + route)).status, 200, route);
   }
-  assert.deepEqual((await client.session.status()).data, {});
-  const snapshot = async () => (await client.session.messages({ sessionID: id })).data;
+  assert.deepEqual(await get('/session/status'), {});
+  const snapshot = () => get(`/session/${id}/message`);
   assert.equal((await snapshot())[0].parts[0].text, '');
   assert.equal((await snapshot())[0].info.path.cwd, directory);
   const stream = await connect(server, t);
@@ -569,7 +567,7 @@ test('subscriber loss fails instead of silently claiming delivery', async (t) =>
   assert.equal(result.canonicalMatch, null);
 });
 
-test('SDK global SSE parser receives the directory envelope and current status snapshots', async (t) => {
+test('Replay stream receives the directory envelope and current status snapshots', async (t) => {
   const input = fixture();
   input.timeline = [
     {
@@ -580,25 +578,10 @@ test('SDK global SSE parser receives the directory envelope and current status s
   ];
   const server = await createStreamingServer({ ...input, checkpoints: [1] });
   t.after(() => server.close());
-  const controller = new AbortController();
-  t.after(() => controller.abort());
-  let connected;
-  const ready = new Promise((resolve) => {
-    connected = resolve;
-  });
-  const client = createOpencodeClient({
-    baseUrl: server.url,
-    fetch: async (request) => {
-      const response = await fetch(request);
-      connected();
-      return response;
-    },
-  });
-  const subscription = await client.global.event({ signal: controller.signal });
-  const next = subscription.stream.next();
-  await ready;
+  const stream = await connect(server, t);
   const run = server.start();
-  const { value } = await next;
+  await waitFor(() => stream.events.length === 1);
+  const [value] = stream.events;
   const id = server.getResult().sessionID;
   assert.deepEqual(value, {
     directory,
@@ -609,8 +592,6 @@ test('SDK global SSE parser receives the directory envelope and current status s
   });
   server.resume();
   await run;
-  controller.abort();
-  await subscription.stream.return();
 });
 
 test('absolute deadlines catch up after event-loop delay rather than adding another gap', async (t) => {

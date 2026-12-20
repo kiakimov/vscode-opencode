@@ -29,10 +29,10 @@ import {
   workspaceDirectoryRecoveryMessage,
 } from '../../../shared/workspace-directory-error';
 import { onMessage, postMessage } from '../../lib/bridge';
+import { isChatDocumentVisible } from '../../lib/chat-visibility';
 import * as clientModule from '../../lib/client';
 import type { SelectedModel, SessionSelectionOptions } from '../../lib/app-state-types';
 import { appStore } from '../../lib/stores/app-store';
-import { manualWorkspaceSelection } from '../../lib/app-state';
 import type { AppState } from '../../lib/app-state';
 import { logInfo } from '../../lib/log';
 import { composerStore } from '../../lib/stores/composer-store';
@@ -97,6 +97,7 @@ import {
 import {
   adoptFirstSend,
   getNewChatDraftGeneration,
+  getNewChatWorkspaceTarget,
   startNewChatDraft,
   takeNewChatDraftSetup,
 } from '../../lib/new-chat-draft';
@@ -125,6 +126,7 @@ import {
   isProviderWorking,
   getBuildAgentName,
   getDefaultPrimaryAgentName,
+  getNewChatDefaultAgent,
   getUsageLimitNoticeContext as getUsageLimitNoticeContextForState,
 } from '../routing-state';
 import { SessionActionOperations } from '../session/session-actions';
@@ -246,7 +248,7 @@ export interface OpenCodeRuntime {
   openPlan(markdown: string, sessionId?: string | null): Promise<void>;
   abortSession(sessionId?: string): Promise<void>;
   manageChildTask(sessionId: string, action: 'stop' | 'background'): Promise<string>;
-  undoSession(): Promise<void>;
+  undoSession(target?: { sessionId: string; messageId: string }): Promise<void>;
   redoSession(): Promise<void>;
   initSession(): Promise<void>;
   runSlashCommandByName(
@@ -1150,7 +1152,7 @@ function getBuildAgentNameFromState() {
 function postFocusState() {
   postFocusStateWithDependencies({
     sendMessage: postMessage,
-    isVisible: () => document.visibilityState === 'visible',
+    isVisible: isChatDocumentVisible,
     hasFocus: () => document.hasFocus(),
   });
 }
@@ -1238,7 +1240,6 @@ export function resetWorkspaceDerivedState(options?: {
   appStore.setState(storePath('agentsLoaded', false));
   appStore.setState(storePath('commandsLoaded', false));
   appStore.setState(storePath('commands', []));
-  appStore.setState(storePath('lspStatus', []));
   appStore.setState(storePath('mcpDefaults', null));
   routingStore.resetDraftSelectedMcps();
   appStore.setState((draft) => reconcileStoreField(draft, 'sessionAutoPermissionCounts', {}));
@@ -1381,9 +1382,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
   const sessionMessageSyncCoordinator = createSessionMessageSyncCoordinator((sessionId, reasons) =>
     runSessionMessageSync(sessionId, reasons)
   );
-  const [documentVisible, setDocumentVisible] = createSignal(
-    document.visibilityState === 'visible'
-  );
+  const [documentVisible, setDocumentVisible] = createSignal(isChatDocumentVisible());
 
   const todoSyncOperations = createTodoSyncOperations({
     loadSessionTodos: (sessionId, signal, directory = getSessionDirectory(sessionId)) =>
@@ -1589,8 +1588,15 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
       }
     );
     createEffect(
-      getEffectiveComposerSessionId,
-      (sessionId) => {
+      () => {
+        const sessionId = getEffectiveComposerSessionId();
+        const directory = sessionId
+          ? appStore.state.editorContext.workspacePath
+          : getNewChatWorkspaceTarget().directory;
+        return [sessionId, directory] as const;
+      },
+      ([sessionId, directory], previous) => {
+        if (initialized && previous && directory !== previous[1]) void dataLoaders.loadAgents();
         if (initialized && sessionId === null) {
           void syncSessionMcps(null).catch((error) => logError('syncDraftMcps', error));
         }
@@ -1624,8 +1630,8 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
         resetWorkspaceForChange,
         reloadWorkspaceAfterChange,
         isInitialized: () => initialized,
-        createSession: (prefill) => {
-          startNewChatDraft();
+        createSession: (prefill, directory) => {
+          startNewChatDraft(directory);
           if (prefill !== undefined) {
             composerStore.setInputText(prefill);
           }
@@ -1639,7 +1645,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
             uiStore.requestMessageListScrollToBottom(undefined, { immediate: true });
             return;
           }
-          void selectSession(sessionId, { directory, preserveTranscript });
+          void selectSession(sessionId, { directory, preserveTranscript }, true);
         },
         abortSession: () => {
           void abortSession().catch(() => {});
@@ -1657,9 +1663,6 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
             }
             for (const root of roots) void prepareEditorRoot(root, true);
           });
-        },
-        refreshLsps: () => {
-          void loadLsps();
         },
         refreshProviders: () => {
           void refreshRoutingState();
@@ -1768,6 +1771,12 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
             logError('visibilitySessionSync', err)
           );
         },
+        syncFocusedSessionMessages: (sessionId) => {
+          if (!initialized) return;
+          void syncSessionMessages(sessionId, 'focus').catch((err) =>
+            logError('focusSessionSync', err)
+          );
+        },
         refreshProviders: () => {
           void refreshRoutingState();
         },
@@ -1780,7 +1789,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
         invalidateConnection();
         currentWorkspacePath = undefined;
         resetMessageWindowState();
-        setDocumentVisible(document.visibilityState === 'visible');
+        setDocumentVisible(isChatDocumentVisible());
       });
 
       return () => {
@@ -2614,16 +2623,6 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
   } = dataLoaders;
   const hydrateSessionStatuses = hydratePolledSessionStatuses;
 
-  async function loadLsps() {
-    const generation = workspaceGeneration;
-    try {
-      const status = await client.lsp.status();
-      if (generation === workspaceGeneration) appStore.setState(storePath('lspStatus', status));
-    } catch (err) {
-      if (generation === workspaceGeneration) logError('loadLsps', err);
-    }
-  }
-
   let pendingRoutingRefreshes = 0;
 
   async function refreshRoutingState() {
@@ -2668,7 +2667,6 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
       loadQuestions(),
       syncPendingPermissions({ waitForAutomation: false }),
       loadMcps(),
-      loadLsps(),
       reloadWorkspaceCatalogs(),
       loadCompatibilityState(),
       ...(activeSessionId
@@ -2892,7 +2890,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     },
     loadBackgroundData: async () => {
       const workspace = workspaceGeneration;
-      await Promise.all([loadCompatibilityState(), loadMcps(), loadLsps(), loadRecycleBin()]);
+      await Promise.all([loadCompatibilityState(), loadMcps(), loadRecycleBin()]);
       if (workspace === workspaceGeneration && appStore.state.mcpDefaults)
         await syncSessionMcps(getEffectiveComposerSessionId());
     },
@@ -2924,6 +2922,11 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
         waitForMcpSync: false,
       }),
     startNewSession: startNewChatDraft,
+    applyInitialDraft: (sessionId, text) => {
+      if (appStore.state.activeSessionId !== sessionId || composerStore.inputText()) return;
+      composerStore.setInputText(text);
+      uiStore.requestComposerFocus();
+    },
     setShowSessionPicker: uiStore.setShowSessionPicker,
     setInitialized: (value) => {
       initialized = value;
@@ -3077,8 +3080,6 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
   const sessionSyncOperations = new SessionSyncOperations(
     {
       removeUnavailableSession,
-      importLegacySession: (sessionId, directory) =>
-        postMessage({ type: 'session/import-v1', payload: { sessionId, directory } }),
       getActiveSessionId: () => appStore.state.activeSessionId,
       setActiveSessionId: sessionStore.setActiveSessionId,
       clearPendingAbort,
@@ -3123,10 +3124,9 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
       },
       resetTodoSync,
       prefetchTodosForSession,
-      // Matches the goal row's visibility: only v2 servers expose session goals.
+      // Matches the goal row's visibility.
       loadSessionGoal: (sessionId, directory, signal) =>
-        appStore.state.serverStatus.state === 'running' &&
-        appStore.state.serverStatus.apiVersion === 2
+        appStore.state.serverStatus.state === 'running'
           ? readSessionGoal(sessionId, directory, { signal })
           : undefined,
       loadProviderLimitForReveal,
@@ -3400,24 +3400,12 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     getSessionSelectionGeneration: () => sessionSelectionGeneration,
     getNewChatDraftGeneration,
     createRemoteSession: (body, workspaceTarget) => {
-      const workspaceScope =
-        workspaceTarget?.scope ??
-        (!manualWorkspaceSelection() &&
-        (appStore.state.editorContext.workspaceFolders?.length ?? 0) > 1
-          ? 'workspace'
-          : 'folder');
-      const directory = workspaceTarget
-        ? (workspaceTarget.directory ?? undefined)
-        : workspaceScope === 'workspace'
-          ? (appStore.state.editorContext.workspaceDirectory ??
-            appStore.state.editorContext.workspaceFolders?.[0]?.path ??
-            undefined)
-          : (appStore.state.editorContext.workspacePath ?? undefined);
-      const metadata = createSessionWorkspaceMetadata(workspaceScope);
+      const { scope, directory } = workspaceTarget ?? getNewChatWorkspaceTarget();
+      const metadata = createSessionWorkspaceMetadata(scope);
       const setup = takeNewChatDraftSetup();
       return client.session.create(
         { ...body, metadata: setup ? { varro: { ...metadata.varro, setup } } : metadata },
-        { directory }
+        { directory: directory ?? undefined }
       );
     },
     updateRemoteSession: (sessionId, body) =>
@@ -3455,7 +3443,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
       const { agents, selectedAgent } = appStore.state;
       return agents.some((agent) => agent.name === selectedAgent)
         ? selectedAgent
-        : getDefaultPrimaryAgentName(agents, routingStore.getPersistedSelectedAgent());
+        : getNewChatDefaultAgent(agents, routingStore.getPersistedSelectedAgent());
     },
     setSelectedAgent: routingStore.setSelectedAgent,
     getInitialMcpNames: () => appStore.state.draftSelectedMcps,
@@ -3505,7 +3493,29 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     );
   }
 
-  async function selectSession(id: string, options?: SessionSelectionOptions) {
+  async function selectSession(
+    id: string,
+    options?: SessionSelectionOptions,
+    routedByHost = false
+  ) {
+    const current = appStore.state.activeSessionId;
+    if (
+      !routedByHost &&
+      current &&
+      current !== id &&
+      readWebviewInstanceContext()?.singleChatTab &&
+      (getSessionTreeRootId(current) || current) !== (getSessionTreeRootId(id) || id)
+    ) {
+      const target = appStore.state.sessions.find((session) => session.id === id);
+      return postMessage({
+        type: 'session/open-in-editor',
+        payload: {
+          sessionId: id,
+          directory: options?.directory ?? target?.directory,
+          title: target?.title,
+        },
+      });
+    }
     const draftGeneration = getNewChatDraftGeneration();
     const activation = ++sessionActivationGeneration;
     sessionActivationController?.abort();
@@ -3902,8 +3912,8 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
       : 'No background handoff confirmed. Work may have already finished.';
   }
 
-  async function undoSession() {
-    await sessionControlOperations.undoSession();
+  async function undoSession(target?: { sessionId: string; messageId: string }) {
+    await sessionControlOperations.undoSession(target);
   }
 
   async function redoSession() {
@@ -3997,15 +4007,13 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     permissionId: string,
     patterns?: string[]
   ) {
-    const status = appStore.state.serverStatus;
     // V2's always reply saves a second, durable database grant outside the config.
-    const response = status.state === 'running' && status.apiVersion === 1 ? 'always' : 'once';
     const options: PermissionApprovalOptions = {
       directory: getSessionDirectory(sessionId),
     };
     if (patterns) options.patterns = patterns;
     await client.session.persistProjectPermissionAllow(sessionId, permissionId, options);
-    await respondPermission(sessionId, permissionId, response, { rethrow: true });
+    await respondPermission(sessionId, permissionId, 'once', { rethrow: true });
   }
 
   async function alwaysAllowPermissionForSession(

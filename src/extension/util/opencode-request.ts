@@ -51,7 +51,7 @@ export function getOpenCodeDirectoryHeaders(directory?: string): Record<string, 
   return { 'x-opencode-directory': encodeURIComponent(directory) };
 }
 
-export function normalizeOpenCodeDirectory(directory: string | undefined) {
+function normalizeOpenCodeDirectory(directory: string | undefined) {
   if (!directory) return undefined;
   const trimmed = directory.trim();
   if (!trimmed) return undefined;

@@ -4,7 +4,7 @@ import { isPlaceholderSessionTitle } from '../../../shared/session-title';
 import { appStore } from '../../lib/stores/app-store';
 import { composerStore } from '../../lib/stores/composer-store';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
-import { compareSessionsByActivity } from '../../lib/session-order';
+import { sortSessionsByActivity } from '../../lib/session-order';
 import { collectSessionTreeIds } from '../../lib/session-tree-index';
 import { permissionsStore } from '../../lib/stores/permissions-store';
 import { routingStore } from '../../lib/stores/routing-store';
@@ -182,11 +182,13 @@ export function isSessionInOpenWorkspace(
 }
 
 export function sortSessions(sessions: Session[], now = Date.now()) {
-  return [...sessions].toSorted((a, b) => compareSessionsByActivity(a, b, now));
+  return sortSessionsByActivity(sessions, now);
 }
 
 function mergeFreshSession(existing: Session | undefined, incoming: Session) {
   if (!existing) return incoming;
+  // A single-session update passes every other listed session back unchanged.
+  if (existing === incoming) return existing;
   if (
     existing.projectID === incoming.projectID &&
     isSameWorkspacePath(existing.directory, incoming.directory)
@@ -220,7 +222,12 @@ function mergeFreshSession(existing: Session | undefined, incoming: Session) {
     }
     return existing;
   }
-  if (incomingUpdated > existingUpdated) return incoming;
+  if (incomingUpdated > existingUpdated) {
+    // A newer status-only update can omit the title the user already sees.
+    return !incoming.title && !isPlaceholderSessionTitle(existing.title)
+      ? { ...incoming, title: existing.title }
+      : incoming;
+  }
 
   const merged = {
     ...existing,

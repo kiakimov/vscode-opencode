@@ -5,7 +5,7 @@ import { Worker } from 'node:worker_threads';
 import { resolveOpenCodeDataDirectory } from './opencode-data-directory';
 import type { ContextCharacterCounts } from '../shared/context-breakdown';
 import { asRecord } from '../shared/type-utils';
-import type { OpenCodeApiVersion } from './opencode-connection';
+
 import type { OpenCodeV2SessionState } from './opencode/v2/session-state';
 import { logger } from './logger';
 
@@ -33,7 +33,6 @@ export type LocalSessionSummaryData = {
 export async function readLocalSessionSummary(
   sessionID: string,
   databasePath = process.env.OPENCODE_DB ?? join(resolveOpenCodeDataDirectory(), 'opencode.db'),
-  apiVersion: OpenCodeApiVersion = 1,
   annotations?: OpenCodeV2SessionState
 ): Promise<LocalSessionSummaryData | null> {
   const fallback = (reason: string) =>
@@ -53,7 +52,6 @@ export async function readLocalSessionSummary(
       workerData: {
         databasePath,
         sessionID,
-        apiVersion,
         maxSessions: LOCAL_SESSION_SUMMARY_MAX_SESSIONS,
         maxMessages: LOCAL_SESSION_SUMMARY_MAX_MESSAGES,
         maxParts: LOCAL_SESSION_SUMMARY_MAX_PARTS,
@@ -96,7 +94,7 @@ export async function readLocalSessionSummary(
       finish(null, `Worker exited without a summary with code ${code}`);
     });
   });
-  if (result && apiVersion === 2 && annotations) {
+  if (result && annotations) {
     const local = await annotations.read(sessionID);
     // Match the v2 adapter's metadata override, rather than merging removed pause entries back in.
     if (Object.hasOwn(local, 'metadata')) result.metadata = local.metadata;
@@ -157,32 +155,6 @@ function normalizeContextCharacterCounts(value: unknown): ContextCharacterCounts
 const LOCAL_SESSION_SUMMARY_WORKER = String.raw`
 const { DatabaseSync } = require('node:sqlite');
 const { parentPort, workerData } = require('node:worker_threads');
-
-const requiredColumns = {
-  session: [
-    'id',
-    'parent_id',
-    'tokens_input',
-    'tokens_output',
-    'tokens_reasoning',
-    'tokens_cache_read',
-    'tokens_cache_write',
-  ],
-  message: ['id', 'session_id', 'time_created', 'data'],
-  part: ['id', 'message_id', 'session_id', 'data'],
-};
-const tree = [
-  'WITH RECURSIVE tree(id) AS (',
-  'SELECT id FROM session WHERE id = ?',
-  'UNION SELECT session.id FROM session JOIN tree ON session.parent_id = tree.id',
-  ')',
-].join(' ');
-
-const hasSchema = (database) =>
-  Object.entries(requiredColumns).every(([table, required]) => {
-    const columns = new Set(database.prepare('PRAGMA table_info(' + table + ')').all().map((row) => row.name));
-    return required.every((column) => columns.has(column));
-  });
 
 const parseData = (row) => {
   if (typeof row.data !== 'string' || Buffer.byteLength(row.data) > workerData.maxRowBytes) {
@@ -403,6 +375,11 @@ const readV2 = (database) => {
     if (row.type === 'assistant' && Number.isFinite(data.tokens?.input) && data.tokens.input > 0) {
       inputTokens.set(row.session_id, data.tokens.input);
     }
+    // A finished compaction replaces the measured context until the next response measures it.
+    if (row.type === 'compaction' && data.status !== 'running' && data.status !== 'failed') {
+      // Zero means "not measured yet"; a missing value would fall back to older responses.
+      inputTokens.set(row.session_id, 0);
+    }
     // Match OpenCode hydration: stored parts precede any inline content from older writers.
     const message = { info, parts: stored?.parts ?? [] };
     for (const content of row.type === 'assistant' && Array.isArray(data.content) ? data.content : []) {
@@ -433,111 +410,7 @@ try {
   const database = new DatabaseSync(workerData.databasePath, { readOnly: true });
   try {
     database.exec('BEGIN');
-    if (workerData.apiVersion === 2) {
       parentPort.postMessage(readV2(database));
-    } else if (!hasSchema(database)) {
-      parentPort.postMessage({ fallbackReason: 'Unsupported OpenCode v1 database schema' });
-    } else {
-      const sessions = database.prepare(
-        tree +
-          ' SELECT session.id, session.parent_id,' +
-          ' session.tokens_input, session.tokens_output, session.tokens_reasoning,' +
-          ' session.tokens_cache_read, session.tokens_cache_write' +
-          ' FROM session JOIN tree ON session.id = tree.id LIMIT ?'
-      ).all(workerData.sessionID, workerData.maxSessions + 1);
-      if (sessions.length === 0 || sessions.length > workerData.maxSessions) {
-        parentPort.postMessage({ fallbackReason: sessions.length === 0
-          ? 'Session not found in the local v1 database'
-          : 'Local session exceeds the session limit' });
-      } else {
-        // CTE joins make SQLite scan the machine-wide message and part tables despite their session indexes.
-        const sessionIDs = sessions.map((session) => session.id);
-        const placeholders = sessionIDs.map(() => '?').join(',');
-        const messageRows = database.prepare(
-          'SELECT message.id, message.session_id, message.time_created, message.data' +
-            ' FROM message WHERE message.session_id IN (' + placeholders + ')' +
-            ' ORDER BY message.time_created, message.id LIMIT ?'
-        ).iterate(...sessionIDs, workerData.maxMessages + 1);
-        const messageRoles = new Map();
-        const messagesByID = new Map();
-        const contextBySession = new Map(sessions.map((session) => [session.id, contextCharacters()]));
-        const contextInputBySession = new Map();
-        const messagesBySession = new Map();
-        let dataBytes = 0;
-        let messageCount = 0;
-        for (const row of messageRows) {
-          messageCount += 1;
-          if (messageCount > workerData.maxMessages) throw new Error('Local session exceeds the message limit');
-          dataBytes += typeof row.data === 'string' ? Buffer.byteLength(row.data) : 0;
-          if (dataBytes > workerData.maxDataBytes) throw new Error('Local session exceeds the data limit');
-          const data = parseData(row);
-          messageRoles.set(row.id, data.role);
-          if (data.role === 'assistant' && Number.isFinite(data.tokens?.input) && data.tokens.input > 0) {
-            contextInputBySession.set(row.session_id, data.tokens.input);
-          }
-          const context = contextBySession.get(row.session_id);
-          if (context && data.role === 'user' && typeof data.system === 'string' && data.system.trim()) {
-            context.system = data.system.trim().length;
-          }
-          const message = {
-            info: { ...projectInfo(data), id: row.id, sessionID: row.session_id },
-            parts: [],
-          };
-          messagesByID.set(row.id, message);
-          const list = messagesBySession.get(row.session_id);
-          if (list) list.push(message);
-          else messagesBySession.set(row.session_id, [message]);
-        }
-        const partRows = database.prepare(
-          'SELECT part.id, part.message_id, part.session_id, part.data' +
-            ' FROM part WHERE part.session_id IN (' + placeholders + ')' +
-            ' ORDER BY part.message_id, part.id LIMIT ?'
-        ).iterate(...sessionIDs, workerData.maxParts + 1);
-        let partCount = 0;
-        for (const row of partRows) {
-          partCount += 1;
-          if (partCount > workerData.maxParts) throw new Error('Local session exceeds the part limit');
-          dataBytes += typeof row.data === 'string' ? Buffer.byteLength(row.data) : 0;
-          if (dataBytes > workerData.maxDataBytes) throw new Error('Local session exceeds the data limit');
-          const data = parseData(row);
-          addPartContext(contextBySession.get(row.session_id), messageRoles.get(row.message_id), data);
-          const projected = projectPart(data);
-          const message = messagesByID.get(row.message_id);
-          if (!projected || !message || row.session_id !== workerData.sessionID) continue;
-          message.parts.push({
-            ...projected,
-            id: row.id,
-            messageID: row.message_id,
-            sessionID: row.session_id,
-          });
-        }
-        const descendants = sessions
-          .filter((session) => session.id !== workerData.sessionID)
-          .map((session) => {
-            const tokens = {
-              input: session.tokens_input,
-              output: session.tokens_output,
-              reasoning: session.tokens_reasoning,
-              cache: { read: session.tokens_cache_read, write: session.tokens_cache_write },
-            };
-            const hasTokenSnapshot =
-              tokens.input + tokens.output + tokens.reasoning + tokens.cache.read + tokens.cache.write > 0;
-            return {
-              id: session.id,
-              tokens,
-              messages: hasTokenSnapshot ? [] : (messagesBySession.get(session.id) || []),
-              contextCharacters: contextBySession.get(session.id),
-              contextInputTokens: contextInputBySession.get(session.id),
-            };
-          });
-        parentPort.postMessage({
-          messages: messagesBySession.get(workerData.sessionID) || [],
-          contextCharacters: contextBySession.get(workerData.sessionID),
-          contextInputTokens: contextInputBySession.get(workerData.sessionID),
-          descendants,
-        });
-      }
-    }
   } finally {
     database.close();
   }

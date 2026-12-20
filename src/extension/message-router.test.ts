@@ -41,9 +41,10 @@ function createCallbacks(): MessageRouterCallbacks {
     openSessionInOpenCode: vi.fn(),
     openSessionInEditor: vi.fn(),
     openSessionInSidebar: vi.fn(),
-    importLegacySession: vi.fn(() => Promise.resolve()),
     openNewEditor: vi.fn(),
     openNewWindow: vi.fn(),
+    revealEditorDraft: vi.fn(),
+    closeEditorDraft: vi.fn(),
     editorRouteChanged: vi.fn(),
     exportSession: vi.fn(() => Promise.resolve()),
     generateUsageReport: vi.fn(() => Promise.resolve()),
@@ -432,6 +433,8 @@ const DISPATCH_EXPECTATIONS = {
   ],
   'chat/new-editor': [{ callback: 'openNewEditor', args: [] }],
   'chat/new-window': [{ callback: 'openNewWindow', args: [] }],
+  'chat/reveal-draft': [{ callback: 'revealEditorDraft', args: ['editor-1'] }],
+  'chat/close-draft': [{ callback: 'closeEditorDraft', args: ['editor-1'] }],
   'window-chat-theme/set-reversed': [], // Consumed by the owning WebviewSession.
   'starters/watch': [], // Bound to the owning WebviewSession's document.
   'workspace/select': [
@@ -452,8 +455,11 @@ const DISPATCH_EXPECTATIONS = {
   ],
   'session/seen': [{ callback: 'acknowledgeSessionSeen', args: ['session-1'] }],
   'session/open-transferred': [{ callback: 'openTransferredSession', args: ['session-1'] }],
-  'session-read-state/update': [{ callback: 'updateSessionReadState', args: ['session-1', 100] }],
+  'session-read-state/update': [
+    { callback: 'updateSessionReadState', args: [[{ sessionId: 'session-1', seenAt: 100 }]] },
+  ],
   'webview/focus': [{ callback: 'setWebviewFocus', args: [true] }],
+  'composer/agent-shortcut': [], // Bound to the owning webview endpoint.
   'permission/reveal': [{ callback: 'revealPermission', args: ['permission-1'] }],
   'providers/watch': [{ callback: 'setProviderWatchActive', args: [true] }],
   'terminal/run': [{ callback: 'runInTerminal', args: ['opencode auth login', 'OpenCode'] }],
@@ -470,7 +476,6 @@ const DISPATCH_EXPECTATIONS = {
   ],
   'session/open-in-sidebar': [{ callback: 'openSessionInSidebar', args: ['session-1'] }],
   'session/open-in-opencode': [{ callback: 'openSessionInOpenCode', args: ['session-1'] }],
-  'session/import-v1': [{ callback: 'importLegacySession', args: ['session-1', '/workspace'] }],
   'editor/route-changed': [
     { callback: 'editorRouteChanged', args: [{ type: 'session', sessionId: 'session-1' }] },
   ],
@@ -576,7 +581,8 @@ const DISPATCH_EXPECTATIONS = {
       args: [{ content: 'output', title: 'Tool output', language: 'plaintext' }],
     },
   ],
-  'vscode/open-external': [{ callback: 'openExternal', args: ['https://example.com'] }],
+  'vscode/open-external': [{ callback: 'openExternal', args: ['https://example.com', false] }],
+  'config/session-grouping': [{ callback: 'updateConfig', args: [{ grouping: 'day' }] }],
   'config/update': [
     {
       callback: 'updateConfig',

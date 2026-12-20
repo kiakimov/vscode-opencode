@@ -10,7 +10,6 @@ import {
   quotaWarningDismissals,
   resetWarningDismissals,
 } from './provider-quota-warning';
-import { v1MigrationDismissal } from './v1-migration-warning';
 
 const NOW = Date.parse('2026-09-27T12:00:00Z');
 const HOUR = 60 * 60_000;
@@ -42,8 +41,6 @@ beforeEach(() => {
   quotaWarningDismissals.reload();
   writeStored(STORAGE_KEYS.resetWarningDismissals, null);
   resetWarningDismissals.reload();
-  writeStored(STORAGE_KEYS.v1MigrationWarningDismissal, null);
-  v1MigrationDismissal.reload();
   container = document.createElement('div');
   document.body.append(container);
   sendToExtension.mockClear();
@@ -89,8 +86,6 @@ function mount(
   const [forceShow, setForceShow] = createSignal(false);
   const [resetWarningDays, setResetWarningDays] = createSignal<number>();
   const [promptCache, setPromptCache] = createSignal(initialCache);
-  const [openCodeV1, setOpenCodeV1] = createSignal(false);
-  const [varroVersion, setVarroVersion] = createSignal('0.38.9');
   const onRefresh = vi.fn();
   const mountBanner = () => {
     dispose = render(
@@ -103,8 +98,6 @@ function mount(
           forceShow={forceShow()}
           resetWarningDays={resetWarningDays()}
           promptCache={promptCache()}
-          openCodeV1={openCodeV1()}
-          varroVersion={varroVersion()}
           onRefresh={onRefresh}
         />
       ),
@@ -118,8 +111,6 @@ function mount(
     setForceShow,
     setResetWarningDays,
     setPromptCache,
-    setOpenCodeV1,
-    setVarroVersion,
     onRefresh,
     remount: () => {
       dispose?.();
@@ -406,88 +397,8 @@ describe('ProviderQuotaWarning', () => {
     expect(banner()?.textContent).toContain('weekly: 17% left');
   });
 
-  it('recommends OpenCode v2 only while a v1 server is connected', () => {
-    const { setOpenCodeV1 } = mount(snapshot([quota('weekly', 80)]));
-    flushSolid();
-    expect(banner()).toBeNull();
-    setOpenCodeV1(true);
-    flushSolid();
-    expect(banner()?.textContent).toContain('Update to OpenCode v2 · you are using v1');
-    expect(banner()?.classList.contains('error')).toBe(false);
-    setOpenCodeV1(false);
-    flushSolid();
-    expect(banner()).toBeNull();
-  });
-
-  it('keeps the v2 recommendation after opening the migration guide', () => {
-    const { setOpenCodeV1, remount } = mount(snapshot([quota('weekly', 80)]));
-    setOpenCodeV1(true);
-    flushSolid();
-    container.querySelector<HTMLButtonElement>('.chat-quota-warning-usage')!.click();
-    flushSolid();
-    expect(sendToExtension.mock.calls).toEqual([
-      [{ type: 'vscode/open-external', payload: { url: 'https://opencode.ai/docs/migrate-v1/' } }],
-    ]);
-    expect(banner()?.textContent).toContain('Update to OpenCode v2');
-    remount();
-    flushSolid();
-    expect(banner()?.textContent).toContain('Update to OpenCode v2');
-  });
-
-  it('hides a closed v2 recommendation until the next minor release', () => {
-    const { setOpenCodeV1, setVarroVersion, remount } = mount(snapshot([quota('weekly', 80)]));
-    setOpenCodeV1(true);
-    flushSolid();
-    dismiss();
-    expect(sendToExtension).not.toHaveBeenCalled();
-    expect(banner()).toBeNull();
-    setVarroVersion('0.38.10');
-    flushSolid();
-    remount();
-    flushSolid();
-    expect(banner()).toBeNull();
-    setVarroVersion('0.39.0');
-    flushSolid();
-    expect(banner()?.textContent).toContain('Update to OpenCode v2');
-    dismiss();
-    setVarroVersion('1.39.0');
-    flushSolid();
-    expect(banner()?.textContent).toContain('Update to OpenCode v2');
-  });
-
-  it('rotates the v2 recommendation last and dismisses it separately from quotas', () => {
-    const { setOpenCodeV1 } = mount({
-      ...withResets([NOW + 12 * HOUR]),
-      windows: [quota('weekly', 17)],
-    });
-    setOpenCodeV1(true);
-    flushSolid();
-    expect(banner()?.textContent).toContain('weekly: 17% left');
-    vi.advanceTimersByTime(15_000);
-    flushSolid();
-    expect(banner()?.textContent).toContain('Reset expires in');
-    vi.advanceTimersByTime(15_000);
-    flushSolid();
-    expect(banner()?.textContent).toContain('Update to OpenCode v2');
-    expect(banner()?.textContent).not.toContain('available');
-    expect(banner()?.classList.contains('error')).toBe(false);
-    dismiss();
-    expect(quotaWarningDismissals.read()).toEqual([]);
-    expect(resetWarningDismissals.read()).toEqual([]);
-    expect(banner()?.textContent).toContain('weekly: 17% left');
-  });
-
-  it('keeps the v2 recommendation after quota warnings are dismissed', () => {
-    const { setOpenCodeV1 } = mount(snapshot([quota('weekly', 17)]));
-    setOpenCodeV1(true);
-    flushSolid();
-    dismiss();
-    expect(banner()?.textContent).toContain('Update to OpenCode v2');
-  });
-
   it('pauses rotation while reset details are open', () => {
-    const { setOpenCodeV1 } = mount(withResets([NOW + 4 * 24 * HOUR]));
-    setOpenCodeV1(true);
+    mount({ ...withResets([NOW + 4 * 24 * HOUR]), windows: [quota('weekly', 17)] });
     flushSolid();
     const button = container.querySelector<HTMLButtonElement>('.chat-quota-warning-usage')!;
     button.click();
@@ -499,19 +410,7 @@ describe('ProviderQuotaWarning', () => {
     flushSolid();
     vi.advanceTimersByTime(15_000);
     flushSolid();
-    expect(banner()?.textContent).toContain('Update to OpenCode v2');
-  });
-
-  it('syncs the v2 recommendation dismissal from another window', () => {
-    const { setOpenCodeV1 } = mount(snapshot([quota('weekly', 80)]));
-    setOpenCodeV1(true);
-    flushSolid();
-    writeStored(STORAGE_KEYS.v1MigrationWarningDismissal, '0.38');
-    window.dispatchEvent(
-      new StorageEvent('storage', { key: STORAGE_KEYS.v1MigrationWarningDismissal })
-    );
-    flushSolid();
-    expect(banner()).toBeNull();
+    expect(banner()?.textContent).toContain('Reset expires in');
   });
 
   it.each([

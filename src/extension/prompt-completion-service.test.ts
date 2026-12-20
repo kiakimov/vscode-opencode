@@ -11,7 +11,6 @@ const route = { providerID: 'meta', modelID: 'fast' };
 vi.mock('./logger', () => ({ logger: { info: vi.fn(), warn: vi.fn() } }));
 
 type MutableTestServer = {
-  apiVersion: 1 | 2;
   url: string;
   request: ReturnType<typeof vi.fn<OpenCodeServer['request']>>;
 };
@@ -59,7 +58,6 @@ function setup({
     })
   );
   const server: MutableTestServer = {
-    apiVersion: 2,
     url: 'http://localhost:4096',
     request,
   };
@@ -1032,16 +1030,6 @@ describe('direct prompt completion', () => {
     const test = setup({ provider: { integrationID: 'meta-account' } });
     test.credentials[0]!.integrationID = 'meta-account';
     await test.service.assertAvailable(route);
-  });
-
-  it('does not use OpenCode V1 helper chats', async () => {
-    const test = setup();
-    test.server.apiVersion = 1;
-    expect(await test.service.availability()).toEqual({});
-    await expect(test.service.assertAvailable(route)).rejects.toThrow('V2');
-    await expect(test.service.complete(input, route, undefined)).rejects.toThrow('V2');
-    expect(test.request).not.toHaveBeenCalled();
-    expect(test.fetchProvider).not.toHaveBeenCalled();
   });
 
   it('warms catalog metadata at setup but rechecks credentials on every completion', async () => {

@@ -12,7 +12,6 @@ function allSoundEvents(enabled: boolean): AttentionNotificationSettings['sound'
     permission: enabled,
     question: enabled,
     completed: enabled,
-    'plan-ready': enabled,
     'background-stuck': enabled,
   };
 }
@@ -45,7 +44,7 @@ function createNotifications() {
     pending.set(id, { kind, sessionID: 'session', label: 'Run command', props: {} });
     notifications.update();
   };
-  const complete = (sessionID = 'session', kind: 'completed' | 'plan-ready' = 'completed') => {
+  const complete = (sessionID = 'session', kind: 'completed' = 'completed') => {
     completionRevisions.set(sessionID, (completionRevisions.get(sessionID) ?? 0) + 1);
     notifications.complete(sessionID, kind);
   };
@@ -56,7 +55,7 @@ describe('AttentionNotifications', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it.each(['permission', 'question', 'completed', 'plan-ready'] as const)(
+  it.each(['permission', 'question', 'completed'] as const)(
     'notifies only the unfocused originating window for %s when another window is active',
     async (kind) => {
       const background = createNotifications();
@@ -131,7 +130,7 @@ describe('AttentionNotifications', () => {
   });
 
   describe.each([true, false])('event choices with native notifications=%s', (native) => {
-    it.each(['permission', 'question', 'completed', 'plan-ready'] as const)(
+    it.each(['permission', 'question', 'completed'] as const)(
       'mutes only the selected %s sound',
       async (kind) => {
         const test = createNotifications();
@@ -213,7 +212,7 @@ describe('AttentionNotifications', () => {
     expect(test.transport.playSound).toHaveBeenCalledOnce();
   });
 
-  it.each(['permission', 'question', 'completed', 'plan-ready'] as const)(
+  it.each(['permission', 'question', 'completed'] as const)(
     'rechecks the %s checkbox before playing a queued sound',
     async (kind) => {
       const test = createNotifications();

@@ -991,6 +991,7 @@ function UserMessageTextContent(props: {
         ) : hasUserMarkdownSyntax(segment.content) ? (
           <Show when={segment.content.length > 0}>
             <MarkdownRenderer
+              userMessage
               sessionID={props.sessionID}
               content={segment.content}
               cacheByContent

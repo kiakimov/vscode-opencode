@@ -210,7 +210,7 @@ describe('AutoApproveJudge', () => {
     });
     const verify = vi.fn(async () => false);
     const judge = new AutoApproveJudge(
-      { request, apiVersion: 2 },
+      { request },
       new HiddenSessionManager(),
       undefined,
       undefined,
@@ -260,7 +260,7 @@ describe('AutoApproveJudge', () => {
         agents: [{ id: 'build', permissions: rules }],
         messages: { 'session-1/msg-1': 'build' },
       });
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({ permission: { ...ticket, type, pattern } }, '/owner')
       ).resolves.toMatchObject({ decision });
@@ -281,7 +281,7 @@ describe('AutoApproveJudge', () => {
         config: { permissions: rules },
         reply: () => structuredReply({ decision: 'ask', reason: 'Reviewer consulted.' }),
       });
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({ permission: { ...ticket, type, pattern, always: ['*'] } })
       ).resolves.toMatchObject({ reason: 'Reviewer consulted.' });
@@ -299,7 +299,7 @@ describe('AutoApproveJudge', () => {
         config: { permissions: [{ action, resource: '*', effect: 'allow' }] },
         reply: () => structuredReply({ decision: 'ask', reason: 'Reviewer consulted.' }),
       });
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({ permission: { ...ticket, type, pattern } })
       ).resolves.toMatchObject({ decision: 'ask', reason: 'Reviewer consulted.' });
@@ -309,7 +309,7 @@ describe('AutoApproveJudge', () => {
       const request = vi.fn(async () => ({
         permissions: [...rules, { action: 'external_directory', resource: '*', effect: 'allow' }],
       }));
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       for (const permission of [
         { ...ticket, metadata: { required: true } },
         { ...ticket, type: 'external_directory', pattern: ['/outside/*'] },
@@ -335,24 +335,13 @@ describe('AutoApproveJudge', () => {
           config: { permissions: [{ action, resource: '*', effect: 'allow' }] },
           reply: () => structuredReply({ decision: 'ask', reason: 'Reviewer consulted.' }),
         });
-        const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+        const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
         await expect(
           judge.judge({ permission: { ...ticket, type, pattern: [resource] } })
         ).resolves.toMatchObject({ decision: 'ask', reason: 'Reviewer consulted.' });
         expect(sessions).toHaveLength(1);
       }
     );
-
-    it('leaves V1 tool requests with the reviewer', async () => {
-      const { request } = createJudgeServer({
-        config: { permissions: rules },
-        reply: () => structuredReply({ decision: 'ask', reason: 'Reviewer consulted.' }),
-      });
-      const judge = new AutoApproveJudge({ request, apiVersion: 1 }, new HiddenSessionManager());
-      await expect(judge.judge({ permission: ticket })).resolves.toMatchObject({
-        reason: 'Reviewer consulted.',
-      });
-    });
   });
 
   describe('configured V2 shell permissions', () => {
@@ -375,7 +364,7 @@ describe('AutoApproveJudge', () => {
         permissions: rules,
         agents: [{ id: 'build', permissions: rules }],
       });
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge(
           {
@@ -403,7 +392,7 @@ describe('AutoApproveJudge', () => {
       const request = vi.fn((method: string, path: string) =>
         path === '/config' ? Promise.resolve({ permissions: rules }) : original(method, path)
       );
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({
           permission: {
@@ -424,7 +413,7 @@ describe('AutoApproveJudge', () => {
             })
           : original(method, path)
       );
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({
           permission: { ...cargoBuildPermission('perm-default-ask'), patterns: ['cargo build'] },
@@ -435,7 +424,7 @@ describe('AutoApproveJudge', () => {
 
     it('does not treat save suggestions or command metadata as checked resources', async () => {
       const request = createAskJudgeRequest();
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({
           permission: {
@@ -449,7 +438,7 @@ describe('AutoApproveJudge', () => {
 
     it('asks without consulting a model if config verification fails', async () => {
       const request = vi.fn().mockRejectedValue(new Error('Config unavailable'));
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({
           permission: { ...cargoBuildPermission('perm-config-failed'), patterns: ['git fetch'] },
@@ -468,7 +457,7 @@ describe('AutoApproveJudge', () => {
           ? { permissions: configs.shift() }
           : { data: [{ id: 'build', permissions: rules }] }
       );
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       const permission = {
         ...cargoBuildPermission('perm-config-changed'),
         patterns: ['git fetch'],
@@ -483,7 +472,7 @@ describe('AutoApproveJudge', () => {
       try {
         const config = deferred<unknown>();
         const request = vi.fn(() => config.promise);
-        const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+        const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
         const pending = judge.judge({
           permission: { ...cargoBuildPermission('perm-config-timeout'), patterns: ['git fetch'] },
         });
@@ -554,7 +543,7 @@ describe('AutoApproveJudge', () => {
       metadata: { input: { ticket: 'A', status: 'done' } },
     });
     const createJudge = (request: ReturnType<typeof createAgentRuleServer>) =>
-      new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      new AutoApproveJudge({ request }, new HiddenSessionManager());
 
     it.each([
       {
@@ -702,10 +691,9 @@ describe('AutoApproveJudge', () => {
         const request = vi.fn((method: string, path: string, body?: unknown, options?: unknown) =>
           path === '/api/agent' ? agentRead.promise : server(method, path, body, options)
         );
-        const pending = new AutoApproveJudge(
-          { request, apiVersion: 2 },
-          new HiddenSessionManager()
-        ).judge({ permission: ticket('msg-build') });
+        const pending = new AutoApproveJudge({ request }, new HiddenSessionManager()).judge({
+          permission: ticket('msg-build'),
+        });
         await vi.advanceTimersByTimeAsync(2_000);
         await expect(pending).resolves.toEqual({
           decision: 'ask',
@@ -733,7 +721,7 @@ describe('AutoApproveJudge', () => {
         config: { permissions: configured },
         reply: () => structuredReply({ decision: 'ask', reason: 'Reviewer consulted.' }),
       });
-      const judge = new AutoApproveJudge({ request, apiVersion: 2 }, new HiddenSessionManager());
+      const judge = new AutoApproveJudge({ request }, new HiddenSessionManager());
       await expect(
         judge.judge({ permission: { ...ticket('msg-build'), type: 'other_update' } })
       ).resolves.toMatchObject({ decision: 'ask', reason: 'Reviewer consulted.' });
@@ -1488,7 +1476,8 @@ describe('AutoApproveJudge', () => {
 
   it('allows safe command sequences from multi-pattern permission payloads', async () => {
     const { workspace } = createTemporaryWorkspace();
-    const request = vi.fn();
+    // The configured rules have no opinion, so the local command classifier decides.
+    const request = vi.fn(async () => ({}));
     const judge = new AutoApproveJudge({ request } as never, new HiddenSessionManager());
 
     await expect(
@@ -1506,7 +1495,9 @@ describe('AutoApproveJudge', () => {
         workspace
       )
     ).resolves.toEqual({ decision: 'allow', reason: 'Safe local command.' });
-    expect(request).not.toHaveBeenCalled();
+    expect(request).toHaveBeenCalledExactlyOnceWith('GET', '/config', undefined, {
+      directory: workspace,
+    });
   });
 
   it('allows strict filesystem reads, version probes, and Git metadata inspection', async () => {
@@ -2317,7 +2308,7 @@ describe('AutoApproveJudge', () => {
       const judge = new AutoApproveJudge({ request } as never, new HiddenSessionManager());
 
       const timedOut = judge.judge({ permission: cargoBuildPermission('perm-timeout-1') });
-      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+      for (let index = 0; index < 40; index += 1) await Promise.resolve();
       expect(request).toHaveBeenCalledWith(
         'POST',
         '/session/judge-session-1/message',

@@ -205,28 +205,6 @@
   color: var(--color-vscode-fg);
 }
 
-.lsp-picker-item {
-  cursor: default;
-}
-
-.lsp-picker-item:hover {
-  background: none;
-}
-
-/* Keep the server name readable and let a long root path ellipsize in the compact popup. */
-.lsp-picker-item .dropdown-name {
-  flex-shrink: 0;
-  max-width: 60%;
-}
-
-.lsp-picker-item .dropdown-hint {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .dropdown-check {
   display: flex;
   align-items: center;
@@ -503,10 +481,6 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mcp-picker-item .dr
   color: var(--color-vscode-muted);
 }
 
-.lsp-workspace-root {
-  font-family: inherit;
-}
-
 .model-release-date {
   display: none;
   flex-shrink: 0;
@@ -550,8 +524,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mcp-picker-item .dr
 
 /* Open above their counts in the meta toolbar, placed like the provider limits popup.
    Long lists scroll inside the menu. */
-.mcp-picker-menu,
-.lsp-picker-menu {
+.mcp-picker-menu {
   position: absolute;
   bottom: 100%;
   right: -4px;

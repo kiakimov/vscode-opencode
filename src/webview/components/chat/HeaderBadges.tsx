@@ -7,6 +7,21 @@ const HEADER_BADGE_TOOLTIP_DELAY_MS = 1000;
 
 type SessionsBadgeProps = { count: number; onClick: () => void };
 
+export function ActiveSessionsBadge(props: { onClick: () => void }) {
+  return (
+    <Tooltip content="Show only active sessions" delay={HEADER_BADGE_TOOLTIP_DELAY_MS}>
+      <button
+        type="button"
+        class="chat-header-active-badge"
+        aria-label="Show only active sessions"
+        onClick={props.onClick}
+      >
+        <span class="chat-header-active-dot" aria-hidden="true" />
+      </button>
+    </Tooltip>
+  );
+}
+
 export function PendingSessionsBadge(props: SessionsBadgeProps) {
   const label = 'Sessions pending background tasks';
   return (
@@ -75,17 +90,6 @@ export function FailedSessionsBadge(props: SessionsBadgeProps) {
       label="Failed sessions"
       class="chat-header-failed-badge"
       dotClass="chat-header-failed-dot"
-    />
-  );
-}
-
-export function PlanReadyBadge(props: SessionsBadgeProps) {
-  return (
-    <DotBadge
-      {...props}
-      label="Completed plans ready in another chat"
-      class="chat-header-plan-badge"
-      dotClass="chat-header-plan-dot"
     />
   );
 }

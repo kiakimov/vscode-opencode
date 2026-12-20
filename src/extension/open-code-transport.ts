@@ -1,11 +1,11 @@
 /* oxlint-disable anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns -- HTTP and SSE payloads remain untyped until endpoint-specific consumers validate them. */
 /* oxlint-disable anti-slop/no-known-value-widening -- Request headers intentionally use the Fetch API dictionary contract. */
-import { parseHealthResponse } from '../shared/health';
 import { isNumber, isString } from '../shared/type-utils';
 import { CURRENT_OPENCODE_ENDPOINTS } from '../shared/opencode-endpoints';
 import {
   MAX_SERVER_EVENT_ID_LENGTH,
   parseServerEvent,
+  type ServerEvent,
   type ServerStatus,
 } from '../shared/protocol';
 import { normalizeWorkspaceIdentity } from '../shared/workspace-path';
@@ -18,8 +18,8 @@ import { OpenCodeV2Adapter } from './opencode/v2/adapter';
 import type { StepFilesBudget } from './session-step-files';
 import { OpenCodeV2SessionState } from './opencode/v2/session-state';
 import { OpenCodeV2GenerationTiming } from './opencode/v2/generation-timing';
-import { projectV2Event } from './opencode/v2/events';
-import { openCodeApiVersion, type OpenCodeApiVersion } from './opencode-connection';
+import { projectedServerEvent, projectV2Event } from './opencode/v2/events';
+import { openCodeApiVersion } from './opencode-connection';
 import { OpenCodeResponseTooLargeError } from './opencode-response-error';
 import { ProcessInspectionTimeoutError } from './process-inspection-error';
 import {
@@ -32,11 +32,6 @@ export { OpenCodeResponseTooLargeError } from './opencode-response-error';
 
 type EventStreamState = 'healthy' | 'degraded';
 
-function isV2Session(value: unknown): boolean {
-  const version = asRecord(value)?.version;
-  return isString(version) && openCodeApiVersion(version) === 2;
-}
-
 export type OpenCodeResponseMetadata = {
   data: unknown;
   nextCursor?: string;
@@ -47,7 +42,6 @@ export type OpenCodeRequestOptions = {
   maxResponseBytes?: number;
   maxProjectedResponseBytes?: number;
   stripMessageParts?: boolean;
-  stripSummaryDiffs?: boolean;
   stripToolAttachments?: boolean;
   unscoped?: boolean;
   directory?: string;
@@ -60,10 +54,6 @@ export type OpenCodeRescopeResult = {
   state: 'connected' | 'degraded' | 'unchanged' | 'inactive' | 'cancelled' | 'superseded';
   directory: string | undefined;
 };
-
-// The global stream survives per-workspace instance disposal. Its envelopes retain
-// the event directory so Varro can route them to workspace-scoped endpoints.
-const EVENT_STREAM_PATH = CURRENT_OPENCODE_ENDPOINTS.eventStream;
 
 interface OpenCodeTransportOptions {
   authorizeConnection?: (reconnect?: boolean) => Promise<void | { expiresAt: number }>;
@@ -78,7 +68,8 @@ interface OpenCodeTransportOptions {
   getStatus: () => ServerStatus;
   isDisposing: () => boolean;
   updateEventStreamState: (eventStream: EventStreamState) => void;
-  emitEvent: (event: unknown) => void;
+  /** Receives each raw event with its single parse, which listeners share. */
+  emitEvent: (event: unknown, parsed: ServerEvent | null) => void;
   /** Picks the background judge model; the owning session model is the fallback. */
   resolveBackgroundJudgeModel?: BackgroundJudgeModelResolver;
 }
@@ -99,8 +90,13 @@ export class OpenCodeTransport {
   private static readonly EVENT_RECONNECT_WARNING_THRESHOLD = 10;
   private static readonly EVENT_PROCESSING_YIELD_MS = 8;
   private static readonly MAX_EVENT_RECONNECT_DELAY_MS = 30_000;
+  /** Matches the V2 adapter's per-session caps. */
+  private static readonly MAX_OBSERVED_SESSION_DIRECTORIES = 4096;
   private readonly options: OpenCodeTransportOptions;
   private readonly testServerUrl = process.env.VARRO_TEST_SERVER_URL;
+  // Playback serves already projected Varro messages, never a live OpenCode connection.
+  private readonly replay =
+    !!this.testServerUrl && process.env.VARRO_AI_REPLAY_URL === this.testServerUrl;
   private eventController: AbortController | null = null;
   private eventReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private eventReconnectDelay = 1000;
@@ -115,7 +111,6 @@ export class OpenCodeTransport {
   private readonly requestSettlementWaiters = new Set<() => void>();
   private readonly pendingAttentionRequests = new Map<string, string>();
   private readonly observedSessionDirectories = new Map<string, string>();
-  private apiVersion: OpenCodeApiVersion = 1;
   private apiIdentityUrl: string | undefined;
   private healthPath: string | undefined;
   private healthFailure: string | undefined;
@@ -133,16 +128,8 @@ export class OpenCodeTransport {
     return this.healthPid?.url === this.options.getUrl() ? this.healthPid.pid : null;
   }
 
-  get hasGlobalSessionStatus(): boolean {
-    return this.apiVersion === 2;
-  }
-
-  get version(): OpenCodeApiVersion {
-    return this.apiVersion;
-  }
-
   get supportsEditorMcp() {
-    return this.apiVersion === 2 && this.v2.supportsEditorMcp;
+    return this.v2.supportsEditorMcp;
   }
 
   editorDirectory(directory: string) {
@@ -191,8 +178,9 @@ export class OpenCodeTransport {
             },
           },
         };
-        this.observeServerEvent(event);
-        this.options.emitEvent(event);
+        const parsed = parseServerEvent(event);
+        this.observeServerEvent(event, parsed);
+        this.options.emitEvent(event, parsed);
       },
       // Only a shell that descends from this server's verified local PID is sampled.
       (pid) => sampleBackgroundProcessTree(pid, this.serverPid)
@@ -237,36 +225,38 @@ export class OpenCodeTransport {
     options?: OpenCodeRequestOptions
   ): Promise<unknown> {
     // Validate the caller path before any adapter can construct authenticated requests.
-    if (this.apiVersion === 2) {
-      scopeOpenCodeRequest(this.options.getUrl(), path);
-      const directory = options?.unscoped
-        ? undefined
-        : (options?.directory ?? this.getWorkspaceDirectoryForRequest(method, path));
-      const controller = new AbortController();
-      this.requestControllers.add(controller);
-      const signal = options?.signal
-        ? AbortSignal.any([options.signal, controller.signal])
-        : controller.signal;
-      const admission = options?.signal && this.requestAdmissions.get(options.signal);
-      if (admission) this.requestAdmissions.set(signal, admission);
-      try {
-        const result =
-          method === 'GET' && path === CURRENT_OPENCODE_ENDPOINTS.health
-            ? await this.readHealthInfo(signal)
+    const requested = scopeOpenCodeRequest(this.options.getUrl(), path);
+    if (this.testServerUrl && new URL(requested.url).origin !== this.testServerUrl)
+      throw new Error('AI test transport refused a request outside its verified server');
+    const directory = options?.unscoped
+      ? undefined
+      : (options?.directory ?? this.getWorkspaceDirectoryForRequest(method, path));
+    const controller = new AbortController();
+    this.requestControllers.add(controller);
+    const signal = options?.signal
+      ? AbortSignal.any([options.signal, controller.signal])
+      : controller.signal;
+    const admission = options?.signal && this.requestAdmissions.get(options.signal);
+    if (admission) this.requestAdmissions.set(signal, admission);
+    try {
+      if (this.replay && method !== 'GET') throw new Error('Replay is read-only');
+      const result =
+        method === 'GET' && path === CURRENT_OPENCODE_ENDPOINTS.health
+          ? await this.readHealthInfo(signal)
+          : this.replay
+            ? await this.requestWire(method, path, body, { ...options, directory, signal })
             : await this.v2.request(method, path, body, { ...options, directory, signal });
-        signal.throwIfAborted();
-        const maxBytes =
-          options?.maxProjectedResponseBytes ??
-          options?.maxResponseBytes ??
-          OpenCodeTransport.RESPONSE_MAX_BYTES;
-        if (result !== undefined && Buffer.byteLength(JSON.stringify(result)) > maxBytes)
-          throw new OpenCodeResponseTooLargeError(maxBytes);
-        return result;
-      } finally {
-        this.releaseRequestController(controller);
-      }
+      signal.throwIfAborted();
+      const maxBytes =
+        options?.maxProjectedResponseBytes ??
+        options?.maxResponseBytes ??
+        OpenCodeTransport.RESPONSE_MAX_BYTES;
+      if (result !== undefined && Buffer.byteLength(JSON.stringify(result)) > maxBytes)
+        throw new OpenCodeResponseTooLargeError(maxBytes);
+      return result;
+    } finally {
+      this.releaseRequestController(controller);
     }
-    return this.requestWire(method, path, body, options);
   }
 
   private async requestWire(
@@ -291,16 +281,6 @@ export class OpenCodeTransport {
           : (options?.directory ?? this.getWorkspaceDirectoryForRequest(method, path))
       )
     );
-    if (this.apiVersion === 1) {
-      const url = new URL(scoped.url);
-      const directory = url.searchParams.get('directory');
-      // V1 URI-decodes legacy directory queries again after parsing the URL.
-      // Protect literal percent escapes from becoming different filesystem paths.
-      if (directory?.includes('%') && !url.pathname.startsWith('/api/')) {
-        url.searchParams.set('directory', directory.replaceAll('%', '%25'));
-        scoped.url = url.toString();
-      }
-    }
     if (this.testServerUrl && new URL(scoped.url).origin !== this.testServerUrl) {
       throw new Error('AI test transport refused a request outside its verified server');
     }
@@ -336,17 +316,9 @@ export class OpenCodeTransport {
       }
       const res = await this.fetchAuthenticated(scoped.url, init);
       responseStatus = res.status;
-      const text = await readResponseText(
-        res,
-        maxResponseBytes,
-        options?.stripSummaryDiffs === true,
-        options?.maxProjectedResponseBytes,
-        options?.stripMessageParts === true,
-        options?.stripToolAttachments === true,
-        (bytes) => {
-          if (budget) budget.bytes -= bytes;
-        }
-      );
+      const text = await readResponseText(res, maxResponseBytes, (bytes) => {
+        if (budget) budget.bytes -= bytes;
+      });
       let data: unknown = text;
       try {
         data = this.pathAliases.fromServer(text ? JSON.parse(text) : null);
@@ -355,26 +327,11 @@ export class OpenCodeTransport {
         const msg = getResponseErrorMessage(data, res.statusText);
         throw new Error(`${res.status} ${msg}`);
       }
-      if (
-        this.apiVersion === 2 &&
-        res.status !== 204 &&
-        res.headers.get('content-type')?.includes('text/html')
-      ) {
+      if (res.status !== 204 && res.headers.get('content-type')?.includes('text/html')) {
         throw new Error(`OpenCode returned HTML instead of API data: ${path.split('?')[0]}`);
       }
-      // V2 writes shared session headers, but v1 cannot read their transcript storage.
-      // Filter before wrapping pagination metadata so an empty page retains its cursor.
-      if (this.apiVersion === 1 && method === 'GET' && Array.isArray(data)) {
-        const pathname = new URL(scoped.url).pathname;
-        if (pathname === '/session' || /^\/session\/[^/]+\/children$/.test(pathname)) {
-          data = data.filter((session: unknown) => !isV2Session(session));
-        }
-      }
-      if (options?.captureNextCursor) {
-        const nextCursor = res.headers.get('x-next-cursor')?.trim();
-        const metadata: OpenCodeResponseMetadata = { data };
-        if (nextCursor) metadata.nextCursor = nextCursor;
-        return metadata;
+      if (this.replay && options?.captureNextCursor) {
+        return { data, nextCursor: res.headers.get('x-next-cursor') ?? undefined };
       }
       return data;
     } catch (err) {
@@ -492,15 +449,11 @@ export class OpenCodeTransport {
     try {
       const url = this.options.getUrl();
       if (this.apiIdentityUrl !== url) {
-        this.apiVersion = 1;
         this.v2.reset();
         this.apiIdentityUrl = url;
         this.healthPath = undefined;
       }
-      const fallbackPaths =
-        this.apiVersion === 2
-          ? ['/api/info', '/api/status', CURRENT_OPENCODE_ENDPOINTS.health]
-          : [CURRENT_OPENCODE_ENDPOINTS.health, '/api/info', '/api/status'];
+      const fallbackPaths = ['/api/info', '/api/status'];
       const paths = [
         ...new Set(this.healthPath ? [this.healthPath, ...fallbackPaths] : fallbackPaths),
       ];
@@ -534,9 +487,7 @@ export class OpenCodeTransport {
           const data = await res.json();
           signal?.throwIfAborted();
           if (this.options.getUrl() !== url) return { healthy: false };
-          if (path === CURRENT_OPENCODE_ENDPOINTS.health)
-            health = parseHealthResponse(data) ?? health;
-          else {
+          {
             const info = asRecord(data);
             if (isString(info?.version) && (isNumber(info.pid) || info.ready === true))
               health = { healthy: true, version: info.version };
@@ -545,12 +496,11 @@ export class OpenCodeTransport {
           }
           if (health.healthy) {
             const family = openCodeApiVersion(health.version ?? '');
-            if (!family) {
-              this.healthFailure = `Unsupported OpenCode server version: ${health.version ?? 'unknown'}`;
+            if (family !== 2) {
+              this.healthFailure = `Unsupported OpenCode server version: ${health.version ?? 'unknown'}. OpenCode V2 is required.`;
               health = { healthy: false };
             } else {
-              this.apiVersion = family;
-              this.v2.setServerVersion(family === 2 ? health.version : undefined);
+              this.v2.setServerVersion(health.version);
               this.healthPath = path;
               this.healthFailure = undefined;
             }
@@ -704,7 +654,7 @@ export class OpenCodeTransport {
     let reconnectBackoffReset = false;
     const eventStreamRequest = scopeOpenCodeRequest(
       serverUrl,
-      this.apiVersion === 2 ? '/api/event' : EVENT_STREAM_PATH,
+      CURRENT_OPENCODE_ENDPOINTS.eventStream,
       undefined
     );
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
@@ -753,7 +703,7 @@ export class OpenCodeTransport {
       clearConnectTimer();
       if (!isCurrentStream()) return;
       if (!res.ok || !res.body) throw new Error(`Failed to open event stream: ${res.status}`);
-      if (this.apiVersion === 2 && !res.headers.get('content-type')?.includes('text/event-stream'))
+      if (!res.headers.get('content-type')?.includes('text/event-stream'))
         throw new Error('OpenCode returned an invalid event stream content type');
       continuityEstablished = true;
       connectedAt = Date.now();
@@ -989,7 +939,7 @@ export class OpenCodeTransport {
       return;
     }
     const record = asRecord(parsed);
-    if (this.apiVersion === 2 && isString(record?.type) && asRecord(record.data)) {
+    if (isString(record?.type) && asRecord(record.data)) {
       this.v2.observe(
         record.type,
         asRecord(record.data)!,
@@ -1002,35 +952,26 @@ export class OpenCodeTransport {
       );
     }
     const sessionID = asRecord(record?.data)?.sessionID;
-    const events =
-      this.apiVersion === 2
-        ? projectV2Event(parsed, isString(sessionID) ? this.v2.eventContext(sessionID) : undefined)
-        : [parsed];
+    const events = this.replay
+      ? [parsed]
+      : projectV2Event(parsed, isString(sessionID) ? this.v2.eventContext(sessionID) : undefined);
     for (const event of events) {
-      if (this.apiVersion === 1) {
-        const parsedEvent = parseServerEvent(event);
-        if (
-          (parsedEvent?.type === 'session.created' || parsedEvent?.type === 'session.updated') &&
-          isV2Session(asRecord(parsedEvent.properties)?.info)
-        ) {
-          continue;
-        }
-      }
+      let serverEvent: ServerEvent | null = null;
       try {
-        this.observeServerEvent(event);
+        serverEvent = projectedServerEvent(event) ?? parseServerEvent(event);
+        this.observeServerEvent(event, serverEvent);
       } catch (err) {
         logger.warn(`Event observation threw: ${err instanceof Error ? err.message : String(err)}`);
       }
       try {
-        this.options.emitEvent(event);
+        this.options.emitEvent(event, serverEvent);
       } catch (err) {
         logger.warn(`Event listener threw: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
   }
 
-  private observeServerEvent(event: unknown) {
-    const parsed = parseServerEvent(event);
+  private observeServerEvent(event: unknown, parsed = parseServerEvent(event)) {
     if (!parsed) return;
     const type = parsed.type;
     const props = asRecord(parsed.properties);
@@ -1040,7 +981,17 @@ export class OpenCodeTransport {
       sessionID: string | undefined,
       directory = eventDirectory
     ) => {
-      if (sessionID && directory) this.observedSessionDirectories.set(sessionID, directory);
+      if (!sessionID || !directory) return;
+      // Recently observed sessions stay; restart checks also read the full session inventory.
+      this.observedSessionDirectories.delete(sessionID);
+      this.observedSessionDirectories.set(sessionID, directory);
+      if (
+        this.observedSessionDirectories.size > OpenCodeTransport.MAX_OBSERVED_SESSION_DIRECTORIES
+      ) {
+        this.observedSessionDirectories.delete(
+          this.observedSessionDirectories.keys().next().value!
+        );
+      }
     };
 
     switch (type) {
@@ -1132,16 +1083,12 @@ export class OpenCodeTransport {
 async function readResponseText(
   response: Response,
   maxBytes?: number,
-  stripSummaryDiffs = false,
-  maxProjectedBytes = maxBytes,
-  stripMessageParts = false,
-  stripToolAttachments = false,
   onReceived?: (bytes: number) => void
 ): Promise<string> {
   if (!maxBytes) return response.text();
 
   const contentLength = Number(response.headers?.get('content-length'));
-  if (!stripSummaryDiffs && Number.isFinite(contentLength) && contentLength > maxBytes) {
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
     try {
       await response.body?.cancel();
     } catch {}
@@ -1153,24 +1100,12 @@ async function readResponseText(
     if (Buffer.byteLength(text, 'utf8') > maxBytes) {
       throw new OpenCodeResponseTooLargeError(maxBytes);
     }
-    const projected =
-      stripSummaryDiffs || stripMessageParts || stripToolAttachments
-        ? stripLargeArrays(text, stripSummaryDiffs, stripMessageParts, stripToolAttachments)
-        : text;
-    if (maxProjectedBytes && Buffer.byteLength(projected, 'utf8') > maxProjectedBytes) {
-      throw new OpenCodeResponseTooLargeError(maxProjectedBytes);
-    }
-    return projected;
+    return text;
   }
 
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
-  const projector =
-    stripSummaryDiffs || stripMessageParts || stripToolAttachments
-      ? new LargeArrayProjector(stripSummaryDiffs, stripMessageParts, stripToolAttachments)
-      : null;
   let bytes = 0;
-  let projectedBytes = 0;
   let text = '';
   try {
     while (true) {
@@ -1182,180 +1117,11 @@ async function readResponseText(
         await reader.cancel();
         throw new OpenCodeResponseTooLargeError(maxBytes);
       }
-      const chunk = projector
-        ? projector.write(decoder.decode(value, { stream: true }))
-        : decoder.decode(value, { stream: true });
-      projectedBytes += Buffer.byteLength(chunk, 'utf8');
-      if (maxProjectedBytes && projectedBytes > maxProjectedBytes) {
-        await reader.cancel();
-        throw new OpenCodeResponseTooLargeError(maxProjectedBytes);
-      }
-      text += chunk;
+      text += decoder.decode(value, { stream: true });
     }
-    const finalChunk = projector
-      ? projector.write(decoder.decode()) + projector.finish()
-      : decoder.decode();
-    projectedBytes += Buffer.byteLength(finalChunk, 'utf8');
-    if (maxProjectedBytes && projectedBytes > maxProjectedBytes) {
-      throw new OpenCodeResponseTooLargeError(maxProjectedBytes);
-    }
-    return text + finalChunk;
+    return text + decoder.decode();
   } finally {
     reader.releaseLock();
-  }
-}
-
-function stripLargeArrays(
-  text: string,
-  stripSummaryDiffs: boolean,
-  stripMessageParts: boolean,
-  stripToolAttachments: boolean
-): string {
-  const projector = new LargeArrayProjector(
-    stripSummaryDiffs,
-    stripMessageParts,
-    stripToolAttachments
-  );
-  return projector.write(text) + projector.finish();
-}
-
-type JsonContainer = { type: 'array' } | { type: 'object'; expectingKey: boolean };
-type StrippedArrayKey = 'attachments' | 'diffs' | 'parts';
-
-class LargeArrayProjector {
-  private readonly stack: JsonContainer[] = [];
-  private inString = false;
-  private escaped = false;
-  private key = '';
-  private collectingKey = false;
-  private pendingArrayKey: StrippedArrayKey | null = null;
-  private stripNextArrayKey: StrippedArrayKey | null = null;
-  private strippedArrayKey: StrippedArrayKey | null = null;
-  private stripping = false;
-  private stripDepth = 0;
-  private stripInString = false;
-  private stripEscaped = false;
-
-  constructor(
-    private readonly stripSummaryDiffs = true,
-    private readonly stripMessageParts = false,
-    private readonly stripToolAttachments = false
-  ) {}
-
-  write(chunk: string): string {
-    let output = '';
-    let index = 0;
-    while (index < chunk.length) {
-      if (this.stripping) {
-        const nextIndex = this.consumeStrippedChunk(chunk, index);
-        if (nextIndex < 0) return output;
-        output +=
-          this.strippedArrayKey === 'diffs' ? '[],"diffsOmitted":true,"diffsTruncated":true' : '[]';
-        this.strippedArrayKey = null;
-        index = nextIndex;
-        continue;
-      }
-
-      const char = chunk[index]!;
-      index += 1;
-      if (this.inString) {
-        output += char;
-        if (this.escaped) {
-          this.escaped = false;
-          if (this.collectingKey && this.key.length < 32) this.key += char;
-          continue;
-        }
-        if (char === '\\') {
-          this.escaped = true;
-          continue;
-        }
-        if (char === '"') {
-          this.inString = false;
-          if (this.collectingKey) {
-            if (this.stripSummaryDiffs && this.key === 'diffs') {
-              this.pendingArrayKey = 'diffs';
-            } else if (this.stripMessageParts && this.key === 'parts') {
-              this.pendingArrayKey = 'parts';
-            } else if (this.stripToolAttachments && this.key === 'attachments') {
-              this.pendingArrayKey = 'attachments';
-            } else {
-              this.pendingArrayKey = null;
-            }
-          }
-          continue;
-        }
-        if (this.collectingKey && this.key.length < 32) this.key += char;
-        continue;
-      }
-
-      if (this.pendingArrayKey && char === ':') {
-        output += char;
-        this.stripNextArrayKey = this.pendingArrayKey;
-        this.pendingArrayKey = null;
-        const object = this.currentObject();
-        if (object) object.expectingKey = false;
-        continue;
-      }
-      if (this.pendingArrayKey && !/\s/.test(char)) this.pendingArrayKey = null;
-      if (this.stripNextArrayKey && char === '[') {
-        this.strippedArrayKey = this.stripNextArrayKey;
-        this.stripNextArrayKey = null;
-        this.stripping = true;
-        this.stripDepth = 1;
-        continue;
-      }
-      if (this.stripNextArrayKey && !/\s/.test(char)) this.stripNextArrayKey = null;
-
-      output += char;
-      if (char === '"') {
-        this.inString = true;
-        this.escaped = false;
-        this.collectingKey = this.currentObject()?.expectingKey === true;
-        this.key = '';
-      } else if (char === '{') {
-        this.stack.push({ type: 'object', expectingKey: true });
-      } else if (char === '[') {
-        this.stack.push({ type: 'array' });
-      } else if (char === '}' || char === ']') {
-        this.stack.pop();
-      } else if (char === ',') {
-        const object = this.currentObject();
-        if (object) object.expectingKey = true;
-      } else if (char === ':') {
-        const object = this.currentObject();
-        if (object) object.expectingKey = false;
-      }
-    }
-    return output;
-  }
-
-  finish(): string {
-    if (this.stripping || this.inString) throw new Error('Malformed JSON response');
-    return '';
-  }
-
-  private currentObject(): Extract<JsonContainer, { type: 'object' }> | undefined {
-    const current = this.stack[this.stack.length - 1];
-    return current?.type === 'object' ? current : undefined;
-  }
-
-  private consumeStrippedChunk(chunk: string, start: number): number {
-    for (let index = start; index < chunk.length; index += 1) {
-      const code = chunk.charCodeAt(index);
-      if (this.stripInString) {
-        if (this.stripEscaped) this.stripEscaped = false;
-        else if (code === 92) this.stripEscaped = true;
-        else if (code === 34) this.stripInString = false;
-        continue;
-      }
-      if (code === 34) this.stripInString = true;
-      else if (code === 91 || code === 123) this.stripDepth += 1;
-      else if (code === 93 || code === 125) this.stripDepth -= 1;
-      if (this.stripDepth !== 0) continue;
-      this.stripping = false;
-      return index + 1;
-    }
-    return -1;
   }
 }
 

@@ -39,16 +39,15 @@ import {
   state,
 } from '../../lib/state';
 import {
+  ActiveSessionsBadge,
   AttentionSessionsBadge,
   CompletedSessionsBadge,
   FailedSessionsBadge,
-  PlanReadyBadge,
   RunningSessionsBadge,
   PendingSessionsBadge,
 } from './HeaderBadges';
 import type { SessionListFilter } from '../../lib/session-history';
 import { SessionActionsMenu, createSessionActionsState } from './SessionActionsMenu';
-import { SharedSessionIcon } from './SharedSessionIcon';
 import { Tooltip } from '../Tooltip';
 import { UiIcon } from '../UiIcon';
 import { PlusIcon } from '../PlusIcon';
@@ -141,7 +140,12 @@ function NewChatButton(props: { onCreateSession: () => void }) {
             buttonRef = element;
           }}
           class="chat-header-btn"
-          onClick={() => props.onCreateSession()}
+          onClick={() => {
+            if (state.sessionList.defaultAction === 'editor') {
+              if (postMessage({ type: 'chat/new-editor' })) return;
+            }
+            props.onCreateSession();
+          }}
           onContextMenu={(event) => {
             event.preventDefault();
             setMenuPosition({ x: event.clientX, y: event.clientY });
@@ -439,13 +443,11 @@ export function SessionPickerHeader(props: {
   backTitle?: string;
   showFailedBadge: boolean;
   showAttentionBadge: boolean;
-  showPlanReadyBadge: boolean;
   showCompletedBadge: boolean;
   showRunningBadge: boolean;
   showPendingBadge?: boolean;
   failedCount: number;
   attentionCount: number;
-  planReadyCount: number;
   completedCount: number;
   runningCount: number;
   pendingCount?: number;
@@ -457,10 +459,10 @@ export function SessionPickerHeader(props: {
   onMarkAllRead?: (() => void) | null;
   onOpenFailedSessions: () => void;
   onOpenAttentionSessions: () => void;
-  onOpenPlanReadySessions: () => void;
   onOpenCompletedSessions: () => void;
   onOpenRunningSessions: () => void;
   onOpenPendingSessions: () => void;
+  onOpenActiveSessions?: () => void;
   onCreateSession: () => void;
 }) {
   return (
@@ -533,9 +535,6 @@ export function SessionPickerHeader(props: {
             onClick={props.onOpenAttentionSessions}
           />
         </Show>
-        <Show when={props.showPlanReadyBadge}>
-          <PlanReadyBadge count={props.planReadyCount} onClick={props.onOpenPlanReadySessions} />
-        </Show>
         <Show when={props.showCompletedBadge}>
           <CompletedSessionsBadge
             count={props.completedCount}
@@ -553,6 +552,9 @@ export function SessionPickerHeader(props: {
         </Show>
         <Show when={hasNestedSubagents(props.subagentParentId)}>
           <SubagentLayoutToggle />
+        </Show>
+        <Show when={props.onOpenActiveSessions && !props.subagentParentId}>
+          <ActiveSessionsBadge onClick={() => props.onOpenActiveSessions?.()} />
         </Show>
         <Show when={props.showNewChatButton}>
           <NewChatButton onCreateSession={props.onCreateSession} />
@@ -572,7 +574,6 @@ export function ActiveChatHeader(props: {
   activeSubagentLabel: string;
   failedCount: number;
   attentionCount: number;
-  planReadyCount: number;
   completedCount: number;
   runningCount: number;
   pendingCount?: number;
@@ -581,7 +582,6 @@ export function ActiveChatHeader(props: {
   onOpenSubagents: (rootSessionId: string) => void;
   onOpenFailedSessions: () => void;
   onOpenAttentionSessions: () => void;
-  onOpenPlanReadySessions: () => void;
   onOpenCompletedSessions: () => void;
   onOpenRunningSessions: () => void;
   onOpenPendingSessions: () => void;
@@ -741,13 +741,6 @@ export function ActiveChatHeader(props: {
                 </span>
               </Tooltip>
             </Show>
-            <Show when={getActiveSession()?.share?.url}>
-              <Tooltip content="Session is shared">
-                <span class="chat-header-shared-marker" aria-label="Session is shared">
-                  <SharedSessionIcon />
-                </span>
-              </Tooltip>
-            </Show>
           </span>
           <Show when={getActiveSession()}>
             {(session) => (
@@ -798,7 +791,6 @@ export function ActiveChatHeader(props: {
             count={props.attentionCount}
             onClick={props.onOpenAttentionSessions}
           />
-          <PlanReadyBadge count={props.planReadyCount} onClick={props.onOpenPlanReadySessions} />
           <CompletedSessionsBadge
             count={props.completedCount}
             onClick={props.onOpenCompletedSessions}

@@ -1,6 +1,6 @@
 import type { QuestionAnswer, PermissionMode } from '../../../shared/protocol';
 import { registerPermissionRemovalIntent } from '../../lib/message-list-layout';
-import type { Permission, QuestionRequest, Session } from '../../types';
+import type { Permission, Session } from '../../types';
 
 type PermissionResponse = 'once' | 'always' | 'reject';
 type PermissionResponseTarget = { id: string; sessionID: string };
@@ -240,10 +240,6 @@ export async function updatePermissionModeForSessionWithDependencies(
     if (!freshness.isSessionCurrent()) return;
     await deps.syncPendingPermissions?.();
   }
-}
-
-export function getQuestionById(questions: QuestionRequest[], requestId: string) {
-  return questions.find((question) => question.id === requestId) || null;
 }
 
 type SessionApprovalDependencies = {

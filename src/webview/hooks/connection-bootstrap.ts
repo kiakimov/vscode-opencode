@@ -1,16 +1,12 @@
 import type { HealthResponse } from '../../shared/health';
 import { normalizeModelVariant } from '../../shared/model-variant';
 import type { WebviewRoute } from '../../shared/protocol';
+import type { LastOpenedView } from '../lib/state-view-persistence';
 import type { MessageEntry, SessionStatus } from '../types';
 import { measureStartupPhase } from '../../shared/startup';
 import type { StartupPhase, StartupTiming } from '../../shared/startup';
 
 type ResolvedModel = { providerID: string; modelID: string; variant?: string };
-
-type LastOpenedView =
-  | { type: 'new-session'; timestamp: number }
-  | { type: 'sessions-list'; timestamp: number }
-  | { type: 'session'; sessionId: string; directory?: string; timestamp: number };
 
 const MAX_SETTLED_RECOVERY_CLAIMS = 100;
 const STARTUP_HEALTH_ATTEMPTS = 3;
@@ -204,7 +200,8 @@ export async function initConnectionWithDependencies(
     hasSession(sessionId: string): boolean;
     getSessionDirectory?(sessionId: string): string | undefined;
     selectSession(sessionId: string, directory?: string): Promise<void | boolean | object>;
-    startNewSession?(): void;
+    startNewSession?(directory?: string): void;
+    applyInitialDraft?(sessionId: string, text: string): void;
     setShowSessionPicker(value: boolean): void;
     recoverInterruptedSessions(generation: number): Promise<void | boolean | object>;
     setInitialized(value: boolean): void;
@@ -306,7 +303,8 @@ async function restoreStartupView(
     hasSession(sessionId: string): boolean;
     getSessionDirectory?(sessionId: string): string | undefined;
     selectSession(sessionId: string, directory?: string): Promise<void | boolean | object>;
-    startNewSession?(): void;
+    startNewSession?(directory?: string): void;
+    applyInitialDraft?(sessionId: string, text: string): void;
     setShowSessionPicker(value: boolean): void;
     now?(): number;
   },
@@ -318,7 +316,7 @@ async function restoreStartupView(
   const lastOpenedView = deps.getPersistedLastOpenedView?.() ?? null;
 
   if (initialRoute) {
-    if (initialRoute.type === 'new-session') deps.startNewSession?.();
+    if (initialRoute.type === 'new-session') deps.startNewSession?.(initialRoute.directory);
     deps.setShowSessionPicker(false);
     if (initialRoute.type === 'session') {
       const directory =
@@ -328,6 +326,8 @@ async function restoreStartupView(
         : deps.selectSession(initialRoute.sessionId));
       if (!generationRef.isCurrent(generation)) return;
       if (selected === false) deps.setShowSessionPicker(true);
+      else if (initialRoute.draftText)
+        deps.applyInitialDraft?.(initialRoute.sessionId, initialRoute.draftText);
     }
     deps.markInitialRouteConsumed?.();
     return;
@@ -351,6 +351,7 @@ async function restoreStartupView(
   }
 
   if (lastOpenedView?.type === 'new-session') {
+    if (lastOpenedView.directory) deps.startNewSession?.(lastOpenedView.directory);
     deps.setShowSessionPicker(false);
     return;
   }

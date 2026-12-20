@@ -913,6 +913,7 @@ describe('SidebarProvider terminal commands', () => {
 
     expect(getVscodeMock().window.createTerminal).toHaveBeenCalledWith({
       name: 'OpenCode Session',
+      location: { viewColumn: -1 },
       cwd: '/repo',
       shellPath: '/Applications/OpenCode Tools/opencode',
       shellArgs: ['--session', 'session-1'],
@@ -938,6 +939,7 @@ describe('SidebarProvider terminal commands', () => {
 
       expect(getVscodeMock().window.createTerminal).toHaveBeenCalledWith({
         name: 'OpenCode Session',
+        location: { viewColumn: -1 },
         cwd: '/repo',
         shellPath: 'C:\\Windows\\System32\\cmd.exe',
         shellArgs: [
@@ -973,14 +975,14 @@ describe('SidebarProvider terminal commands', () => {
 
         await runInTerminal(
           provider,
-          'npm install -g --allow-scripts=opencode-ai opencode-ai@latest',
+          'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
           'OpenCode Update'
         );
         expect(server.prepareForWindowsCliUpgrade).toHaveBeenCalledOnce();
 
         await runInTerminal(
           provider,
-          'npm i -g --allow-scripts=opencode-ai opencode-ai',
+          'npm i -g --allow-scripts=@opencode/cli @opencode/cli',
           'OpenCode Install'
         );
         expect(server.prepareForWindowsCliUpgrade).toHaveBeenCalledTimes(2);
@@ -1016,12 +1018,12 @@ describe('SidebarProvider terminal commands', () => {
 
       await runInTerminal(
         provider,
-        'npm install -g --allow-scripts=opencode-ai opencode-ai@latest',
+        'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
         'OpenCode Update'
       );
 
       expect(update).toHaveBeenCalledWith(
-        'npm install -g --allow-scripts=opencode-ai opencode-ai@latest',
+        'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
         'OpenCode Update',
         '/repo',
         expect.any(Function)
@@ -1070,7 +1072,7 @@ describe('SidebarProvider terminal commands', () => {
     await expect(
       runInTerminal(
         provider,
-        'npm install -g --allow-scripts=opencode-ai opencode-ai@latest',
+        'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
         'OpenCode Update'
       )
     ).rejects.toThrow('active sessions');

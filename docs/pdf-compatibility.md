@@ -34,7 +34,7 @@ The implementation path is:
 | OpenCode 2.0.31 / `@opencode/client` 2.0.32 | Bundled `@opencode/ai/providers/openai-compatible`, local `fixture-pdf` | Explicit `pdf` | Native data URL admitted; pending and delivered history retain bytes | Exact `file.file_data` data URL and filename received for a 591-byte text PDF and a 683-byte image-only PDF | Not tested; HTTP fixture only |
 | Same versions | Same local provider, text-only `fixture` | No PDF input | Varro rejects before admission; no model request | Not attempted | Not attempted |
 | Same versions | Same local provider, `fixture-pdf-error` | Explicit `pdf` | Native admission succeeds | Receiver returns HTTP 400; clear persisted provider error; one prompt and one provider request, no resend | Not tested |
-| V1, older V2, external providers/models, separately hosted remote profiles | Not selected for this verification | Unknown | Not verified | Not verified | Not verified |
+| Older V2, external providers/models, separately hosted remote profiles | Not selected for this verification | Unknown | Not verified | Not verified | Not verified |
 
 The provider implementation is bundled with OpenCode 2.0.31; its independent package version was not exposed by this test. The two synthetic PDFs contain no user data. The text fixture has a document-only marker; the image fixture contains a green square. Fixture acceptance does not establish that a real model can interpret either.
 

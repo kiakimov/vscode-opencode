@@ -25,7 +25,7 @@ import {
   readFollowupModel,
   readPromptCompletionModel,
 } from './extension-config';
-import { v1Action, v2Action } from './opencode/v2/projection';
+import { varroAction, v2Action } from './opencode/v2/projection';
 import { editNativePermissionConfig } from './opencode-permission-config';
 import { appendNativePermissionAllows } from './native-permission-rules';
 import { getOpenCodeApiCapabilities } from './opencode-api-capabilities';
@@ -96,10 +96,8 @@ export class OpenCodeConfigService {
     const workspacePath = this.getOpenCodeWorkspacePath();
     const files: OpenCodeConfigFile[] = [];
     const pathApi = getOpenCodePathApi(workspacePath);
-    const projectCandidates = resolveOpenCodeProjectConfigPaths(
-      workspacePath,
-      (path) => (pathApi.basename(path) === '.git' ? existsSync(path) : true),
-      this.callbacks.server.apiVersion
+    const projectCandidates = resolveOpenCodeProjectConfigPaths(workspacePath, (path) =>
+      pathApi.basename(path) === '.git' ? existsSync(path) : true
     );
     const candidates = includeGlobal
       ? [...new Set([...getOpenCodeConfigPaths(), ...projectCandidates])]
@@ -129,11 +127,11 @@ export class OpenCodeConfigService {
     );
     // V2 merges every .opencode config after every direct config. A local direct
     // write cannot override even an ancestor's .opencode settings.
-    const targetDirectory =
-      this.callbacks.server.apiVersion === 2 &&
-      files.some((file) => pathApi.basename(pathApi.dirname(file.path)) === '.opencode')
-        ? pathApi.join(workspacePath, '.opencode')
-        : workspacePath;
+    const targetDirectory = files.some(
+      (file) => pathApi.basename(pathApi.dirname(file.path)) === '.opencode'
+    )
+      ? pathApi.join(workspacePath, '.opencode')
+      : workspacePath;
     const localFiles = files.filter((file) => pathApi.dirname(file.path) === targetDirectory);
     const target = localFiles.at(-1) || {
       path: pathApi.join(targetDirectory, 'opencode.json'),
@@ -145,19 +143,17 @@ export class OpenCodeConfigService {
   }
 
   private configuredSmallModel(config: Record<string, unknown>) {
-    if (this.callbacks.server.apiVersion === 2) {
-      const native = asRecord(asRecord(config.agents)?.title);
-      if (native) return { key: 'agents' as const, value: native.model };
-      const legacy = asRecord(asRecord(config.agent)?.title);
-      if (legacy?.model !== undefined) return { key: 'agent' as const, value: legacy.model };
-    }
+    const native = asRecord(asRecord(config.agents)?.title);
+    if (native) return { key: 'agents' as const, value: native.model };
+    const legacy = asRecord(asRecord(config.agent)?.title);
+    if (legacy?.model !== undefined) return { key: 'agent' as const, value: legacy.model };
+
     if (config.small_model !== undefined)
       return { key: 'small_model' as const, value: config.small_model };
     return undefined;
   }
 
   private smallModelWriteKey(local: Record<string, unknown>, merged: Record<string, unknown>) {
-    if (this.callbacks.server.apiVersion !== 2) return 'small_model';
     const existing = this.configuredSmallModel(local);
     if (existing) return existing.key;
     if (local.agents !== undefined) return 'agents';
@@ -176,9 +172,7 @@ export class OpenCodeConfigService {
     for (const [name, value] of Object.entries(agents)) {
       const agentConfig =
         name === 'title'
-          ? ((this.callbacks.server.apiVersion === 2
-              ? asRecord(asRecord(config.agents)?.title)
-              : undefined) ?? asRecord(asRecord(config.agent)?.title))
+          ? (asRecord(asRecord(config.agents)?.title) ?? asRecord(asRecord(config.agent)?.title))
           : asRecord(value);
       const route = parseModelRoute(agentConfig?.model);
       if (route) {
@@ -202,7 +196,6 @@ export class OpenCodeConfigService {
 
   private mcpServers(config: Record<string, unknown>) {
     const mcp = asRecord(config.mcp) ?? {};
-    if (this.callbacks.server.apiVersion === 1) return mcp;
     return Object.fromEntries(
       Object.entries(asRecord(mcp.servers) ?? mcp).filter(([, value]) => {
         const server = asRecord(value);
@@ -225,10 +218,8 @@ export class OpenCodeConfigService {
     for (const file of files) {
       const scope = globalPaths.includes(file.path) ? global : project;
       for (const [name, value] of Object.entries(this.mcpServers(file.config))) {
-        let server = asRecord(value);
+        const server = asRecord(value);
         if (!server) continue;
-        if (this.callbacks.server.apiVersion === 1)
-          server = { ...inheritedServers.get(name), ...server };
         inheritedServers.set(name, server);
         const enabled = server.disabled !== true && server.enabled !== false;
         scope.set(name, enabled);
@@ -257,10 +248,7 @@ export class OpenCodeConfigService {
   private isInheritedMcpCopy(server: Record<string, unknown>, inherited: Record<string, unknown>) {
     const { enabled: _enabled, disabled: _disabled, ...settings } = server;
     const { enabled: _globalEnabled, disabled: _globalDisabled, ...globalSettings } = inherited;
-    return isDeepStrictEqual(
-      this.callbacks.server.apiVersion === 2 ? settings : { ...globalSettings, ...settings },
-      globalSettings
-    );
+    return isDeepStrictEqual(settings, globalSettings);
   }
 
   async readMcpDefaults(): Promise<McpDefaults> {
@@ -284,10 +272,8 @@ export class OpenCodeConfigService {
 
     const workspacePath = this.getOpenCodeWorkspacePath();
     const pathApi = getOpenCodePathApi(workspacePath);
-    const candidates = resolveOpenCodeProjectConfigPaths(
-      workspacePath,
-      (candidate) => (pathApi.basename(candidate) === '.git' ? existsSync(candidate) : true),
-      this.callbacks.server.apiVersion
+    const candidates = resolveOpenCodeProjectConfigPaths(workspacePath, (candidate) =>
+      pathApi.basename(candidate) === '.git' ? existsSync(candidate) : true
     );
     await openOpenCodeConfigFile(candidates, pathApi.join(workspacePath, 'opencode.json'));
   }
@@ -342,8 +328,7 @@ export class OpenCodeConfigService {
             'The existing MCP configuration is invalid. Open the config file to fix it before adding servers.'
           );
         const native =
-          this.callbacks.server.apiVersion === 2 &&
-          (!!asRecord(mcp?.servers) || !Object.keys(this.mcpServers(target.config)).length);
+          !!asRecord(mcp?.servers) || !Object.keys(this.mcpServers(target.config)).length;
         let raw = target.raw.trim() ? target.raw : '{}\n';
         if (!target.config.$schema)
           raw = applyJsoncChange(raw, ['$schema'], 'https://opencode.ai/config.json');
@@ -414,12 +399,12 @@ export class OpenCodeConfigService {
         ) {
           throw new Error(`${target.path} has unsaved changes; save before changing MCP defaults`);
         }
-        const native = this.callbacks.server.apiVersion === 2;
+
         const resolveServer = (files: OpenCodeConfigFile[]) => {
           let resolved: Record<string, unknown> | null = null;
           for (const file of files) {
             const server = this.mcpServer(file.config, name);
-            if (server) resolved = native ? server : Object.assign({}, resolved, server);
+            if (server) resolved = server;
           }
           return resolved;
         };
@@ -455,13 +440,13 @@ export class OpenCodeConfigService {
         if (removeOverride && !projectServer) return undefined;
         const existingMcp = asRecord(target.config.mcp);
         const path =
-          native && (asRecord(existingMcp?.servers) || !this.mcpServer(target.config, name))
+          asRecord(existingMcp?.servers) || !this.mcpServer(target.config, name)
             ? ['mcp', 'servers', name]
             : ['mcp', name];
         const server = { ...inherited };
         // V2 replaces the entire server entry. Copy its connection fields into a
         // project override rather than writing a disabled-only, invalid server.
-        if (native && path.length === 3) {
+        if (path.length === 3) {
           server.disabled = enabled === false;
           delete server.enabled;
         } else {
@@ -475,7 +460,7 @@ export class OpenCodeConfigService {
         const configuredServer = this.mcpServer(target.config, name);
         if (removeOverride) raw = applyJsoncChange(raw, path, undefined);
         else if (configuredServer) {
-          const key = native && path.length === 3 ? 'disabled' : 'enabled';
+          const key = path.length === 3 ? 'disabled' : 'enabled';
           raw = applyJsoncChange(raw, [...path, key], key === 'disabled' ? !enabled : enabled);
           const legacyKey = key === 'disabled' ? 'enabled' : 'disabled';
           if (Object.hasOwn(configuredServer, legacyKey))
@@ -527,8 +512,7 @@ export class OpenCodeConfigService {
       if (this.configuredSmallModel(config)?.value !== undefined) {
         routing.smallModel = next.smallModel;
         // A project small_model can override an inherited V2 title agent.
-        if (this.callbacks.server.apiVersion === 2 && !next.agentModels.title)
-          delete routing.agentModels.title;
+        if (!next.agentModels.title) delete routing.agentModels.title;
       }
       if (globalPaths.includes(path) && next.agentModels.vision) {
         globalVisionModel = next.agentModels.vision;
@@ -718,8 +702,7 @@ export class OpenCodeConfigService {
               ? parseModelRoute(nativeAgent?.model) !== null
               : globalVision
                 ? nativeAgent !== undefined ||
-                  (asRecord(asRecord(target.config.agent)?.vision) === undefined &&
-                    this.callbacks.server.apiVersion === 2)
+                  asRecord(asRecord(target.config.agent)?.vision) === undefined
                 : target.config.agents !== undefined ||
                   (target.config.agent === undefined && config.agents !== undefined)
           )
@@ -832,10 +815,7 @@ export class OpenCodeConfigService {
   }
 
   private usesNativePermissionConfig(config: Record<string, unknown>): boolean {
-    return (
-      Array.isArray(config.permissions) ||
-      (this.callbacks.server.apiVersion === 2 && config.permission === undefined)
-    );
+    return Array.isArray(config.permissions) || config.permission === undefined;
   }
 
   private async readPermissionConfigSnapshot(
@@ -843,8 +823,7 @@ export class OpenCodeConfigService {
   ): Promise<OpenCodeConfigSnapshot> {
     const snapshot = await this.readOpenCodeConfigObject(scope === 'global');
     if (scope === 'project') return snapshot;
-    if (this.callbacks.server.apiVersion !== 2)
-      throw new Error('Global permission management requires OpenCode V2');
+
     const paths = getOpenCodeConfigPaths();
     const globalFiles = snapshot.files.filter((file) => paths.includes(file.path));
     const target = globalFiles.at(-1);
@@ -984,7 +963,9 @@ export class OpenCodeConfigService {
           !isPermissionAction(rule.effect)
         )
           return [];
-        return [{ permission: v1Action(rule.action), pattern: rule.resource, action: rule.effect }];
+        return [
+          { permission: varroAction(rule.action), pattern: rule.resource, action: rule.effect },
+        ];
       });
     }
     if (isPermissionAction(value)) {
@@ -1038,12 +1019,8 @@ export class OpenCodeConfigService {
       | { kind: 'update'; id: string; permission: string; pattern: string }
   ): Promise<OpenCodeServerMemoryPermissions> {
     const serverURL = this.callbacks.server.url;
-    const apiVersion = this.callbacks.server.apiVersion;
     const assertServerCurrent = () => {
-      if (
-        this.callbacks.server.url !== serverURL ||
-        this.callbacks.server.apiVersion !== apiVersion
-      )
+      if (this.callbacks.server.url !== serverURL)
         throw new Error('OpenCode server changed. Refresh saved approvals before retrying.');
     };
     const project = asRecord(
@@ -1111,7 +1088,7 @@ export class OpenCodeConfigService {
         {
           id: savedRule.id,
           projectID,
-          permission: v1Action(updated.action),
+          permission: varroAction(updated.action),
           pattern: mutation.pattern,
         },
       ]);
@@ -1127,7 +1104,7 @@ export class OpenCodeConfigService {
       if ([...next.rules, ...(next.untrackedRules ?? [])].some((rule) => rule.id === savedRule.id))
         throw new Error('OpenCode still reports this saved approval. Refresh before retrying.');
       await this.callbacks.forgetServerMemoryPermission(savedRule);
-      return apiVersion === 2 ? next : list();
+      return next;
     }
     return list();
   }
@@ -1137,7 +1114,6 @@ export class OpenCodeConfigService {
     directory?: string
   ): Promise<OpenCodeServerMemoryPermissions> {
     const serverURL = this.callbacks.server.url;
-    const apiVersion = this.callbacks.server.apiVersion;
     const legacyRules = [...this.callbacks.getServerMemoryPermissions(projectID)];
     try {
       const response = await this.requestServer(
@@ -1156,18 +1132,18 @@ export class OpenCodeConfigService {
         };
       }
       let editable = false;
-      if (this.callbacks.server.apiVersion === 2) {
-        try {
-          editable = getOpenCodeApiCapabilities(
-            await this.requestServer('GET', '/openapi.json', undefined, { directory })
-          ).savedPermissionEditing;
-        } catch (cause) {
-          // Optional editing discovery must not disable existing list/remove support.
-          logger.warn(
-            `Could not discover saved-permission editing: ${cause instanceof Error ? cause.message : String(cause)}`
-          );
-        }
+
+      try {
+        editable = getOpenCodeApiCapabilities(
+          await this.requestServer('GET', '/openapi.json', undefined, { directory })
+        ).savedPermissionEditing;
+      } catch (cause) {
+        // Optional editing discovery must not disable existing list/remove support.
+        logger.warn(
+          `Could not discover saved-permission editing: ${cause instanceof Error ? cause.message : String(cause)}`
+        );
       }
+
       const savedRules: OpenCodeServerMemoryPermission[] = [];
       for (const value of values) {
         const saved = asRecord(value);
@@ -1185,16 +1161,12 @@ export class OpenCodeConfigService {
         const rule: OpenCodeServerMemoryPermission = {
           id: saved.id,
           projectID: saved.projectID,
-          permission:
-            this.callbacks.server.apiVersion === 2 ? v1Action(saved.action) : saved.action,
+          permission: varroAction(saved.action),
           pattern: saved.resource,
         };
         savedRules.push(rule);
       }
-      if (
-        this.callbacks.server.url !== serverURL ||
-        this.callbacks.server.apiVersion !== apiVersion
-      )
+      if (this.callbacks.server.url !== serverURL)
         throw new Error('OpenCode server changed. Refresh saved approvals before retrying.');
       const observedScopes = new Set(
         legacyRules
@@ -1212,35 +1184,35 @@ export class OpenCodeConfigService {
       const savedScopes = new Set(
         observedSavedRules.map((rule) => `${rule.permission}\0${rule.pattern}`)
       );
-      if (this.callbacks.server.apiVersion === 2) {
-        // Follow native IDs across other clients' edits, not stale mirrored scopes.
-        const savedIDs = new Set(observedSavedRules.map((rule) => rule.id));
-        for (const rule of legacyRules) {
-          if (
-            rule.id.startsWith('legacy:')
-              ? savedScopes.has(`${rule.permission}\0${rule.pattern}`)
-              : !savedIDs.has(rule.id)
-          )
-            await this.callbacks.forgetServerMemoryPermission(rule);
-        }
-        await this.callbacks.rememberServerMemoryPermissions(observedSavedRules);
+
+      // Follow native IDs across other clients' edits, not stale mirrored scopes.
+      const savedIDs = new Set(observedSavedRules.map((rule) => rule.id));
+      for (const rule of legacyRules) {
+        if (
+          rule.id.startsWith('legacy:')
+            ? savedScopes.has(`${rule.permission}\0${rule.pattern}`)
+            : !savedIDs.has(rule.id)
+        )
+          await this.callbacks.forgetServerMemoryPermission(rule);
       }
+      await this.callbacks.rememberServerMemoryPermissions(observedSavedRules);
+
       const result: OpenCodeServerMemoryPermissions = {
         supported: true,
         rules: [
           ...observedSavedRules,
           ...legacyRules.filter(
             (rule) =>
-              (this.callbacks.server.apiVersion !== 2 || rule.id.startsWith('legacy:')) &&
+              rule.id.startsWith('legacy:') &&
               !savedScopes.has(`${rule.permission}\0${rule.pattern}`)
           ),
         ],
       };
-      if (this.callbacks.server.apiVersion === 2) {
-        const managedIDs = new Set(observedSavedRules.map((rule) => rule.id));
-        const untracked = savedRules.filter((rule) => !managedIDs.has(rule.id));
-        if (untracked.length > 0) result.untrackedRules = untracked;
-      }
+
+      const managedIDs = new Set(observedSavedRules.map((rule) => rule.id));
+      const untracked = savedRules.filter((rule) => !managedIDs.has(rule.id));
+      if (untracked.length > 0) result.untrackedRules = untracked;
+
       return result;
     } catch (cause) {
       if (legacyRules.length > 0) {
@@ -1252,9 +1224,8 @@ export class OpenCodeConfigService {
             return cachedRule;
           }),
         };
-        if (this.callbacks.server.apiVersion === 2)
-          fallback.stale =
-            cause instanceof Error ? cause.message : 'Could not refresh saved permissions';
+        fallback.stale =
+          cause instanceof Error ? cause.message : 'Could not refresh saved permissions';
         return fallback;
       }
       return {
@@ -1273,7 +1244,7 @@ export class OpenCodeConfigService {
     directory?: string
   ): Promise<void> {
     await this.callbacks.rememberServerMemoryPermissions(rules);
-    if (this.callbacks.server.apiVersion !== 2) return;
+
     // Resolve native IDs immediately after acknowledgement, even if the settings panel stays closed.
     for (const projectID of new Set(rules.map((rule) => rule.projectID))) {
       await this.listServerMemoryPermissions(projectID, directory);
@@ -1609,8 +1580,7 @@ async function readConfigStat(uri: vscode.Uri) {
 
 export function resolveOpenCodeProjectConfigPaths(
   directory: string,
-  pathExists: (path: string) => boolean = existsSync,
-  apiVersion: 1 | 2 = 1
+  pathExists: (path: string) => boolean = existsSync
 ) {
   const files: string[] = [];
   const directories: string[] = [];
@@ -1622,20 +1592,19 @@ export function resolveOpenCodeProjectConfigPaths(
       const candidate = pathApi.join(current, name);
       if (pathExists(candidate)) files.push(candidate);
     }
-    if (apiVersion === 1 && pathExists(pathApi.join(current, '.git'))) break;
     const parent = pathApi.dirname(current);
     if (parent === current) break;
     current = parent;
   }
   const ordered = files.toReversed();
-  if (apiVersion === 2) {
-    for (const ancestor of directories.toReversed()) {
-      for (const name of ['opencode.json', 'opencode.jsonc']) {
-        const candidate = pathApi.join(ancestor, '.opencode', name);
-        if (pathExists(candidate)) ordered.push(candidate);
-      }
+
+  for (const ancestor of directories.toReversed()) {
+    for (const name of ['opencode.json', 'opencode.jsonc']) {
+      const candidate = pathApi.join(ancestor, '.opencode', name);
+      if (pathExists(candidate)) ordered.push(candidate);
     }
   }
+
   return ordered;
 }
 

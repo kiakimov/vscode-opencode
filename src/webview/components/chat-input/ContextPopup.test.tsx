@@ -92,9 +92,7 @@ describe('ContextPopup prompt cache', () => {
     const open = vi.spyOn(client.session, 'inspectContext').mockResolvedValue(true);
     const [session, setSession] = createSignal('ses_a');
     try {
-      setState(
-        storePath('serverStatus', { state: 'running', url: 'http://localhost', apiVersion: 2 })
-      );
+      setState(storePath('serverStatus', { state: 'running', url: 'http://localhost' }));
       flushSolid();
       mount(() => null, session);
       setSession('ses_b');
@@ -114,6 +112,64 @@ describe('ContextPopup prompt cache', () => {
       setState(storePath('serverStatus', { state: 'stopped' }));
     }
   });
+  it('drops the measured snapshot once a compaction completes while the popup is open', async () => {
+    const measured = {
+      sessionID: 'ses_c',
+      throughSeq: 2,
+      estimatedTotal: 230,
+      measured: 5400,
+      limit: 10000,
+      compactionTrigger: 8400,
+      buckets: [],
+    };
+    const later = deferred<ContextSnapshot>();
+    const load = vi
+      .spyOn(client.session, 'contextUsage')
+      .mockResolvedValueOnce(measured)
+      .mockReturnValueOnce(later.promise);
+    const compaction = (status: 'running' | 'completed') => ({
+      info: {
+        id: 'compaction',
+        sessionID: 'ses_c',
+        role: 'user' as const,
+        time: { created: 1 },
+        agent: 'build',
+        model: { providerID: 'openai', modelID: 'gpt-4o' },
+      },
+      parts: [
+        {
+          id: 'compaction-part',
+          sessionID: 'ses_c',
+          messageID: 'compaction',
+          type: 'compaction' as const,
+          auto: false,
+          status,
+        },
+      ],
+    });
+    try {
+      setState(storePath('serverStatus', { state: 'running', url: 'http://localhost' }));
+      setState(storePath('messages', [compaction('running')]));
+      flushSolid();
+      mount(
+        () => null,
+        () => 'ses_c'
+      );
+      await vi.advanceTimersByTimeAsync(0);
+      flushSolid();
+      expect(container.querySelector('.context-popup-pct')?.textContent).toBe('54%');
+
+      setState(storePath('messages', [compaction('completed')]));
+      flushSolid();
+      expect(load).toHaveBeenCalledTimes(2);
+      expect(container.querySelector('.context-popup-pct')?.textContent).toBe('10%');
+    } finally {
+      load.mockRestore();
+      setState(storePath('messages', []));
+      setState(storePath('serverStatus', { state: 'stopped' }));
+    }
+  });
+
   it('counts down the estimated warm window and then reports it as likely expired', async () => {
     mount(() => ({ lastUsedAt: 1_000_000 - 60_000, inUse: false, ...LIFETIME }));
     expect(cacheStatus()).toBe('Warm 4:00');

@@ -103,8 +103,8 @@ test('inherits provider configuration and credentials without copying or changin
     'CREATE TABLE credential (id TEXT PRIMARY KEY, integration_id TEXT, value TEXT, active INTEGER, time_created INTEGER)';
   const host = new DatabaseSync(sourcePath);
   host.exec(schema);
-  host.exec('CREATE TABLE session (id TEXT, time_updated INTEGER)');
-  host.exec("INSERT INTO session VALUES ('production', 123)");
+  host.exec('CREATE TABLE session_v2 (id TEXT, time_updated INTEGER)');
+  host.exec("INSERT INTO session_v2 VALUES ('production', 123)");
   const oauth = JSON.stringify({
     type: 'oauth',
     access: 'test-access',
@@ -126,7 +126,7 @@ test('inherits provider configuration and credentials without copying or changin
   try {
     assert.equal(result.prepare('SELECT value FROM credential').get().value, oauth);
     assert.equal(
-      result.prepare("SELECT name FROM sqlite_master WHERE name = 'session'").get(),
+      result.prepare("SELECT name FROM sqlite_master WHERE name = 'session_v2'").get(),
       undefined
     );
     assert.equal(result.prepare('SELECT COUNT(*) AS count FROM credential').get().count, 1);

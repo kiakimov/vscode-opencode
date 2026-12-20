@@ -102,7 +102,7 @@ type ModelRenameState = {
   displayName: string;
 };
 type ModelRouteTag = {
-  kind: 'agent' | 'small' | 'title' | 'approve' | 'commit' | 'review' | 'complete' | 'followups';
+  kind: 'agent' | 'title' | 'approve' | 'commit' | 'review' | 'complete' | 'followups';
   text: string;
   label: string;
   change?: 'old' | 'new' | 'removed' | 'overridden';
@@ -114,16 +114,12 @@ const MODEL_CATALOG_RESULT_LIMIT = 50;
 const PROVIDER_DRAG_TYPE = 'application/x-varro-provider';
 const MODEL_DRAG_TYPE = 'application/x-varro-model';
 
-function usesTitleModel() {
-  return state.serverStatus.state === 'running' && state.serverStatus.apiVersion === 2;
-}
-
 function routableAgentNames() {
   const names = state.allAgents
     .filter((agent) => !agent.hidden && (agent.mode === 'subagent' || agent.mode === 'all'))
     .map((agent) => agent.name);
   if (!names.includes(VISION_AGENT_NAME)) names.push(VISION_AGENT_NAME);
-  return usesTitleModel() ? names.filter((name) => name !== 'title') : names;
+  return names.filter((name) => name !== 'title');
 }
 
 function shouldSortProviderLast(provider: ModelProvider, models: readonly ProviderModel[]) {
@@ -177,8 +173,7 @@ export function ModelsPanel() {
     const previous = previousRouting();
     return previous && modelListRouting(previous);
   });
-  const titleOrSmallModel = () =>
-    usesTitleModel() ? displayedRouting().agentModels.title : routing().smallModel;
+  const titleModel = () => displayedRouting().agentModels.title;
   const [contextMenu, setContextMenu] = createSignal<ModelContextMenuState | null>(null);
   const [providerContextMenu, setProviderContextMenu] =
     createSignal<ProviderContextMenuState | null>(null);
@@ -1070,18 +1065,15 @@ export function ModelsPanel() {
                     target: 'small_model',
                     providerID: menu.providerID,
                     modelID: menu.modelID,
-                    unset: isModelRoute(titleOrSmallModel(), menu.providerID, menu.modelID)
+                    unset: isModelRoute(titleModel(), menu.providerID, menu.modelID)
                       ? true
                       : undefined,
                   })
                 }
               >
-                {isModelRoute(titleOrSmallModel(), menu.providerID, menu.modelID)
-                  ? "Don't use"
-                  : 'Use'}
-                {usesTitleModel() ? ' for ' : ' as '}
-                <strong>{usesTitleModel() ? 'session titles' : 'small'}</strong>
-                {usesTitleModel() ? '' : ' model'}
+                {isModelRoute(titleModel(), menu.providerID, menu.modelID) ? "Don't use" : 'Use'}
+                {' for '}
+                <strong>session titles</strong>
               </button>
               <button
                 type="button"
@@ -1130,9 +1122,9 @@ export function ModelsPanel() {
                 disabled={
                   isSaving() ||
                   (!isModelRoute(routing().followupModel, menu.providerID, menu.modelID) &&
-                    (state.serverStatus.state !== 'running' || state.serverStatus.apiVersion !== 2))
+                    state.serverStatus.state !== 'running')
                 }
-                title="Suggest optional next actions using an additional model request. Leave unset to use the session model and reasoning. Disable with varro.followups.enabled. Requires OpenCode V2."
+                title="Suggest optional next actions using an additional model request. Leave unset to use the session model and reasoning. Disable with varro.followups.enabled."
                 onClick={() =>
                   void saveRouting({
                     target: 'followups',
@@ -2259,26 +2251,6 @@ function getModelRouteTags(
 ) {
   const tags: ModelRouteTag[] = [];
 
-  if (previousRouting && !areModelRoutesEqual(previousRouting.smallModel, routing.smallModel)) {
-    if (isModelRoute(previousRouting.smallModel, providerID, modelID)) {
-      tags.push(
-        routing.smallModel
-          ? { kind: 'small', text: 'small', label: 'Small model (old)', change: 'old' }
-          : {
-              kind: 'small',
-              text: 'small',
-              label: 'Small model (will be removed)',
-              change: 'removed',
-            }
-      );
-    }
-    if (isModelRoute(routing.smallModel, providerID, modelID)) {
-      tags.push({ kind: 'small', text: 'small', label: 'Small model (new)', change: 'new' });
-    }
-  } else if (isModelRoute(routing.smallModel, providerID, modelID)) {
-    tags.push({ kind: 'small', text: 'small', label: 'Small model' });
-  }
-
   if (
     routing.commitMessageModel?.providerID === providerID &&
     routing.commitMessageModel.modelID === modelID
@@ -2407,7 +2379,7 @@ function ModelRouteBadge(props: { tag: ModelRouteTag }) {
 }
 
 function modelListRouting(routing: OpenCodeModelRouting): OpenCodeModelRouting {
-  if (!usesTitleModel() || !routing.smallModel) return routing;
+  if (!routing.smallModel) return routing;
   return {
     ...routing,
     smallModel: null,

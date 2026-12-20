@@ -1,10 +1,8 @@
 /* oxlint-disable anti-slop/no-chained-type-assertions, anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-unsafe-dictionary-type -- This E2E harness decodes and synthesizes extension-host protocol payloads at the browser boundary. */
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Harness assertions bridge controlled scenario fixtures and browser globals to their protocol-owned shapes. */
-import packageJson from '../../package.json';
 import type {
   EditorContext,
   InitialWebviewState,
-  LspStatus,
   McpDefaults,
   PermissionMode,
   RecycleBinEntry,
@@ -176,13 +174,13 @@ type ScenarioState = {
       error?: string;
     }
   >;
-  lspStatus: LspStatus[];
   mcpDefaults?: McpDefaults;
   storedState: {
     sessionSelectedAgents?: Record<string, string>;
     sessionSelectedMcps?: Record<string, string[]>;
     sessionPermissionModes?: Record<string, 'default' | 'auto' | 'full'>;
     lastSeenSessions?: Record<string, number>;
+    completedSessionResponses?: Record<string, number>;
     lastOpenedView?:
       | { type: 'new-session'; timestamp: number }
       | { type: 'sessions-list'; timestamp: number }
@@ -249,6 +247,8 @@ type HarnessWindow = Window & {
     filePickCount?: number;
     openTargets?: OpenTarget[];
     exportSessionIds?: string[];
+    revealedDraftViewIds?: string[];
+    closedDraftViewIds?: string[];
     updateMessageInfo?: (info: Message) => void;
     updateMessagePart?: (part: Part) => void;
     updateSessionStatus?: (sessionId: string, status: SessionStatus) => void;
@@ -1031,18 +1031,15 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     planOpenRequests: [],
     workspaceFiles: getWorkspaceFilesForScenario(name),
     mcpStatus: {},
-    lspStatus: [],
     storedState: {},
     postReadyMessages: [],
     messageCursorTargets: new Map(),
     messageCursorTokensByBoundary: new Map(),
     nextMessageCursorSequence: 0,
     latestMessageRequestCounts: {},
-    // Fixtures use the V1 API unless a scenario explicitly selects V2.
     readyStatus: {
       state: 'running',
       url: 'mock://opencode',
-      apiVersion: 1,
       eventStream: 'healthy',
     },
     nextSequence: 0,
@@ -1065,9 +1062,6 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     state.persistedActiveSessionId = capture.session.id;
     if (capture.followups) {
       state.followups = capture.followups;
-    }
-    if (capture.followups || capture.goal !== undefined) {
-      state.readyStatus = { state: 'running', url: 'mock://opencode', apiVersion: 2 };
     }
     state.nextSequence = 300;
     return state;
@@ -1217,9 +1211,13 @@ function createScenarioState(name: ScenarioName): ScenarioState {
           command: 'npm test',
         },
         patterns: ['npm test'],
+        always: ['npm test'],
         time: { created: BASE_TIME - 500 },
       },
     ];
+    // V2 sends savable patterns; noSave models a native permission without them.
+    if (new URLSearchParams(window.location.search).get('noSave') === '1')
+      delete state.pendingPermissions[0]!.always;
     state.nextSequence = 20;
     return state;
   }
@@ -2398,6 +2396,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     state.nextSequence = 70;
     state.storedState = {
       sessionSelectedAgents: { [planReady.id]: 'plan' },
+      completedSessionResponses: { [planReady.id]: planReady.time.updated },
       lastSeenSessions: {
         [completed.id]: BASE_TIME - 10_000,
         [planReady.id]: BASE_TIME - 10_000,
@@ -2498,18 +2497,6 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     if (new URLSearchParams(window.location.search).has('manyIntegrations')) {
       state.mcpStatus = createManyMcpStatus();
     }
-    if (new URLSearchParams(window.location.search).has('lsp')) {
-      state.lspStatus = [
-        { id: 'typescript', name: 'TypeScript', root: '/workspace/varro', status: 'connected' },
-        {
-          id: 'oxlint',
-          name: 'Oxlint',
-          root: '/workspace/varro/packages/really-long-package-name/src',
-          status: 'connected',
-        },
-        { id: 'eslint', name: 'ESLint', root: '', status: 'error' },
-      ];
-    }
     state.storedState = {
       sessionSelectedMcps: {
         [session.id]: new URLSearchParams(window.location.search).has('mcpAccount')
@@ -2561,12 +2548,6 @@ function createScenarioState(name: ScenarioName): ScenarioState {
       },
     };
     state.nextSequence = 120;
-    if (
-      new URLSearchParams(window.location.search).get('nativeCommand') === '1' ||
-      new URLSearchParams(window.location.search).get('goalCommand') === '1'
-    ) {
-      state.readyStatus = { state: 'running', url: 'mock://opencode', apiVersion: 2 };
-    }
     return state;
   }
 
@@ -2623,7 +2604,6 @@ function createScenarioState(name: ScenarioName): ScenarioState {
   }
 
   if (name === 'free-model-setup') {
-    state.readyStatus = { state: 'running', url: 'mock://opencode', apiVersion: 2 };
     state.providers = [
       {
         id: 'opencode',
@@ -2830,11 +2810,11 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     state.readyStatus = {
       state: 'error',
       message:
-        'OpenCode update required. Varro requires OpenCode 1.16.0 or newer, but the installed CLI is 1.15.13. The automatic update failed. Windows could not replace opencode.exe because it is still running. Close the OpenCode TUI and any other VS Code window using Varro, then retry. Update it manually with: npm install -g opencode-ai@latest',
+        'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the installed CLI is 2.0.5. The automatic update failed. Windows could not replace opencode.exe because it is still running. Close the OpenCode TUI and any other VS Code window using Varro, then retry. Update it manually with: npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
       detail: {
         kind: 'update-failed',
         installMethod: 'npm',
-        suggestedCommand: 'npm install -g opencode-ai@latest',
+        suggestedCommand: 'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
         cause: 'EPERM: operation not permitted, rename opencode.exe',
       },
     } as const;
@@ -2848,7 +2828,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     state.readyStatus = {
       state: 'error',
       message:
-        'OpenCode update required. Varro requires OpenCode 1.16.0 or newer, but the running server is 1.15.13. The old server has active sessions and was not stopped to avoid interrupting work. Finish or close those sessions, then run "Varro: Restart Server" to update.',
+        'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the running server is 2.0.5. The old server has active sessions and was not stopped to avoid interrupting work. Finish or close those sessions, then run "Varro: Restart Server" to update.',
       detail: { kind: 'update-blocked', blockedBy: 'active-sessions' },
     } as const;
     state.providers = [];
@@ -2861,7 +2841,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     state.readyStatus = {
       state: 'error',
       message:
-        'OpenCode update required. Varro requires OpenCode 1.16.0 or newer, but the installed CLI is 1.15.13. Automatic updates are disabled. Enable varro.server.autoUpdate, then restart the Varro server.',
+        'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the installed CLI is 2.0.5. Automatic updates are disabled. Enable varro.server.autoUpdate, then restart the Varro server.',
       detail: {
         kind: 'update-blocked',
         blockedBy: 'auto-update-disabled',
@@ -3902,6 +3882,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         title: 'Allow running npm test?',
         metadata: { command: 'npm test' },
         patterns: ['npm test'],
+        always: ['npm test'],
         time: { created: BASE_TIME - 100 },
       },
       {
@@ -3913,6 +3894,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         title: 'Allow running npm test?',
         metadata: { command: 'npm test' },
         patterns: ['npm test'],
+        always: ['npm test'],
         time: { created: BASE_TIME - 99 },
       },
     ];
@@ -5664,6 +5646,13 @@ function buildInitialState(state: ScenarioState): InitialWebviewState {
     droppedFiles: [],
     emptyStateLogoUri: '/assets/icon.png',
     showFileDiffs: state.showFileDiffs,
+    sessionList: {
+      showComposer: true,
+      grouping: 'none',
+      ticketPattern: '',
+      defaultAction: 'sidebar',
+      groupsPerPage: 10,
+    },
     // Problems context is off by default, as in VS Code; specs that need it pass `problems=1`.
     autoAttachProblems: new URLSearchParams(window.location.search).get('problems') === '1',
     followupModel: state.followups ? 'test/small' : undefined,
@@ -6059,22 +6048,18 @@ async function handleApiRequest(
   if (
     startupOptions.has('startupBackgroundPending') &&
     method === 'GET' &&
-    [
-      '/mcp',
-      '/lsp',
-      '/provider/auth',
-      '/experimental/workspace/status',
-      '/varro/session-trash',
-    ].includes(path)
+    ['/mcp', '/provider/auth', '/experimental/workspace/status', '/varro/session-trash'].includes(
+      path
+    )
   ) {
     // Model optional status that never settles without touching a live backend.
     return new Promise<never>(() => {});
   }
 
-  if (method === 'GET' && path === '/global/health') {
+  if (method === 'GET' && path === '/varro/health') {
     if (
       startupOptions.has('startupHealthRetry') &&
-      state.requests.filter((request) => request.path === '/global/health').length === 1
+      state.requests.filter((request) => request.path === '/varro/health').length === 1
     )
       return { healthy: false };
     if (state.healthFailuresRemaining > 0) {
@@ -6271,10 +6256,6 @@ async function handleApiRequest(
     return state.mcpStatus;
   }
 
-  if (method === 'GET' && path === '/lsp') {
-    return state.lspStatus;
-  }
-
   if (new URLSearchParams(window.location.search).has('manyIntegrations')) {
     const globalPath = '/home/user/.config/opencode/opencode.json';
     const globalRules = MANY_SKILLS_DISABLED.map((pattern) => ({
@@ -6284,6 +6265,8 @@ async function handleApiRequest(
     }));
     if (method === 'GET' && path === '/skill') {
       return MANY_SKILLS.map(([name, description]) => ({
+        // OpenCode V2 identifies each skill by id; the client drops entries without one.
+        id: name,
         name,
         description,
         location: `/home/user/.config/opencode/skills/${name}/SKILL.md`,
@@ -6389,6 +6372,16 @@ async function handleApiRequest(
 
   if (method === 'GET' && path === '/permission') {
     return state.pendingPermissions;
+  }
+
+  if (
+    method === 'POST' &&
+    (path === '/varro/permission/session-allow' ||
+      path === '/varro/permission/project-allow' ||
+      path === '/varro/permission/global-allow')
+  ) {
+    // The rule is saved; the prompt itself is answered by the following reply.
+    return null;
   }
 
   if (method === 'POST' && path === '/varro/permission/judge') {
@@ -7043,6 +7036,7 @@ async function handleApiRequest(
           sessionID: sessionId,
           title: 'Allow removing the temporary sandbox?',
           metadata: { command: 'rm -rf /tmp/varro-sandbox' },
+          always: ['rm -rf /tmp/varro-sandbox'],
           time: { created: BASE_TIME - 3_800 },
         };
         state.pendingPermissions = [permission];
@@ -7311,6 +7305,12 @@ function installBridge(state: ScenarioState) {
       case 'session/export':
         harnessWindow.__varroE2E?.exportSessionIds?.push(webviewMessage.payload.sessionId);
         return;
+      case 'chat/reveal-draft':
+        harnessWindow.__varroE2E?.revealedDraftViewIds?.push(webviewMessage.payload.viewId);
+        return;
+      case 'chat/close-draft':
+        harnessWindow.__varroE2E?.closedDraftViewIds?.push(webviewMessage.payload.viewId);
+        return;
       case 'vscode/open':
         {
           const openTarget: OpenTarget = {
@@ -7372,13 +7372,6 @@ function setUpHarness() {
   if (shouldResetStorage) {
     window.sessionStorage.removeItem(PERSISTED_MESSAGE_STATE_KEY);
     window.localStorage.clear();
-    // Fixtures default to V1, so hide its upgrade recommendation unless a spec asks for it.
-    if (new URLSearchParams(window.location.search).get('v1Migration') !== '1') {
-      window.localStorage.setItem(
-        'varro.v1MigrationWarningDismissal',
-        JSON.stringify(packageJson.version.split('.').slice(0, 2).join('.'))
-      );
-    }
     if (scenarioState.persistedActiveSessionId && !scenarioState.storedState.lastOpenedView) {
       persistRecentSessionView(scenarioState);
     }
@@ -7404,6 +7397,12 @@ function setUpHarness() {
       window.localStorage.setItem(
         'varro.sessionPermissionModes',
         JSON.stringify(scenarioState.storedState.sessionPermissionModes)
+      );
+    }
+    if (scenarioState.storedState.completedSessionResponses) {
+      window.localStorage.setItem(
+        'varro.completedSessionResponses',
+        JSON.stringify(scenarioState.storedState.completedSessionResponses)
       );
     }
     if (scenarioState.storedState.lastSeenSessions) {
@@ -7442,6 +7441,8 @@ function setUpHarness() {
     filePickCount: 0,
     openTargets: [],
     exportSessionIds: [],
+    revealedDraftViewIds: [],
+    closedDraftViewIds: [],
     releaseHistoryRequests: () => {
       for (const resolve of deferredHistoryRequestResolves) resolve();
       deferredHistoryRequestResolves.length = 0;

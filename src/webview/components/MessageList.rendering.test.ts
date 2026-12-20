@@ -243,9 +243,7 @@ describe('session pause dividers', () => {
     flushSolid();
     setState(storePath('activeSessionId', 'session-1'));
     flushSolid();
-    setState(
-      storePath('serverStatus', { state: 'running', url: 'mock://opencode', apiVersion: 2 })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'mock://opencode' }));
     flushSolid();
     setState(
       storePath('sessions', [
@@ -286,9 +284,7 @@ describe('session pause dividers', () => {
     flushSolid();
     setState(storePath('activeSessionId', 'session-1'));
     flushSolid();
-    setState(
-      storePath('serverStatus', { state: 'running', url: 'mock://opencode', apiVersion: 2 })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'mock://opencode' }));
     flushSolid();
     setState(
       storePath('sessions', [
@@ -1073,6 +1069,31 @@ describe('MessageList loading states', () => {
     }
     frames.restore();
     flushSolid();
+  });
+
+  it('reveals a restored transcript when the browser clamps the bottom without resizing the track', async () => {
+    const frames = installQueuedAnimationFrameMocks();
+    try {
+      setState(storePath('activeSessionId', 'session-1'));
+      replaceMessages([{ info: userMessage('prompt'), parts: [textPart('text', 'Read this')] }]);
+      flushSolid();
+      const list = mountList()!;
+      let height = 1200;
+      defineLayoutMetrics(list, { clientHeight: 400 }, { scrollHeight: () => height });
+      await Promise.resolve();
+      flushFrame(frames);
+      expect(list.scrollTop).toBe(800);
+      expect(list.classList).toContain('is-session-hydrating');
+      height = 1180;
+      list.scrollTop = 780;
+      flushFrame(frames);
+      expect(list.classList).toContain('is-session-hydrating');
+      flushFrame(frames);
+      expect(list.classList).not.toContain('is-session-hydrating');
+      expect(list.scrollTop).toBe(780);
+    } finally {
+      frames.restore();
+    }
   });
 
   it('reveals an active restored turn without waiting for streaming to settle', async () => {

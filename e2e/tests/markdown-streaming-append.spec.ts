@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: The controlled E2E harness installs these mock message accessors. */
 import { writeFile } from 'node:fs/promises';
-import type { Message, Part } from '@opencode-ai/sdk/v2';
+import type { Message, Part } from '../../src/shared/opencode-types';
 import { expect, test } from '@playwright/test';
 import type { Page, TestInfo } from '@playwright/test';
 import {
@@ -382,7 +382,7 @@ test('keeps the Thinking gap fixed while a pending indicator holds growing conte
 // cleanup, clamping the bottom-followed transcript backward by 22 px.
 for (const deltas of [
   ['There are two corrections needed, not just one guard:\n\n- `Open as Edi'],
-  // Replay of an HTML-heavy v1 session: an empty bullet arrived before its unfinished code.
+  // Replay of an HTML-heavy session: an empty bullet arrived before its unfinished code.
   ['There are two corrections needed, not just one guard:\n\n- ', '`Open as Edi'],
 ]) {
   test(`does not shrink an entering text item whose bullet holds incomplete inline code: ${deltas.length} deltas`, async ({

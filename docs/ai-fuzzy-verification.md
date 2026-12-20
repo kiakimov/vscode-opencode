@@ -230,7 +230,7 @@ Manager resource query for database ownership; it never invokes shutdown or rest
 `node scripts/launch-ai-vscode.mjs` now starts a dedicated server automatically when `VARRO_AI_SERVER_URL` is
 unset. It uses `VARRO_OPENCODE_TEST_BINARY`, or discovers `opencode2` then `opencode`, and copies
 the host's global provider/model configuration and provider credentials into a fresh directory under
-`artifacts/ai-test-data/`. V1 credentials come from `auth.json`; v2 credentials come from a read-only
+`artifacts/ai-test-data/`. V2 credentials come from a read-only
 query of the host database's credential table. No session rows are copied. The v2 server initializes
 its own schema before credentials are inserted while it is stopped, then restarts with those accounts.
 The copied files have owner-only permissions. The launcher prints the server URL and data directory;
@@ -268,14 +268,14 @@ Use `VARRO_AI_SERVER_URL=http://127.0.0.1:49001` for both
 transport to that verified origin, isolates CLI storage, and disables automatic server startup and
 updates. Record the dedicated server PID and stop it during cleanup along with the test editor.
 
-The controller detects v1 and v2 from their health endpoints and records the backend version in
+The controller detects V2 from its health endpoints and records the backend version in
 isolation evidence. V2 operations use the extension's protocol adapter, including history, prompts,
 status, pending inputs, forks, and cleanup. The same commands work for either backend.
 For an authenticated dedicated server, set `OPENCODE_SERVER_PASSWORD` and, if needed,
 `OPENCODE_SERVER_USERNAME` in the server and controller environments. The launcher forwards them to
 the isolated editor without storing them in launch metadata.
 
-For OpenCode v2, and v1 versions whose `/path` response omits `data`, also set
+Set the isolated data directory with
 `VARRO_AI_DATA_DIR="$PWD/artifacts/ai-test-data/data/opencode"` on preparation, verification,
 live-controller, cleanup, and editor-launch commands. This explicit directory is subject to the same
 test-root, symlink/hard-link, and listener-owned database checks. When the server reports a data

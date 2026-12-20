@@ -1,12 +1,10 @@
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-unsafe-dictionary-type -- Provider API, header, and credential values are decoded before use. */
 /* oxlint-disable anti-slop/no-known-value-widening, anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Provider assertions follow credential and numeric quota validation. */
-import { join } from 'path';
 import type {
   ProviderLimitStatus,
   ProviderLimitUnit,
   ProviderLimitWindow,
 } from '../../shared/protocol';
-import { resolveOpenCodeDataDirectory } from '../opencode-data-directory';
 import { asRecord, getString } from '../../shared/type-utils';
 import { resolveProviderAuthToken, toLabel, VARRO_USER_AGENT } from './adapter-utils';
 
@@ -32,10 +30,6 @@ const DIRECT_WINDOW_DEFS: Array<{ key: string; label: string; unit: ProviderLimi
 ];
 
 const DIRECT_CONTAINER_KEYS = ['quota', 'usage', 'rateLimit', 'rateLimits', 'limits', 'billing'];
-
-export function getOpenCodeAuthFilePath(env = process.env, home?: string) {
-  return join(resolveOpenCodeDataDirectory(env, home), 'auth.json');
-}
 
 export function parseRateLimitResetAt(value: unknown, checkedAt: number) {
   if (typeof value === 'number' && Number.isFinite(value)) {

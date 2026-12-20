@@ -90,9 +90,7 @@ beforeEach(() => {
   flushSolid();
   setState(storePath('sessionPermissionModes', {}));
   flushSolid();
-  setState(
-    storePath('serverStatus', { state: 'running', apiVersion: 1, url: 'http://localhost:4096' })
-  );
+  setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
   flushSolid();
 });
 
@@ -111,7 +109,7 @@ afterEach(() => {
 
 describe('PermissionSettingsPanel', () => {
   it('edits native WebFetch patterns in project and global config independently', async () => {
-    setState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    setState(storePath('serverStatus', { state: 'running' }));
     flushSolid();
     mocks.load.mockResolvedValue({
       ...config,
@@ -194,7 +192,7 @@ describe('PermissionSettingsPanel', () => {
     expect(container.textContent).toContain('todowrite');
     expect(container.textContent).toContain('question');
     expect(container.querySelectorAll('.permission-rule-overview')).toHaveLength(2);
-    expect(container.querySelectorAll('.permission-config-rule')).toHaveLength(1);
+    expect(container.querySelectorAll('.permission-config-rule')).toHaveLength(2);
     expect(
       container.querySelector<HTMLInputElement>('input[aria-label="Permission name"]')?.value
     ).toBe('bash');
@@ -247,7 +245,7 @@ describe('PermissionSettingsPanel', () => {
     flushSolid();
 
     expect(container.textContent).not.toContain('Current session rules');
-    expect(container.textContent).toContain('Server memory');
+    expect(container.textContent).toContain('Saved project approvals');
     expect(container.textContent).toContain('opencode *');
     expect(mocks.loadServerMemory).toHaveBeenCalledWith(null, { directory: undefined });
 
@@ -261,7 +259,7 @@ describe('PermissionSettingsPanel', () => {
     });
   });
 
-  it('shows legacy server-memory rules as restart-only', async () => {
+  it('requires refreshing an allowance with no native ID', async () => {
     mocks.loadServerMemory.mockResolvedValue({
       supported: true,
       rules: [
@@ -280,15 +278,13 @@ describe('PermissionSettingsPanel', () => {
     flushSolid();
 
     expect(container.textContent).toContain('opencode *');
-    expect(container.textContent).toContain('Restart to clear');
+    expect(container.textContent).toContain('Refresh to manage');
     expect(container.querySelector('[aria-label="Retract server allowance"]')).toBeNull();
     expect(container.querySelector('[aria-label="Edit server allowance"]')).toBeNull();
   });
 
   it('shows V2 approvals as durable and requires confirmation to revoke an untracked rule', async () => {
-    setState(
-      storePath('serverStatus', { state: 'running', apiVersion: 2, url: 'http://localhost:4096' })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
     flushSolid();
     mocks.loadServerMemory.mockResolvedValue({
       supported: true,
@@ -333,9 +329,7 @@ describe('PermissionSettingsPanel', () => {
   });
 
   it('labels cached V2 data stale, disables mutation, and refreshes without clearing a project draft', async () => {
-    setState(
-      storePath('serverStatus', { state: 'running', apiVersion: 2, url: 'http://localhost:4096' })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
     flushSolid();
     const rule = {
       id: 'saved-1',
@@ -432,9 +426,7 @@ describe('PermissionSettingsPanel', () => {
   });
 
   it('refreshes after reconnect and ignores an earlier in-flight snapshot', async () => {
-    setState(
-      storePath('serverStatus', { state: 'running', apiVersion: 2, url: 'http://localhost:4096' })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
     flushSolid();
     let resolveOld!: (value: { supported: true; rules: [] }) => void;
     mocks.loadServerMemory.mockReturnValueOnce(
@@ -460,9 +452,7 @@ describe('PermissionSettingsPanel', () => {
     });
     setState(storePath('serverStatus', { state: 'starting' }));
     flushSolid();
-    setState(
-      storePath('serverStatus', { state: 'running', apiVersion: 2, url: 'http://localhost:4097' })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4097' }));
     flushSolid();
     await flush();
     flushSolid();
@@ -685,15 +675,16 @@ describe('PermissionSettingsPanel', () => {
     flushSolid();
 
     expect(container.textContent).toContain('Current session rules');
-    expect(container.textContent).toContain('Server memory');
+    expect(container.textContent).toContain('Saved project approvals');
     expect(
       [...container.querySelectorAll('.permission-config-heading h2')].map(
         (heading) => heading.textContent
       )
     ).toEqual([
       'Current session rules',
-      'Server memory',
+      'Saved project approvals',
       'Project rules',
+      'Global config rules',
       'Global rules',
       'Effective Default rules',
     ]);

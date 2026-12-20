@@ -279,7 +279,7 @@ async function createGolden(client, { seed, turns, model, timeoutMs, baseline })
       await waitForTurn(client, session.id, turn, timeoutMs);
       process.stdout.write(`Prepared golden turn ${String(turn)}/${String(turns)}\n`);
     }
-    const title = `VFZ GOLDEN ${String(turns)}T v${client.backend.apiVersion} ${baseline.slice(0, 12)}`;
+    const title = `VFZ GOLDEN ${String(turns)}T v2 ${baseline.slice(0, 12)}`;
     await client.request('PATCH', `/session/${encodeURIComponent(session.id)}`, { title });
     return { id: session.id, title, generated: true };
   } catch (error) {

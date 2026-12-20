@@ -171,8 +171,7 @@ export class ContextInspector {
       if (
         this.server.url !== url ||
         this.server.connectionGeneration !== epoch ||
-        this.server.status.state !== 'running' ||
-        this.server.apiVersion !== 2
+        this.server.status.state !== 'running'
       )
         throw new Error('Connection changed');
     };

@@ -2,9 +2,15 @@ import { storePath } from '@solidjs/signals';
 
 import { reconcile } from 'solid-js';
 import type { Message, MessageEntry, Session, SessionStatus } from '../types';
-import type { RecycleBinEntry, WorkspaceStatusEventSummary } from '../../shared/protocol';
+import {
+  MAX_SESSION_READ_BATCH,
+  type RecycleBinEntry,
+  type SessionReadMarker,
+  type WorkspaceStatusEventSummary,
+} from '../../shared/protocol';
 import type { WorkspaceStatusEntry } from '../../shared/opencode-types';
 import { isAbortedAssistantError } from '../../shared/error-classification';
+import { isPlaceholderSessionTitle } from '../../shared/session-title';
 import { getRelativePathWithinWorkspace, isSameWorkspacePath } from '../../shared/workspace-path';
 import type { UsageLimitNotice } from './usage-limit';
 import {
@@ -18,9 +24,11 @@ import {
   state,
 } from './app-state';
 import { postMessage } from './bridge';
+import { isHiddenChatFrame } from './chat-visibility';
 import { clearQuestionResponsePending } from './state-permissions';
 import { collectSessionTreeIds } from './session-tree-index';
 import {
+  advanceSeenMarkers,
   getSessionMarkerWorkspaceScope,
   isSessionCompletedResponseUnreadMarker,
   isSessionUnreadMarker,
@@ -48,6 +56,23 @@ const CATALOG_MARKER_FIELDS = [
 
 type MarkerSession = Pick<Session, 'id' | 'directory'>;
 
+/** Sends read markers to the host in bounded batches instead of one message per session. */
+export function publishSessionReads(updates: readonly SessionReadMarker[]) {
+  for (let index = 0; index < updates.length; index += MAX_SESSION_READ_BATCH) {
+    const batch = updates.slice(index, index + MAX_SESSION_READ_BATCH);
+    postMessage({
+      type: 'session-read-state/update',
+      payload: batch.length === 1 ? batch[0]! : batch,
+    });
+  }
+}
+
+function markerScope(directory: string | undefined) {
+  return directory
+    ? getSessionMarkerWorkspaceScope(directory)
+    : getSessionMarkerWorkspaceScopeValue();
+}
+
 function restoreCatalogSessionMarkers(sessions: readonly MarkerSession[]) {
   const unrestored = sessions.filter(
     (session) => restoredMarkerDirectories.get(session.id) !== session.directory
@@ -64,19 +89,19 @@ function restoreCatalogSessionMarkers(sessions: readonly MarkerSession[]) {
   }
   for (const session of unrestored) restoredMarkerDirectories.set(session.id, session.directory);
   const shared = readInitialWebviewState().sessionReadState ?? {};
-  const updates: { sessionId: string; seenAt: number }[] = [];
+  const updates: SessionReadMarker[] = [];
+  const restored: (SessionReadMarker & { scope: string })[] = [];
   setState((draft) => {
     for (const session of unrestored) {
       const sharedSeenAt = shared[session.id];
       const localSeenAt = draft.lastSeenSessions[session.id];
       if (sharedSeenAt !== undefined && (localSeenAt === undefined || sharedSeenAt > localSeenAt)) {
         draft.lastSeenSessions[session.id] = sharedSeenAt;
-        writeMarkerForSession(
-          STORAGE_KEYS.lastSeenSessions,
-          session.id,
-          sharedSeenAt,
-          session.directory
-        );
+        restored.push({
+          sessionId: session.id,
+          seenAt: sharedSeenAt,
+          scope: markerScope(session.directory),
+        });
       } else if (
         localSeenAt !== undefined &&
         (sharedSeenAt === undefined || localSeenAt > sharedSeenAt)
@@ -85,9 +110,8 @@ function restoreCatalogSessionMarkers(sessions: readonly MarkerSession[]) {
       }
     }
   });
-  for (const payload of updates) {
-    postMessage({ type: 'session-read-state/update', payload });
-  }
+  if (restored.length) advanceSeenMarkers(markerStorage, STORAGE_KEYS.lastSeenSessions, restored);
+  publishSessionReads(updates);
 }
 
 function writeMarkerForSession(
@@ -96,10 +120,7 @@ function writeMarkerForSession(
   timestamp: number | undefined,
   directory: string | undefined
 ) {
-  const scope = directory
-    ? getSessionMarkerWorkspaceScope(directory)
-    : getSessionMarkerWorkspaceScopeValue();
-  updateScopedSessionMarker(markerStorage, key, scope, sessionId, timestamp);
+  updateScopedSessionMarker(markerStorage, key, markerScope(directory), sessionId, timestamp);
 }
 
 function writeOpenWorkspaceMarkerState(
@@ -129,7 +150,28 @@ export function consumeInterruptedSessionIds() {
   return ids;
 }
 
+/** Marks many sessions read with one storage write and batched host messages. */
+export function markSessionsSeen(
+  sessions: readonly Session[],
+  timestamp: (session: Session) => number
+) {
+  if (isHiddenChatFrame()) return;
+  const updates: (SessionReadMarker & { scope: string })[] = [];
+  setState((draft) => {
+    for (const session of sessions) {
+      const seenAt = timestamp(session);
+      if ((draft.lastSeenSessions[session.id] ?? -1) >= seenAt) continue;
+      draft.lastSeenSessions[session.id] = seenAt;
+      updates.push({ sessionId: session.id, seenAt, scope: markerScope(session.directory) });
+    }
+  });
+  if (!updates.length) return;
+  advanceSeenMarkers(markerStorage, STORAGE_KEYS.lastSeenSessions, updates);
+  publishSessionReads(updates.map(({ sessionId, seenAt }) => ({ sessionId, seenAt })));
+}
+
 export function markSessionSeen(id: string, updatedAt?: number) {
+  if (isHiddenChatFrame()) return;
   // Opening a session acknowledges its known markers even when the server clock is ahead.
   // Explicit message timestamps acknowledge only that message, not newer activity.
   let seenAt: number | undefined;
@@ -267,11 +309,6 @@ export function isSessionUnread(sessionId: string, updatedAt: number) {
   return isSessionUnreadMarker(state.lastSeenSessions, sessionId, updatedAt);
 }
 
-export function getSessionPlanUpdatedAt(sessionId: string, updatedAt: number) {
-  // A plan can finish after it was viewed without advancing session metadata.
-  return Math.max(updatedAt, state.completedSessionResponses[sessionId] ?? 0);
-}
-
 export function isSessionCompletedResponseUnread(sessionId: string) {
   return isSessionCompletedResponseUnreadMarker(
     state.completedSessionResponses,
@@ -341,11 +378,14 @@ export function hasActivePermission() {
 export function isSessionAwaitingInput(sessionId: string) {
   if (state.permissions.length === 0 && state.questions.length === 0) return false;
   const rootId = getSessionTreeRootId(sessionId) || sessionId;
-  const sessionIds = new Set(getSessionTreeIds(rootId));
-  return [
-    ...state.permissions.map((permission) => permission.sessionID),
-    ...state.questions.map((question) => question.sessionID),
-  ].some((candidateSessionId) => sessionIds.has(candidateSessionId));
+  // The tree index gives every session exactly one root, so membership is a root comparison.
+  // Callers ask for every listed session, so this avoids a tree copy per call.
+  const inTree = (candidateSessionId: string) =>
+    (getSessionTreeRootId(candidateSessionId) || candidateSessionId) === rootId;
+  return (
+    state.permissions.some((permission) => inTree(permission.sessionID)) ||
+    state.questions.some((question) => inTree(question.sessionID))
+  );
 }
 
 export function setWorkspaceStatuses(entries: WorkspaceStatusEntry[]) {
@@ -362,12 +402,32 @@ export function setSessions(nextSessions: Session[], complete = false) {
     // Native array reconciliation may replace unobserved proxies. Catalog readers
     // retain row handles even while their list is unmounted.
     const previous = new Map(draft.sessions.map((session) => [session.id, session]));
-    draft.sessions = nextSessions.map((session) => {
+    let treeChanged = false;
+    const ordered = nextSessions.map((session) => {
+      const title = draft.editorSessionTitles[session.id];
+      // A catalog page requested before a rename must not restore the old title of an open tab.
+      if (
+        title &&
+        title !== session.title &&
+        (isPlaceholderSessionTitle(session.title) || previous.get(session.id)?.title === title)
+      )
+        session = { ...session, title };
       const retained = previous.get(session.id);
       if (!retained) return session;
+      if (retained.parentID !== session.parentID) treeChanged = true;
       reconcile(session)(retained);
       return retained;
     });
+    // Field updates above already reached their readers. Keep the list array when its order
+    // is unchanged, so one session update does not rerun every list-wide derivation. The tree
+    // index is not reactive, so a parent link change must still notify list readers.
+    const current = draft.sessions;
+    if (
+      treeChanged ||
+      ordered.length !== current.length ||
+      ordered.some((session, index) => session !== current[index])
+    )
+      draft.sessions = ordered;
   });
   restoreCatalogSessionMarkers(nextSessions);
   // Pagination and local mutations cannot prove that an unloaded session was deleted.

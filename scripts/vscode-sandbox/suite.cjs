@@ -6,6 +6,7 @@ const vscode = require('vscode');
 const DEFAULT_WAIT_TIMEOUT_MS = process.platform === 'win32' ? 60_000 : 25_000;
 
 const EXPECTATIONS = {
+  'single-chat-tab': [],
   'clean-install-missing-cli': [
     '  - **Version:** `not found`',
     '  - **Status:** `error: OpenCode CLI not found.',
@@ -26,63 +27,62 @@ const EXPECTATIONS = {
     '  - **Status:** `error: No server at http://127.0.0.1:',
     '  - **Health:** unhealthy',
   ],
+  // Startup fails closed when it cannot confirm that the CLI is OpenCode V2.
   'version-command-failure': [
     '  - **Version:** `error:',
-    '  - **Status:** `running, event stream healthy`',
-    '  - **Health:** healthy',
+    '  - **Status:** `error: Could not verify the OpenCode V2 CLI: Simulated OpenCode version lookup failure.',
+    '  - **Health:** unhealthy',
   ],
   'malformed-cli-version': [
-    // Managed startup recovers the version from the healthy server response.
-    '  - **Version:** `1.18.15`',
-    '  - **Status:** `running, event stream healthy`',
-    '  - **Health:** healthy',
+    '  - **Status:** `error: Could not verify the OpenCode V2 CLI: its --version output is not a recognized version.',
+    '  - **Health:** unhealthy',
   ],
   'startup-process-exit': [
-    '  - **Version:** `1.18.15`',
+    '  - **Version:** `2.1.15`',
     '  - **Status:** `error: OpenCode server exited during startup (code 1)',
     '  - **Health:** unhealthy',
   ],
   'runtime-crash-recovery': [
-    '  - **Version:** `1.18.15`',
+    '  - **Version:** `2.1.15`',
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
   ],
   'event-stream-failure': [
-    '  - **Version:** `1.18.15`',
+    '  - **Version:** `2.1.15`',
     '  - **Status:** `running, event stream degraded`',
     '  - **Health:** healthy',
   ],
   'explicit-port-conflict': [
-    '  - **Version:** `1.18.15`',
+    '  - **Version:** `2.1.15`',
     'Explicit ports never fall back.',
     'Clear varro.server.port to select a port automatically, or set an available integer between 1 and 65535.',
     '  - **Health:** unhealthy',
   ],
   'required-update-disabled': [
-    '  - **Version:** `1.15.0`',
+    '  - **Version:** `2.0.5`',
     '  - **Status:** `error: OpenCode update required.',
     '  - **Health:** unhealthy',
     'Automatic updates are disabled.',
   ],
   'required-update-failure': [
-    '  - **Version:** `1.15.0`',
+    '  - **Version:** `2.0.5`',
     '  - **Status:** `error: OpenCode update required.',
     '  - **Health:** unhealthy',
     'The automatic update failed.',
   ],
   'required-update-no-change': [
-    '  - **Version:** `1.15.0`',
+    '  - **Version:** `2.0.5`',
     '  - **Status:** `error: OpenCode update required.',
     '  - **Health:** unhealthy',
-    'The automatic update did not install a compatible CLI (found 1.15.0)',
+    'The automatic update did not install a compatible CLI (found 2.0.5)',
   ],
   'file-link-open': [
-    '  - **Version:** `1.18.15`',
+    '  - **Version:** `2.1.15`',
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
   ],
   'healthy-first-run': [
-    '- **Version:** `1.18.15`',
+    '- **Version:** `2.1.15`',
     '- **Install method:** a path configured in varro.server.command',
     '- **Ownership:** managed by Varro',
     '  - **Status:** `running, event stream healthy`',
@@ -191,6 +191,115 @@ async function run() {
 
   const commands = await vscode.commands.getCommands(true);
   assert.ok(commands.includes('varro.about'), 'Varro commands were not registered');
+  if (scenario === 'single-chat-tab') {
+    const { chromium } = require('playwright');
+    const browser = await chromium.connectOverCDP(
+      `http://127.0.0.1:${process.env.VARRO_SANDBOX_INSPECT_PORT}`
+    );
+    const page = browser
+      .contexts()[0]
+      .pages()
+      .find((item) => item.url().includes('workbench'));
+    const errors = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text().slice(0, 300));
+    });
+    const document = await vscode.workspace.openTextDocument();
+    await vscode.window.showTextDocument(document, { preview: false });
+    const group = () => vscode.window.tabGroups.activeTabGroup;
+    const file = group().activeTab;
+    await vscode.commands.executeCommand('varro.chat.newEditor');
+    const deadline = Date.now() + DEFAULT_WAIT_TIMEOUT_MS;
+    while (!group().tabs[0]?.isPinned && Date.now() < deadline) {
+      await delay(100);
+    }
+    const chat = group().tabs[0];
+    assert.ok(chat?.input instanceof vscode.TabInputWebview, 'Expected the chat before the file');
+    assert.ok(chat.isPinned, 'The first chat tab must be pinned');
+    try {
+      // The editor webview can attach after the tab is pinned. Ignore the sidebar's setup screen.
+      const rendered = async () => {
+        for (const frame of page.frames()) {
+          if (frame.parentFrame()?.parentFrame()?.parentFrame() !== page.mainFrame()) continue;
+          if (await frame.locator('.server-status-content').isVisible()) return frame;
+        }
+        return false;
+      };
+      while (Date.now() < deadline && !(await rendered())) await delay(100);
+      const frame = await rendered();
+      assert.ok(frame, 'The chat iframe did not render the setup screen');
+      const server = require('node:http').createServer((_request, response) => {
+        response.setHeader('Content-Type', 'text/html');
+        response.end('<title>Varro link target</title>');
+      });
+      await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+      try {
+        await frame.evaluate(
+          (url) =>
+            window.__sendToExtension({
+              type: 'vscode/open-external',
+              payload: { url, fromChat: true },
+            }),
+          `http://127.0.0.1:${server.address().port}/`
+        );
+        await page.waitForFunction(
+          () => window.document.title.includes('Varro link target'),
+          undefined,
+          {
+            timeout: 10000,
+          }
+        );
+        await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+      } finally {
+        server.close();
+      }
+    } catch (error) {
+      const frames = await Promise.all(
+        page
+          .frames()
+          .map((frame) =>
+            frame
+              .evaluate(() => [
+                location.pathname,
+                document.title,
+                document.body.clientWidth,
+                document.body.clientHeight,
+                document.querySelector('#root')?.innerHTML.slice(0, 200),
+                [...document.querySelectorAll('iframe')].map((node) => [
+                  node.id,
+                  node.className,
+                  node.title,
+                  node.inert,
+                ]),
+              ])
+              .catch(() => null)
+          )
+      );
+      throw new Error(JSON.stringify({ frames, errors: errors.slice(-8) }), { cause: error });
+    } finally {
+      await browser.close();
+    }
+    await vscode.commands.executeCommand('varro.chat.newEditor');
+    assert.equal(group().activeTab, chat);
+    assert.equal(group().tabs.length, 2);
+    assert.equal(group().tabs[1], file);
+    await vscode.commands.executeCommand('workbench.action.unpinEditor');
+    await vscode.window.tabGroups.close(chat);
+    assert.equal(group().activeTab, file);
+    await vscode.window.tabGroups.close(file);
+    await vscode.commands.executeCommand('varro.chat.newEditor');
+    const lastTabDeadline = Date.now() + DEFAULT_WAIT_TIMEOUT_MS;
+    while (!group().activeTab?.isPinned && Date.now() < lastTabDeadline) await delay(100);
+    const last = group().activeTab;
+    assert.ok(last?.input instanceof vscode.TabInputWebview);
+    assert.ok(last.isPinned, 'The last chat tab must be pinned');
+    await vscode.commands.executeCommand('workbench.action.unpinEditor');
+    await vscode.window.tabGroups.close(last);
+    await delay(500);
+    assert.equal(group().tabs.length, 0, 'Closing the last chat must not open a new draft');
+    return;
+  }
 
   // A fresh profile should reveal the view and start onboarding without a
   // command from the test. The About status therefore verifies first-run

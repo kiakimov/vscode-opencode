@@ -176,7 +176,7 @@ describe('useOpenCode permission and config flows', () => {
   it('saves reviewed global patterns before replying once and keeps grouped peers pending', async () => {
     const { stateModule, hookModule } = await loadModules();
     flushSolid();
-    stateModule.setState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    stateModule.setState(storePath('serverStatus', { state: 'running' }));
     flushSolid();
     stateModule.setState(storePath('sessions', [session()]));
     flushSolid();
@@ -210,7 +210,7 @@ describe('useOpenCode permission and config flows', () => {
   it('keeps global approval pending after config or reply failures', async () => {
     const { stateModule, hookModule } = await loadModules();
     flushSolid();
-    stateModule.setState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    stateModule.setState(storePath('serverStatus', { state: 'running' }));
     flushSolid();
     stateModule.addPermission(permission());
     flushSolid();
@@ -231,52 +231,47 @@ describe('useOpenCode permission and config flows', () => {
     expect(stateModule.state.permissions).toHaveLength(1);
   });
 
-  it.each([1, 2] as const)(
-    'persists project approval before replying with the V%s lifetime',
-    async (apiVersion) => {
-      const { stateModule, hookModule } = await loadModules();
-      flushSolid();
-      stateModule.setState(storePath('serverStatus', { state: 'running', apiVersion }));
-      flushSolid();
-      stateModule.setState(storePath('sessions', [session()]));
-      flushSolid();
-      stateModule.addPermission(permission());
-      flushSolid();
-      stateModule.addPermission(permission('perm-2'));
-      flushSolid();
-      const persisted = deferred<void>();
-      clientMocks.sessionPersistProjectPermissionAllow.mockReturnValue(persisted.promise);
-      const approval = hookModule.alwaysAllowPermissionForProject('session-1', 'perm-1');
+  it('persists project approval before replying with the V2 lifetime', async () => {
+    const { stateModule, hookModule } = await loadModules();
+    flushSolid();
+    stateModule.setState(storePath('serverStatus', { state: 'running' }));
+    flushSolid();
+    stateModule.setState(storePath('sessions', [session()]));
+    flushSolid();
+    stateModule.addPermission(permission());
+    flushSolid();
+    stateModule.addPermission(permission('perm-2'));
+    flushSolid();
+    const persisted = deferred<void>();
+    clientMocks.sessionPersistProjectPermissionAllow.mockReturnValue(persisted.promise);
+    const approval = hookModule.alwaysAllowPermissionForProject('session-1', 'perm-1');
 
-      expect(clientMocks.sessionPersistProjectPermissionAllow).toHaveBeenCalledExactlyOnceWith(
-        'session-1',
-        'perm-1',
-        { directory: '/repo' }
-      );
-      expect(clientMocks.sessionRespondPermission).not.toHaveBeenCalled();
-      expect(stateModule.state.permissions).toHaveLength(1);
-      expect(stateModule.state.permissions[0]?.groupMembers).toHaveLength(2);
-      persisted.resolve();
-      flushSolid();
-      await approval;
-      flushSolid();
+    expect(clientMocks.sessionPersistProjectPermissionAllow).toHaveBeenCalledExactlyOnceWith(
+      'session-1',
+      'perm-1',
+      { directory: '/repo' }
+    );
+    expect(clientMocks.sessionRespondPermission).not.toHaveBeenCalled();
+    expect(stateModule.state.permissions).toHaveLength(1);
+    expect(stateModule.state.permissions[0]?.groupMembers).toHaveLength(2);
+    persisted.resolve();
+    flushSolid();
+    await approval;
+    flushSolid();
 
-      expect(clientMocks.sessionRespondPermission).toHaveBeenCalledExactlyOnceWith(
-        'session-1',
-        'perm-1',
-        apiVersion === 2 ? 'once' : 'always'
-      );
-      expect(clientMocks.sessionUpdate).not.toHaveBeenCalled();
-      expect(stateModule.state.permissions).toEqual(
-        apiVersion === 2 ? [expect.objectContaining({ id: 'perm-2' })] : []
-      );
-    }
-  );
+    expect(clientMocks.sessionRespondPermission).toHaveBeenCalledExactlyOnceWith(
+      'session-1',
+      'perm-1',
+      'once'
+    );
+    expect(clientMocks.sessionUpdate).not.toHaveBeenCalled();
+    expect(stateModule.state.permissions).toEqual([expect.objectContaining({ id: 'perm-2' })]);
+  });
 
   it('does not reply or remove the V2 prompt when project persistence fails', async () => {
     const { stateModule, hookModule } = await loadModules();
     flushSolid();
-    stateModule.setState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    stateModule.setState(storePath('serverStatus', { state: 'running' }));
     flushSolid();
     stateModule.addPermission(permission());
     flushSolid();
@@ -293,7 +288,7 @@ describe('useOpenCode permission and config flows', () => {
   it('keeps the V2 project prompt actionable when its once reply fails', async () => {
     const { stateModule, hookModule } = await loadModules();
     flushSolid();
-    stateModule.setState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    stateModule.setState(storePath('serverStatus', { state: 'running' }));
     flushSolid();
     stateModule.addPermission(permission());
     flushSolid();

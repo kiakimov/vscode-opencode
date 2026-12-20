@@ -17,19 +17,15 @@ import {
 } from './session-transcript-archive';
 import {
   archiveSessionUsage,
-  cleanupLegacySessionRecords,
   finishUsageCleanup,
   readPendingUsageCleanup,
-  readLegacyCleanupSessions,
   readUsageCleanupArtifacts,
   usageCleanupArtifacts,
   type UsageArchiveSession,
-  type LegacyCleanupSession,
 } from './usage-report-service';
 
 type CleanupSession = TranscriptArchiveSession;
-type CleanupServer = Pick<OpenCodeServer, 'request' | 'isAttachOnly' | 'apiVersion'> &
-  Partial<Pick<OpenCodeServer, 'withStoppedServer'>>;
+type CleanupServer = Pick<OpenCodeServer, 'request' | 'isAttachOnly'>;
 const PAGE_LIMIT = 1_000;
 const SHOW_DETAILS = 'Show details';
 
@@ -90,12 +86,9 @@ export class SessionCleanupService {
       const release = await acquireFileLock(`${usageDatabasePaths().archivePath}.cleanup.lock`);
       try {
         const sessions = await this.listSessions();
-        const legacy =
-          this.server.apiVersion === 2 ? await readLegacyCleanupSessions(sessions) : [];
-        const legacyCount = legacy.filter((session) => session.updated < cutoff).length;
-        const candidates = [...sessions, ...legacy].filter((session) => session.updated < cutoff);
+        const candidates = sessions.filter((session) => session.updated < cutoff);
         const choice = await vscode.window.showWarningMessage(
-          `Permanently delete up to ${candidates.length.toLocaleString()} OpenCode session records last touched before ${new Date(cutoff).toLocaleDateString()} across ALL projects, including ${legacyCount.toLocaleString()} legacy V1 records? Usage statistics will be archived first.${transcriptNote} Active sessions and trees with newer children are kept. Session-owned temporary files will be removed; original attachments and code files will not be deleted.${legacyCount ? ' Legacy cleanup stops and restarts OpenCode and requires all work to be idle. Close other OpenCode clients and back up your data first.' : ''}`,
+          `Permanently delete up to ${candidates.length.toLocaleString()} OpenCode session records last touched before ${new Date(cutoff).toLocaleDateString()} across ALL projects? Usage statistics will be archived first.${transcriptNote} Active sessions and trees with newer children are kept. Session-owned temporary files will be removed; original attachments and code files will not be deleted.`,
           { modal: true },
           'Delete old sessions'
         );
@@ -112,8 +105,7 @@ export class SessionCleanupService {
             title: 'OpenCode cleanup',
             cancellable: true,
           },
-          (progress, token) =>
-            this.cleanup(sessions, legacy, cutoff, transcript.preserve, progress, token)
+          (progress, token) => this.cleanup(sessions, cutoff, transcript.preserve, progress, token)
         );
         const deleted = result.deleted.toLocaleString();
         const deletedSessions = `${deleted} ${result.deleted === 1 ? 'session' : 'sessions'}`;
@@ -144,7 +136,6 @@ export class SessionCleanupService {
 
   private async cleanup(
     sessions: CleanupSession[],
-    legacy: LegacyCleanupSession[],
     cutoff: number,
     preserveTranscript: boolean,
     progress: vscode.Progress<{ message?: string }>,
@@ -153,11 +144,10 @@ export class SessionCleanupService {
     const run = new SessionCleanupProgress(
       progress,
       token,
-      [...sessions, ...legacy].filter((session) => session.updated < cutoff).length
+      sessions.filter((session) => session.updated < cutoff).length
     );
     try {
       const retained = new Map(sessions.map((session) => [session.id, session]));
-      const legacyRemaining = new Set(legacy.map((session) => session.id));
       const children = new Map<string, CleanupSession[]>();
       const checked = new Set<string>();
       const markChecked = (id: string) => {
@@ -173,7 +163,7 @@ export class SessionCleanupService {
       // Recovery and newly confirmed deletions share one final reference scan.
       // Do not block the first deletion on files left by earlier runs.
       const pending = (await readPendingUsageCleanup(run.signal)).filter(
-        (session) => !retained.has(session.id) && !legacyRemaining.has(session.id)
+        (session) => !retained.has(session.id)
       );
       const files = new Map(pending.map((session) => [session.id, session]));
       for (const session of sessions.toSorted(
@@ -231,62 +221,9 @@ export class SessionCleanupService {
           retained.delete(entry.id);
           run.deleted += 1;
           markChecked(entry.id);
-          if (!legacyRemaining.has(entry.id)) files.set(entry.id, entry);
+          files.set(entry.id, entry);
         }
         run.deleting = false;
-      }
-      if (legacy.length && !token.isCancellationRequested) {
-        const legacyMap = new Map(legacy.map((session) => [session.id, session]));
-        const legacyChildren = new Map<string, CleanupSession[]>();
-        for (const session of legacy)
-          if (session.parentID) {
-            const siblings = legacyChildren.get(session.parentID) ?? [];
-            siblings.push(session);
-            legacyChildren.set(session.parentID, siblings);
-          }
-        const eligible: LegacyCleanupSession[] = [];
-        for (const session of legacy) {
-          if (session.updated >= cutoff) continue;
-          if (
-            collectTree(session, legacyMap, legacyChildren).some((entry) => entry.updated >= cutoff)
-          ) {
-            run.keep(`V1 ${session.id}`, 'tree includes newer sessions');
-            markChecked(`v1:${session.id}`);
-          } else eligible.push(session);
-        }
-        if (eligible.length) {
-          if (!this.server.withStoppedServer)
-            throw new Error('Verified offline maintenance is required to clean legacy V1 history.');
-          run.setPhase(
-            `Preparing offline cleanup of ${eligible.length.toLocaleString()} legacy V1 records`,
-            'Preparing legacy cleanup'
-          );
-          await this.server.withStoppedServer(async () => {
-            const deleted = await cleanupLegacySessionRecords(eligible, cutoff, {
-              signal: run.signal,
-              onProgress: (message) => run.setPhase(message, 'Saving legacy usage and timing'),
-              prepared: async () => {
-                if (preserveTranscript)
-                  await new SessionTranscriptArchive(this.server).archive(eligible, {
-                    signal: run.signal,
-                    onProgress: (message) => run.setPhase(message, 'Saving legacy transcripts'),
-                  });
-                run.signal.throwIfAborted();
-              },
-              committing: () => {
-                run.deleting = true;
-                run.setPhase('Deleting archived legacy V1 records', 'Finishing legacy deletion');
-              },
-            });
-            run.deleted += deleted;
-            for (const session of eligible) {
-              markChecked(`v1:${session.id}`);
-              legacyRemaining.delete(session.id);
-              if (!retained.has(session.id)) files.set(session.id, session);
-            }
-            run.deleting = false;
-          });
-        }
       }
       if (files.size && !token.isCancellationRequested) {
         const journal = new Map(
@@ -338,36 +275,33 @@ export class SessionCleanupService {
       run?.keep(tree[0]!.id, reason);
       return false;
     };
-    let directories = [...new Set(tree.map((session) => session.directory))];
-    if (this.server.apiVersion === 2) {
-      const response = asRecord(
-        await this.read('/api/session/active', `Checking global activity for ${tree[0]!.id}`, run)
-      );
-      const active = asRecord(response?.data);
-      if (!active) throw new Error('OpenCode returned malformed global session activity.');
-      if (tree.some((session) => Object.hasOwn(active, session.id)))
-        return keep('tree has an active session');
-      const locations = await this.read(
-        '/api/debug/location',
-        'Listing loaded locations for shell checks',
-        run
-      );
-      if (!Array.isArray(locations))
-        throw new Error('OpenCode returned malformed loaded locations.');
-      // Shells belong to retained location services, not session rows. Only query
-      // existing service graphs: historical directories must not be booted to delete history.
-      // Check every loaded graph so moved sessions keep their older background services.
-      directories = [
-        ...new Set(
-          locations.map((value) => {
-            const location = asRecord(value);
-            if (typeof location?.directory !== 'string' || !isAbsolute(location.directory))
-              throw new Error('OpenCode returned a malformed loaded location.');
-            return location.directory;
-          })
-        ),
-      ];
-    }
+    const response = asRecord(
+      await this.read('/api/session/active', `Checking global activity for ${tree[0]!.id}`, run)
+    );
+    const active = asRecord(response?.data);
+    if (!active) throw new Error('OpenCode returned malformed global session activity.');
+    if (tree.some((session) => Object.hasOwn(active, session.id)))
+      return keep('tree has an active session');
+    const locations = await this.read(
+      '/api/debug/location',
+      'Listing loaded locations for shell checks',
+      run
+    );
+    if (!Array.isArray(locations)) throw new Error('OpenCode returned malformed loaded locations.');
+    // Shells belong to retained location services, not session rows. Only query
+    // existing service graphs: historical directories must not be booted to delete history.
+    // Check every loaded graph so moved sessions keep their older background services.
+    const directories = [
+      ...new Set(
+        locations.map((value) => {
+          const location = asRecord(value);
+          if (typeof location?.directory !== 'string' || !isAbsolute(location.directory))
+            throw new Error('OpenCode returned a malformed loaded location.');
+          return location.directory;
+        })
+      ),
+    ];
+
     for (const [index, directory] of directories.entries()) {
       const statuses = asRecord(
         await this.read(
@@ -389,17 +323,17 @@ export class SessionCleanupService {
         return keep('tree has a running shell or background service');
     }
     for (const session of tree) {
-      if (preserveTranscript && this.server.apiVersion === 2) {
-        const response = asRecord(
+      if (preserveTranscript) {
+        const inbox = asRecord(
           await this.read(
             `/api/session/${encodeURIComponent(session.id)}/inbox`,
             `Checking queued inputs for ${session.id}`,
             run
           )
         );
-        if (!Array.isArray(response?.data))
+        if (!Array.isArray(inbox?.data))
           throw new Error('OpenCode returned a malformed transcript inbox.');
-        if (response.data.length) return keep(`${session.id} has queued inputs`);
+        if (inbox.data.length) return keep(`${session.id} has queued inputs`);
       }
       const current = decodeSession(
         await this.read(this.sessionPath(session), `Checking metadata for ${session.id}`, run)
@@ -576,9 +510,7 @@ export class SessionCleanupService {
 
   private sessionPath(session: UsageArchiveSession, suffix = ''): string {
     const path = `/session/${encodeURIComponent(session.id)}${suffix}`;
-    return this.server.apiVersion === 2
-      ? path
-      : `${path}?directory=${encodeURIComponent(session.directory)}`;
+    return path;
   }
 }
 

@@ -1,9 +1,9 @@
 export type SessionListFilter =
+  | 'active'
   | 'running'
   | 'pending'
   | 'attention'
   | 'failed'
-  | 'plan-ready'
   | 'completed';
 
 export type SessionHistoryEntry =

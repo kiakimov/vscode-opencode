@@ -1,7 +1,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { access, copyFile, chmod, mkdir, mkdtemp, open, writeFile } from 'node:fs/promises';
+import { access, chmod, mkdir, mkdtemp, open, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import net from 'node:net';
 import path from 'node:path';
@@ -43,7 +43,7 @@ export async function startAiTestServer(workspace) {
   if (!binary) throw new Error('Set VARRO_OPENCODE_TEST_BINARY to the host OpenCode executable');
   const version = execFileSync(binary, ['--version'], { encoding: 'utf8' }).trim();
   const major = Number(version.replace(/^opencode v/, '').split('.')[0]);
-  if (major !== 1 && major !== 2) throw new Error(`Unsupported OpenCode version: ${version}`);
+  if (major !== 2) throw new Error(`Unsupported OpenCode version: ${version}`);
   const sourceData = path.join(
     process.env.XDG_DATA_HOME || path.join(os.homedir(), '.local/share'),
     'opencode'
@@ -72,10 +72,6 @@ export async function startAiTestServer(workspace) {
   await copyProviderSettings(sourceConfig, path.join(root, 'config/opencode'));
   const data = path.join(root, 'data/opencode');
   const database = path.join(data, 'opencode.db');
-  if (major === 1 && (await exists(path.join(sourceData, 'auth.json')))) {
-    await copyFile(path.join(sourceData, 'auth.json'), path.join(data, 'auth.json'));
-    await chmod(path.join(data, 'auth.json'), 0o600);
-  }
   const environment = {
     ...process.env,
     XDG_DATA_HOME: path.join(root, 'data'),
@@ -164,7 +160,7 @@ export async function startAiTestServer(workspace) {
   };
   try {
     let isolation = await start();
-    if (major === 2 && (await exists(sourceDatabase))) {
+    if (await exists(sourceDatabase)) {
       // Let this binary create its schema, then seed credentials while it is stopped.
       const previous = owner?.identity ?? { pid: isolation.serverPid };
       await stop();
@@ -187,7 +183,8 @@ export async function startAiTestServer(workspace) {
     } catch (cleanupError) {
       throw new AggregateError(
         [error, cleanupError],
-        `AI test server startup and cleanup failed: ${error.message}; ${cleanupError.message}`, { cause: cleanupError }
+        `AI test server startup and cleanup failed: ${error.message}; ${cleanupError.message}`,
+        { cause: cleanupError }
       );
     } finally {
       inspector?.dispose();

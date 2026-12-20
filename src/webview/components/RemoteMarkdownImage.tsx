@@ -5,7 +5,6 @@ import type { RemoteImageResponse } from '../../shared/remote-images';
 import { state } from '../lib/state';
 import { remoteImageRequests } from '../lib/remote-image-requests';
 import { checkIcon, copyIcon, mediaImageIcon } from '../lib/ui-icons';
-import { postMessage } from '../lib/bridge';
 import { getExternalLinkContext } from '../lib/external-link';
 import { writeClipboard } from '../lib/write-clipboard';
 import { UiIcon } from './UiIcon';
@@ -22,6 +21,7 @@ export function RemoteMarkdownImage(props: {
   source: string;
   alt: string;
   onLoadAll?: () => void;
+  onOpenSource?: (url: string) => void;
 }) {
   const source = untrack(() => parseRemoteImageUrl(props.source));
   const key = untrack(
@@ -175,8 +175,7 @@ export function RemoteMarkdownImage(props: {
                   data-vscode-context={getExternalLinkContext(source?.href ?? '')}
                   title={source?.href}
                   ref={imageAction(() => {
-                    if (source)
-                      postMessage({ type: 'vscode/open-external', payload: { url: source.href } });
+                    if (source) props.onOpenSource?.(source.href);
                   })}
                 >
                   {source?.href}

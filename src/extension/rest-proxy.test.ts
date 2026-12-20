@@ -31,7 +31,7 @@ describe('client-hosted MCP routing', () => {
     };
     const { proxy, callbacks } = createProxy({
       editorMcp,
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
     });
     try {
       await proxy.handleRequest(makePayload(1, 'GET', '/mcp'));
@@ -65,7 +65,7 @@ describe('native-form proxy boundary', () => {
     });
     const adapter = new OpenCodeV2Adapter(wire);
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request: adapter.request.bind(adapter) }),
+      server: callbackPart('server', { request: adapter.request.bind(adapter) }),
       sessionState: callbackPart('sessionState', {
         getSessionWorkspaceMatch: vi.fn((id: string) => (id === 'ses_child' ? true : undefined)),
       }),
@@ -87,23 +87,17 @@ describe('native-form proxy boundary', () => {
     proxy.dispose();
   });
 
-  it('does not forward a native reply to a V1 server', async () => {
-    const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(
-      makePayload(1, 'POST', '/question/frm_one/reply', {
-        kind: 'native-form',
-        sessionID: 'ses_child',
-        answer: { enabled: false },
-      })
-    );
-    expectApiResponse(callbacks, { id: 1, error: 'Native forms require OpenCode V2' });
-    expect(callbacks.server.request).not.toHaveBeenCalled();
-    proxy.dispose();
-  });
   it('checks the owning session before forwarding a native reply', async () => {
     const request = vi.fn(async () => true);
+    const pending = {
+      kind: 'question' as const,
+      sessionID: 'ses_child',
+      label: 'Question',
+      props: {},
+    };
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
+      sessionState: callbackPart('sessionState', { pending: new Map([['frm_one', pending]]) }),
     });
     const body = {
       kind: 'native-form',
@@ -118,6 +112,11 @@ describe('native-form proxy boundary', () => {
       body,
       expect.anything()
     );
+    expect(callbacks.sessionState.confirmQuestionResponse).toHaveBeenCalledWith('frm_one', pending);
+
+    request.mockRejectedValueOnce(new Error('No acknowledgement'));
+    await proxy.handleRequest(makePayload(3, 'POST', '/question/frm_one/reject'));
+    expect(callbacks.sessionState.confirmQuestionResponse).toHaveBeenCalledOnce();
     proxy.dispose();
   });
 });
@@ -125,7 +124,7 @@ describe('side-question proxy boundary', () => {
   it('authorizes a narrow V2 action without prompt admission or lifecycle writes', async () => {
     const request = vi.fn().mockResolvedValue({ text: 'Because.' });
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
     });
     await proxy.handleRequest(
       makePayload(1, 'POST', '/session/ses_side/side-question', { question: 'Why?' })
@@ -143,19 +142,9 @@ describe('side-question proxy boundary', () => {
     proxy.dispose();
   });
 
-  it('rejects V1 without forwarding or creating a helper session', async () => {
-    const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(
-      makePayload(2, 'POST', '/session/ses_side/side-question', { question: 'Why?' })
-    );
-    expectApiResponse(callbacks, { id: 2, error: 'Side questions require OpenCode V2' });
-    expect(callbacks.server.request).not.toHaveBeenCalled();
-    proxy.dispose();
-  });
-
   it('rejects a foreign directory before generation', async () => {
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2 }),
+      server: callbackPart('server', {}),
       contextProvider: callbackPart('contextProvider', { getOpenWorkspaceRoot: vi.fn(() => null) }),
     });
     await proxy.handleRequest(
@@ -184,7 +173,7 @@ describe('child task proxy boundary', () => {
       return { parentID: 'ses_parent', directory: '/repo', stopChild: true };
     });
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
       getRequestGeneration: () => generation,
     });
     await proxy.handleRequest(makePayload(6, 'POST', '/session/ses_child/interrupt-child'));
@@ -209,7 +198,7 @@ describe('child task proxy boundary', () => {
           : { interrupted: true }
       );
       const { proxy, callbacks } = createProxy({
-        server: callbackPart('server', { apiVersion: 2, request }),
+        server: callbackPart('server', { request }),
       });
       await proxy.handleRequest(makePayload(1, 'POST', `/session/ses_child/${action}`));
       expect(request.mock.calls.map(([method]) => method)).toEqual(['GET', 'POST']);
@@ -222,7 +211,7 @@ describe('child task proxy boundary', () => {
     const request = vi.fn().mockResolvedValue({ parentID: 'ses_parent', directory: '/foreign' });
     const base = createCallbacks();
     const { proxy, callbacks } = createProxy({
-      server: { ...base.server, apiVersion: 2, request },
+      server: { ...base.server, request },
       contextProvider: {
         ...base.contextProvider,
         getOpenWorkspaceRoot: vi.fn((directory) => (directory === '/repo' ? directory : null)),
@@ -238,22 +227,11 @@ describe('child task proxy boundary', () => {
   });
   it('rejects a supplied tree before dispatch', async () => {
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2 }),
+      server: callbackPart('server', {}),
     });
     await proxy.handleRequest(
       makePayload(3, 'POST', '/session/ses_child/interrupt-child', { tree: ['ses_parent'] })
     );
-    expect(callbacks.server.request).not.toHaveBeenCalled();
-    proxy.dispose();
-  });
-  it('hides unsupported V1 actions and refuses mutation', async () => {
-    const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(makePayload(4, 'GET', '/session/ses_child/child-task-controls'));
-    expectApiResponse(callbacks, {
-      id: 4,
-      data: { parentID: null, stopChild: false, backgroundEligible: false },
-    });
-    await proxy.handleRequest(makePayload(5, 'POST', '/session/ses_child/interrupt-child'));
     expect(callbacks.server.request).not.toHaveBeenCalled();
     proxy.dispose();
   });
@@ -327,8 +305,8 @@ describe('scopeOpenCodeRequest', () => {
   });
 
   it('skips directory param for global paths', () => {
-    const result = scopeOpenCodeRequest('http://127.0.0.1:4096', '/global/health', '/workspace');
-    expect(result.url).toBe('http://127.0.0.1:4096/global/health');
+    const result = scopeOpenCodeRequest('http://127.0.0.1:4096', '/global/config', '/workspace');
+    expect(result.url).toBe('http://127.0.0.1:4096/global/config');
   });
 
   it.each([
@@ -357,13 +335,13 @@ describe('resolveOpenCodeProjectConfigPaths', () => {
         '/repo/packages/app/.opencode/opencode.json',
       ].map(path);
       const existing = new Set([...expected, path('/repo/.git')]);
-      expect(resolveOpenCodeProjectConfigPaths(directory, (file) => existing.has(file), 2)).toEqual(
+      expect(resolveOpenCodeProjectConfigPaths(directory, (file) => existing.has(file))).toEqual(
         expected
       );
     }
   );
 
-  it('loads ancestors first, lets JSONC win, and stops at the worktree', () => {
+  it('loads ancestors first, lets JSONC win, and includes configs above the worktree', () => {
     const existing = new Set([
       '/repo/.git',
       '/repo/opencode.json',
@@ -374,7 +352,12 @@ describe('resolveOpenCodeProjectConfigPaths', () => {
 
     expect(
       resolveOpenCodeProjectConfigPaths('/repo/packages/app', (path) => existing.has(path))
-    ).toEqual(['/repo/opencode.json', '/repo/opencode.jsonc', '/repo/packages/app/opencode.jsonc']);
+    ).toEqual([
+      '/opencode.json',
+      '/repo/opencode.json',
+      '/repo/opencode.jsonc',
+      '/repo/packages/app/opencode.jsonc',
+    ]);
   });
 
   it('resolves Windows workspace paths independently of the host platform', () => {
@@ -529,7 +512,7 @@ describe('RestProxy handleRequest', () => {
 
   it('returns error for disallowed API request', async () => {
     const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(makePayload(1, 'DELETE', '/global/health'));
+    await proxy.handleRequest(makePayload(1, 'DELETE', '/varro/health'));
     expectApiResponse(callbacks, { id: 1, error: 'Unsupported API request' });
   });
 
@@ -552,34 +535,6 @@ describe('RestProxy handleRequest', () => {
 
     expect(callbacks.server.request).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 3, error: 'URI malformed' });
-  });
-
-  it('forwards session unshare requests to OpenCode', async () => {
-    const response = {
-      id: 'session-1',
-      projectID: 'project-1',
-      directory: '/repo',
-      title: 'Session one',
-      version: '1',
-      time: { created: 1, updated: 2 },
-    };
-    const serverRequest = vi.fn(() => Promise.resolve(response));
-    const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { request: serverRequest }),
-    });
-
-    await proxy.handleRequest(
-      makePayload(7, 'DELETE', '/session/session-1/share?directory=%2Frepo')
-    );
-
-    expect(serverRequest).toHaveBeenCalledWith(
-      'DELETE',
-      '/session/session-1/share?directory=%2Frepo',
-      undefined,
-      withSignal({ directory: '/repo' })
-    );
-    expect(callbacks.sessionTrash.moveToTrash).not.toHaveBeenCalled();
-    expectApiResponse(callbacks, { id: 7, data: response });
   });
 
   it('ensures server is started when status is not running', async () => {

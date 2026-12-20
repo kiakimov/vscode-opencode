@@ -1,6 +1,58 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import type { Message, MessageEntry, Part } from '../../src/webview/types';
 import { postWebviewMessage } from './helpers';
+
+test('recovers a missed reply when a retained chat receives focus without a visibility event', async ({
+  page,
+}) => {
+  await page.goto('/e2e/harness/index.html?scenario=sticky-preview&windowed=1');
+  await expect(page.locator('[data-msg-id="message-sticky-user-2"]')).toBeVisible();
+  const updateHistory = (replyText: string, replySuffix: string, emitVisibility: boolean) =>
+    page.evaluate(
+      ({ text, suffix, visibility }) => {
+        // SAFETY: The loaded fixture exposes these methods without emitting a UI event.
+        const harness = (
+          window as Window & {
+            __varroE2E?: {
+              getSessionMessages(sessionId: string): MessageEntry[];
+              updateMessageInfo(info: Message): void;
+              updateMessagePart(part: Part): void;
+            };
+          }
+        ).__varroE2E!;
+        const sessionId = 'session-sticky-preview';
+        const latest = harness
+          .getSessionMessages(sessionId)
+          .findLast((entry) => entry.info.role === 'assistant');
+        if (!latest || latest.info.role !== 'assistant')
+          throw new Error('Expected a seed response');
+        const id = `message-sticky-reply-${suffix}`;
+        harness.updateMessageInfo({
+          ...latest.info,
+          id,
+          time: { created: Date.now(), completed: Date.now() },
+        });
+        harness.updateMessagePart({
+          id: `text-${id}`,
+          messageID: id,
+          sessionID: sessionId,
+          type: 'text',
+          text,
+        });
+        if (visibility) document.dispatchEvent(new Event('visibilitychange'));
+        else {
+          window.dispatchEvent(new Event('blur'));
+          window.dispatchEvent(new Event('focus'));
+        }
+      },
+      { text: replyText, suffix: replySuffix, visibility: emitVisibility }
+    );
+  await updateHistory('Recently loaded reply.', 'visible', true);
+  await expect(page.getByText('Recently loaded reply.', { exact: true })).toBeVisible();
+  await updateHistory('Missed reply from the server.', 'focused', false);
+  await expect(page.getByText('Missed reply from the server.', { exact: true })).toBeVisible();
+});
 
 async function samplePixels(
   page: Page,

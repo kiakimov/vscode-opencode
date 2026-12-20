@@ -5,7 +5,6 @@ Connection recovery and execution recovery are different. Varro reattaches to a 
 ## Who continues work
 
 - OpenCode V2 owns durable execution recovery. Varro does not submit an automatic restart-continuation prompt, even if the active-session snapshot is empty. That snapshot describes process-local execution, not all durable claims waiting for recovery. A pending native input is not evidence that its session needs another prompt.
-- The existing V1 continuation path remains under Varro's elected webview owner. The host rechecks status and pending attention before admitting a continuation.
 - Explicit user sends and native Stop/Resume controls are unchanged. On older V2 versions or unmanaged services without native recovery, inspect the restored conversation and explicitly send the next instruction if needed. Varro does not infer recovery support from the installed client package.
 
 OpenCode's managed service recovers interrupted durable claims. A standalone server need not perform the same recovery sweep. Reconnecting successfully does not prove an execution resumed or that an external operation happened only once.
@@ -49,7 +48,7 @@ The recovery entry points remain separate:
 
 The public V2 active-session snapshot does not expose suspended durable claims. The test fixture inspects only its own database read-only to retain claim and retry observations; production Varro does not read or change native claims to make recovery decisions.
 
-Diagnostic exports retain connection and stream transitions, startup phase timings, and bounded `interrupted-recovery` decisions with the host request generation. `native-owned` means Varro skipped its own resubmission, not that the native execution succeeded. `legacy-blocked` and `legacy-admitted` describe the V1 admission check. These records contain no prompt, response, approval payload, or credential.
+Diagnostic exports include connection and stream transitions, startup timings, and bounded `interrupted-recovery` decisions.
 
 Run the isolated managed-service fixture with an explicit V2 executable:
 

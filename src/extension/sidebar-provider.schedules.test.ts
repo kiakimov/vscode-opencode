@@ -37,7 +37,6 @@ describe('SidebarProvider schedules', () => {
 
   it('posts the folder schedule count to a ready view on V2', async () => {
     const server = createServer({
-      apiVersion: 2,
       request: vi.fn(async (_method: string, path: string) =>
         path === '/api/experimental/automation'
           ? {
@@ -100,39 +99,6 @@ describe('SidebarProvider schedules', () => {
         expect.anything(),
         expect.anything()
       );
-    } finally {
-      await provider.dispose();
-    }
-  });
-
-  it('keeps the count hidden and the tab closed on V1', async () => {
-    const server = createServer({ request: vi.fn(async () => []) });
-    const { provider } = await createSidebarProviderInstance({ server });
-    try {
-      const { posted } = attachTestView(provider);
-      await provider.handleMessage({ type: 'ready' });
-
-      await vi.waitFor(() =>
-        expect(getVscodeMock().commands.executeCommand).toHaveBeenCalledWith(
-          'setContext',
-          'varro:schedulesUnsupported',
-          true
-        )
-      );
-      expect(summaries(posted).every((message) => message.payload === null)).toBe(true);
-      expect(server.request).not.toHaveBeenCalledWith(
-        'GET',
-        '/api/experimental/automation',
-        undefined,
-        expect.anything()
-      );
-
-      await provider.openSchedules();
-
-      expect(getVscodeMock().window.showInformationMessage).toHaveBeenCalledWith(
-        expect.stringContaining('OpenCode V2')
-      );
-      expect(getVscodeMock().window.createWebviewPanel).not.toHaveBeenCalled();
     } finally {
       await provider.dispose();
     }

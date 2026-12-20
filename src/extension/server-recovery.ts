@@ -646,7 +646,7 @@ export class ServerRecovery {
   }
 
   get autoStartDisabledMessage(): string {
-    return `No server at ${this.processManager.url}. Start one with "opencode serve --port ${this.processManager.port}" or enable varro.server.autoStart.`;
+    return `No OpenCode V2 server at ${this.processManager.url}. Check the forwarded port or select managed mode in varro.server.mode.`;
   }
 
   /** Why the current start may only attach. Settings are read live, immediately before use. */

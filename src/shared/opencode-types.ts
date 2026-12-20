@@ -419,7 +419,6 @@ export type PermissionRule = {
 };
 
 export type Session = {
-  sharingSupported?: boolean;
   id: string;
   slug?: string;
   projectID: string;
@@ -453,9 +452,6 @@ export type Session = {
     reasoning: number;
     cache: { read: number; write: number };
   };
-  share?: {
-    url: string;
-  };
   title: string;
   agent?: string;
   model?: { id: string; providerID: string; variant?: string };
@@ -463,7 +459,7 @@ export type Session = {
   metadata?: UnknownRecord;
   time: { created: number; updated: number; compacting?: number; archived?: number };
   permission?: PermissionRule[];
-  /** `diff` is V1's rolled-back patch; `files` lists V2's rolled-back file diffs. */
+  /** `files` contains the file diffs for a staged rewind. */
   revert?: {
     messageID: string;
     partID?: string;
@@ -636,6 +632,7 @@ export type ModelCost = {
 
 export type Agent = {
   name: string;
+  configuredDefault?: true;
   description?: string;
   mode: 'subagent' | 'primary' | 'all';
   builtIn?: boolean;
@@ -973,8 +970,6 @@ export type ServerEventPropertiesByName = {
   'question.v2.rejected': QuestionV2ReplyProperties;
   'todo.updated': TodoUpdatedProperties;
   'command.executed': UnknownRecord;
-  'lsp.client.diagnostics': UnknownRecord;
-  'lsp.updated': UnknownRecord;
   'vcs.branch.updated': { branch?: string };
   'mcp.tools.changed': { server?: string };
   'mcp.browser.open.failed': { mcpName?: string; url?: string };

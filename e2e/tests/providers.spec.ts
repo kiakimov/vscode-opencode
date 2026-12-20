@@ -388,14 +388,8 @@ test('uses the connected OpenCode version in the model assignment menu', async (
   await row.click({ button: 'right' });
   const small = page.getByRole('button', { name: 'Use as small model', exact: true });
   const title = page.getByRole('button', { name: 'Use for session titles', exact: true });
-  for (const apiVersion of [1, 2, 1] as const) {
-    await postWebviewMessage(page, {
-      type: 'server/status',
-      payload: { state: 'running', url: 'mock://opencode', apiVersion },
-    });
-    await expect(apiVersion === 1 ? small : title).toBeVisible();
-    await expect(apiVersion === 1 ? title : small).toHaveCount(0);
-  }
+  await expect(title).toBeVisible();
+  await expect(small).toHaveCount(0);
 });
 
 test('returns to the same draft when the Models module cannot load', async ({ page }, testInfo) => {
@@ -514,7 +508,10 @@ test('refreshes global vision tags and offers the same vision menu without a pro
   });
   await page.getByLabel('GitHub Copilot / GPT-5 mini').click();
   await page.getByRole('button', { name: 'Manage models', exact: true }).click();
-  await expect(page.getByLabel('Small model', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Agent model: title', { exact: true })).toBeVisible();
+  const titleColor = await page
+    .getByLabel('Agent model: title', { exact: true })
+    .evaluate((chip) => getComputedStyle(chip).color);
   await expect(page.getByLabel('Agent model: vision', { exact: true })).toHaveCount(0);
   await page.evaluate(() => {
     // SAFETY: The test installed this hook before opening Models.
@@ -522,7 +519,7 @@ test('refreshes global vision tags and offers the same vision menu without a pro
     target.setGlobalVisionForTest?.();
   });
   await expect(page.getByLabel('Agent model: vision', { exact: true })).toBeVisible();
-  await expect(page.getByLabel('Small model', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Agent model: title', { exact: true })).toBeVisible();
   const visionRow = page
     .locator('.models-model-row')
     .filter({ has: page.getByText('GPT-4.1', { exact: true }) });
@@ -536,20 +533,13 @@ test('refreshes global vision tags and offers the same vision menu without a pro
   await expect(
     page.getByRole('button', { name: 'Use for vision agent', exact: true })
   ).toBeDisabled();
-  const smallColor = await page
-    .getByLabel('Small model', { exact: true })
-    .evaluate((chip) => getComputedStyle(chip).color);
-  await postWebviewMessage(page, {
-    type: 'server/status',
-    payload: { state: 'running', url: 'mock://opencode', apiVersion: 2 },
-  });
   await expect(page.getByLabel('Agent model: title', { exact: true })).toHaveCSS(
     'color',
-    smallColor
+    titleColor
   );
   await expect(page.getByLabel('Agent model: vision', { exact: true })).not.toHaveCSS(
     'color',
-    smallColor
+    titleColor
   );
 });
 

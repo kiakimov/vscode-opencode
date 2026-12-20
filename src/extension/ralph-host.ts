@@ -421,9 +421,9 @@ export class RalphHost {
       },
       onSessionStatus: (listener, workspaceDirectory) => {
         const authorizedWorkspaceDirectory = this.requireWorkspaceDirectory(workspaceDirectory);
-        const handler = (rawEvent: unknown) => {
+        const handler = (rawEvent: unknown, serverParsed?: ServerEvent | null) => {
           if (!isRalphEventInWorkspace(rawEvent, authorizedWorkspaceDirectory)) return;
-          const event = parseServerEvent(rawEvent);
+          const event = serverParsed === undefined ? parseServerEvent(rawEvent) : serverParsed;
           if (!event) return;
           const signal = getRalphSessionSignal(event);
           if (signal) listener(signal.sessionID, signal.status);

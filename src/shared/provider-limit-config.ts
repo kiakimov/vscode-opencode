@@ -1,5 +1,6 @@
 import type { BusySendMode, DesktopSessionPaneSide, PermissionMode } from './protocol';
 import type { RemoteImageMode } from './remote-images';
+import type { SessionListOptions } from './session-list-options';
 
 export const DEFAULT_PROVIDER_LIMIT_POLL_INTERVAL_SECONDS = 120;
 export const PROVIDER_LIMIT_STALE_RETENTION_MS = 15 * 60_000;
@@ -14,6 +15,7 @@ export type ExtensionConfigState = {
   expandThinking?: boolean;
   groupActiveEdits?: boolean;
   showChangedFiles?: boolean;
+  sessionList?: SessionListOptions;
   showAutoApproveDots?: boolean;
   busySendMode?: BusySendMode;
   remoteImages?: RemoteImageMode;
@@ -39,6 +41,7 @@ export type WebviewConfigUpdatePayload = Pick<
   | 'expandThinking'
   | 'groupActiveEdits'
   | 'showChangedFiles'
+  | 'sessionList'
   | 'showAutoApproveDots'
   | 'busySendMode'
   | 'promptCompletionModel'

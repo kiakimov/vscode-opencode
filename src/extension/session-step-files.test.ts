@@ -23,7 +23,6 @@ import {
   combineSessionStepFiles,
   createStepFilesBudget,
   readLocalSessionStepRecords,
-  readV1SessionStepRecord,
   readV2SessionStepRecord,
   resolveCheckout,
   splitStepFilesBudget,
@@ -119,7 +118,7 @@ describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
     db.step('m5', 'unrelated', ['other.ts']);
     db.database.close();
 
-    const records = await readLocalSessionStepRecords('root', db.path, 2);
+    const records = await readLocalSessionStepRecords('root', db.path);
 
     const location = { projectID: 'project', directory: '/repo/packages/app', checkout: '/repo' };
     expect(records).toEqual([
@@ -181,7 +180,7 @@ describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
       if (source === 'user') db.message('m2', 'root', 'shell');
       db.database.close();
 
-      const records = await readLocalSessionStepRecords('root', db.path, 2);
+      const records = await readLocalSessionStepRecords('root', db.path);
 
       expect(records).toEqual([
         expect.objectContaining({
@@ -216,7 +215,7 @@ describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
     if (source === 'stored') db.tool('root', 'execute', state);
     db.database.close();
 
-    const records = await readLocalSessionStepRecords('root', db.path, 2);
+    const records = await readLocalSessionStepRecords('root', db.path);
 
     expect(records![0]!.ranShell).toBe(ranShell);
     await expect(combineSessionStepFiles('root', records!, null)).resolves.toEqual(
@@ -241,7 +240,7 @@ describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
     db.step('m3', 'root', ['a.ts']);
     db.database.close();
 
-    const records = await readLocalSessionStepRecords('root', db.path, 2);
+    const records = await readLocalSessionStepRecords('root', db.path);
 
     expect(records![0]!.steps).toMatchObject([
       {
@@ -275,7 +274,7 @@ describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
     );
     db.database.close();
 
-    const records = await readLocalSessionStepRecords('root', db.path, 2);
+    const records = await readLocalSessionStepRecords('root', db.path);
 
     expect(records).toMatchObject([
       { id: 'root', steps: [{ files: ['/repo/root.ts'] }] },
@@ -292,47 +291,12 @@ describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
     db.tool('root', 'edit');
     db.database.close();
 
-    const records = await readLocalSessionStepRecords('root', db.path, 2);
+    const records = await readLocalSessionStepRecords('root', db.path);
 
     await expect(combineSessionStepFiles('root', records!)).resolves.toEqual({
       applies: false,
       files: [],
     });
-  });
-
-  it('reads v1 patch parts', async () => {
-    const { path, database } = createDatabase(`
-      CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, time_created INTEGER, revert TEXT);
-      CREATE TABLE message (id TEXT, session_id TEXT, time_created INTEGER, data TEXT);
-      CREATE TABLE part (message_id TEXT, session_id TEXT, data TEXT);
-      INSERT INTO session VALUES ('root', NULL, 1, NULL);
-      INSERT INTO message VALUES
-        ('msg_1', 'root', 1, '{"role":"user","time":{"created":1}}'),
-        ('msg_2', 'root', 2, '{"role":"assistant","time":{"created":2,"completed":3}}'),
-        ('msg_3', 'root', 4, '{"role":"user","time":{"created":4}}'),
-        ('msg_4', 'root', 5, '{"role":"assistant","time":{"created":5,"completed":6}}');
-    `);
-    const insert = database.prepare('INSERT INTO part VALUES (?, ?, ?)');
-    const part = (message: string, data: string) => insert.run(message, 'root', data);
-    part('msg_2', JSON.stringify({ type: 'patch', files: ['/repo/a.ts'] }));
-    part('msg_2', JSON.stringify({ type: 'patch', files: ['/repo/b.ts'] }));
-    part('msg_4', JSON.stringify({ type: 'patch', files: ['/repo/rewound.ts'] }));
-    part('msg_4', JSON.stringify({ type: 'tool', tool: 'bash' }));
-
-    const first = { startedAt: 2, completedAt: 3, files: ['/repo/a.ts', '/repo/b.ts'] };
-    await expect(readLocalSessionStepRecords('root', path, 1)).resolves.toEqual([
-      {
-        id: 'root',
-        createdAt: 1,
-        ranShell: true,
-        steps: [first, { startedAt: 5, completedAt: 6, files: ['/repo/rewound.ts'] }],
-      },
-    ]);
-    database.exec(`UPDATE session SET revert = '{"messageID":"msg_3","snapshot":"abc"}'`);
-    await expect(readLocalSessionStepRecords('root', path, 1)).resolves.toEqual([
-      { id: 'root', createdAt: 1, ranShell: false, hiddenFrom: 5, steps: [first] },
-    ]);
-    database.close();
   });
 
   it.each(['fork', 'missing session', 'schema', 'missing file'] as const)(
@@ -347,8 +311,7 @@ describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
       await expect(
         readLocalSessionStepRecords(
           'root',
-          reason === 'missing file' ? `${db.path}.missing` : db.path,
-          2
+          reason === 'missing file' ? `${db.path}.missing` : db.path
         )
       ).resolves.toBeNull();
     }
@@ -661,8 +624,7 @@ describe('API step records', () => {
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
         const url = new URL(String(input));
-        if (url.pathname === '/global/health')
-          return Response.json({ healthy: true, version: '2.3.2' });
+        if (url.pathname === '/api/info') return Response.json({ pid: 1234, version: '2.3.2' });
         if (url.pathname === '/api/session/root')
           return Response.json({
             data: {
@@ -709,8 +671,7 @@ describe('API step records', () => {
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
         const url = new URL(String(input));
-        if (url.pathname === '/global/health')
-          return Response.json({ healthy: true, version: '2.3.2' });
+        if (url.pathname === '/api/info') return Response.json({ pid: 1234, version: '2.3.2' });
         if (url.pathname !== '/api/session') throw new Error(`Unexpected request: ${url.pathname}`);
         queries.push(url.search);
         return Response.json(
@@ -743,8 +704,7 @@ describe('API step records', () => {
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
         const url = new URL(String(input));
-        if (url.pathname === '/global/health')
-          return Response.json({ healthy: true, version: '2.3.2' });
+        if (url.pathname === '/api/info') return Response.json({ pid: 1234, version: '2.3.2' });
         if (url.pathname === '/api/session/root')
           return Response.json({
             data: {
@@ -772,58 +732,6 @@ describe('API step records', () => {
 
     expect(limits).toEqual(['100', '10']);
     expect(budget.bytes).toBeLessThanOrEqual(0);
-  });
-
-  const v1 = (id: number, role: string, parts: object[]) => ({
-    info: { id: `msg_${id}`, role, time: { created: id, completed: id + 0.5 } },
-    parts,
-  });
-
-  it('pages v1 patch parts and shell tools within the byte budget', async () => {
-    const pages = [
-      [v1(3, 'user', []), v1(4, 'assistant', [{ type: 'tool', tool: 'bash' }])],
-      [v1(1, 'user', []), v1(2, 'assistant', [{ type: 'patch', files: ['/repo/a.ts'] }])],
-    ];
-    const readPage = vi.fn(async (cursor: string | undefined, limit: number, maxBytes: number) => {
-      if (limit > 10) throw new OpenCodeResponseTooLargeError(maxBytes);
-      return cursor ? { data: pages[1] } : { data: pages[0], nextCursor: 'older' };
-    });
-    const budget = { ...createStepFilesBudget(), bytes: 10_000 };
-
-    await expect(readV1SessionStepRecord({ id: 'root' }, readPage, budget)).resolves.toEqual({
-      id: 'root',
-      ranShell: true,
-      steps: [
-        { startedAt: 2, completedAt: 2.5, files: ['/repo/a.ts'] },
-        { startedAt: 4, completedAt: 4.5, files: [] },
-      ],
-    });
-    expect(readPage.mock.calls.map(([, limit, maxBytes]) => [limit, maxBytes > 4_000])).toEqual([
-      [100, true],
-      [10, true],
-      [10, true],
-    ]);
-  });
-
-  it('leaves out v1 messages behind a staged rewind', async () => {
-    const record = await readV1SessionStepRecord({ id: 'root', revertID: 'msg_3' }, async () => ({
-      data: [
-        v1(1, 'user', []),
-        v1(2, 'assistant', [{ type: 'patch', files: ['/repo/a.ts'] }]),
-        v1(3, 'user', []),
-        v1(4, 'assistant', [
-          { type: 'patch', files: ['/repo/rewound.ts'] },
-          { type: 'tool', tool: 'bash' },
-        ]),
-      ],
-    }));
-
-    expect(record).toEqual({
-      id: 'root',
-      ranShell: false,
-      hiddenFrom: 4,
-      steps: [{ startedAt: 2, completedAt: 2.5, files: ['/repo/a.ts'] }],
-    });
   });
 
   describe('forks', () => {
@@ -1209,7 +1117,7 @@ describe('combineSessionStepFiles', { timeout: 30_000 }, () => {
     step(3, nextBefore, next.capture());
     db.database.close();
 
-    const records = await readLocalSessionStepRecords('root', db.path, 2);
+    const records = await readLocalSessionStepRecords('root', db.path);
     const result = await combineSessionStepFiles('root', records!, old.data);
 
     expect(result.files).toEqual([
@@ -1532,19 +1440,6 @@ describe('combineSessionStepFiles', { timeout: 30_000 }, () => {
       files: [{ path: `${repo.root}/a.ts` }],
     });
   });
-
-  it('keeps v1 patch paths, which have no readable range', async () => {
-    await expect(
-      combineSessionStepFiles('root', [
-        { id: 'root', ranShell: false, steps: [{ startedAt: 1, files: ['/repo/a.ts'] }] },
-        {
-          id: 'child',
-          ranShell: false,
-          steps: [{ startedAt: 2, files: ['/repo/a.ts', '/repo/b.ts'] }],
-        },
-      ])
-    ).resolves.toEqual({ applies: true, files: [{ path: '/repo/a.ts' }, { path: '/repo/b.ts' }] });
-  });
 });
 
 describe('rewound history', { timeout: 30_000 }, () => {
@@ -1722,7 +1617,7 @@ describe('rewound history', { timeout: 30_000 }, () => {
         }
       }
       db.database.close();
-      return (await readLocalSessionStepRecords('ses_root', db.path, 2))!;
+      return (await readLocalSessionStepRecords('ses_root', db.path))!;
     };
   }
 
@@ -2145,7 +2040,7 @@ describe('work limits', () => {
     );
     db.database.close();
 
-    const [record] = (await readLocalSessionStepRecords('root', db.path, 2))!;
+    const [record] = (await readLocalSessionStepRecords('root', db.path))!;
 
     expect(record).toMatchObject({
       truncated: true,

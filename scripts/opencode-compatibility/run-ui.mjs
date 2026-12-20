@@ -142,6 +142,7 @@ await writeFile(
   join(profile, 'user', 'User', 'settings.json'),
   JSON.stringify({
     'varro.server.command': resolve(binary),
+    'varro.server.mode': 'managed',
     'varro.server.port': port,
     'varro.server.autoUpdate': false,
     'security.workspace.trust.enabled': false,
@@ -265,7 +266,7 @@ try {
   assert.ok(browser, `Could not connect to the isolated editor: ${codeLog}`);
   for (let attempt = 0; ; attempt++) {
     try {
-      await executeVscodeCommand(debugPort, 'Varro: Focus on Varro View');
+      await executeVscodeCommand(debugPort, 'Varro: Focus Chat');
       break;
     } catch (error) {
       if (attempt >= 100) throw error;
@@ -490,7 +491,6 @@ try {
   await expect(frame.locator('.session-item')).toHaveCount(0);
   assert.equal((await api('GET', '/api/session')).data.length, 0);
   await frame.page().screenshot({ path: join(root, 'deleted.png') });
-  const legacy = new DatabaseSync(database);
   const unavailable = (
     await api('POST', '/api/session', {
       title: 'Unavailable backend fixture',
@@ -503,7 +503,12 @@ try {
     .filter({ hasText: 'Unavailable backend fixture' });
   await expect(unavailableRow).toBeVisible();
   // Remove only this tracked fixture row without a deletion event, reproducing a stale backend catalog.
-  legacy.prepare('DELETE FROM session_v2 WHERE id=?').run(unavailable.id);
+  const fixtureDatabase = new DatabaseSync(database);
+  try {
+    fixtureDatabase.prepare('DELETE FROM session_v2 WHERE id=?').run(unavailable.id);
+  } finally {
+    fixtureDatabase.close();
+  }
   await unavailableRow.click();
   await expect(
     frame.getByText('This conversation is unavailable on the connected OpenCode server.', {
@@ -513,140 +518,6 @@ try {
   await expect(unavailableRow).toHaveCount(0);
   await expect(frame.getByLabel('Search sessions', { exact: true })).toBeVisible();
   await frame.page().screenshot({ path: join(root, 'unavailable-session.png') });
-  legacy.exec(`
-     CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, directory TEXT, title TEXT, time_created INTEGER, time_updated INTEGER, model TEXT);
-     CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
-     CREATE TABLE part (id TEXT PRIMARY KEY, session_id TEXT, message_id TEXT, time_created INTEGER, data TEXT);
-   `);
-  const seedMessage = (id, sessionID, role, text, at) => {
-    const info = {
-      role,
-      time: { created: at },
-      agent: 'build',
-      providerID: 'fixture',
-      modelID: 'fixture',
-      finish: 'stop',
-      cost: 0,
-      tokens: { input: 1, output: 1, reasoning: 0, cache: { read: 0, write: 0 } },
-    };
-    if (role === 'assistant') info.time.completed = at + 1;
-    legacy
-      .prepare('INSERT INTO message VALUES (?,?,?,?)')
-      .run(id, sessionID, at, JSON.stringify(info));
-    legacy
-      .prepare('INSERT INTO part VALUES (?,?,?,?,?)')
-      .run('part_' + id, sessionID, id, at, JSON.stringify({ type: 'text', text }));
-  };
-  legacy
-    .prepare('INSERT INTO session VALUES (?,?,?,?,?,?,?)')
-    .run(
-      'ses_legacy_fixture',
-      null,
-      workspace,
-      'Legacy fixture root',
-      1,
-      4,
-      JSON.stringify({ providerID: 'fixture', modelID: 'fixture' })
-    );
-  legacy
-    .prepare('INSERT INTO session VALUES (?,?,?,?,?,?,?)')
-    .run('ses_legacy_child', 'ses_legacy_fixture', workspace, 'Legacy fixture child', 2, 3, null);
-  seedMessage('msg_legacy_user', 'ses_legacy_fixture', 'user', 'Legacy question.', 1);
-  seedMessage('msg_legacy_assistant', 'ses_legacy_fixture', 'assistant', 'Imported v1 answer.', 4);
-  seedMessage('msg_child_user', 'ses_legacy_child', 'user', 'Inspect a fixture.', 2);
-  seedMessage('msg_child_assistant', 'ses_legacy_child', 'assistant', 'Child fixture result.', 3);
-  legacy.prepare('INSERT INTO part VALUES (?,?,?,?,?)').run(
-    'part_tool_fixture',
-    'ses_legacy_fixture',
-    'msg_legacy_assistant',
-    3,
-    JSON.stringify({
-      type: 'tool',
-      callID: 'call_legacy',
-      tool: 'task',
-      state: {
-        status: 'completed',
-        input: { prompt: 'Inspect a fixture.' },
-        output: 'Child fixture result.',
-        metadata: { sessionId: 'ses_legacy_child' },
-        time: { start: 2, end: 3 },
-      },
-    })
-  );
-  const legacySnapshot = () =>
-    JSON.stringify(
-      ['session', 'message', 'part'].map((table) =>
-        legacy.prepare(`SELECT * FROM ${table} ORDER BY id`).all()
-      )
-    );
-  const beforeImport = legacySnapshot();
-  const beforeProviderRequests = requests.length;
-  await executeVscodeCommand(debugPort, 'Varro: Import OpenCode v1 Session into v2');
-  await frame
-    .page()
-    .locator('.quick-input-widget')
-    .getByText('Legacy fixture root', { exact: true })
-    .click();
-  await expect(frame.locator('.chat-turn-assistant')).toContainText('Imported v1 answer.', {
-    timeout: 30000,
-  });
-  assert.equal(
-    requests.length,
-    beforeProviderRequests,
-    'Import must not execute historical tools or start a model turn'
-  );
-  const imported = (await api('GET', '/api/session')).data;
-  assert.equal(imported.length, 2);
-  for (const session of imported) sessions.add(session.id);
-  const importedRoot = imported.find((session) => !session.parentID);
-  assert.ok(importedRoot && importedRoot.id !== 'ses_legacy_fixture');
-  assert.equal(imported.find((session) => session.parentID)?.parentID, importedRoot.id);
-  const importedMessages = (await api('GET', `/api/session/${importedRoot.id}/message`)).data;
-  assert.ok(importedMessages.every((message) => !message.id.startsWith('msg_legacy_')));
-  await frame.page().screenshot({ path: join(root, 'imported.png') });
-  await frame
-    .locator('[role="textbox"][aria-multiline="true"]')
-    .first()
-    .fill('Continue the imported conversation.');
-  await frame.locator('[role="textbox"][aria-multiline="true"]').first().press('Enter');
-  await expect(frame.locator('.chat-turn-assistant').last()).toContainText('UI adapter reply.', {
-    timeout: 30000,
-  });
-  assert.equal(
-    legacySnapshot(),
-    beforeImport,
-    'Import and continuation changed the original v1 history'
-  );
-  legacy.close();
-  await frame.page().screenshot({ path: join(root, 'import-continued.png') });
-  await frame.getByLabel('Back to sessions').first().click();
-  await frame
-    .locator('.session-item')
-    .filter({ hasText: 'Legacy fixture root (v1 copy)' })
-    .first()
-    .click();
-  await expect(frame.locator('.chat-turn-assistant')).toContainText([
-    'Imported v1 answer.',
-    'UI adapter reply.',
-  ]);
-  const importedFrame = frame;
-  await executeVscodeCommand(debugPort, 'Developer: Reload Window');
-  await expect.poll(() => importedFrame.isDetached(), { timeout: 15000 }).toBe(true);
-  frame = await findFrame();
-  await expect(frame.locator('.chat-turn-assistant')).toContainText(
-    ['Imported v1 answer.', 'UI adapter reply.'],
-    { timeout: 20000 }
-  );
-  const importedLease = JSON.parse(await readFile(ownershipLeasePath, 'utf8'));
-  assert.ok(
-    spawnSync('lsof', ['-t', '-a', '-p', String(importedLease.pid), database], { encoding: 'utf8' })
-      .stdout.trim()
-      .split(/\s+/)
-      .includes(String(importedLease.pid))
-  );
-  ownedServerPids.add(importedLease.pid);
-  authorization = `Basic ${Buffer.from(`opencode:${importedLease.password}`).toString('base64')}`;
-  await frame.page().screenshot({ path: join(root, 'import-reloaded.png') });
   outcome = { passed: true };
 } catch (error) {
   outcome = { passed: false, error: error.stack };
@@ -689,17 +560,6 @@ try {
     }
   } catch (error) {
     if (error.code !== 'ENOENT') errors.push(`Could not read fixture lease: ${error.message}`);
-  }
-  if (authorization) {
-    const inventory = await api('GET', '/api/session').catch(() => ({ data: [] }));
-    for (const session of inventory.data) {
-      if (
-        ['ses_legacy_fixture', 'ses_legacy_child'].includes(
-          session.metadata?.varroLegacyImport?.sourceSessionID
-        )
-      )
-        sessions.add(session.id);
-    }
   }
   for (const sessionID of sessions) {
     try {

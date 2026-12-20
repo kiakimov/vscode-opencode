@@ -24,16 +24,16 @@ import {
 import { isNumber, isString, type UnknownRecord, isObject } from './runtime-values';
 
 export type LastOpenedView =
-  | { type: 'new-session'; timestamp: number }
+  | { type: 'new-session'; directory?: string; timestamp: number }
   | { type: 'sessions-list'; timestamp: number }
   | { type: 'session'; sessionId: string; directory?: string; timestamp: number };
 
 type LastOpenedViewInput =
-  | { type: 'new-session' }
+  | { type: 'new-session'; directory?: string }
   | { type: 'sessions-list' }
   | { type: 'session'; sessionId: string; directory?: string };
 
-export function setPersistentShowSessionPicker(value: boolean) {
+export function setPersistentShowSessionPicker(value: boolean, draftDirectory?: string) {
   setShowSessionPicker(value);
   if (value) {
     // A covered list keeps the visible chat's composer and its model.
@@ -51,7 +51,7 @@ export function setPersistentShowSessionPicker(value: boolean) {
           sessionId: activeSessionId,
           directory: state.sessions.find((session) => session.id === activeSessionId)?.directory,
         }
-      : { type: 'new-session' }
+      : { type: 'new-session', directory: draftDirectory }
   );
 }
 
@@ -94,7 +94,11 @@ function normalizeLastOpenedView<T>(value: T): LastOpenedView | null {
   const timestamp = isNumber(record.timestamp) ? record.timestamp : null;
   if (timestamp === null || !Number.isFinite(timestamp)) return null;
 
-  if (record.type === 'new-session') return { type: 'new-session', timestamp };
+  if (record.type === 'new-session') {
+    return isString(record.directory)
+      ? { type: 'new-session', directory: record.directory, timestamp }
+      : { type: 'new-session', timestamp };
+  }
   if (record.type === 'sessions-list') return { type: 'sessions-list', timestamp };
   if (record.type === 'session' && isString(record.sessionId)) {
     return isString(record.directory)
@@ -105,11 +109,29 @@ function normalizeLastOpenedView<T>(value: T): LastOpenedView | null {
 }
 
 export function persistLastOpenedView(view: LastOpenedViewInput, now = Date.now()) {
-  writeStored(viewStorageKey(STORAGE_KEYS.lastOpenedView), { ...view, timestamp: now });
+  const key = viewStorageKey(STORAGE_KEYS.lastOpenedView);
+  const stored = { ...view, timestamp: now };
+  writeStored(key, stored);
+  if (key === STORAGE_KEYS.lastOpenedView) return;
+  // Keep an explicitly targeted draft recoverable even if its folder can no longer be opened.
+  if (view.type === 'new-session' && view.directory) {
+    writeStored(STORAGE_KEYS.lastOpenedView, stored);
+  } else if (readTargetedDraft()) {
+    writeStored(STORAGE_KEYS.lastOpenedView, null);
+  }
+}
+
+function readTargetedDraft() {
+  const route = normalizeLastOpenedView(readStored<unknown>(STORAGE_KEYS.lastOpenedView));
+  return route?.type === 'new-session' && route.directory ? route : null;
 }
 
 export function getPersistedLastOpenedView(): LastOpenedView | null {
   const key = viewStorageKey(STORAGE_KEYS.lastOpenedView);
+  if (readWebviewInstanceContext()?.surface === 'sidebar') {
+    const draft = readTargetedDraft();
+    if (draft) return draft;
+  }
   const stored = readStored<unknown>(key);
   if (stored !== null || key === STORAGE_KEYS.lastOpenedView)
     return normalizeLastOpenedView(stored);

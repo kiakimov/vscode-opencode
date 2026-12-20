@@ -6,6 +6,20 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { build } from 'esbuild';
+
+const { outputFiles } = await build({
+  entryPoints: [
+    fileURLToPath(new URL('../src/extension/opencode/v2/projection.ts', import.meta.url)),
+  ],
+  platform: 'node',
+  bundle: true,
+  format: 'esm',
+  write: false,
+});
+const { projectV2Message } = await import(
+  `data:text/javascript;base64,${Buffer.from(outputFiles[0].contents).toString('base64')}`
+);
 
 const DEFAULT_DATABASE = 'varro-playback.db';
 export const DEFAULT_SHORT_GAP_MS = 250;
@@ -176,11 +190,18 @@ function parseJson(value, owner) {
   }
 }
 
-function projectHistoricalMessage(row) {
-  return {
-    info: { ...parseJson(row.data, `message ${row.id}`), id: row.id, sessionID: row.session_id },
-    parts: [],
+export function projectHistoricalMessage(row, parts, directory) {
+  const data = parseJson(row.data, `message ${row.id}`);
+  const message = {
+    ...data,
+    id: row.id,
+    type: data.role,
+    time: data.time ?? { created: row.time_created },
+    model: data.model ?? { providerID: '', id: '' },
+    text: data.text ?? '',
+    content: parts.map((part) => parseJson(part.data, `part ${part.id}`)),
   };
+  return projectV2Message(message, row.session_id, directory, data.parentID);
 }
 
 function projectHistoricalPart(row) {
@@ -340,6 +361,48 @@ export function reconstructHistoricalEvents(sessionId, userMessage, assistantMes
     .map(({ offsetMs, event }) => ({ offsetMs, event }));
 }
 
+/** Project native history into the capture format without touching the source database. */
+export function prepareReplayHistory(source) {
+  const stored = source.prepare('PRAGMA table_info(session_part)').all();
+  const columns = new Set(stored.map((column) => column.name));
+  const storedParts = stored.length
+    ? `
+    UNION ALL
+    SELECT message_id || ':stored:' || ordinal, message_id, session_id,
+      ${columns.has('time_created') ? 'time_created' : "json_extract(data, '$.time.start')"},
+      ${columns.has('time_updated') ? 'time_updated' : "json_extract(data, '$.time.end')"},
+      json_set(data, '$.type', type), ordinal
+    FROM session_part`
+    : '';
+  source.exec(`
+    PRAGMA temp_store=MEMORY;
+    CREATE TEMP VIEW replay_message AS
+      SELECT m.id, m.session_id, m.seq, json_extract(m.data,'$.time.created') AS time_created,
+        json_set(m.data, '$.role',m.type,
+          '$.providerID', json_extract(m.data,'$.model.providerID'),
+          '$.modelID', json_extract(m.data,'$.model.id'),
+          '$.parentID', coalesce(json_extract(m.data,'$.parentID'),
+            (SELECT u.id FROM session_message u WHERE u.session_id=m.session_id
+             AND u.type='user' AND u.seq<m.seq ORDER BY u.seq DESC LIMIT 1))) AS data
+      FROM session_message m WHERE m.type IN ('user','assistant');
+    CREATE TEMP VIEW replay_part(id,message_id,session_id,time_created,time_updated,data,ordinal) AS
+      SELECT m.id || ':text',m.id,m.session_id,json_extract(m.data,'$.time.created'),
+        json_extract(m.data,'$.time.created'),json_object('type','text','text',json_extract(m.data,'$.text')),0
+      FROM session_message m WHERE m.type='user' AND json_type(m.data,'$.text')='text'
+      UNION ALL
+      SELECT m.id || ':inline:' || part.key,m.id,m.session_id,
+        coalesce(json_extract(part.value,'$.time.start'),json_extract(m.data,'$.time.created')),
+        coalesce(json_extract(part.value,'$.time.end'),json_extract(m.data,'$.time.completed')),
+        part.value,
+        1000000 + part.key
+      FROM session_message m JOIN json_each(m.data,'$.content') part WHERE m.type='assistant'
+      ${stored.length ? 'AND NOT EXISTS (SELECT 1 FROM session_part p WHERE p.session_id=m.session_id AND p.message_id=m.id)' : ''}
+      ${storedParts};
+    PRAGMA query_only=ON;
+    BEGIN;
+  `);
+}
+
 export function importHistoricalPlayback({
   sourceDatabase,
   playbackDatabase,
@@ -349,10 +412,11 @@ export function importHistoricalPlayback({
 }) {
   const source = new DatabaseSync(sourceDatabase, { readOnly: true });
   try {
-    const sessionRow = source.prepare('SELECT * FROM session WHERE id = ?').get(sessionId);
+    prepareReplayHistory(source);
+    const sessionRow = source.prepare('SELECT * FROM session_v2 WHERE id = ?').get(sessionId);
     if (!sessionRow) throw new Error(`Historical session ${sessionId} was not found`);
     const assistantRow = source
-      .prepare('SELECT * FROM message WHERE id = ? AND session_id = ?')
+      .prepare('SELECT * FROM replay_message WHERE id = ? AND session_id = ?')
       .get(messageId, sessionId);
     if (!assistantRow)
       throw new Error(`Historical message ${messageId} was not found in ${sessionId}`);
@@ -361,35 +425,46 @@ export function importHistoricalPlayback({
       throw new Error(`Historical message ${messageId} is not a linked assistant response`);
     }
     const userRow = source
-      .prepare('SELECT * FROM message WHERE id = ? AND session_id = ?')
+      .prepare('SELECT * FROM replay_message WHERE id = ? AND session_id = ?')
       .get(assistantData.parentID, sessionId);
     if (!userRow) throw new Error(`Parent message ${assistantData.parentID} was not found`);
     const baselineRows = source
       .prepare(
-        `SELECT * FROM message WHERE session_id = ? AND time_created < ?
-         ORDER BY time_created DESC, id DESC LIMIT ?`
+        `SELECT * FROM replay_message WHERE session_id = ? AND seq < ?
+         ORDER BY seq DESC, id DESC LIMIT ?`
       )
-      .all(sessionId, userRow.time_created, HISTORY_BASELINE_MESSAGES)
+      .all(sessionId, userRow.seq, HISTORY_BASELINE_MESSAGES)
       .toReversed();
     const selectedRows = [...baselineRows, userRow, assistantRow];
-    const messages = selectedRows.map(projectHistoricalMessage);
-    const messagesById = new Map(messages.map((message) => [message.info.id, message]));
     const placeholders = selectedRows.map(() => '?').join(',');
     const partRows = source
-      .prepare(`SELECT * FROM part WHERE message_id IN (${placeholders}) ORDER BY time_created, id`)
-      .all(...selectedRows.map((row) => row.id));
-    for (const row of partRows)
-      messagesById.get(row.message_id)?.parts.push(projectHistoricalPart(row));
-    const userMessage = messagesById.get(userRow.id);
-    const assistantMessage = messagesById.get(assistantRow.id);
-    const assistantPartRows = partRows.filter((row) => row.message_id === assistantRow.id);
+      .prepare(
+        `SELECT * FROM replay_part WHERE session_id = ? AND message_id IN (${placeholders}) ORDER BY ordinal, id`
+      )
+      .all(sessionId, ...selectedRows.map((row) => row.id));
+    const byMessage = Map.groupBy(partRows, (row) => row.message_id);
+    const messages = selectedRows.map((row) =>
+      projectHistoricalMessage(row, byMessage.get(row.id) ?? [], sessionRow.directory)
+    );
+    const userMessage = messages.at(-2);
+    const assistantMessage = messages.at(-1);
+    const assistantPartRows = assistantMessage.parts.map((part, index) => {
+      const row = byMessage.get(assistantRow.id)[index];
+      return {
+        ...row,
+        id: part.id,
+        data: JSON.stringify(part),
+        time_created: part.state?.time?.start ?? part.time?.start ?? row.time_created,
+        time_updated: part.state?.time?.end ?? part.time?.end ?? row.time_updated,
+      };
+    });
     const session = {
       id: sessionRow.id,
       slug: sessionRow.slug,
       projectID: sessionRow.project_id,
       directory: sessionRow.directory,
       title: sessionRow.title,
-      version: sessionRow.version,
+      version: '2',
       time: { created: sessionRow.time_created, updated: sessionRow.time_updated },
     };
     const initialMessages = messages.slice(0, -2);

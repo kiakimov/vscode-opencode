@@ -550,7 +550,7 @@ the shared invariants below remain true.
   unchanged and the tray keeps one row's height as files join. Every member stays until
   the last has run and had its preview, so the block collapses once. Edits from separate steps still
   take the slot one at a time. `group-active-edits.spec.ts` checks every frame for each backend's edit shape
-  (claude-agent `edit`/`write`, v2 `patch`, v1 `apply_patch`) with the setting off, on, and toggled
+  (claude-agent `edit`/`write`, v2 `patch`, `apply_patch`) with the setting off, on, and toggled
   mid-turn; `VARRO_GROUP_EDITS_MATRIX=1` adds preview and thinking combinations.
 - A structural anchor correction is allowed during a slow user gesture. It preserves the result of
   that gesture; it does not replace it. An intervening user-owned movement epoch cancels the queued
@@ -868,7 +868,7 @@ Direct input acquires ownership only when it can affect the transcript:
   through this replacement and the subsequent full collapse.
 - A fixed collapse target does not consume reserve, but it still reserves pending row-rounding
   reductions. A fractional tray reserves its exact height while its row also loses a whole-pixel
-  correction; the October 2 v1 and v2 replays clamped bottom-pinned transcripts by 1 px on most
+  correction; the October 2 replays clamped bottom-pinned transcripts by 1 px on most
   tool groupings. `scroll-tool-grouping.spec.ts` amplifies the tray fraction and checks every frame.
   Reasoning exits also reserve the source row's already-applied rounding correction before
   publishing exit membership. An explicit measurement can remove that correction before it becomes
@@ -1117,7 +1117,7 @@ Direct input acquires ownership only when it can affect the transcript:
   can absorb the collapse, or the viewport clamps. The reserve shrinks as the card grows.
   `scroll-activity-edit-entrance.spec.ts` checks every frame for edit stacks and early Editing cards.
 - Flow spacing includes the summary margin after a bordered block. A tray removed above its Explored
-  summary also removes that margin; the October 2 v1 replay clamped by 4 px when the next step's text
+  summary also removes that margin; the October 2 replay clamped by 4 px when the next step's text
   grouped such a tray. The margin is the `--assistant-summary-after-bordered-gap` custom property so
   reserve calculations read the same value as CSS.
 - Completing an inline file edit removes its running status card. Reserve that card, its parent gap,

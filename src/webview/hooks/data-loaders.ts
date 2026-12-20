@@ -8,6 +8,7 @@ import { captureSessionStatusSnapshotTime, sessionStore } from '../lib/stores/se
 import type { SessionStatusSnapshotOptions } from '../lib/stores/session-store';
 import { clearQueuedMessagesForSession } from '../lib/state-queued-messages';
 import { logInfo } from '../lib/log';
+import { draftAgentChosenManually, getNewChatWorkspaceTarget } from '../lib/new-chat-draft';
 import {
   getEffectiveComposerSessionId,
   syncNewChatComposerAgentModel,
@@ -111,7 +112,17 @@ export function createStateBoundDataLoaderOperations(deps: {
       appStore.state.permissions.flatMap((permission) =>
         permissionsStore.getPermissionGroupMembers(permission).map((member) => member.sessionID)
       ),
-    listAgents: () => client.agent.list(),
+    listAgents: () => {
+      const directory = getEffectiveComposerSessionId()
+        ? null
+        : getNewChatWorkspaceTarget().directory;
+      return directory &&
+        !isSameWorkspacePath(directory, appStore.state.editorContext.workspacePath)
+        ? client.agent.list(directory)
+        : client.agent.list();
+    },
+    draftAgentChosenManually,
+    getPrimaryAgents: () => appStore.state.agents,
     getSelectedAgent: () => appStore.state.selectedAgent,
     getSelectedAgentForSession: routingStore.getSelectedAgentForSession,
     getPersistedSelectedAgent: routingStore.getPersistedSelectedAgent,
@@ -176,6 +187,8 @@ export function createDataLoaderOperations(deps: {
   /** Sessions owning visible permission prompts, including grouped members. */
   getPendingPermissionSessionIds?(): string[];
   listAgents(): Promise<Agent[]>;
+  getPrimaryAgents?(): Agent[];
+  draftAgentChosenManually?(): boolean;
   getSelectedAgent(): string | null;
   getSelectedAgentForSession(sessionId: string): string | null;
   getPersistedSelectedAgent(): string | null;
@@ -991,6 +1004,9 @@ export async function loadQuestionsWithDependencies(
 export async function loadAgentsWithDependencies(
   deps: {
     listAgents(): Promise<Agent[]>;
+    getPrimaryAgents?(): Agent[];
+    draftAgentChosenManually?(): boolean;
+    getComposerSessionId?(): string | null;
     getActiveSessionId(): string | null;
     getSelectedAgent(): string | null;
     getSelectedAgentForSession(sessionId: string): string | null;
@@ -1008,7 +1024,9 @@ export async function loadAgentsWithDependencies(
   try {
     const loadedAgents = await deps.listAgents();
     if (!isCurrent()) return false;
-    const activeSessionId = deps.getActiveSessionId();
+    const activeSessionId = deps.getComposerSessionId
+      ? deps.getComposerSessionId()
+      : deps.getActiveSessionId();
     const routingState = reconcileLoadedAgents({
       loadedAgents,
       activeSessionId,
@@ -1017,6 +1035,8 @@ export async function loadAgentsWithDependencies(
         ? deps.getSelectedAgentForSession(activeSessionId)
         : null,
       persistedSelectedAgent: deps.getPersistedSelectedAgent(),
+      previousAgents: deps.getPrimaryAgents?.(),
+      draftAgentChosenManually: deps.draftAgentChosenManually?.(),
     });
 
     deps.setAllAgents(routingState.visibleAgents);

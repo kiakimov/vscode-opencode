@@ -182,7 +182,7 @@ The local-database session-summary optimization did not fix that readiness barri
    pending permissions, status hydration, restored view/history, and interrupted
    recovery. Keep session-selection, visible-anchor, and generation ownership intact.
 7. Publish connection initialization, then refresh optional compatibility/provider-auth
-   details, workspace overview statuses, MCP/LSP status, and recycle-bin contents in
+   details, workspace overview statuses, MCP status, and recycle-bin contents in
    the background. Background failures are logged, not connection failures, and must
    not put a restored chat back behind the loader.
 
@@ -207,7 +207,7 @@ Essential snapshot readiness is separate from permission automation completion.
 V2 interrupted execution is owned by OpenCode's native recovery, not a Varro
 resubmission. An empty process-local active snapshot is not proof that no durable
 claim exists. The host skips automatic V2 restart-continuation prompts; explicit
-sends and V1's elected-owner continuation retain their existing admission checks.
+sends retain their existing admission checks.
 See [restart continuity](restart-recovery.md).
 
 Known automatic requests retain their bounded owner; unknown ancestry is visible

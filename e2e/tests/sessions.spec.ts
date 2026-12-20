@@ -12,7 +12,7 @@ for (const source of ['metadata', 'events'] as const) {
     const row = page
       .locator('.session-item:visible')
       .filter({ hasText: 'Plan awaiting implementation' });
-    await expect(row.locator('.is-plan-completed')).toBeVisible();
+    await expect(row.locator('.is-completed')).toBeVisible();
 
     const replayCompaction = async (compacting: boolean) => {
       const event: ServerEvent =
@@ -66,7 +66,7 @@ for (const source of ['metadata', 'events'] as const) {
       );
     });
     expect(centerOffset).toBeLessThan(0.5);
-    await expect(row.locator('.is-plan-completed')).toHaveCount(0);
+    await expect(row.locator('.is-completed')).toHaveCount(0);
     await page.getByRole('button', { name: '2 running sessions' }).click();
     await expect(row).toBeVisible();
 
@@ -74,7 +74,7 @@ for (const source of ['metadata', 'events'] as const) {
     await expect(indicator).toHaveCount(0);
     await expect(row).toHaveCount(0);
     await page.getByRole('button', { name: 'Clear Running filter' }).click();
-    await expect(row.locator('.is-plan-completed')).toBeVisible();
+    await expect(row.locator('.is-completed')).toBeVisible();
   });
 }
 
@@ -216,66 +216,6 @@ test('clears manual compaction activity when the completed action arrives withou
   expect(actionBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
   await expect(action.locator('.ui-icon')).not.toHaveCSS('mask-image', 'none');
   await page.screenshot({ path: testInfo.outputPath('manual-compaction-completed.png') });
-});
-
-test('shows an unseen plan in the narrow header after switching to another chat', async ({
-  page,
-}) => {
-  await page.setViewportSize({ width: 400, height: 900 });
-  await page.goto('/e2e/harness/index.html?scenario=status-filters');
-  const planRow = page
-    .locator('.session-item:visible')
-    .filter({ hasText: 'Plan awaiting implementation' });
-  await expect(planRow.locator('.is-plan-completed')).toBeVisible();
-  await page.evaluate(() => {
-    // SAFETY: The isolated session-list fixture installs this event transport.
-    const harness = (
-      window as typeof window & {
-        __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
-      }
-    ).__varroE2E;
-    harness.replayServerEvent({
-      type: 'session.status',
-      properties: { sessionID: 'session-plan-filter', status: { type: 'busy' } },
-    });
-  });
-  await planRow.click();
-  await expect(
-    page.locator('.interactive-session > .chat-header .chat-header-title-text')
-  ).toHaveText('Plan awaiting implementation');
-  await page.getByLabel('Back to sessions').click();
-  await page
-    .locator('.session-item:visible')
-    .filter({ hasText: 'Completed sticky cleanup' })
-    .click();
-  const header = page.locator('.interactive-session > .chat-header');
-  await expect(header.locator('.chat-header-title-text')).toHaveText('Completed sticky cleanup');
-  await expect(header.locator('.chat-header-plan-badge')).toHaveCount(0);
-  await page.evaluate(() => {
-    // SAFETY: The isolated session-list fixture installs this event transport.
-    const harness = (
-      window as typeof window & {
-        __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
-      }
-    ).__varroE2E;
-    harness.replayServerEvent({
-      type: 'session.status',
-      properties: { sessionID: 'session-plan-filter', status: { type: 'idle' } },
-    });
-  });
-  await expect(header.locator('.chat-header-plan-badge')).toBeVisible();
-  await page.getByLabel('Back to sessions').click();
-  await expect(planRow.locator('.is-plan-completed')).toBeVisible();
-  await page
-    .locator('.session-item:visible')
-    .filter({ hasText: 'Completed sticky cleanup' })
-    .click();
-  await header.locator('.chat-header-plan-badge').click();
-  await expect(header.locator('.chat-header-title-text')).toHaveText(
-    'Plan awaiting implementation'
-  );
-  await page.getByLabel('Back to sessions').click();
-  await expect(planRow.locator('.is-plan-completed')).toHaveCount(0);
 });
 
 test('keeps large-list search, status filtering, and session switching working', async ({
@@ -438,13 +378,29 @@ test('uses duty-cycled animations only for persistent session statuses', async (
   const statusIndicator = (title: string) =>
     page.locator('.session-item').filter({ hasText: title }).locator('.session-item-indicator');
 
-  for (const title of [
-    'Plan awaiting implementation',
-    'Waiting on permission',
-    'Failing provider sync',
-  ]) {
+  for (const title of ['Waiting on permission', 'Failing provider sync']) {
     await expect(statusIndicator(title)).toHaveCSS('animation-name', 'status-pulse');
     await expect(statusIndicator(title)).toHaveCSS('animation-duration', '2s');
+  }
+  // Plan replies are ordinary completions: green and static.
+  await expect(statusIndicator('Plan awaiting implementation')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.chat-header-completed-dot')).toHaveCSS('animation-name', 'none');
+  await expect(page.locator('.session-item-plan-tag')).toHaveCount(0);
+  for (const [title, kind, color] of [
+    ['Plan awaiting implementation', 'completed', 'success'],
+    ['Waiting on permission', 'attention', 'orange'],
+    ['Failing provider sync', 'failed', 'error'],
+  ] as const) {
+    const expected = await page.evaluate((token) => {
+      const probe = document.createElement('span');
+      probe.style.color = `var(--color-vscode-${token})`;
+      document.body.append(probe);
+      const result = getComputedStyle(probe).color;
+      probe.remove();
+      return result;
+    }, color);
+    await expect(statusIndicator(title)).toHaveCSS('background-color', expected);
+    await expect(page.locator(`.chat-header-${kind}-dot`)).toHaveCSS('background-color', expected);
   }
 
   await expect(statusIndicator('Running lint repair')).toHaveCSS('animation-name', 'spin');
@@ -456,11 +412,7 @@ test('uses duty-cycled animations only for persistent session statuses', async (
   });
   await expect(page.locator('[data-test-completed-indicator]')).toHaveCSS('animation-name', 'none');
 
-  for (const selector of [
-    '.chat-header-plan-dot',
-    '.chat-header-attention-dot',
-    '.chat-header-failed-dot',
-  ]) {
+  for (const selector of ['.chat-header-attention-dot', '.chat-header-failed-dot']) {
     await expect(page.locator(selector)).toHaveCSS('animation-name', 'status-pulse');
   }
   await expect(page.locator('.chat-header-running-spinner')).toHaveCSS('animation-name', 'spin');
@@ -574,10 +526,8 @@ test('keeps persistent statuses static and visible with reduced motion', async (
   for (const selector of [
     '.session-item-indicator.is-attention',
     '.session-item-indicator.is-failed',
-    '.session-item-indicator.is-plan-completed',
     '.chat-header-attention-dot',
     '.chat-header-failed-dot',
-    '.chat-header-plan-dot',
   ]) {
     await expect(page.locator(selector)).toHaveCSS('animation-iteration-count', '1');
     await expect(page.locator(selector)).toHaveCSS('opacity', '1');
@@ -636,7 +586,7 @@ test('centers the session history scope in the desktop search field', async ({ p
   expect(Math.abs(centers[0] - centers[1])).toBeLessThanOrEqual(1);
 });
 
-test('filters sessions by running, failed, attention, and plan ready status', async ({ page }) => {
+test('filters sessions by running, failed, attention, and completed status', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=status-filters');
 
   await page.locator('.session-item').filter({ hasText: 'Completed sticky cleanup' }).click();
@@ -686,14 +636,12 @@ test('filters sessions by running, failed, attention, and plan ready status', as
   await page.getByRole('button', { name: 'Clear Needs attention filter' }).click();
   await expect(
     page.getByRole('button', { name: 'Completed plans ready in another chat' })
-  ).toBeVisible();
+  ).toHaveCount(0);
 
-  await page.getByRole('button', { name: 'Completed plans ready in another chat' }).click();
-  await expect(page.getByText('Plan ready', { exact: true })).toBeVisible();
+  // A finished plan is an ordinary unread completion.
+  await page.getByRole('button', { name: 'Completed sessions' }).click();
+  await expect(page.getByText('Completed', { exact: true })).toBeVisible();
   await expect(page.locator('.session-item:visible .session-item-title-text')).toHaveText([
     'Plan awaiting implementation',
   ]);
-  await expect(page.locator('.session-item')).toHaveCount(1);
-  await page.getByRole('button', { name: 'Clear Plan ready filter' }).click();
-  await expect(page.getByRole('button', { name: 'Completed sessions' })).toHaveCount(0);
 });

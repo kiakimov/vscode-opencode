@@ -1012,12 +1012,12 @@ function countLines(content: string) {
   return lines;
 }
 
-/** V1 records `exists`; v2 reports it only in the result text. Undefined when neither says. */
+/** Some tools record `exists`; others report it in the result text. Undefined when neither says. */
 function getWriteTargetExisted(state: ToolState): boolean | undefined {
   if (state.status !== 'completed') return undefined;
   const exists = state.metadata?.exists;
   if (exists === true || exists === false) return exists;
-  // V1's `Wrote file successfully.` covers new files too, so the colon matters.
+  // `Wrote file successfully.` covers new files too, so the colon matters.
   const result = /^(Created|Wrote) file successfully: /.exec(state.output ?? '')?.[1];
   return result === undefined ? undefined : result === 'Wrote';
 }
@@ -1052,12 +1052,6 @@ export function getAppliedFileChanges(
     }
     return [applied];
   });
-}
-
-export function getToolChangePath(part: ToolPart): string | null {
-  return (
-    getToolFileChanges(part.tool, part.state).find((change) => !change.isSummary)?.path || null
-  );
 }
 
 function diffCount(diff: FileDiff, primary: 'additions' | 'deletions', alias: string): number {
@@ -1591,7 +1585,7 @@ export class MessageFileChangeScan {
           const { tool, state } = part as ToolPart;
           // This list reads the same step records itself, with their net changes.
           if (isStepFilesTool(tool)) continue;
-          // V1 reports completed patches relative to the project root, not the session directory.
+          // Completed patch tools can report paths relative to the project root, not the session directory.
           const root = message.info?.path?.root;
           const base =
             !range &&

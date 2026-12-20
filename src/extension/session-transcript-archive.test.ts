@@ -3,14 +3,12 @@ import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { OpenCodeApiVersion } from './opencode-connection';
 import type { OpenCodeRequestOptions } from './open-code-transport';
 import {
   SessionTranscriptArchive,
   sessionTranscriptArchivePath,
 } from './session-transcript-archive';
 import type { TranscriptArchiveSession } from './session-transcript-archive';
-import { pastedTextDataUrl } from '../shared/pasted-text';
 import { appendPromptTextAttachments } from '../shared/prompt-text-attachments';
 import { LocalSessionTranscriptReader } from './local-session-transcript';
 
@@ -25,7 +23,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture(version: OpenCodeApiVersion = 2) {
+async function fixture() {
   const parent = resolve('artifacts/ai-test-data');
   await mkdir(parent, { recursive: true });
   const root = await mkdtemp(join(parent, 'transcript-'));
@@ -37,7 +35,7 @@ async function fixture(version: OpenCodeApiVersion = 2) {
     title: 'Original title',
     created: 1,
     updated: 100,
-    identity: 'original-v1',
+    identity: 'original-session',
   };
   const messages = new Map<string, unknown[]>();
   const controls = {
@@ -60,11 +58,6 @@ async function fixture(version: OpenCodeApiVersion = 2) {
       const match = /^\/(?:api\/)?session\/([^/]+)\/message$/.exec(url.pathname);
       if (!match) throw new Error(`Unexpected fixture request ${path}`);
       const history = messages.get(decodeURIComponent(match[1]!)) ?? [];
-      if (version === 1) {
-        expect(url.searchParams.get('limit')).toBeNull();
-        expect(url.searchParams.get('directory')).toBe(session.directory);
-        return history;
-      }
       expect(url.searchParams.get('directory')).toBeNull();
       expect(url.searchParams.get('location[directory]')).toBeNull();
       const cursor = url.searchParams.get('cursor');
@@ -100,7 +93,7 @@ async function fixture(version: OpenCodeApiVersion = 2) {
     messages,
     controls,
     request,
-    archive: new SessionTranscriptArchive({ request, apiVersion: version }),
+    archive: new SessionTranscriptArchive({ request }),
   };
 }
 
@@ -645,7 +638,7 @@ describe('trimmed transcript archive', () => {
       expect(saved.sessions).toMatchObject([
         {
           id: 'session',
-          identity: 'original-v1',
+          identity: 'original-session',
           title: 'Original title',
           time_created: 1,
           time_updated: 100,
@@ -748,68 +741,6 @@ describe('trimmed transcript archive', () => {
       { data: { response: { text: 'First answer' }, outcome: 'unknown', boundary: 'inferred' } },
       { data: { response: { text: 'Second answer' }, outcome: 'succeeded', boundary: 'idle' } },
     ]);
-  });
-
-  it('reads legacy history without a paging limit and excludes generated prompts and compaction summaries', async () => {
-    const f = await fixture(1);
-    const legacyUser = (id: string, text: string) => ({
-      info: { id, role: 'user', time: { created: 1 } },
-      parts: [{ type: 'text', text }],
-    });
-    const legacyAnswer = (id: string, text: string) => ({
-      info: { id, role: 'assistant', time: { created: 2, completed: 3 }, finish: 'stop' },
-      parts: [
-        { type: 'text', text },
-        { type: 'reasoning', text: 'PRIVATE_REASONING' },
-      ],
-    });
-    f.messages.set(f.session.id, [
-      legacyUser('first', 'First prompt'),
-      {
-        info: { id: 'generated', role: 'user', time: { created: 1 } },
-        parts: [{ type: 'text', text: 'PRIVATE_SYNTHETIC', synthetic: true }],
-      },
-      legacyAnswer('first-answer', 'First final'),
-      {
-        info: { id: 'summary', role: 'assistant', summary: true },
-        parts: [{ type: 'text', text: 'PRIVATE_COMPACTION' }],
-      },
-      {
-        ...legacyUser('next', 'Second prompt'),
-        parts: [
-          { type: 'text', text: 'Second prompt' },
-          {
-            type: 'file',
-            mime: 'text/plain',
-            filename: 'pasted-text-1234abcd.txt',
-            url: pastedTextDataUrl('Exact pasted text'),
-          },
-        ],
-      },
-      legacyAnswer('second-answer', 'Second final'),
-    ]);
-    await f.archive.archive([f.session]);
-    expect(readArchive().turns).toMatchObject([
-      {
-        data: {
-          prompts: [{ text: 'First prompt' }],
-          response: { text: 'First final' },
-          boundary: 'inferred',
-          outcome: 'unknown',
-        },
-      },
-      {
-        data: {
-          prompts: [
-            { text: 'Second prompt', attachments: [{ text: 'Exact pasted text', omitted: false }] },
-          ],
-          response: { text: 'Second final' },
-        },
-      },
-    ]);
-    expect((await readFile(sessionTranscriptArchivePath())).includes(Buffer.from('PRIVATE_'))).toBe(
-      false
-    );
   });
 
   it.each(['repeatCursor', 'malformedCursor'] as const)(

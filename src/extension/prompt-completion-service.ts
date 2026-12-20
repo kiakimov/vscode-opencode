@@ -22,8 +22,7 @@ Return exactly one JSON object with a string "suffix" containing only the short,
 For example, if the agent reported a failed test and the user draft is "Please fix", a possible suffix is " the failing test and explain the cause", not "I'll fix the test". Do not copy this example unless it fits the actual context.
 If the draft is already complete, or a continuation would require guessing the user's intent, return {"suffix":""}. No markdown wrappers or commentary.`;
 
-type CompletionServer = Pick<OpenCodeServer, 'request' | 'apiVersion'> &
-  Partial<Pick<OpenCodeServer, 'url'>>;
+type CompletionServer = Pick<OpenCodeServer, 'request'> & Partial<Pick<OpenCodeServer, 'url'>>;
 type CompletionProtocol = 'chat' | 'openrouter' | 'responses' | 'messages';
 type CompletionAPI = {
   protocol: CompletionProtocol;
@@ -140,7 +139,6 @@ export class PromptCompletionService {
     directory?: string,
     requestSignal?: AbortSignal
   ): Promise<PromptCompletionAvailability> {
-    if (this.server.apiVersion !== 2) return {};
     const signal = this.signal(requestSignal);
     const revision = this.catalogRevision;
     const [catalog, credentials] = await Promise.all([
@@ -393,8 +391,6 @@ export class PromptCompletionService {
     fresh = false
   ): Promise<ConnectionResult> {
     signal.throwIfAborted();
-    if (this.server.apiVersion !== 2)
-      return { reason: 'Direct prompt completion requires OpenCode V2.' };
     const revision = this.catalogRevision;
     const [catalog, credentials] = await Promise.all([
       this.catalog(directory, signal, fresh),

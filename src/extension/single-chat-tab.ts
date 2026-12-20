@@ -1,0 +1,164 @@
+import { randomBytes } from 'node:crypto';
+import * as vscode from 'vscode';
+import { asRecord, isString } from '../shared/type-utils';
+import type { ExtensionMessage } from '../shared/protocol';
+import { logger } from './logger';
+import { containerHtml } from './single-chat-html';
+
+type Frame = {
+  panel: vscode.WebviewPanel;
+  messages: vscode.EventEmitter<unknown>;
+  changes: vscode.EventEmitter<vscode.WebviewPanelOnDidChangeViewStateEvent>;
+  closed: vscode.EventEmitter<void>;
+};
+
+// Keep the existing endpoint, request generation and ownership lifecycle per chat.
+export class SingleChatTab {
+  readonly nonce = randomBytes(24).toString('base64');
+  private readonly frames = new Map<string, Frame>();
+  private current?: Frame;
+  private instanceId?: string;
+  private readonly subscriptions: vscode.Disposable[];
+
+  constructor(
+    private readonly host: vscode.WebviewPanel,
+    onClose: () => void,
+    onRecreate: () => void
+  ) {
+    this.subscriptions = [
+      host.onDidDispose(() => {
+        onClose();
+        this.dispose();
+      }),
+      host.onDidChangeViewState(() => this.notify(this.current)),
+      // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Validate the envelope before routing the original untrusted payload.
+      host.webview.onDidReceiveMessage((raw: unknown) => {
+        const data = asRecord(raw);
+        if (
+          data?.type === 'container-ready' &&
+          isString(data.instanceId) &&
+          data.instanceId !== this.instanceId
+        ) {
+          const recreated = this.instanceId !== undefined;
+          this.instanceId = data.instanceId;
+          // A draft may have become a session since its original HTML was generated.
+          if (recreated) onRecreate();
+          for (const [id, frame] of this.frames) {
+            if (!recreated) void this.send('render', id, frame.panel.webview.html);
+            if (frame === this.current) void this.send('show', id);
+          }
+        } else if (data?.type === 'frame' && isString(data.id)) {
+          this.frames.get(data.id)?.messages.fire(data.message);
+        }
+      }),
+    ];
+  }
+
+  private notify(frame?: Frame) {
+    if (frame) frame.changes.fire({ webviewPanel: frame.panel });
+  }
+
+  private async send(type: string, id: string, value?: string | ExtensionMessage) {
+    if (!this.instanceId) return false;
+    try {
+      // oxlint-disable-next-line require-post-message-target-origin
+      return await this.host.webview.postMessage({ type, id, value, nonce: this.nonce });
+    } catch (error) {
+      logger.warn(`Single chat tab delivery failed: ${String(error)}`);
+      return false;
+    }
+  }
+
+  createPanel(id: string, title: string): vscode.WebviewPanel {
+    // oxlint-disable-next-line typescript/no-this-alias -- Panel accessors have their own receiver.
+    const tab = this;
+    const host = this.host;
+    const messages = new vscode.EventEmitter<unknown>();
+    const changes = new vscode.EventEmitter<vscode.WebviewPanelOnDidChangeViewStateEvent>();
+    const closed = new vscode.EventEmitter<void>();
+    let html = '';
+    const panel: vscode.WebviewPanel = {
+      viewType: host.viewType,
+      options: host.options,
+      get viewColumn() {
+        return host.viewColumn;
+      },
+      get visible() {
+        return tab.current?.panel === panel && host.visible;
+      },
+      get active() {
+        return tab.current?.panel === panel && host.active;
+      },
+      get title() {
+        return title;
+      },
+      set title(next) {
+        title = next;
+        if (tab.current?.panel === panel) host.title = title;
+      },
+      onDidChangeViewState: changes.event,
+      onDidDispose: closed.event,
+      reveal(column, preserveFocus) {
+        const frame = tab.frames.get(id);
+        if (!frame) return;
+        const previous = tab.current;
+        tab.current = frame;
+        host.title = title;
+        if (previous !== frame) tab.notify(previous);
+        if (!host.active) host.reveal(column, preserveFocus);
+        void tab.send('show', id);
+        tab.notify(frame);
+      },
+      dispose: () => this.remove(id),
+      webview: {
+        cspSource: host.webview.cspSource,
+        asWebviewUri: (uri) => host.webview.asWebviewUri(uri),
+        get options() {
+          return host.webview.options;
+        },
+        set options(options) {
+          if (!host.webview.html) {
+            host.webview.options = options;
+            host.webview.html = containerHtml(host.webview.cspSource, tab.nonce);
+          }
+        },
+        get html() {
+          return html;
+        },
+        set html(next) {
+          html = next;
+          void tab.send('render', id, html);
+        },
+        onDidReceiveMessage: messages.event,
+        postMessage: (message: ExtensionMessage) => tab.send('message', id, message),
+      },
+    };
+    this.frames.set(id, { panel, messages, changes, closed });
+    panel.reveal(host.viewColumn, false);
+    return panel;
+  }
+
+  private remove(id: string) {
+    const frame = this.frames.get(id);
+    if (!frame) return;
+    this.frames.delete(id);
+    const selected = this.current === frame;
+    if (selected) this.current = undefined;
+    void this.send('remove', id);
+    frame.closed.fire();
+    frame.closed.dispose();
+    frame.messages.dispose();
+    frame.changes.dispose();
+    if (!selected) return;
+    const next = this.frames.values().next().value;
+    if (next) next.panel.reveal(this.host.viewColumn, true);
+    else this.host.dispose();
+  }
+
+  dispose() {
+    this.instanceId = undefined;
+    this.current = undefined;
+    for (const subscription of this.subscriptions) subscription.dispose();
+    for (const id of this.frames.keys()) this.remove(id);
+  }
+}

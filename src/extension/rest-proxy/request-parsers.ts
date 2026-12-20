@@ -254,6 +254,18 @@ export function parseTodoRequest(method: string, path: string, body: unknown) {
   return { sessionID: decodeURIComponent(match[1]!), todo: record.todo };
 }
 
+export function parseWorkingSessionRequest(method: string, path: string, body: unknown) {
+  if (method !== 'POST') return null;
+  const url = new URL(path, 'http://localhost');
+  const match = url.pathname.match(/^\/varro\/session\/([^/]+)\/working$/);
+  if (!match) return null;
+  const sessionID = decodeURIComponent(match[1]!);
+  const active = asRecord(body)?.active;
+  if (!isSafePersistedSessionId(sessionID) || typeof active !== 'boolean')
+    throw new Error('Invalid working session request');
+  return { sessionID, active };
+}
+
 export function parseReorderPinRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');

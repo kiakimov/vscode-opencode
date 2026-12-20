@@ -173,6 +173,22 @@ function createDeps(overrides?: {
 }
 
 describe('session-lifecycle helpers', () => {
+  it('keeps unchanged session objects when one session updates', () => {
+    const sessions = Array.from({ length: 500 }, (_, index) =>
+      session(`session-${index}`, '/repo', 1_000 - index)
+    );
+    const setup = createDeps({ sessions });
+
+    upsertSession(setup.deps, { ...session('session-7', '/repo', 2_000), title: 'Renamed' });
+
+    const recreated = setup.current.sessions.filter(
+      (item) => item.id !== 'session-7' && !sessions.includes(item)
+    ).length;
+    // Baseline before W1: every other session was copied on each update (499 copies).
+    expect(recreated).toBe(0);
+    expect(setup.current.sessions[0]).toMatchObject({ id: 'session-7', title: 'Renamed' });
+  });
+
   it.each([false, true])(
     'applies older catalog location metadata without regressing the conversation, worktree=%s',
     (isGitWorktree) => {

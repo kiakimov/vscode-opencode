@@ -4,8 +4,7 @@ import type { ChatModelSelection } from '../shared/protocol';
 import { asRecord, isString } from '../shared/type-utils';
 import { tracePrompt, type PromptTraceContext } from './prompt-trace';
 
-type GenerationServer = Pick<OpenCodeServer, 'request'> &
-  Partial<Pick<OpenCodeServer, 'apiVersion'>>;
+type GenerationServer = Pick<OpenCodeServer, 'request'>;
 const GENERATE_PATHS = ['/api/experimental/generate/text', '/api/experimental/generate'];
 
 /** V2.4+ can resolve a generation request before its base location's plugins have loaded. */
@@ -62,7 +61,6 @@ export async function tryGenerateOneShot(
     retryModelAdmission?: { baseDirectory: string; isCurrent: () => Promise<boolean> };
   }
 ): Promise<{ text: string } | null> {
-  if (server.apiVersion !== 2) return null;
   input.signal.throwIfAborted();
   let specification;
   try {

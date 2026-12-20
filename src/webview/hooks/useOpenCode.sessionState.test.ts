@@ -270,6 +270,34 @@ describe('useOpenCode session state flows', () => {
     expect(clientMocks.sessionMessages).not.toHaveBeenCalled();
   });
 
+  it('accepts host navigation to a child outside the loaded catalog in single tab mode', async () => {
+    const bridge = captureBridgeHandler();
+    mockRuntimeBootstrap();
+    clientMocks.sessionGet.mockResolvedValue({ ...session('child'), parentID: 'session-1' });
+    clientMocks.sessionMessages.mockResolvedValue([]);
+    const { stateModule, dispose } = await loadAndMountUseOpenCode();
+    try {
+      // SAFETY: The test host owns the bootstrap state and resets it before each case.
+      (window as { __initialWebviewState?: unknown }).__initialWebviewState = {
+        webviewContext: {
+          surface: 'editor',
+          singleChatTab: true,
+          viewId: 'test',
+          initialRoute: { type: 'session', sessionId: 'session-1' },
+        },
+      };
+      stateModule.setState(storePath('sessions', [session()]));
+      stateModule.setState(storePath('activeSessionId', 'session-1'));
+      flushSolid();
+      bridge.send({ type: 'command/open-session', payload: { sessionId: 'child' } });
+      flushSolid();
+      expect(stateModule.state.activeSessionId).toBe('child');
+    } finally {
+      dispose();
+      flushSolid();
+    }
+  });
+
   it('closes the session picker when the host opens a session', async () => {
     const bridge = captureBridgeHandler();
     mockRuntimeBootstrap();
@@ -682,6 +710,34 @@ describe('useOpenCode session state flows', () => {
       }
     }
   );
+
+  it('acknowledges a hidden chat completion only when its frame is shown', async () => {
+    mockRuntimeBootstrap();
+    const { stateModule, dispose } = await loadAndMountUseOpenCode();
+    const frame = document.createElement('iframe');
+    const original = Object.getOwnPropertyDescriptor(window, 'frameElement');
+    Object.defineProperty(window, 'frameElement', { configurable: true, value: frame });
+    try {
+      stateModule.setState(storePath('activeSessionId', 'session-1'));
+      stateModule.setState(storePath('lastSeenSessions', { 'session-1': 100 }));
+      flushSolid();
+      frame.setAttribute('inert', '');
+      window.dispatchEvent(new Event('varro-frame-visibility'));
+      stateModule.markSessionResponseCompleted('session-1', 200);
+      stateModule.markSessionSeen('session-1', 200);
+      flushSolid();
+      expect(stateModule.state.lastSeenSessions['session-1']).toBe(100);
+      frame.removeAttribute('inert');
+      window.dispatchEvent(new Event('varro-frame-visibility'));
+      flushSolid();
+      expect(stateModule.state.lastSeenSessions['session-1']).toBeGreaterThanOrEqual(200);
+    } finally {
+      if (original) Object.defineProperty(window, 'frameElement', original);
+      else Reflect.deleteProperty(window, 'frameElement');
+      dispose();
+      flushSolid();
+    }
+  });
 
   it('keeps the active session marked seen when a later session update arrives', async () => {
     const handlers = captureServerEventHandlers();

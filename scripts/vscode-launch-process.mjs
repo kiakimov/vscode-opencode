@@ -404,18 +404,18 @@ export async function executeVscodeCommand(
         }
       }
       if (
-        commandLabel !== 'Varro: Focus on Varro View' ||
+        commandLabel !== 'Varro: Focus Chat' ||
         !(error instanceof Error) ||
         !error.message.startsWith('VS Code command palette did not find the requested command:')
       ) {
         await dismissPalette();
         throw error;
       }
-      // Cold VS Code workbenches can expose the container before its generated focus command.
+      // Cold VS Code workbenches can expose the container before its focus command.
       await dismissPalette();
       const response = await requests.call('Runtime.evaluate', {
         expression: `(() => {
-          const points = [...document.querySelectorAll('a[aria-label="Varro"]')].flatMap(element => {
+          const points = [...document.querySelectorAll('a[aria-label="OpenCode"], a[aria-label="Varro"]')].flatMap(element => {
             const rect = element.getBoundingClientRect();
             const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
             if (rect.width <= 0 || rect.height <= 0 || x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return [];

@@ -1,4 +1,4 @@
-import { flush as flushSolid } from 'solid-js';
+import { createEffect, createRoot, flush as flushSolid } from 'solid-js';
 import { storePath } from '@solidjs/signals';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebviewMessage } from '../../shared/protocol';
@@ -2618,6 +2618,131 @@ describe('state helpers', () => {
     flushSolid();
 
     expect(stateModule.isSessionAwaitingInput('child-1')).toBe(true);
+  });
+
+  it('does not deep-reconcile a session passed back unchanged', async () => {
+    const stateModule = await loadState();
+    let summaryReads = 0;
+    const summary = { additions: 1, deletions: 0, files: 1 };
+    const tracked = Object.defineProperty(
+      sessionRecord('session-1', '/', { created: 0, updated: 1 }, { title: 'Session 1' }),
+      'summary',
+      {
+        enumerable: true,
+        get() {
+          summaryReads += 1;
+          return summary;
+        },
+      }
+    );
+    stateModule.setSessions([tracked]);
+    flushSolid();
+    summaryReads = 0;
+
+    stateModule.setSessions([tracked]);
+    flushSolid();
+
+    // An unchanged session passed back by a catalog or event update is not walked again.
+    expect(summaryReads).toBe(0);
+  });
+
+  it('does not notify list readers when an update keeps the session order', async () => {
+    const stateModule = await loadState();
+    const sessions = Array.from({ length: 100 }, (_, index) =>
+      sessionRecord(`session-${index}`, '/', { created: 0, updated: 1_000 - index }, {})
+    );
+    stateModule.setSessions(sessions);
+    flushSolid();
+    let listRuns = 0;
+    const dispose = createRoot((disposeRoot) => {
+      createEffect(
+        () => stateModule.state.sessions,
+        () => {
+          listRuns += 1;
+        }
+      );
+      return disposeRoot;
+    });
+    flushSolid();
+    try {
+      stateModule.setSessions(
+        sessions.map((item, index) => (index === 5 ? { ...item, title: 'Renamed' } : item))
+      );
+      flushSolid();
+      expect(stateModule.state.sessions[5]?.title).toBe('Renamed');
+      // Baseline before W1: the list array was replaced, so list readers reran (2 runs).
+      expect(listRuns).toBe(1);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('notifies session tree readers when a parent link arrives without reordering', async () => {
+    const stateModule = await loadState();
+    const parent = sessionRecord('parent', '/', { created: 0, updated: 20 }, {});
+    const child = sessionRecord('child', '/', { created: 0, updated: 10 }, {});
+    stateModule.setSessions([parent, child]);
+    flushSolid();
+    // Another reader already built the index, so this reader does not track each parentID.
+    stateModule.getSessionTreeIds('parent');
+    const trees: (readonly string[])[] = [];
+    const dispose = createRoot((disposeRoot) => {
+      createEffect(
+        () => [...stateModule.getSessionTreeIds('parent')],
+        (ids) => {
+          trees.push(ids);
+        }
+      );
+      return disposeRoot;
+    });
+    flushSolid();
+    try {
+      stateModule.setSessions([parent, { ...child, parentID: 'parent' }]);
+      flushSolid();
+      expect(trees).toEqual([['parent'], ['parent', 'child']]);
+    } finally {
+      dispose();
+    }
+  });
+
+  it('answers awaiting input per session without allocating tree sets', async () => {
+    const stateModule = await loadState();
+    const sessions = Array.from({ length: 200 }, (_, index) => {
+      const time = { created: 0, updated: index };
+      const title = `Session ${index}`;
+      return index % 2
+        ? sessionRecord(`session-${index}`, '/', time, { title, parentID: `session-${index - 1}` })
+        : sessionRecord(`session-${index}`, '/', time, { title });
+    });
+    stateModule.setState(storePath('sessions', sessions));
+    stateModule.setState(
+      storePath('questions', [{ id: 'q1', sessionID: 'session-41', questions: [] }])
+    );
+    flushSolid();
+    stateModule.getSessionTreeRootId('session-0');
+
+    const NativeSet = globalThis.Set;
+    let allocatedSets = 0;
+    // SAFETY: The subclass keeps the native Set contract and only counts constructions.
+    globalThis.Set = class CountingSet<T> extends NativeSet<T> {
+      constructor(values?: Iterable<T> | null) {
+        super(values);
+        allocatedSets += 1;
+      }
+    } as SetConstructor;
+    let awaiting: string[];
+    try {
+      awaiting = sessions
+        .map((session) => session.id)
+        .filter((id) => stateModule.isSessionAwaitingInput(id));
+    } finally {
+      globalThis.Set = NativeSet;
+    }
+
+    // The child and its parent share the prompt; nothing else in the list awaits input.
+    expect(awaiting).toEqual(['session-40', 'session-41']);
+    // Baseline before W8: one tree Set per call (200 allocations).
+    expect(allocatedSets).toBe(0);
   });
 
   it('handles incremental message updates and subagent grouping', async () => {

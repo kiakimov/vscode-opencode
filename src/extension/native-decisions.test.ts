@@ -63,7 +63,7 @@ function fixture(value: (JsonValue | undefined)[] = answers()) {
     if (route === '/session/ses_judge' && method === 'DELETE') return true;
     throw new Error(`Unexpected request ${method} ${route}`);
   });
-  const server = { request, apiVersion: 2 as const };
+  const server = { request };
   const native = new NativeDecisions(server, () => 'typesafe-ai/jev-latest');
   return { native, request, server };
 }
@@ -190,16 +190,6 @@ describe('native permission decisions', () => {
       'Invalid native'
     );
   });
-  it('does no native discovery on v1 and does not auto-select a model', async () => {
-    const { server, request } = fixture();
-    const v1 = new NativeDecisions({ ...server, apiVersion: 1 }, () => 'typesafe-ai/jev-latest');
-    expect(v1.model).toBeNull();
-    expect((await v1.status()).supported).toBe(false);
-    expect(request).not.toHaveBeenCalled();
-    await expect(v1.judgePermission(model, permission, [])).rejects.toThrow('V2');
-    expect(request).not.toHaveBeenCalled();
-    expect(new NativeDecisions(server, () => '').model).toBeNull();
-  });
   it('uses the selected native reviewer, caches only its verdict, and keeps external paths local-only', async () => {
     const { native, request, server } = fixture();
     const judge = new AutoApproveJudge(
@@ -231,7 +221,7 @@ describe('native permission decisions', () => {
   });
   it('reports missing endpoint support without attempting generation', async () => {
     const request = vi.fn<OpenCodeServer['request']>(async () => ({ paths: {} }));
-    const native = new NativeDecisions({ request, apiVersion: 2 }, () => 'typesafe-ai/jev-latest');
+    const native = new NativeDecisions({ request }, () => 'typesafe-ai/jev-latest');
     expect(await native.status()).toMatchObject({ supported: false, model, models: [] });
     await expect(native.judgePermission(model, permission, [])).rejects.toThrow('unavailable');
     expect(

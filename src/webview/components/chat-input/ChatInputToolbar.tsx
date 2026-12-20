@@ -258,6 +258,7 @@ function ComposerWarning(
 type ChatInputMetaToolbarProps = ToolbarSharedProps & {
   allowRepositoryLink: boolean;
   showWorkspaceControl: boolean;
+  showSingleWorkspace?: boolean;
   workspaceFolders: WorkspaceFolderContext[];
   selectedWorkspacePath: string | null;
   canSelectWorkspace: boolean;
@@ -271,16 +272,10 @@ type ChatInputMetaToolbarProps = ToolbarSharedProps & {
   showMcpPicker: boolean;
   enabledMcpCount: number;
   availableMcpCount: number;
-  activeLspNames: string[];
   /** Unfinished OpenCode V2 schedules in this folder; null hides the count. */
   schedulesSummary: SchedulesSummary | null;
   activeTurnStartedAt: number | null;
   activeTurnLastActivityAt: number | null;
-  showLspPicker: boolean;
-  lspButtonRef?: HTMLButtonElement | ((el: HTMLButtonElement) => void);
-  onToggleLsps: () => void;
-  /** LSP list popup, anchored above the LSP count like the provider limits popup. */
-  lspPicker?: JSX.Element;
   mcpButtonRef?: HTMLButtonElement | ((el: HTMLButtonElement) => void);
   onToggleMcps: () => void;
   /** MCP picker popup, anchored above the MCP count like the provider limits popup. */
@@ -406,22 +401,21 @@ export function ChatInputMainToolbar(props: ChatInputMainToolbarProps) {
 }
 
 export function ChatInputMetaToolbar(props: ChatInputMetaToolbarProps) {
+  const showWorkspacePicker = () =>
+    props.showWorkspaceControl && (props.workspaceFolders.length > 1 || props.showSingleWorkspace);
   const hasContextControl = () => props.showContextControl && !!props.contextUsage;
   const showRepositoryLink = () =>
     props.allowRepositoryLink &&
     !props.showMcpControl &&
-    props.activeLspNames.length === 0 &&
     !props.schedulesSummary &&
     props.activeTurnStartedAt === null &&
     !hasContextControl() &&
     props.providerLimitBadges.length === 0;
   const showMetaRow = () =>
     props.showPermissionControl ||
-    (props.showWorkspaceControl && props.workspaceFolders.length > 1) ||
+    showWorkspacePicker() ||
     props.showMcpControl ||
     props.showMcpPicker ||
-    props.activeLspNames.length > 0 ||
-    props.showLspPicker ||
     !!props.schedulesSummary ||
     props.activeTurnStartedAt !== null ||
     hasContextControl() ||
@@ -432,7 +426,7 @@ export function ChatInputMetaToolbar(props: ChatInputMetaToolbarProps) {
     <Show when={showMetaRow()}>
       <div class={`chat-input-toolbars toolbar-meta ${props.compactTight ? 'compact-tight' : ''}`}>
         <div class="toolbar-meta-left">
-          <Show when={props.showWorkspaceControl && props.workspaceFolders.length > 1}>
+          <Show when={showWorkspacePicker()}>
             <WorkspacePicker
               buttonRef={props.workspaceButtonRef}
               popoverRef={props.workspacePopoverRef}
@@ -455,9 +449,7 @@ export function ChatInputMetaToolbar(props: ChatInputMetaToolbarProps) {
               popoverRef={props.permissionPopoverRef}
               boundaryRef={props.inputFrameRef}
               alignTo="left"
-              alignToTriggerWhenPossible={
-                props.showWorkspaceControl && props.workspaceFolders.length > 1
-              }
+              alignToTriggerWhenPossible={showWorkspacePicker()}
               mode={props.permissionMode}
               activity={props.autoPermissionActivity}
               judgeModel={props.autoApproveJudgeModel}
@@ -486,35 +478,6 @@ export function ChatInputMetaToolbar(props: ChatInputMetaToolbarProps) {
 
           <Show when={props.schedulesSummary}>
             {(summary) => <SchedulesCount summary={summary()} />}
-          </Show>
-
-          <Show when={props.activeLspNames.length > 0 || props.showLspPicker}>
-            <div class="toolbar-lsp-anchor" style={{ position: 'relative' }}>
-              <Show when={props.activeLspNames.length > 0}>
-                <Tooltip
-                  content={`${props.activeLspNames.length} active LSP${props.activeLspNames.length === 1 ? '' : 's'}: ${props.activeLspNames.join(', ')}`}
-                  disabled={props.showLspPicker}
-                >
-                  <button
-                    ref={props.lspButtonRef}
-                    type="button"
-                    class="toolbar-lsp-count"
-                    aria-label={`${props.activeLspNames.length} active LSP${props.activeLspNames.length === 1 ? '' : 's'}: ${props.activeLspNames.join(', ')}`}
-                    aria-expanded={ariaBoolean(props.showLspPicker)}
-                    onClick={props.onToggleLsps}
-                  >
-                    <span class="toolbar-lsp-count-label">
-                      <span class="toolbar-meta-full-label">LSPs:</span>
-                      <span class="toolbar-meta-compact-label" aria-hidden="true">
-                        L
-                      </span>
-                    </span>
-                    <span class="toolbar-lsp-count-value">{props.activeLspNames.length}</span>
-                  </button>
-                </Tooltip>
-              </Show>
-              <Show when={props.showLspPicker}>{props.lspPicker}</Show>
-            </div>
           </Show>
 
           <Show when={props.showMcpControl || props.showMcpPicker}>

@@ -492,7 +492,7 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
     );
     result.steps.push({ event: 'native-hide-verified', side, time: Date.now() });
     frame.close();
-    await executeVscodeCommand(host.remoteDebuggingPort, 'Varro: Focus on Varro View');
+    await executeVscodeCommand(host.remoteDebuggingPort, 'Varro: Focus Chat');
     frame = await CdpController.connect(
       host.remoteDebuggingPort,
       { surface: 'sidebar', viewId: 'sidebar' },

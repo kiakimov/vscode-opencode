@@ -305,7 +305,7 @@ describe('optimistic user message reconciliation', () => {
     (timing) => {
       const info = userMessage('msg-1');
       const prompt =
-        'Check documentation, installation, update notes and embedded into the code instructions and align with the realms when we support OpenCode v1 and v2. Promote v2 by default, but also show an option, that v1 still can be used.';
+        'Check documentation, installation, update notes and embedded into the code instructions and align with the realms when we support OpenCode OpenCode V2. Use the current CLI for all installation examples.';
       const canonical = textPart('msg-1:content:0', 'msg-1', `${prompt}\nREADME.md`);
       const image = imagePart('msg-1-part-2', 'msg-1');
       upsertMessage({

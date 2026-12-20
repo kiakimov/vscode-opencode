@@ -110,7 +110,6 @@ describe('RestProxy session-messages', () => {
         captureNextCursor: true,
         maxResponseBytes: 256 * 1024 * 1024,
         maxProjectedResponseBytes: 256 * 1024 * 1024,
-        stripSummaryDiffs: true,
       })
     );
     expectApiResponse(callbacks, { id: 117, data: { items: messages, nextCursor: 'cursor-2' } });
@@ -223,7 +222,6 @@ describe('RestProxy session-messages', () => {
         captureNextCursor: true,
         maxResponseBytes: 256 * 1024 * 1024,
         maxProjectedResponseBytes: 256 * 1024 * 1024,
-        stripSummaryDiffs: true,
         stripToolAttachments: true,
       })
     );
@@ -250,7 +248,6 @@ describe('RestProxy session-messages', () => {
         captureNextCursor: true,
         maxResponseBytes: 256 * 1024 * 1024,
         maxProjectedResponseBytes: 256 * 1024 * 1024,
-        stripSummaryDiffs: true,
         stripToolAttachments: true,
       })
     );

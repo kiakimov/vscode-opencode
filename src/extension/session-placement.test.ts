@@ -44,8 +44,7 @@ async function connect(
     'fetch',
     vi.fn(async (input: string | URL | Request) => {
       const url = new URL(String(input));
-      if (url.pathname === '/global/health')
-        return Response.json({ healthy: true, version: '2.3.2' });
+      if (url.pathname === '/api/info') return Response.json({ pid: 1234, version: '2.3.2' });
       const [, , , id, action] = url.pathname.split('/');
       if (action === 'inbox') return Response.json({ data: [] });
       requests.push(`${id}/${action ?? ''}${url.search}`);

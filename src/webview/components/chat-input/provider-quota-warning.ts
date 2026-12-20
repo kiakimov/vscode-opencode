@@ -118,7 +118,7 @@ export function isQuotaWarningDismissed(
       entry.windowID === window.id &&
       entry.resetAt === window.resetAt &&
       entry.expiresAt > now &&
-      (entry.severity === 'error' || getProviderLimitTone(null, window) !== 'error')
+      (entry.severity === 'error' || getProviderLimitTone(window) !== 'error')
   );
 }
 
@@ -171,7 +171,7 @@ export const quotaWarningDismissals = {
         windowID: window.id,
         resetAt: window.resetAt,
         expiresAt,
-        severity: getProviderLimitTone(null, window) === 'error' ? 'error' : 'warning',
+        severity: getProviderLimitTone(window) === 'error' ? 'error' : 'warning',
       };
       const index = entries.findIndex(
         (saved) => saved.providerID === providerID && saved.windowID === window.id

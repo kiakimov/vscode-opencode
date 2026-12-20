@@ -12,11 +12,12 @@
   height: 36px;
   width: 100%;
   min-width: 0;
-  padding: 0 10px 0 16px;
+  padding: 0 10px 0 var(--chat-header-start, 16px);
   gap: 8px;
 }
 
-.chat-header.chat-header-centered .chat-header-inner {
+.chat-header.chat-header-centered .chat-header-inner,
+.chat-header.chat-header-session-picker .chat-header-inner {
   width: min(100%, var(--chat-content-max-width));
   margin-inline: auto;
 }
@@ -60,20 +61,9 @@
   font-weight: 400;
 }
 
-.chat-header-shared-marker {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: var(--color-vscode-muted);
-}
-
 .chat-header-btn.chat-header-location {
   width: 20px;
   height: 20px;
-}
-
-.chat-header-shared-marker .shared-session-icon {
-  width: 12px;
-  height: 12px;
 }
 
 .chat-header-session-duration {
@@ -136,7 +126,7 @@
 }
 
 .chat-header-sibling-alert-icon[data-kind='attention'] {
-  --sibling-alert-color: var(--color-vscode-accent);
+  --sibling-alert-color: var(--color-vscode-orange);
 }
 
 .chat-header-sibling-alert-icon[data-kind='completed'] {
@@ -145,10 +135,6 @@
 
 .chat-header-sibling-alert-icon[data-kind='error'] {
   --sibling-alert-color: var(--color-vscode-error);
-}
-
-.chat-header-sibling-alert-icon[data-kind='plan-ready'] {
-  --sibling-alert-color: var(--color-vscode-warning);
 }
 
 @keyframes sibling-alert-icon-ring {
@@ -194,8 +180,8 @@
 .chat-header-running-badge,
 .chat-header-pending-badge,
 .chat-header-attention-badge,
-.chat-header-plan-badge,
-.chat-header-completed-badge {
+.chat-header-completed-badge,
+.chat-header-active-badge {
   position: relative;
   display: inline-flex;
   align-items: center;
@@ -231,15 +217,22 @@
 }
 
 .chat-header-attention-badge:hover {
-  background: color-mix(in srgb, var(--color-vscode-accent) 16%, transparent);
+  background: color-mix(in srgb, var(--color-vscode-orange) 14%, transparent);
+}
+
+.chat-header-active-badge:hover {
+  background: color-mix(in srgb, var(--color-vscode-info) 16%, transparent);
+}
+
+.chat-header-active-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--color-vscode-info);
 }
 
 .chat-header-failed-badge:hover {
   background: color-mix(in srgb, var(--color-vscode-error) 16%, transparent);
-}
-
-.chat-header-plan-badge:hover {
-  background: color-mix(in srgb, var(--color-vscode-warning) 16%, transparent);
 }
 
 .chat-header-completed-badge:hover {
@@ -268,15 +261,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-.chat-header-plan-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: var(--radius-pill);
-  background: var(--color-vscode-warning);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--color-vscode-warning) 55%, transparent);
-  animation: var(--animate-status-pulse);
-}
-
 .chat-header-completed-dot {
   width: 8px;
   height: 8px;
@@ -294,8 +278,8 @@
 }
 
 .chat-header-attention-dot {
-  background: var(--color-vscode-accent);
-  box-shadow: 0 0 6px color-mix(in srgb, var(--color-vscode-accent) 55%, transparent);
+  background: var(--color-vscode-orange);
+  box-shadow: 0 0 6px color-mix(in srgb, var(--color-vscode-orange) 55%, transparent);
 }
 
 .chat-header-failed-dot {

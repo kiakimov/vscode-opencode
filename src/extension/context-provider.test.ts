@@ -3,7 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { join, resolve as resolvePath } from 'node:path';
 import { DiagnosticSeverity } from 'vscode';
 import type * as FsPromises from 'node:fs/promises';
-import type { Diagnostic } from 'vscode';
+import type * as Fs from 'node:fs';
+import type { Diagnostic, Uri } from 'vscode';
 
 const loggerMock = vi.hoisted(() => ({
   warn: vi.fn(),
@@ -33,6 +34,15 @@ const fsState = vi.hoisted(() => ({
   symlinks: new Map<string, string>(),
   directories: new Map<string, Array<{ name: string; directory: boolean }>>(),
 }));
+
+vi.mock('node:fs', async (importOriginal) => {
+  const actual = await importOriginal<typeof Fs>();
+  return {
+    ...actual,
+    realpathSync: (path: string) => fsState.symlinks.get(path) ?? path,
+    statSync: (path: string) => ({ isDirectory: () => fsState.directories.has(path) }),
+  };
+});
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const actual = await importOriginal<typeof FsPromises>();
@@ -234,6 +244,57 @@ function waitFor(check: () => void | Promise<void>) {
 }
 
 describe('ContextProvider', () => {
+  it('remembers the exact Explorer session folder without changing open workspace roots', async () => {
+    openRepoWithFile('');
+    vscodeMock.workspace.fs.stat.mockResolvedValue({ type: vscodeMock.FileType.Directory });
+    vscodeMock.workspace.asRelativePath.mockReturnValue('nested/README.md');
+    const workspaceState = new Map<string, unknown>();
+    const provider = new ContextProvider(noop, {
+      get: <T>(key: string) => workspaceState.get(key) as T | undefined,
+      update: async (key, value) => {
+        workspaceState.set(key, value);
+      },
+    });
+    const uri = { scheme: 'file', fsPath: '/repo/nested' } as Uri;
+    fsState.directories.set('/repo/nested', []);
+
+    await expect(provider.rememberSessionFolder(uri)).resolves.toBe('/repo/nested');
+    expect(provider.getOpenWorkspaceRoot('/repo/nested')).toBe('/repo/nested');
+    expect(provider.context.workspaceFolders).toEqual([{ name: 'repo', path: '/repo' }]);
+    expect(provider.getSessionCatalogFolders()).toEqual([]);
+    await provider.markSessionFolderUsed('/repo/nested');
+    expect(provider.getSessionCatalogFolders()).toEqual(['/repo/nested']);
+    await expect(
+      provider.resolvePath('README.md', {
+        workspaceDirectory: '/repo/nested',
+        restrictToWorkspace: true,
+        allowSiblingWorkspaceFolders: true,
+      })
+    ).resolves.toMatchObject({ path: '/repo/nested/README.md' });
+
+    fsState.symlinks.set('/repo/linked', '/elsewhere');
+    const external = { scheme: 'file', fsPath: '/repo/linked' } as Uri;
+    await expect(provider.rememberSessionFolder(external)).rejects.toThrow(
+      'inside the open workspace'
+    );
+    expect(provider.getSessionFolders()).toEqual(['/repo/nested']);
+    fsState.symlinks.set('/repo/nested', '/elsewhere');
+    fsState.directories.set('/elsewhere', []);
+    expect(provider.getOpenWorkspaceRoot('/repo/nested')).toBeNull();
+    expect(provider.getSessionCatalogFolders()).toEqual([]);
+    await expect(
+      provider.resolvePath('/repo/nested/README.md', {
+        workspaceDirectory: '/repo/nested',
+        restrictToWorkspace: true,
+      })
+    ).resolves.toBeNull();
+
+    fsState.symlinks.delete('/repo/nested');
+    fsState.directories.delete('/repo/nested');
+    expect(provider.getSessionCatalogFolders()).toEqual([]);
+    provider.dispose();
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     clipboardState.current = '';

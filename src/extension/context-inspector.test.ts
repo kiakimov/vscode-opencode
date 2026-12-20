@@ -28,7 +28,7 @@ describe('context inspection', () => {
     const adapter = new OpenCodeV2Adapter(wire);
     const openContextInspector = vi.fn();
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request: adapter.request.bind(adapter) }),
+      server: callbackPart('server', { request: adapter.request.bind(adapter) }),
       openContextInspector,
     });
     try {

@@ -52,7 +52,6 @@ let fixture = FileManager.default.temporaryDirectory.appendingPathComponent("vt-
 try TrayServer.prepareDirectory(fixture)
 defer { try? FileManager.default.removeItem(at: fixture) }
 
-check(SessionStatus.planReady.label == "Plan ready", "Use the concise plan-ready event label")
 check(projectURL("vscode://file/Users/test/My%20Project")?.path == "/Users/test/My Project", "Encoded project route")
 for value in ["https://example.com", "vscode://koltyakov.varro/notification?session=x", "vscode://file/tmp?a=b", "vscode://file/tmp#x", "vscode://user@file/tmp", "file:///tmp"] {
   check(projectURL(value) == nil, "Reject non-project URL: \(value)")
@@ -91,10 +90,6 @@ restored.receive(snapshot([session(.completed)], instance: instance), connection
 check(restored.rows.count == 1, "Reconnect restores a still-unread completion")
 restored.receive(snapshot([], instance: instance), connection: first)
 check(restored.rows.isEmpty && restored.rows.filter(\.needsAttention).isEmpty, "Reading a completion removes its row and badge")
-restored.receive(snapshot([session(.planReady, time: 1_800_000_000_001)], instance: instance), connection: first)
-check(restored.rows.filter(\.needsAttention).count == 1, "Unread plans need attention")
-restored.receive(snapshot([], instance: instance), connection: first)
-check(restored.rows.isEmpty, "Read plans do not become disconnected history")
 let legacyHistory = fixture.appendingPathComponent("legacy-history.json")
 let legacyRow = String(decoding: try JSONEncoder().encode(session(.completed)), as: UTF8.self)
 try Data("{\"sessions\":[\(legacyRow)],\"dismissed\":[]}".utf8).write(to: legacyHistory)
@@ -158,10 +153,6 @@ for status: SessionStatus in [.permission, .question, .error, .running] {
   failedOpen.openProject(pending, using: { _ in true })
   check(failedOpen.rows.first?.session.status == status, "Navigation does not resolve \(status.rawValue)")
 }
-let plan = session(.planReady, time: 1_800_000_000_002)
-failedOpen.receive(snapshot([plan]), connection: first)
-failedOpen.openProject(plan, using: { _ in true })
-check(failedOpen.rows.first?.session.status == .planReady, "A plan remains unread until VS Code acknowledges it")
 
 let sharedRead = TrayModel(historyURL: nil)
 sharedRead.receive(snapshot([clickedTurn], instance: instance), connection: first)
@@ -180,16 +171,16 @@ sharedRead.receive(snapshot([newTurn], instance: otherInstance), connection: sec
 check(sharedRead.rows.filter(\.needsAttention).count == 1, "Backend outage is not a read acknowledgement")
 
 let allAttention = TrayModel(historyURL: nil)
-let categories: [SessionStatus] = [.completed, .planReady, .permission, .question, .error, .running]
+let categories: [SessionStatus] = [.completed, .permission, .question, .error, .running]
 let attentionRows = categories.map { session($0, id: $0.rawValue) }
 allAttention.receive(snapshot(attentionRows, instance: instance), connection: first)
-check(allAttention.rows.filter(\.needsAttention).count == 5, "Badge covers unread replies, plans, permissions, questions, and errors but not running work")
+check(allAttention.rows.filter(\.needsAttention).count == 4, "Badge covers unread replies, permissions, questions, and errors but not running work")
 let errorRow = session(.error, id: "error")
 allAttention.receive(snapshot([errorRow]), connection: second)
 allAttention.receive(snapshot(attentionRows.filter { $0.status != .error }, instance: instance), connection: first)
-check(allAttention.rows.filter(\.needsAttention).count == 5, "An error reported unread by another editor still needs attention")
+check(allAttention.rows.filter(\.needsAttention).count == 4, "An error reported unread by another editor still needs attention")
 allAttention.receive(snapshot([]), connection: second)
-check(allAttention.rows.filter(\.needsAttention).count == 4, "Seen errors clear once no editor reports them unread")
+check(allAttention.rows.filter(\.needsAttention).count == 3, "Seen errors clear once no editor reports them unread")
 
 let projectsModel = TrayModel(historyURL: nil)
 let workspaceURL = "vscode://file/Users/test/Projects.code-workspace"
@@ -311,6 +302,13 @@ let fd = connect(fixture.appendingPathComponent("tray.sock").path)
 let rowData = try JSONEncoder().encode(session(.question))
 let rowJSON = String(decoding: rowData, as: UTF8.self)
 let prefix = "{\"version\":1,\"available\":true,\"instanceID\":\"\(instance)\",\"sessions\":["
+let planJSON = String(decoding: try JSONEncoder().encode(session(.completed, id: "plan")), as: UTF8.self)
+  .replacingOccurrences(of: "\"completed\"", with: "\"plan-ready\"")
+let mixedFrame = prefix + planJSON + "," + rowJSON + "]}"
+check(TraySnapshot.decode(Data(mixedFrame.utf8))?.sessions.map(\.status) == [.completed, .question],
+      "Legacy plan completions do not discard pending questions")
+check(TraySnapshot.decode(Data(mixedFrame.replacingOccurrences(of: "plan-ready", with: "unknown").utf8)) == nil,
+      "Reject unknown statuses")
 var timedTurn = session(.running)
 timedTurn.turnStartedAt = timedTurn.updatedAt - 60_000
 let timedJSON = String(decoding: try JSONEncoder().encode(timedTurn), as: UTF8.self)

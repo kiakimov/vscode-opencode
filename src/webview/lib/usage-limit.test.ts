@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  createUsageLimitProviderLimit,
   deriveUsageLimitNotice,
   getSafeUsageLimitAction,
   getExhaustedQuotaResetAt,
@@ -474,43 +473,6 @@ describe('usage limit helpers', () => {
     expect(notice).toBeNull();
   });
 
-  // -- createUsageLimitProviderLimit edge cases --
-
-  it('returns null for null/undefined input to createUsageLimitProviderLimit', () => {
-    expect(createUsageLimitProviderLimit(null)).toBeNull();
-    expect(createUsageLimitProviderLimit(undefined)).toBeNull();
-  });
-
-  it.each([
-    ['unknown', '429 slow down', 'limit', 'Limit'],
-    ['tokens', '429 token limit', 'tokens', 'Tokens'],
-    ['credits', '429 credits exhausted', 'credits', 'Credits'],
-    ['requests', '429 rate limit', 'requests', 'Requests'],
-  ] as const)('uses a %s window with its id and label', (unit, message, id, label) => {
-    const limit = createUsageLimitProviderLimit({
-      source: 'message',
-      statusCode: 429,
-      message,
-      unit,
-      retryAt: null,
-      attempt: null,
-    });
-    if (limit?.status !== 'available') throw new Error('Expected an available provider limit');
-    expect(limit.windows[0]).toMatchObject({ id, label, unit });
-  });
-
-  it('uses "usage-limit" as default providerID when notice has no providerID', () => {
-    const limit = createUsageLimitProviderLimit({
-      source: 'message',
-      statusCode: 429,
-      message: '429 error',
-      unit: 'messages',
-      retryAt: null,
-      attempt: null,
-    });
-    expect(limit?.providerID).toBe('usage-limit');
-  });
-
   // -- JSON structured error body detection --
 
   it('detects Anthropic structured error: { type: "error", error: { type: "too_many_requests" } }', () => {
@@ -701,40 +663,6 @@ describe('usage limit helpers', () => {
     expect(
       shouldDisplayUsageLimitNotice({ message: 'Service temporarily unavailable', attempt: null })
     ).toBe(true);
-  });
-
-  // -- createUsageLimitProviderLimit --
-
-  it('creates a synthetic exhausted provider limit for usage-limit banners', () => {
-    const limit = createUsageLimitProviderLimit({
-      source: 'message',
-      statusCode: 429,
-      message: 'Usage limit reached',
-      unit: 'messages',
-      retryAt: 123_000,
-      attempt: 1,
-      providerID: 'github-copilot',
-      modelID: 'gpt-5.4',
-    });
-
-    expect(limit).toEqual({
-      providerID: 'github-copilot',
-      modelID: 'gpt-5.4',
-      status: 'available',
-      source: 'provider',
-      checkedAt: expect.any(Number),
-      note: 'Usage limit reached',
-      windows: [
-        {
-          id: 'messages',
-          label: 'Messages',
-          unit: 'messages',
-          remaining: 0,
-          limit: null,
-          resetAt: 123_000,
-        },
-      ],
-    });
   });
 });
 

@@ -44,8 +44,6 @@ test('shows the missing-cli error state and offers install actions', async ({ pa
       })
     )
     .toBe('https://opencode.ai/v2/docs/');
-
-  await expect(page.getByText('Use OpenCode v1 instead', { exact: true })).toHaveCount(0);
 });
 
 test('centers install command icons across fonts and narrow layouts', async ({ page }) => {
@@ -146,7 +144,11 @@ test('recommends the install-specific command after a failed update', async ({ p
   await page.goto('/e2e/harness/index.html?scenario=server-error-update-failed-windows-lock');
 
   await expect(page.getByRole('heading', { name: 'Windows can’t update OpenCode' })).toBeVisible();
-  await expect(page.getByText('npm install -g opencode-ai@latest', { exact: true })).toBeVisible();
+  await expect(
+    page.getByText('npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest', {
+      exact: true,
+    })
+  ).toBeVisible();
   await expect(page.locator('.server-status-heading')).toContainText(
     'Windows could not replace opencode.exe'
   );
@@ -166,7 +168,10 @@ test('recommends the install-specific command after a failed update', async ({ p
         return value?.terminalCommands?.[0] || null;
       })
     )
-    .toEqual({ command: 'npm install -g opencode-ai@latest', title: 'OpenCode Update' });
+    .toEqual({
+      command: 'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
+      title: 'OpenCode Update',
+    });
 });
 
 test('presents an update deferred by active sessions as a wait', async ({ page }) => {

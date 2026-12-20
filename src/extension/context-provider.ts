@@ -1,12 +1,22 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
+import { realpathSync, statSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
-import { dirname, isAbsolute, join, parse, relative, resolve as resolvePath, sep } from 'path';
+import {
+  basename,
+  dirname,
+  isAbsolute,
+  join,
+  parse,
+  relative,
+  resolve as resolvePath,
+  sep,
+} from 'path';
 import type { EditorContext, EditorTextContext } from '../shared/protocol';
 import type { FileReference } from '../shared/file-reference';
 import { fileFragmentKind } from '../shared/file-reference';
 import { asRecord, isNumber, isString } from '../shared/type-utils';
-import { isSameWorkspacePath } from '../shared/workspace-path';
+import { getRelativePathWithinWorkspace, isSameWorkspacePath } from '../shared/workspace-path';
 import { toEditorDiagnostic } from './workspace-problems';
 import { logger } from './logger';
 import {
@@ -36,6 +46,7 @@ export type WorkspaceResolutionOptions = {
 
 export class ContextProvider implements vscode.Disposable {
   private static readonly SELECTED_WORKSPACE_KEY = 'varro.selectedWorkspaceFolder';
+  private static readonly SESSION_FOLDERS_KEY = 'varro.sessionFolders';
   private static readonly MAX_SELECTION_CHARACTERS = 32 * 1024;
   private static readonly MAX_DIRTY_BUFFER_CHARACTERS = 16 * 1024;
   private static readonly MAX_DIRTY_BUFFER_LINES = 300;
@@ -299,6 +310,80 @@ export class ContextProvider implements vscode.Disposable {
 
   getOpenWorkspaceRoot(path: string): string | null {
     return this.getOpenWorkspaceFolder(path)?.uri.fsPath ?? null;
+  }
+
+  getSessionFolders(): string[] {
+    return this.readSessionFolders()
+      .filter((folder) => this.getSessionFolderOwner(folder.path))
+      .map((folder) => folder.path);
+  }
+
+  getSessionCatalogFolders(): string[] {
+    return this.readSessionFolders()
+      .filter((folder) => folder.hasSessions && this.getSessionFolderOwner(folder.path))
+      .map((folder) => folder.path);
+  }
+
+  private readSessionFolders(): { path: string; hasSessions: boolean }[] {
+    const stored = this.workspaceState?.get<unknown>(ContextProvider.SESSION_FOLDERS_KEY);
+    if (!Array.isArray(stored)) return [];
+    return stored.flatMap((entry) => {
+      const record = asRecord(entry);
+      return isString(record?.path) && isAbsolute(record.path)
+        ? [{ path: record.path, hasSessions: record.hasSessions === true }]
+        : [];
+    });
+  }
+
+  private getSessionFolderOwner(path: string): vscode.WorkspaceFolder | undefined {
+    const owner = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(path));
+    if (!owner) return undefined;
+    try {
+      const target = realpathSync(path);
+      const root = realpathSync(owner.uri.fsPath);
+      if (getRelativePathWithinWorkspace(target, root) !== null && statSync(target).isDirectory()) {
+        return owner;
+      }
+    } catch {
+      return undefined;
+    }
+    return undefined;
+  }
+
+  async validateSessionFolder(uri: vscode.Uri): Promise<string> {
+    const folder = uri.scheme === 'file' ? vscode.workspace.getWorkspaceFolder(uri) : undefined;
+    const verified = await resolveInsideWorkspace(uri, folder);
+    const file =
+      verified &&
+      (await vscode.workspace.fs.stat(verified).then(
+        (value) => value,
+        () => null
+      ));
+    if (!file || !(file.type & vscode.FileType.Directory)) {
+      throw new Error('Choose an existing folder inside the open workspace.');
+    }
+    return this.getOpenWorkspaceFolder(uri.fsPath)?.uri.fsPath ?? uri.fsPath;
+  }
+
+  async rememberSessionFolder(uri: vscode.Uri): Promise<string> {
+    const directory = await this.validateSessionFolder(uri);
+    if (!this.getOpenWorkspaceRoot(directory)) {
+      await this.workspaceState?.update(ContextProvider.SESSION_FOLDERS_KEY, [
+        ...this.readSessionFolders().filter(
+          (folder) => !isSameWorkspacePath(folder.path, directory)
+        ),
+        { path: directory, hasSessions: false },
+      ]);
+    }
+    return directory;
+  }
+
+  async markSessionFolderUsed(directory: string) {
+    const folders = this.readSessionFolders();
+    const folder = folders.find((entry) => isSameWorkspacePath(entry.path, directory));
+    if (!folder || folder.hasSessions) return;
+    folder.hasSessions = true;
+    await this.workspaceState?.update(ContextProvider.SESSION_FOLDERS_KEY, folders);
   }
 
   async selectWorkspace(path: string) {
@@ -1102,7 +1187,11 @@ export class ContextProvider implements vscode.Disposable {
       const candidate = vscode.Uri.file(join(folder.uri.fsPath, relativePath));
       try {
         await vscode.workspace.fs.stat(candidate);
-        if (!isSameWorkspacePath(getWorkingFolder(candidate)?.uri.fsPath, folder.uri.fsPath)) {
+        const owner =
+          getWorkingFolders().find((root) =>
+            isSameWorkspacePath(root.uri.fsPath, folder.uri.fsPath)
+          ) ?? getWorkingFolder(folder.uri);
+        if (!isSameWorkspacePath(getWorkingFolder(candidate)?.uri.fsPath, owner?.uri.fsPath)) {
           continue;
         }
         if (!restrictToWorkspace) return { uri: candidate, workspaceFolder: folder };
@@ -1151,7 +1240,15 @@ export class ContextProvider implements vscode.Disposable {
   }
 
   private getOpenWorkspaceFolder(path: string): vscode.WorkspaceFolder | undefined {
-    return getWorkingFolders().find((folder) => isSameWorkspacePath(folder.uri.fsPath, path));
+    const root = getWorkingFolders().find((folder) => isSameWorkspacePath(folder.uri.fsPath, path));
+    if (root) return root;
+    const directory = this.readSessionFolders().find((folder) =>
+      isSameWorkspacePath(folder.path, path)
+    )?.path;
+    if (!directory) return undefined;
+    const uri = vscode.Uri.file(directory);
+    const owner = this.getSessionFolderOwner(directory);
+    return owner && { uri, name: basename(directory), index: owner.index };
   }
 
   private getPreferredWorkspacePath(): string | null {
@@ -1269,6 +1366,16 @@ async function resolveInsideWorkspace(
       realpath(uri.fsPath),
       realpath(workspaceFolder.uri.fsPath),
     ]);
+    if (
+      !getWorkingFolders().some((folder) =>
+        isSameWorkspacePath(folder.uri.fsPath, workspaceFolder.uri.fsPath)
+      )
+    ) {
+      const owner = getWorkingFolder(workspaceFolder.uri);
+      if (!owner) return null;
+      const ownerRoot = await realpath(owner.uri.fsPath);
+      if (getRelativePathWithinWorkspace(root, ownerRoot) === null) return null;
+    }
     const relativeToRoot = relative(root, target);
     // `startsWith('..')` alone would also reject a contained `..config` entry.
     const escapesRoot =

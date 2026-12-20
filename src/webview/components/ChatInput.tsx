@@ -19,7 +19,6 @@ import {
 } from '../lib/plan-implementation-draft';
 import { getBuildAgentName } from '../hooks/routing-state';
 import { getPastedTextLanguage } from '../../shared/pasted-text';
-import { hostMetadata } from '../host/extensions';
 import { isSameWorkspacePath } from '../../shared/workspace-path';
 import { requestWorkspaceSelection } from '../lib/workspace-selection';
 import { toggleIssuesEnabled } from '../lib/state-attachments';
@@ -99,8 +98,11 @@ import {
   getComposerWorkspacePath,
   getDiscardableActiveBlankSessionId,
   getNewChatDraftGeneration,
+  newChatDirectory,
+  setNewChatDirectory,
 } from '../lib/new-chat-draft';
 import { hasExpandedDiffOverlay } from '../lib/diff-overlay-state';
+import { persistLastOpenedView } from '../lib/state-view-persistence';
 import { isResolvedTodoStatus, TodoList } from './TodoList';
 import { ChangedFilesList, type ChangedFilesSummary } from './ChangedFilesList';
 import { ImagePreviewOverlay } from './ImagePreview';
@@ -152,7 +154,6 @@ import {
   canSteerQueuedMessage,
   steeringQueuedMessageIds,
 } from './chat-input/queued-steer';
-import { LspPicker } from './LspPicker';
 import { ChatTextAnnotation } from './chat-input/ChatTextAnnotation';
 import { McpPicker } from './McpPicker';
 import { ModelPicker } from './ModelPicker';
@@ -269,8 +270,6 @@ export function ChatInput(
   let mcpPickerRef: HTMLButtonElement | undefined;
   let mcpPopoverRef: HTMLDivElement | undefined;
   let mcpAuthDialogRef: HTMLDivElement | undefined;
-  let lspPickerRef: HTMLButtonElement | undefined;
-  let lspPopoverRef: HTMLDivElement | undefined;
   let toolbarRef: HTMLDivElement | undefined;
   let toolbarLeftRef: HTMLDivElement | undefined;
   let toolbarRightRef: HTMLDivElement | undefined;
@@ -293,7 +292,6 @@ export function ChatInput(
   const [showProviderLimitPopup, setShowProviderLimitPopup] = createSignal(false);
   const [showMcpPicker, setShowMcpPicker] = createSignal(false);
   const [mcpPickerQuery, setMcpPickerQuery] = createSignal('');
-  const [showLspPicker, setShowLspPicker] = createSignal(false);
   const [editSelectedModel, setEditSelectedModel] = createSignal<RalphSelectedModel | null>(null);
   const [editSelectedAgent, setEditSelectedAgent] = createSignal<string | null>(null);
   // Set only when the user picks an agent while editing, not when the edit loads its own.
@@ -329,6 +327,12 @@ export function ChatInput(
         !getMessageLookup().bySessionId.get(composerSessionId() ?? '')?.length)
   );
   const selectedWorkspacePath = createMemo(() => getComposerWorkspacePath(props.newSession));
+  const composerWorkspaceFolders = createMemo(() => {
+    const folders = state.editorContext.workspaceFolders ?? [];
+    const path = selectedWorkspacePath();
+    if (!path || folders.some((folder) => isSameWorkspacePath(folder.path, path))) return folders;
+    return [...folders, { path, name: path.split(/[/\\]/).filter(Boolean).at(-1) ?? path }];
+  });
 
   const previousDraftNonempty = untrack(
     () =>
@@ -446,7 +450,6 @@ export function ChatInput(
     | 'context'
     | 'providerLimit'
     | 'busy'
-    | 'lsp'
     | 'mcp';
   const closePopups = (except?: PopupKind) => {
     if (except !== 'workspace') setShowWorkspacePicker(false);
@@ -454,7 +457,6 @@ export function ChatInput(
     if (except !== 'variant') setShowVariantPicker(false);
     if (except !== 'model') setShowModelPicker(false);
     if (except !== 'mcp') setShowMcpPicker(false);
-    if (except !== 'lsp') setShowLspPicker(false);
     if (except !== 'permission') setShowPermissionModePicker(false);
     if (except !== 'context') setShowContextPopup(false);
     if (except !== 'providerLimit') setShowProviderLimitPopup(false);
@@ -477,7 +479,6 @@ export function ChatInput(
     showVariantPicker() ||
     showModelPicker() ||
     showMcpPicker() ||
-    showLspPicker() ||
     showPermissionModePicker() ||
     showContextPopup() ||
     showProviderLimitPopup() ||
@@ -776,7 +777,6 @@ export function ChatInput(
       showWorkspacePicker() ||
       showModelPicker() ||
       showMcpPicker() ||
-      showLspPicker() ||
       showAgentPicker() ||
       showVariantPicker() ||
       showPermissionModePicker() ||
@@ -884,6 +884,10 @@ export function ChatInput(
     const cleanups: Array<() => void> = [];
 
     const disposeBridge = onMessage((msg: ExtensionMessage) => {
+      if (msg.type === 'command/switch-agent') {
+        switchAgent(msg.payload.direction);
+        return;
+      }
       if (msg.type === 'command/attach-problems') {
         attachProblemsFromEditor(msg.payload.diagnostics);
         return;
@@ -960,7 +964,6 @@ export function ChatInput(
         setShowWorkspacePicker(false);
         setShowModelPicker(false);
         setShowMcpPicker(false);
-        setShowLspPicker(false);
         setShowVariantPicker(false);
         setShowPermissionModePicker(false);
         setShowBusyMenu(false);
@@ -990,9 +993,6 @@ export function ChatInput(
       }
       if (showMcpPicker() && clickedOutside(target, mcpPickerRef, mcpPopoverRef)) {
         setShowMcpPicker(false);
-      }
-      if (showLspPicker() && clickedOutside(target, lspPickerRef, lspPopoverRef)) {
-        setShowLspPicker(false);
       }
       if (showVariantPicker() && clickedOutside(target, variantPickerRef, variantPopoverRef)) {
         setShowVariantPicker(false);
@@ -1124,7 +1124,6 @@ export function ChatInput(
         showVariantPicker() ||
         showModelPicker() ||
         showMcpPicker() ||
-        showLspPicker() ||
         showPermissionModePicker()
       )
         return;
@@ -1373,7 +1372,6 @@ export function ChatInput(
     availableMcpNames,
     enabledMcpCount,
     showMcpControl,
-    activeLspNames,
     visibleUsageLimit,
     activeUsageLimitPresentation,
     activeUsageLimitAction,
@@ -1450,31 +1448,38 @@ export function ChatInput(
   });
   const { sendFromUi, sendWithBusyDefault, canSteerFromComposer, handleStopAndSend } = send;
 
-  const { handleKeydown, handlePopupEscape } = createComposerKeyboard({
-    completion: completions,
-    send,
-    navigation,
-    availability,
-    get mcpAuthDialogRef() {
-      return mcpAuthDialogRef;
-    },
-    showAgentPicker,
-    setShowAgentPicker,
-    setShowWorkspacePicker,
-    agentFocusIndex,
-    setAgentFocusIndex,
-    composerEditingMessage,
-    closePopups,
-    anyComposerPopupOpen,
-    isFocused,
-    setCompletionIndex,
-    suppressCompletion,
-    setSuppressCompletion,
-    applyComposerHistoryAction,
-    setComposerValue,
-    cancelMessageEdit,
-    selectComposerAgent,
-  });
+  const { handleKeydown, handlePopupEscape, noteTabFocusTarget, switchAgent } =
+    createComposerKeyboard({
+      completion: completions,
+      send,
+      navigation,
+      availability,
+      get mcpAuthDialogRef() {
+        return mcpAuthDialogRef;
+      },
+      get editor() {
+        return richEditorRef;
+      },
+      showAgentPicker,
+      setShowAgentPicker,
+      setShowWorkspacePicker,
+      agentFocusIndex,
+      setAgentFocusIndex,
+      composerSessionId,
+      composerEditingMessage,
+      closePopups,
+      anyComposerPopupOpen,
+      isFocused,
+      setCompletionIndex,
+      suppressCompletion,
+      setSuppressCompletion,
+      applyComposerHistoryAction,
+      setComposerValue,
+      cancelMessageEdit,
+      selectComposerAgent,
+      canCycleAgents: routing.canCycleAgents,
+      cycleComposerAgent: routing.cycleComposerAgent,
+    });
 
   const enterSteers = createMemo(
     () => state.busySendMode === 'steer' && canSteerFromComposer() && !queueOnlySelection()
@@ -1502,7 +1507,6 @@ export function ChatInput(
     showVariantPicker: showVariantPicker(),
     showModelPicker: showModelPicker(),
     showMcpPicker: showMcpPicker(),
-    showLspPicker: showLspPicker(),
     showPermissionModePicker: showPermissionModePicker(),
     showBusyMenu: showBusyMenu(),
     showContextPopup: showContextPopup(),
@@ -1613,7 +1617,6 @@ export function ChatInput(
       deps.showVariantPicker ||
       deps.showModelPicker ||
       deps.showMcpPicker ||
-      deps.showLspPicker ||
       deps.showPermissionModePicker
     )
       return;
@@ -1781,13 +1784,7 @@ export function ChatInput(
     state.todos.length > 0 &&
     !composerEditingMessage();
   const sessionGoalBlock = () => (
-    <Show
-      when={
-        showComposerSessionRows() &&
-        state.serverStatus.state === 'running' &&
-        state.serverStatus.apiVersion === 2
-      }
-    >
+    <Show when={showComposerSessionRows() && state.serverStatus.state === 'running'}>
       <SessionGoalRow
         sessionID={composerSessionId()}
         directory={composerBackgroundServiceDirectory()}
@@ -2088,8 +2085,6 @@ export function ChatInput(
             contextTokens: contextUsage()?.used ?? 0,
             thresholdTokens: state.promptCacheWarningTokens,
           }}
-          openCodeV1={state.serverStatus.state === 'running' && state.serverStatus.apiVersion === 1}
-          varroVersion={hostMetadata().version}
           onRefresh={() => {
             const model = currentModel();
             if (model.providerID) void refreshProviderLimit(model.providerID, model.modelID);
@@ -2279,11 +2274,13 @@ export function ChatInput(
             onInput={(text, cursorOffset) => {
               (() => {
                 setState(
-                  storePath('inlineProblems', (references) =>
-                    references.filter((reference) =>
+                  storePath('inlineProblems', (references) => {
+                    const kept = references.filter((reference) =>
                       text.includes(problemReferenceMarker(reference))
-                    )
-                  )
+                    );
+                    // Keep the same array when typing removed nothing, so readers stay quiet.
+                    return kept.length === references.length ? references : kept;
+                  })
                 );
                 if (
                   state.attachedDiagnostics?.inline &&
@@ -2310,14 +2307,16 @@ export function ChatInput(
             onFocus={() => {
               setIsFocused(true);
             }}
-            onBlur={() => setIsFocused(false)}
+            onBlur={(event) => {
+              noteTabFocusTarget(event);
+              setIsFocused(false);
+            }}
             onClick={(cursorOffset, selectionEnd) => {
               setComposerSelectionCollapsed(cursorOffset === selectionEnd);
               if (cursorOffset === selectionEnd) setCaretPosition(cursorOffset);
               setShowAgentPicker(false);
               setShowModelPicker(false);
               setShowMcpPicker(false);
-              setShowLspPicker(false);
               setShowVariantPicker(false);
               setShowPermissionModePicker(false);
               setShowBusyMenu(false);
@@ -2545,7 +2544,8 @@ export function ChatInput(
           inputFrameRef={inputFrameRef}
           allowRepositoryLink={!composerEditingMessage()}
           showWorkspaceControl={!composerEditingMessage()}
-          workspaceFolders={state.editorContext.workspaceFolders ?? []}
+          showSingleWorkspace={!!newChatDirectory() && !composerSessionId()}
+          workspaceFolders={composerWorkspaceFolders()}
           selectedWorkspacePath={selectedWorkspacePath()}
           canSelectWorkspace={canSelectWorkspace()}
           showWorkspacePicker={showWorkspacePicker()}
@@ -2560,6 +2560,12 @@ export function ChatInput(
           }
           onSelectWorkspace={(path) => {
             if (!canSelectWorkspace()) return;
+            if (isSameWorkspacePath(path, newChatDirectory())) {
+              setShowWorkspacePicker(false);
+              return;
+            }
+            if (newChatDirectory()) persistLastOpenedView({ type: 'new-session' });
+            setNewChatDirectory(undefined);
             detachBlankSessionForWorkspace(path);
             setManualWorkspaceSelection(true);
             requestWorkspaceSelection(path);
@@ -2567,6 +2573,8 @@ export function ChatInput(
           }}
           onSelectWorkspaceScope={() => {
             if (!canSelectWorkspace()) return;
+            if (newChatDirectory()) persistLastOpenedView({ type: 'new-session' });
+            setNewChatDirectory(undefined);
             detachBlankSessionForWorkspace(null);
             setManualWorkspaceSelection(false);
             requestWorkspaceSelection(null);
@@ -2576,23 +2584,9 @@ export function ChatInput(
           showMcpPicker={showMcpPicker()}
           enabledMcpCount={enabledMcpCount()}
           availableMcpCount={availableMcpNames().length}
-          activeLspNames={composerEditingMessage() ? [] : activeLspNames()}
           schedulesSummary={composerEditingMessage() ? null : state.schedulesSummary}
           activeTurnStartedAt={composerEditingMessage() ? null : activeTurnStartedAt()}
           activeTurnLastActivityAt={loadingLastActivityAt()}
-          showLspPicker={showLspPicker()}
-          lspButtonRef={(el) => {
-            lspPickerRef = el;
-          }}
-          onToggleLsps={() => void togglePopup('lsp', showLspPicker, setShowLspPicker)}
-          lspPicker={
-            <LspPicker
-              items={state.lspStatus}
-              boundaryRef={inputFrameRef}
-              onClose={() => setShowLspPicker(false)}
-              popoverRef={(el) => (lspPopoverRef = el)}
-            />
-          }
           mcpButtonRef={(el) => {
             mcpPickerRef = el;
           }}

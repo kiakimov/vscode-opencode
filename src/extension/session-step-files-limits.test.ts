@@ -15,7 +15,6 @@ import {
   combineSessionStepFiles,
   createStepFilesBudget,
   readLocalSessionStepRecords,
-  readV1SessionStepRecord,
   readV2SessionStepRecord,
   splitStepFilesBudget,
 } from './session-step-files';
@@ -165,58 +164,11 @@ describe('recorded file entries', () => {
     ]);
     expect(result.truncated).toBe(true);
   });
-
-  it('limits the patch parts of one v1 message', async () => {
-    const budget = { ...createStepFilesBudget(), files: 3 };
-    const patch = { type: 'patch', files: ['/repo/a.ts', '/repo/b.ts'] };
-    const message = (id: string, parts: object[]) => ({
-      info: { id, role: 'assistant', time: { created: Number(id), completed: Number(id) } },
-      parts,
-    });
-
-    const record = await readV1SessionStepRecord(
-      { id: 'root' },
-      async () => ({ data: [message('1', [patch, patch]), message('2', [patch])] }),
-      budget
-    );
-
-    expect(record.steps?.map(({ files }) => files?.length)).toEqual([undefined, 2]);
-    expect(budget.files).toBe(1);
-    expect(record.truncated).toBe(true);
-  });
-
-  it('omits an oversized v1 patch without losing smaller steps or shell evidence', async () => {
-    const budget = createStepFilesBudget();
-    const record = await readV1SessionStepRecord(
-      { id: 'root' },
-      async () => ({
-        data: [
-          {
-            info: { id: '1', role: 'assistant', time: { created: 1 } },
-            parts: [{ type: 'patch', files: ['/repo/keep.ts'] }],
-          },
-          {
-            info: { id: '2', role: 'assistant', time: { created: 2 } },
-            parts: [
-              { type: 'patch', files: Array.from({ length: 150_000 }, (_, i) => `/repo/${i}`) },
-              { type: 'tool', tool: 'bash' },
-            ],
-          },
-        ],
-      }),
-      budget
-    );
-
-    expect(record.steps?.map(({ files }) => files)).toEqual([['/repo/keep.ts'], undefined]);
-    expect(record.ranShell).toBe(true);
-    expect(record.truncated).toBe(true);
-    expect(budget.files).toBe(49_999);
-  });
 });
 
 describe('local database reads', () => {
   /** One session whose steps, newest first, recorded this many files each. */
-  function createDatabase(apiVersion: 1 | 2, sizes: number[], revertIndex?: number) {
+  function createDatabase(sizes: number[], revertIndex?: number) {
     const directory = mkdtempSync(join(tmpdir(), 'varro-step-limits-'));
     temporaryDirectories.push(directory);
     const path = join(directory, 'opencode.db');
@@ -225,13 +177,9 @@ describe('local database reads', () => {
       // Commit the fixture once. Flushing every insert can exhaust the test timeout on Windows.
       database.exec('BEGIN');
       database.exec(
-        apiVersion === 2
-          ? `CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, project_id TEXT, directory TEXT,
+        `CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, project_id TEXT, directory TEXT,
              path TEXT, fork_session_id TEXT, time_created INTEGER, revert TEXT);
            CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, data TEXT);`
-          : `CREATE TABLE session (id TEXT PRIMARY KEY, parent_id TEXT, time_created INTEGER, revert TEXT);
-           CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
-           CREATE TABLE part (message_id TEXT, session_id TEXT, data TEXT);`
       );
       const id = (index: number) => `msg_${String(sizes.length - index).padStart(4, '0')}`;
       const revert =
@@ -240,26 +188,20 @@ describe('local database reads', () => {
         database
           .prepare(`INSERT INTO ${table} VALUES (${values.map(() => '?').join(', ')})`)
           .run(...values);
-      if (apiVersion === 2) {
-        insert('session_v2', 'root', null, 'project', '/repo', '', null, 1, revert);
-      } else {
-        insert('session', 'root', null, 1, revert);
-      }
+
+      insert('session_v2', 'root', null, 'project', '/repo', '', null, 1, revert);
+
       for (const [index, size] of sizes.entries()) {
         const at = sizes.length - index;
         const time = { created: at, completed: at + 0.5 };
         const files = Array.from({ length: size }, (_, file) => `/repo/${file}.ts`);
-        if (apiVersion === 2) {
-          const data = JSON.stringify({
-            time,
-            content: [],
-            snapshot: { start: 's', end: 'e', files },
-          });
-          insert('session_message', id(index), 'root', 'assistant', at, data);
-        } else {
-          insert('message', id(index), 'root', at, JSON.stringify({ role: 'assistant', time }));
-          insert('part', id(index), 'root', JSON.stringify({ type: 'patch', files }));
-        }
+
+        const data = JSON.stringify({
+          time,
+          content: [],
+          snapshot: { start: 's', end: 'e', files },
+        });
+        insert('session_message', id(index), 'root', 'assistant', at, data);
       }
       database.exec('COMMIT');
     } finally {
@@ -268,46 +210,40 @@ describe('local database reads', () => {
     return path;
   }
 
-  it.each([2, 1] as const)(
-    'reads only file lists that still fit from v%d history',
-    async (version) => {
-      const path = createDatabase(version, [
-        30_000,
-        30_000,
-        20_000,
-        ...Array.from({ length: 7 }, () => 25_000),
-        0,
-      ]);
-      delivered.fill(0);
+  it('reads only file lists that still fit from V2 history', async () => {
+    const path = createDatabase([
+      30_000,
+      30_000,
+      20_000,
+      ...Array.from({ length: 7 }, () => 25_000),
+      0,
+    ]);
+    delivered.fill(0);
 
-      const [record] = (await readLocalSessionStepRecords('root', path, version))!;
+    const [record] = (await readLocalSessionStepRecords('root', path))!;
 
-      // Later lists that fit are still read, and a list without entries proves that nothing changed.
-      expect(record!.steps!.toReversed().map(({ files }) => files?.length)).toEqual([
-        30_000,
-        undefined,
-        20_000,
-        ...Array.from({ length: 7 }, () => undefined),
-        0,
-      ]);
-      expect(record!.truncated).toBe(true);
-      expect(delivered[0]).toBe(50_000);
-    }
-  );
+    // Later lists that fit are still read, and a list without entries proves that nothing changed.
+    expect(record!.steps!.toReversed().map(({ files }) => files?.length)).toEqual([
+      30_000,
+      undefined,
+      20_000,
+      ...Array.from({ length: 7 }, () => undefined),
+      0,
+    ]);
+    expect(record!.truncated).toBe(true);
+    expect(delivered[0]).toBe(50_000);
+  });
 
-  it.each([2, 1] as const)(
-    'does not read file lists behind a staged v%d rewind',
-    async (version) => {
-      const path = createDatabase(version, [20_000, 20_000, 3], 1);
-      delivered.fill(0);
+  it('does not read file lists behind a staged V2 rewind', async () => {
+    const path = createDatabase([20_000, 20_000, 3], 1);
+    delivered.fill(0);
 
-      const [record] = (await readLocalSessionStepRecords('root', path, version))!;
+    const [record] = (await readLocalSessionStepRecords('root', path))!;
 
-      expect(record!.steps!.map(({ files }) => files?.length)).toEqual([3]);
-      expect(record!.truncated).toBeUndefined();
-      expect(delivered[0]).toBe(3);
-    }
-  );
+    expect(record!.steps!.map(({ files }) => files?.length)).toEqual([3]);
+    expect(record!.truncated).toBeUndefined();
+    expect(delivered[0]).toBe(3);
+  });
 });
 
 type WireCounts = {
@@ -318,23 +254,23 @@ type WireCounts = {
 };
 
 /** An OpenCode server at the fetch boundary. It counts what leaves it. */
-function serveOpenCode(
-  apiVersion: 1 | 2,
-  options: {
-    children: Record<string, string[]>;
-    info?: (id: string) => object;
-    /** Returns the body of a message page. */
-    messages?: (id: string, url: URL) => string | Promise<string>;
-    beforeChildren?: (id: string, signal?: AbortSignal | null) => Promise<void>;
-  }
-) {
+function serveOpenCode(options: {
+  children: Record<string, string[]>;
+  info?: (id: string) => object;
+  /** Returns the body of a message page. */
+  messages?: (id: string, url: URL) => string | Promise<string>;
+  beforeChildren?: (id: string, signal?: AbortSignal | null) => Promise<void>;
+}) {
   const wire: WireCounts = { bytes: 0, childRows: 0, childPages: [], messagePages: [] };
   const info = (id: string) => ({
     id,
     projectID: 'project',
     title: id,
-    time: { created: 1, updated: 1 },
-    ...(apiVersion === 2 ? { location: { directory: '/repo' } } : { directory: '/repo' }),
+    time: {
+      created: 1,
+      updated: 1,
+    },
+    location: { directory: '/repo' },
     ...options.info?.(id),
   });
   const send = (text: string) => {
@@ -360,22 +296,17 @@ function serveOpenCode(
     'fetch',
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const url = new URL(String(input));
-      if (url.pathname === '/global/health')
-        return Response.json({ healthy: true, version: apiVersion === 2 ? '2.3.2' : '1.19.6' });
+      if (url.pathname === '/api/info') return Response.json({ pid: 1234, version: '2.3.2' });
       const [, id = '', action] = /\/session\/([^/]+)(?:\/(\w+))?$/.exec(url.pathname) ?? [];
       if (action === 'message') {
         wire.messagePages.push(`${id}${url.search}`);
         return send(
           (await options.messages?.(id, url)) ??
             // An edit-only step that was running when the subagents were created.
-            JSON.stringify(
-              apiVersion === 2
-                ? {
-                    data: [{ ...step(0, []), time: { created: 0, completed: 2 }, content: [] }],
-                    cursor: {},
-                  }
-                : [{ info: { id: '0', role: 'assistant', time: { created: 0 } }, parts: [] }]
-            )
+            JSON.stringify({
+              data: [{ ...step(0, []), time: { created: 0, completed: 2 }, content: [] }],
+              cursor: {},
+            })
         );
       }
       const parentID = url.searchParams.get('parentID') ?? (action === 'children' ? id : undefined);
@@ -390,9 +321,9 @@ function serveOpenCode(
         const data = rows.map(info);
         // OpenCode returns a next cursor with every non-empty page.
         const cursor = rows.length > 0 ? { next: String(start + rows.length) } : {};
-        return send(JSON.stringify(apiVersion === 2 ? { data, cursor } : data));
+        return send(JSON.stringify({ data, cursor }));
       }
-      if (id) return send(JSON.stringify(apiVersion === 2 ? { data: info(id) } : info(id)));
+      if (id) return send(JSON.stringify({ data: info(id) }));
       throw new Error(`Unexpected request: ${url}`);
     })
   );
@@ -422,7 +353,6 @@ async function readStepFiles(isHidden: (id: string) => boolean = () => false) {
   const proxy = new RestProxy(
     fixture<RestProxyCallbacks>({
       server: fixture<RestProxyCallbacks['server']>({
-        apiVersion: transport.version,
         isAttachOnly: true,
         getWorkspaceCwd: () => '/repo',
         request: (...args) => transport.request(...args),
@@ -467,7 +397,7 @@ const readSessions = (wire: { messagePages: string[] }) =>
 
 describe('subagent discovery', () => {
   it('stops listing the children of one parent at the session limit', async () => {
-    const wire = serveOpenCode(2, { children: { root: ids('child', 2_001) } });
+    const wire = serveOpenCode({ children: { root: ids('child', 2_001) } });
 
     const { result, annotationReads } = await readStepFiles();
 
@@ -480,7 +410,7 @@ describe('subagent discovery', () => {
 
   it('lists only as many grandchildren as the limit still allows', async () => {
     const children = ids('child', 400);
-    const wire = serveOpenCode(2, {
+    const wire = serveOpenCode({
       children: {
         root: children,
         ...Object.fromEntries(children.map((id) => [id, ids(`${id}-nested`, 300)])),
@@ -503,14 +433,14 @@ describe('subagent discovery', () => {
 
   it('does not let helper sessions displace subagents, and limits them as well', async () => {
     const helpers = ids('helper', 700);
-    const wire = serveOpenCode(2, { children: { root: [...helpers, ...ids('child', 5)] } });
+    const wire = serveOpenCode({ children: { root: [...helpers, ...ids('child', 5)] } });
 
     const { result } = await readStepFiles((id) => id.startsWith('helper'));
 
     expect(readSessions(wire)).toEqual(new Set(['root', ...ids('child', 5)]));
     expect(result.truncated).toBeUndefined();
 
-    const flooded = serveOpenCode(2, { children: { root: ids('helper', 3_000) } });
+    const flooded = serveOpenCode({ children: { root: ids('helper', 3_000) } });
     // Unread children could include a subagent.
     expect((await readStepFiles((id) => id.startsWith('helper'))).result).toEqual({
       applies: true,
@@ -521,7 +451,7 @@ describe('subagent discovery', () => {
   });
 
   it('reads smaller child pages when a full page is too large', async () => {
-    const wire = serveOpenCode(2, {
+    const wire = serveOpenCode({
       children: { root: ids('child', 30) },
       info: (id) => (id === 'root' ? {} : { metadata: { note: 'x'.repeat(100 * 1024) } }),
     });
@@ -538,7 +468,7 @@ describe('subagent discovery', () => {
   it('leaves time to read known subagents when one list hangs', async () => {
     const timeout = AbortSignal.timeout.bind(AbortSignal);
     vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => timeout(Math.ceil(ms / 50)));
-    const wire = serveOpenCode(2, {
+    const wire = serveOpenCode({
       children: { root: ['stuck', 'other'] },
       beforeChildren: async (id, signal) => {
         if (id !== 'stuck') return;
@@ -555,7 +485,7 @@ describe('subagent discovery', () => {
   });
 
   it('keeps complete child lists for other callers', async () => {
-    const wire = serveOpenCode(2, { children: { root: ids('child', 2_001) } });
+    const wire = serveOpenCode({ children: { root: ids('child', 2_001) } });
     const transport = await createClient();
 
     await expect(transport.request('GET', '/session/root/children')).resolves.toHaveLength(2_001);
@@ -565,57 +495,10 @@ describe('subagent discovery', () => {
 
 describe('received bytes', () => {
   /** JSON that is much larger on the wire than after parsing. */
-  const padded = (value: readonly unknown[]) =>
-    `${JSON.stringify(value).slice(0, -1)}${' '.repeat(MIB)}]`;
-
-  it('charges v1 history by its raw size', async () => {
-    let at = 1_000_000;
-    const wire = serveOpenCode(1, {
-      children: {},
-      messages: () =>
-        padded([
-          {
-            info: { id: String(at), role: 'assistant', time: { created: at, completed: at-- } },
-            parts: [
-              { type: 'tool', tool: 'bash' },
-              { type: 'patch', files: [`/repo/${at}.ts`] },
-            ],
-          },
-        ]),
-    });
-    const fetched = vi.mocked(fetch).getMockImplementation()!;
-    vi.mocked(fetch).mockImplementation(async (...args) => {
-      const response = await fetched(...args);
-      if (String(args[0]).includes('/message')) response.headers.set('x-next-cursor', String(at));
-      return response;
-    });
-
-    const { result } = await readStepFiles();
-
-    // Without subagents, the root can use the whole budget.
-    expect(wire.bytes).toBeGreaterThan(15 * MIB);
-    expect(wire.bytes).toBeLessThanOrEqual(16 * MIB + CHUNK);
-    expect(wire.messagePages.length).toBeLessThanOrEqual(16);
-    expect(result.files.length).toBeGreaterThan(5);
-    expect(result.truncated).toBe(true);
-  });
-
-  it('reports children as unknown when the v1 list is too large', async () => {
-    const wire = serveOpenCode(1, {
-      children: { root: ids('child', 100) },
-      info: (id) => (id === 'root' ? {} : { note: 'x'.repeat(MIB) }),
-    });
-
-    const { result } = await readStepFiles();
-
-    expect(wire.childPages).toEqual(['root 0 Infinity']);
-    expect(wire.bytes).toBeLessThanOrEqual(4 * MIB + 2 * CHUNK);
-    expect(result).toEqual({ applies: true, files: [], truncated: true });
-  });
 
   it('keeps a large v2 tree within one limit', async () => {
     const children = ids('child', 12);
-    const wire = serveOpenCode(2, {
+    const wire = serveOpenCode({
       children: { root: children },
       messages: (id, url) => {
         const page = Number(url.searchParams.get('cursor') ?? 0);

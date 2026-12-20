@@ -1,9 +1,17 @@
-import { flush as flushSolid, reconcile } from 'solid-js';
+import {
+  createEffect,
+  createMemo,
+  createRoot,
+  createSignal,
+  flush as flushSolid,
+  reconcile,
+} from 'solid-js';
 import { storePath } from '@solidjs/signals';
 import { render } from '@solidjs/web';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../types';
 import type { SessionDiffSummary } from '../../../shared/protocol';
+import { readSessionListOptions } from '../../../shared/session-list-options';
 import { client } from '../../lib/client';
 import {
   applyPinnedSessionsSync,
@@ -19,10 +27,13 @@ import {
   state as appState,
 } from '../../lib/state';
 import { selectSession } from '../../hooks/useOpenCode';
+import * as stateModule from '../../lib/state';
 import {
   getSessionDiffSummaryStateForTests,
   resetSessionDiffSummaryStateForTests,
   deriveSessionIndicators,
+  createStableSessionIndicators,
+  sameSessionIndicators,
   arrangeSubagentSessions,
   getSessionStatusIndicatorKind,
   getSubagentSessionsForParent,
@@ -32,10 +43,6 @@ import {
 } from './SessionListView';
 import { SessionActionFeedback } from './SessionActionFeedback';
 import { SessionLocationIndicator } from './SessionLocationIndicator';
-import {
-  applySessionShareOverride,
-  resetSessionShareOverridesForTests,
-} from '../../lib/session-share-overrides';
 import { fixture } from '../../test-fixtures';
 import { hasNestedSubagents, setSubagentListView } from '../../lib/subagent-list-view';
 import {
@@ -337,7 +344,8 @@ describe('deriveSessionIndicators', () => {
 });
 
 beforeEach(() => {
-  resetSessionShareOverridesForTests();
+  applyState(storePath('sessionList', readSessionListOptions({ defaultAction: 'sidebar' })));
+  applyState(storePath('workingSessionIds', []));
   flushSolid();
   resetSessionDiffSummaryStateForTests();
   flushSolid();
@@ -405,8 +413,135 @@ afterEach(() => {
   }
   resetSessionDiffSummaryStateForTests();
   flushSolid();
-  resetSessionShareOverridesForTests();
   flushSolid();
+});
+
+describe('session list preferences', () => {
+  it.each([1, 10])(
+    'loads ten more groups on the first click with %s already shown',
+    (initialCount) => {
+      const now = Date.now();
+      const groups = Array.from({ length: 25 }, (_, index) =>
+        session(`session-${index}`, now - index, { title: `OPS-${index} work` })
+      );
+      applyState(storePath('sessionList', readSessionListOptions({ grouping: 'ticket' })));
+      applyState(storePath('sessions', groups.slice(0, initialCount)));
+      applyState(storePath('sessionsHasMore', true));
+      renderSessionList();
+      loadMoreSessionsMock.mockClear();
+      loadMoreSessionsMock.mockImplementation(async () => {
+        applyState(storePath('sessions', groups));
+        applyState(storePath('sessionsHasMore', false));
+      });
+      const groupHeaders = () =>
+        container.querySelectorAll('.session-list-custom-groups .session-list-section-title');
+      expect(groupHeaders()).toHaveLength(initialCount);
+      expect(loadMoreSessionsMock).not.toHaveBeenCalled();
+
+      click(container.querySelector<HTMLButtonElement>('button[aria-label="Show more sessions"]')!);
+      expect(loadMoreSessionsMock).toHaveBeenCalledOnce();
+      expect(groupHeaders()).toHaveLength(initialCount + 10);
+    }
+  );
+
+  it('opens a session in the editor with one click by default', () => {
+    const send = installBridgeSender();
+    applyState(storePath('sessionList', readSessionListOptions()));
+    applyState(storePath('sessions', [session('session-1', Date.now())]));
+    renderSessionList();
+    click(container.querySelector<HTMLButtonElement>('.session-item-main')!);
+
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'session/open-in-editor',
+        payload: expect.objectContaining({ sessionId: 'session-1', directory: '/repo' }),
+      })
+    );
+  });
+
+  it('groups different prefixes and falls back to the list if the pattern is invalid', () => {
+    const options = readSessionListOptions({
+      grouping: 'ticket',
+      ticketPattern: '\\b(?:RLPR|OPS)-\\d+\\b',
+    });
+    applyState(storePath('sessionList', options));
+    const now = Date.now();
+    applyState(
+      storePath('sessions', [
+        session('first', now, { title: 'RLPR-7 first' }),
+        session('second', now - 1000, { title: 'rlpr-7 second', directory: '/other' }),
+        session('third', now - 2000, { title: 'OPS-11 third' }),
+      ])
+    );
+    renderSessionList();
+
+    expect(container.querySelectorAll('.session-item')).toHaveLength(2);
+    click(container.querySelector<HTMLButtonElement>('button[aria-label="Expand OPS-11"]')!);
+    expect(container.querySelectorAll('.session-item')).toHaveLength(1);
+    expect(container.querySelector('.session-item')?.textContent).toContain('OPS-11 third');
+    applyState(storePath('sessionList', { ...options, ticketPattern: '[' }));
+    flushSolid();
+    expect(container.textContent).toContain('Invalid ticket pattern');
+    expect(container.querySelectorAll('.session-item')).toHaveLength(3);
+  });
+
+  it('filters to the working list independently of running status', () => {
+    applyState(storePath('workingSessionIds', ['working', 'other-working']));
+    const markAllRead = vi.fn();
+    try {
+      applyState(
+        storePath('sessions', [
+          session('historical', Date.now()),
+          session('working', Date.now() - 10 * 86_400_000),
+          session('other-working', Date.now() - 11 * 86_400_000),
+        ])
+      );
+      cleanup = render(
+        () => <SessionListView sessionFilter="active" onMarkAllReadChange={markAllRead} />,
+        container
+      );
+      flushSolid();
+      expect(container.querySelectorAll('.session-item')).toHaveLength(2);
+      expect(markAllRead).toHaveBeenLastCalledWith(null);
+      expect(container.querySelector('.session-item')?.getAttribute('data-session-id')).toBe(
+        'working'
+      );
+      openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
+      applyState(storePath('workingSessionIds', ['other-working']));
+      flushSolid();
+      expect(document.querySelector('[role="menu"]')).toBeNull();
+      expect(container.querySelectorAll('.session-item')).toHaveLength(1);
+      expect(container.querySelector('.session-item')?.hasAttribute('inert')).toBe(false);
+    } finally {
+      applyState(storePath('workingSessionIds', []));
+    }
+  });
+
+  it('groups by local date and opens the newest day by default', () => {
+    const today = new Date();
+    today.setHours(12, 0, 0, 0);
+    const yesterday = new Date(today);
+    yesterday.setDate(yesterday.getDate() - 1);
+    applyState(storePath('sessionList', readSessionListOptions({ grouping: 'day' })));
+    applyState(
+      storePath('sessions', [
+        session('today', today.getTime()),
+        session('yesterday', yesterday.getTime()),
+      ])
+    );
+    renderSessionList();
+    expect(container.querySelector('.session-item')?.getAttribute('data-session-id')).toBe('today');
+    const date = [
+      yesterday.getFullYear(),
+      String(yesterday.getMonth() + 1).padStart(2, '0'),
+      String(yesterday.getDate()).padStart(2, '0'),
+    ].join('-');
+    click(container.querySelector<HTMLButtonElement>(`button[aria-label="Expand ${date}"]`)!);
+    expect(container.querySelector('.session-item')?.getAttribute('data-session-id')).toBe(
+      'yesterday'
+    );
+  });
 });
 
 describe('SessionListSectionHeader icons', () => {
@@ -859,6 +994,29 @@ describe('SessionListView model details', () => {
       expect.objectContaining({ directory: '/outside' })
     );
   });
+  it('selects grouping from the history menu without changing its scope', () => {
+    openRepoWorkspace();
+    const send = installBridgeSender();
+    renderSessionList();
+    click(container.querySelector<HTMLButtonElement>('.session-history-scope-trigger')!);
+    const menu = container.querySelector('[role="menu"]')!;
+    expect(menu.querySelector('[role="separator"]')).not.toBeNull();
+    const grouping = menu.querySelector('[aria-label="Session grouping"]')!;
+    const options = [...grouping.querySelectorAll<HTMLButtonElement>('button')];
+    expect(options.map((option) => option.textContent?.trim())).toEqual([
+      'Plain',
+      'By day',
+      'By ticket',
+    ]);
+    expect(options[0]?.getAttribute('aria-checked')).toBe('true');
+    click(options[1]!);
+    expect(send).toHaveBeenCalledWith({
+      type: 'config/session-grouping',
+      payload: { grouping: 'day' },
+    });
+    expect(container.querySelector('[role="menu"]')).toBeNull();
+  });
+
   it('persists project scope from the search-row picker and hides it while searching', async () => {
     const getScope = vi
       .spyOn(client.varro.sessionHistoryScope, 'get')
@@ -1740,6 +1898,41 @@ describe('SessionListView diff summaries', () => {
     await vi.waitFor(() => expect(getSessionDiffSummaryStateForTests().active).toBe(0));
   });
 
+  it('derives each row summary revision without scanning the whole session list', () => {
+    mockEmptyDiffSummary();
+    const now = Date.now();
+    seedSessions(
+      Array.from({ length: 80 }, (_, index) => session(`session-${index}`, now - index))
+    );
+    renderSessionList();
+    flushSolid();
+    const originalFind = Array.prototype.find;
+    let scannedSessions = 0;
+    const find = vi.spyOn(Array.prototype, 'find').mockImplementation(function (
+      this: unknown[],
+      predicate,
+      thisArg
+    ) {
+      if (this.length !== 80) return originalFind.call(this, predicate, thisArg);
+      return originalFind.call(
+        this,
+        (...args: Parameters<typeof predicate>) => {
+          scannedSessions += 1;
+          return predicate.apply(thisArg, args);
+        },
+        thisArg
+      );
+    });
+    try {
+      applyState(storePath('sessions', 0, 'time', 'updated', now + 1));
+      flushSolid();
+    } finally {
+      find.mockRestore();
+    }
+    // Baseline before W5: rows found themselves by scanning the list (3,240 predicate calls).
+    expect(scannedSessions).toBe(0);
+  });
+
   it('does not reread settled row statistics when another summary resolves', async () => {
     const pending = deferred<SessionDiffSummary>();
     let settledTokenReads = 0;
@@ -2329,7 +2522,7 @@ describe('SessionListView pins', () => {
       .mockImplementation(async (sessionID) => (sessionID === 'with-goal' ? goal('active') : null));
     mockEmptyDiffSummary();
     const previousStatus = appState.serverStatus;
-    applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    applyState(storePath('serverStatus', { state: 'running' }));
     const now = Date.now();
     applyState(storePath('sessions', [session('with-goal', now), session('no-goal', now - 1)]));
     try {
@@ -2693,6 +2886,36 @@ describe('SessionListView selection', () => {
     }
   });
 
+  it('rewrites only the classes of rows whose hover state changed', async () => {
+    mockEmptyDiffSummary();
+    const now = Date.now();
+    applyState(
+      storePath(
+        'sessions',
+        Array.from({ length: 20 }, (_, index) => session(`session-${index}`, now - index))
+      )
+    );
+    cleanup = render(() => <SessionListView embedded />, container);
+    flushSolid();
+    const items = container.querySelectorAll<HTMLElement>('.session-item');
+    expect(items).toHaveLength(20);
+    let classWrites = 0;
+    const observer = new MutationObserver((records) => {
+      classWrites += records.length;
+    });
+    for (const item of items) observer.observe(item, { attributeFilter: ['class'] });
+
+    items[2]!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    flushSolid();
+    items[3]!.dispatchEvent(new MouseEvent('mousemove', { bubbles: true }));
+    flushSolid();
+    await Promise.resolve();
+    observer.disconnect();
+
+    // Row 2 gains focus, then row 2 loses it and row 3 gains it; other rows stay untouched.
+    expect(classWrites).toBe(3);
+  });
+
   it('clears pointer focus when the pointer leaves a session', () => {
     applyState(storePath('sessions', [session('session-1', Date.now())]));
     cleanup = render(() => <SessionListView embedded />, container);
@@ -3043,6 +3266,7 @@ describe('SessionListView actions', () => {
         payload: {
           sessionId: 'session-1',
           directory: '/repo',
+          rootSessionId: 'session-1',
           title: 'session-1',
           model: { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'xhigh' },
           inWindow: label === 'Open in Window' || undefined,
@@ -3052,26 +3276,15 @@ describe('SessionListView actions', () => {
     }
   );
 
-  it('clears an existing v1 share link and copies the session ID from its row menu', async () => {
-    const activityUpdatedAt = Date.now() - 60_000;
-    const shareUpdatedAt = Date.now();
+  it('copies the session ID from its row menu', async () => {
     mockEmptyDiffSummary();
-    const unshareResult = session('session-1', shareUpdatedAt + 1, {
-      share: { url: 'https://share.test/1' },
-    });
-    const pendingUnshare = deferred<Session>();
-    const unshare = vi.spyOn(client.session, 'unshare').mockReturnValue(pendingUnshare.promise);
     const clipboardDescriptor = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', {
       value: { writeText },
       configurable: true,
     });
-    applyState(
-      storePath('sessions', [
-        session('session-1', activityUpdatedAt, { share: { url: 'https://share.test/1' } }),
-      ])
-    );
+    applyState(storePath('sessions', [session('session-1', Date.now() - 60_000)]));
 
     try {
       cleanup = render(
@@ -3085,64 +3298,19 @@ describe('SessionListView actions', () => {
       );
       flushSolid();
       const row = container.querySelector<HTMLElement>('.session-item')!;
-
-      expect(row.querySelector('.session-item-shared-marker')?.getAttribute('title')).toBe(
-        'Session is shared'
-      );
-      const sharedIcon = row.querySelector<HTMLElement>('.shared-session-icon');
-      expect(sharedIcon?.classList).toContain('ui-icon');
-      expect(sharedIcon?.style.getPropertyValue('--ui-icon-width')).toBe('12px');
-
       openSessionActions(row);
-      const sharedActions = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-      );
-      sharedActions.find((button) => button.textContent?.trim() === 'Unshare session')!.click();
-      flushSolid();
-
-      expect(document.querySelector('[role="menu"]')).toBeNull();
-      await vi.waitFor(() =>
-        expect(unshare).toHaveBeenCalledWith('session-1', { directory: '/repo' })
-      );
-      flushSolid();
-      const inFlightEvent = applySessionShareOverride({
-        ...unshareResult,
-        share: undefined,
-      });
-      flushSolid();
-      expect(inFlightEvent.time.updated).toBe(activityUpdatedAt);
-
-      pendingUnshare.resolve(unshareResult);
-      flushSolid();
-      await vi.waitFor(() => {
-        const feedback = document.querySelector<HTMLElement>('.session-action-feedback');
-        expect(feedback?.textContent?.trim()).toBe('Session unshared');
-        expect(feedback?.getAttribute('aria-live')).toBe('polite');
-        expect(feedback?.querySelector('.session-action-feedback-glyph')?.classList).toContain(
-          'ui-icon'
-        );
-      });
-      flushSolid();
-      expect(appState.sessions[0]?.time.updated).toBe(activityUpdatedAt);
-      expect(row.querySelector('.session-item-shared-marker')).toBeNull();
-      openSessionActions(row);
-      const unsharedActions = Array.from(
-        document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-      );
-      expect(unsharedActions.some((button) => button.textContent?.trim() === 'Share session')).toBe(
+      const actions = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+      expect(actions.some((button) => button.textContent?.trim() === 'Unshare session')).toBe(
         false
       );
-      expect(
-        unsharedActions.some((button) => button.textContent?.trim() === 'Unshare session')
-      ).toBe(false);
-      unsharedActions.find((button) => button.textContent?.trim() === 'Copy session ID')!.click();
+      actions.find((button) => button.textContent?.trim() === 'Copy session ID')!.click();
       flushSolid();
       await vi.waitFor(() => expect(writeText).toHaveBeenLastCalledWith('session-1'));
       flushSolid();
       await vi.waitFor(() => {
-        expect(document.querySelector('.session-action-feedback')?.textContent?.trim()).toBe(
-          'Session ID copied'
-        );
+        const feedback = document.querySelector<HTMLElement>('.session-action-feedback');
+        expect(feedback?.textContent?.trim()).toBe('Session ID copied');
+        expect(feedback?.getAttribute('aria-live')).toBe('polite');
       });
       flushSolid();
     } finally {
@@ -3672,6 +3840,11 @@ describe('SessionListView load errors', () => {
     expect(loadMoreSessionsMock).toHaveBeenCalledOnce();
     expect(container.querySelector('.session-list-continuation')).toBeNull();
     expect(appState.sessions).toEqual(loadedSessions);
+    container
+      .querySelector('.session-item')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
+    flushSolid();
+    expect(document.querySelector('[role="menu"]')?.textContent).toContain('Mark active');
 
     const clearIcon = container.querySelector<HTMLElement>('.session-list-search-clear-icon');
     expect(clearIcon?.classList).toContain('ui-icon');
@@ -3754,6 +3927,34 @@ describe('SessionListView load errors', () => {
     }
   });
 
+  it('starts sub-agent resolution with a page that covers the loaded catalog', async () => {
+    const now = Date.now();
+    const catalog = Array.from({ length: 1500 }, (_, index) =>
+      index === 1499
+        ? session('late-child', now - index, { parentID: 'parent' })
+        : session(index === 0 ? 'parent' : `s-${index}`, now - index)
+    );
+    let transferred = 0;
+    const list = vi.spyOn(client.session, 'list').mockImplementation(async (options) => {
+      const limit = options?.limit ?? catalog.length;
+      const items = catalog.slice(0, limit);
+      transferred += items.length;
+      return { items, hasMore: limit < catalog.length };
+    });
+    applyState(storePath('sessions', catalog.slice(0, 900)));
+    applyState(storePath('sessionsHasMore', true));
+
+    cleanup = render(() => <SessionListView subagentParentId="parent" />, container);
+    flushSolid();
+    await vi.waitFor(() =>
+      expect(container.querySelector('.session-item-title-text')?.textContent).toBe('late-child')
+    );
+
+    // Baseline before W9: pages of 100, 200, 400, 800 and 1,600 (5 requests, 3,000 records).
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(transferred).toBe(1500);
+  });
+
   it('resolves paginated sub-agents without adding archive sessions to loaded state', async () => {
     const now = Date.now();
     const loadedSessions = [
@@ -3818,6 +4019,16 @@ describe('SessionListView load errors', () => {
         (element) => element.textContent
       )
     ).toEqual(['paginated-child']);
+    const send = installBridgeSender();
+    applyState(storePath('sessionList', readSessionListOptions()));
+    flushSolid();
+    click(container.querySelector<HTMLButtonElement>('.session-item-main')!);
+    expect(send).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: 'session/open-in-editor',
+        payload: expect.objectContaining({ sessionId: 'paginated-child', rootSessionId: 'parent' }),
+      })
+    );
     expect(client.session.list).toHaveBeenNthCalledWith(1, {
       limit: 100,
       signal: expect.any(AbortSignal),
@@ -3861,5 +4072,64 @@ describe('SessionListView load errors', () => {
 
     expect(container.querySelector('.session-load-error')).toBeNull();
     expect(container.textContent).toContain('No sessions yet');
+  });
+});
+
+describe('session indicator equality', () => {
+  it('does not notify indicator readers when a recompute produces equal sets', () => {
+    const now = Date.now();
+    applyState(storePath('sessions', [session('a', now), session('b', now - 1)]));
+    applyState(storePath('failedSessionIds', ['b']));
+    const [tick, setTick] = createSignal(0);
+    let runs = 0;
+    const dispose = createRoot((disposeRoot) => {
+      const raw = createMemo(
+        () => {
+          tick();
+          return deriveSessionIndicators(appState.sessions);
+        },
+        { equals: sameSessionIndicators }
+      );
+      const stable = createStableSessionIndicators(raw);
+      createEffect(stable, () => {
+        runs += 1;
+      });
+      return disposeRoot;
+    });
+    try {
+      flushSolid();
+      setTick(1);
+      flushSolid();
+      setTick(2);
+      flushSolid();
+      // Baseline without equality: one run per recompute (3).
+      expect(runs).toBe(1);
+      applyState(storePath('failedSessionIds', []));
+      setTick(3);
+      flushSolid();
+      expect(runs).toBe(2);
+    } finally {
+      dispose();
+    }
+  });
+});
+
+describe('provided session indicators', () => {
+  it('does not derive a second indicator set when the chat supplies one', () => {
+    mockEmptyDiffSummary();
+    const now = Date.now();
+    const sessions = Array.from({ length: 50 }, (_, index) => session(`s-${index}`, now - index));
+    applyState(storePath('sessions', sessions));
+    const indicators = deriveSessionIndicators(appState.sessions);
+    const unreadReads = vi.spyOn(stateModule, 'isSessionCompletedResponseUnread');
+    try {
+      cleanup = render(() => <SessionListView rawSessionIndicators={indicators} />, container);
+      flushSolid();
+      // Baseline before W2: the unused fallback read every session's unread state (50 reads).
+      expect(unreadReads).not.toHaveBeenCalled();
+      expect(container.querySelectorAll('.session-item')).toHaveLength(50);
+    } finally {
+      unreadReads.mockRestore();
+    }
   });
 });

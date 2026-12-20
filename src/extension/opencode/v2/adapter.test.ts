@@ -1760,6 +1760,27 @@ describe('v2 provider refresh', () => {
 });
 
 describe('v2 agent catalog', () => {
+  it('marks the visible primary default from the effective OpenCode configuration', async () => {
+    const adapter = new OpenCodeV2Adapter(async (_method, path) => {
+      if (path === '/api/agent') {
+        return {
+          data: [
+            { id: 'build', mode: 'primary', permissions: [], request: {} },
+            { id: 'plan', mode: 'primary', permissions: [], request: {} },
+          ],
+        };
+      }
+      if (path === '/api/config') {
+        return [{ info: { default_agent: 'build' } }, { info: { default_agent: 'plan' } }];
+      }
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    expect(await adapter.request('GET', '/agent', undefined)).toEqual([
+      expect.not.objectContaining({ configuredDefault: true }),
+      expect.objectContaining({ name: 'plan', configuredDefault: true }),
+    ]);
+  });
+
   it.each([
     ['omitted', {}, [{ permission: 'edit', pattern: '*', action: 'deny' }]],
     ['explicitly empty', { permissions: [] }, []],
@@ -2337,9 +2358,8 @@ describe('v2 model release dates', () => {
 });
 
 describe('OpenCode connection discovery', () => {
-  it('recognizes supported families without relying on the binary name', () => {
+  it('recognizes the supported family without relying on the binary name', () => {
     expect(openCodeApiVersion('opencode v2.0.5')).toBe(2);
-    expect(openCodeApiVersion('1.18.31')).toBe(1);
     expect(openCodeApiVersion('3.0.0')).toBeNull();
   });
 
@@ -2371,14 +2391,12 @@ describe('OpenCode connection discovery', () => {
   });
 
   it.each(['/api/status', '/api/info'])(
-    'detects v2 behind HTML fallback and authenticates translated requests using %s',
+    'detects v2 endpoints and authenticates translated requests using %s',
     async (healthPath) => {
       const calls: Array<{ url: string; headers: Headers }> = [];
       vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
         calls.push({ url, headers: new Headers(init.headers) });
         const path = new URL(url).pathname;
-        if (path === '/global/health')
-          return new Response('<html>app</html>', { headers: { 'content-type': 'text/html' } });
         if (path === healthPath) return Response.json({ version: '2.0.5', pid: 123, urls: [] });
         if (path === '/api/status' || path === '/api/info')
           return new Response('', { status: 404 });
@@ -2392,7 +2410,7 @@ describe('OpenCode connection discovery', () => {
         getAuthorization: () => 'Basic fixture',
       });
       expect(await transport.readHealthInfo()).toEqual({ healthy: true, version: '2.0.5' });
-      expect(parseHealthResponse(await transport.request('GET', '/global/health'))).toEqual({
+      expect(parseHealthResponse(await transport.request('GET', '/varro/health'))).toEqual({
         healthy: true,
         version: '2.0.5',
       });
@@ -2407,7 +2425,6 @@ describe('OpenCode connection discovery', () => {
         'Unsupported OpenCode API path'
       );
       expect(calls.map((call) => new URL(call.url).pathname)).toEqual([
-        '/global/health',
         '/api/info',
         ...(healthPath === '/api/status' ? ['/api/status'] : []),
         healthPath,
@@ -2432,7 +2449,7 @@ describe('OpenCode connection discovery', () => {
           init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
         })
     );
-    const pending = transport.request('GET', '/global/health');
+    const pending = transport.request('GET', '/varro/health');
     const rejected = expect(pending).rejects.toThrow();
     transport.abortRequests();
     await rejected;
@@ -3264,7 +3281,7 @@ describe('v2 transcript and permission projection', () => {
     ]);
   });
 
-  it('sends rejection feedback with the V1 rejection wording and drops it for approvals', async () => {
+  it('sends rejection feedback with the rejection wording and drops it for approvals', async () => {
     const bodies: unknown[] = [];
     const adapter = new OpenCodeV2Adapter(async (_method, path, body) => {
       if (path.endsWith('/reply')) {

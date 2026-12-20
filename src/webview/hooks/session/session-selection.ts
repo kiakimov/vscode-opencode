@@ -94,7 +94,6 @@ type SessionSelectionDeps = {
   stopLoading(): void;
   setError(message: string): void;
   removeUnavailableSession?(sessionId: string): void;
-  importLegacySession?(sessionId: string, directory: string): void;
 };
 
 export type SessionSelectionResult = {
@@ -109,10 +108,6 @@ async function waitForReveal(
 ): Promise<void> {
   if (!read) return;
   await withStartupDeadline(() => read, timeoutMs, phase).catch(() => {});
-}
-
-function isV1Session(session: Session | undefined): boolean {
-  return Boolean(session && /^v?1(?:\.|$)/i.test(session.version.trim()));
 }
 
 export async function selectSessionWithDependencies(
@@ -205,13 +200,7 @@ export async function selectSessionWithDependencies(
       return { state: 'unavailable' };
     }
     if (error instanceof Error && /^404\b.*session not found/i.test(error.message)) {
-      const legacySession = deps.getSession(id);
-      const directory = options?.directory ?? legacySession?.directory;
       deps.removeUnavailableSession?.(id);
-      if (directory && isV1Session(legacySession)) {
-        deps.importLegacySession?.(id, directory);
-        return { state: 'unavailable' };
-      }
       deps.setError('This conversation is unavailable on the connected OpenCode server.');
       return { state: 'unavailable' };
     }

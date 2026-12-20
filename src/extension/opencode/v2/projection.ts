@@ -47,7 +47,7 @@ export function v2Action(action: string): string {
   return action;
 }
 
-export function v1Action(action: string): string {
+export function varroAction(action: string): string {
   if (action === 'shell') return 'bash';
   if (action === 'subagent') return 'task';
   return action;
@@ -73,13 +73,12 @@ export function v2Rules(value: unknown): UnknownRecord[] {
 export function projectV2Session(session: SessionInfo): UnknownRecord {
   return {
     ...session,
-    sharingSupported: false,
     // Native v2 omits the legacy version field required by recycle-bin snapshots.
     version: '2',
     title: session.title ?? '',
     directory: session.location.directory,
     permission: session.permissions?.map((rule) => ({
-      permission: v1Action(rule.action),
+      permission: varroAction(rule.action),
       pattern: rule.resource,
       action: rule.effect,
     })),
@@ -92,7 +91,7 @@ export function projectV2Permission(request: PermissionRequest): UnknownRecord {
   const source = asRecord(request.source);
   return {
     ...request,
-    permission: v1Action(request.action),
+    permission: varroAction(request.action),
     patterns: request.resources,
     always: request.save ?? [],
     metadata: request.metadata ?? {},
@@ -110,7 +109,7 @@ export function projectV2Agent(agent: AgentInfo): UnknownRecord {
       : undefined,
     variant: agent.model?.variant,
     permission: agent.permissions.map((rule) => ({
-      permission: v1Action(rule.action),
+      permission: varroAction(rule.action),
       pattern: rule.resource,
       action: rule.effect,
     })),
@@ -173,7 +172,7 @@ function projectTool(
     sessionID,
     messageID,
     type: 'tool',
-    tool: v1Action(tool.name),
+    tool: varroAction(tool.name),
   };
   const state = tool.state;
   const time = {

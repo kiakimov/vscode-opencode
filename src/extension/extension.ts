@@ -16,6 +16,7 @@ import {
   hasIgnoredWorkspaceServerCommand,
   readPromptTrace,
   readServerCommand,
+  readServerMode,
 } from './extension-config';
 import { migrateRenamedSettings } from './renamed-settings';
 import { configurePromptTrace } from './prompt-trace';
@@ -281,37 +282,22 @@ async function activateExtension(context: vscode.ExtensionContext) {
   await migrateRenamedSettings((message) => logger.warn(message));
 
   const config = vscode.workspace.getConfiguration('varro');
+  const mode = readServerMode(config);
   const port = readServerPortSetting(config.get<unknown>('server.port'));
-  const autoStart = config.get<boolean>('server.autoStart', true);
   const command = readServerCommand(config);
   warnAboutIgnoredWorkspaceServerCommand(config);
   const simulateMissingCli = config.get<boolean>('debug.simulateMissingCli', false);
   const simulateNoProviders = config.get<boolean>('debug.simulateNoProviders', false);
-  let legacyDefaultEndpoint = false;
-  if (port === 'auto' && context.globalState) {
-    const key = 'varro.server.legacyDefaultEndpoint';
-    legacyDefaultEndpoint =
-      context.globalState.get<boolean>(key) ??
-      context.globalState.get<boolean>(INITIAL_SIDEBAR_REVEAL_KEY) === true;
-    try {
-      if (context.globalState.get<boolean>(key) === undefined)
-        await context.globalState.update(key, legacyDefaultEndpoint);
-    } catch (error) {
-      logger.warn(
-        `Could not remember automatic-port migration: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-  }
   syncShowFileDiffsContext(config);
 
   server = new OpenCodeServer(
-    port,
-    autoStart,
+    mode === 'local' || (mode === 'remote' && port === 'auto') ? 4096 : port,
+    mode === 'managed',
     command,
     simulateMissingCli,
     undefined,
     context.secrets,
-    legacyDefaultEndpoint
+    mode
   );
   let scopedWorkspacePath: string | null | undefined;
   contextProvider = new ContextProvider((ctx) => {
@@ -392,17 +378,18 @@ async function activateExtension(context: vscode.ExtensionContext) {
 
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
-      const portChanged = event.affectsConfiguration('varro.server.port');
-      const launchSettingsChanged =
-        event.affectsConfiguration('varro.server.autoStart') ||
-        event.affectsConfiguration('varro.server.command');
+      const portChanged =
+        event.affectsConfiguration('varro.server.port') ||
+        event.affectsConfiguration('varro.server.mode') ||
+        event.affectsConfiguration('varro.server.autoStart');
+      const launchSettingsChanged = event.affectsConfiguration('varro.server.command');
       const fileDiffsChanged = event.affectsConfiguration('varro.chat.showFileDiffs');
       if (!portChanged && !launchSettingsChanged && !fileDiffsChanged) return;
 
       if (portChanged) {
         void vscode.window
           .showInformationMessage(
-            'Reload VS Code to apply the new Varro server port.',
+            'Reload VS Code to apply the new Varro server connection settings.',
             'Reload Window'
           )
           .then((selection) => {
@@ -419,7 +406,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
       if (launchSettingsChanged) {
         warnAboutIgnoredWorkspaceServerCommand(nextConfig);
         server?.updateLaunchSettings({
-          autoStart: nextConfig.get<boolean>('server.autoStart', true),
+          autoStart: mode === 'managed',
           command: readServerCommand(nextConfig),
         });
       }

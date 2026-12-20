@@ -16,10 +16,13 @@ import { ralphStore } from '../lib/stores/ralph-store';
 import { sessionStore } from '../lib/stores/session-store';
 import { uiStore } from '../lib/stores/ui-store';
 import { postMessage } from '../lib/bridge';
+import { isChatDocumentVisible } from '../lib/chat-visibility';
+import { requestPlanImplementationDraft } from '../lib/plan-implementation-draft';
 import { handleWorkspaceSelectionFailure } from '../lib/workspace-selection';
 import { applyChatFontConfig } from '../lib/chat-font-config';
 import { getWorkspaceStatusEventSummary } from '../lib/client';
 import { isString } from '../lib/runtime-values';
+import { isPlaceholderSessionTitle } from '../../shared/session-title';
 import { STORAGE_KEYS, writeStored } from '../lib/state-storage';
 import {
   applyModelPreferencesSnapshot,
@@ -51,11 +54,10 @@ export function createMountBridgeOperations(deps: {
   }): void;
   reloadWorkspaceAfterChange(wasInitialized: boolean): void;
   isInitialized(): boolean;
-  createSession(prefill?: string): void;
+  createSession(prefill?: string, directory?: string): void;
   openSession?(sessionId: string, directory?: string, preserveTranscript?: boolean): void;
   abortSession(): void;
   refreshMcps(): void;
-  refreshLsps?(): void;
   refreshProviders(): void;
   revalidateProviderAuth?(): void;
   applyTheme(theme: WebviewThemeKind): void;
@@ -64,7 +66,7 @@ export function createMountBridgeOperations(deps: {
   revealPermission?(permissionId: string): void;
   queueInterruptedSessionRecovery?(claimId: number, sessionIds: string[]): void;
 }) {
-  let visibleEditorSessionIds = appStore.state.editorSessionIds;
+  let visibleEditorSessionIds: string[] | undefined;
   const handleExtensionMessage = (msg: ExtensionMessage) => {
     handleExtensionMessageWithDependencies(
       {
@@ -132,6 +134,9 @@ export function createMountBridgeOperations(deps: {
           }
           if (payload.showChangedFiles !== undefined) {
             uiStore.setShowChangedFiles(payload.showChangedFiles);
+          }
+          if (payload.sessionList) {
+            appStore.setState(storePath('sessionList', payload.sessionList));
           }
           if (payload.showAutoApproveDots !== undefined) {
             appStore.setState(storePath('showAutoApproveDots', payload.showAutoApproveDots));
@@ -201,17 +206,25 @@ export function createMountBridgeOperations(deps: {
           appStore.setState(storePath('workspaceStatusSummary', summary)),
         setWorkspaceStatuses: (entries) =>
           appStore.setState(storePath('workspaceStatuses', entries)),
-        setEditorTabsState: (open, sessionIds, openSessionIds) => {
-          const seenSessionIds = new Set([...visibleEditorSessionIds, ...sessionIds]);
-          for (const rootSessionId of seenSessionIds) {
-            for (const sessionId of sessionStore.getSessionTreeIds(rootSessionId)) {
-              sessionStore.markSessionSeen(sessionId);
+        setEditorTabsState: (open, sessionIds, openSessionIds, activeSessionId) => {
+          // A focus change between visible editors does not acknowledge any new session.
+          if (
+            !visibleEditorSessionIds ||
+            visibleEditorSessionIds.length !== sessionIds.length ||
+            visibleEditorSessionIds.some((id, index) => id !== sessionIds[index])
+          ) {
+            const previous = visibleEditorSessionIds ?? appStore.state.editorSessionIds;
+            for (const rootSessionId of new Set([...previous, ...sessionIds])) {
+              for (const sessionId of sessionStore.getSessionTreeIds(rootSessionId)) {
+                sessionStore.markSessionSeen(sessionId);
+              }
             }
+            visibleEditorSessionIds = sessionIds;
+            appStore.setState(storePath('editorSessionIds', sessionIds));
           }
-          visibleEditorSessionIds = sessionIds;
           appStore.setState(storePath('editorTabsOpen', open));
-          appStore.setState(storePath('editorSessionIds', sessionIds));
           appStore.setState(storePath('openEditorSessionIds', openSessionIds));
+          appStore.setState(storePath('activeEditorSessionId', activeSessionId ?? null));
         },
         setSiblingWorkspaceAlerts: (alerts) =>
           appStore.setState(storePath('siblingWorkspaceAlerts', alerts)),
@@ -270,7 +283,7 @@ export function handleExtensionMessageWithDependencies(
     ): void;
     addContextFiles(payload: Extract<ExtensionMessage, { type: 'files/dropped' }>['payload']): void;
     removeContextFile(path: string): void;
-    createSession(prefill?: string): void;
+    createSession(prefill?: string, directory?: string): void;
     openSession?(sessionId: string, directory?: string): void;
     sessionTransferred?(
       payload: Extract<ExtensionMessage, { type: 'session/transferred' }>['payload']
@@ -281,7 +294,6 @@ export function handleExtensionMessageWithDependencies(
     requestSessionSearchFocus?(): void;
     abortSession(): void;
     refreshMcps(): void;
-    refreshLsps?(): void;
     refreshProviders(): void;
     setProviderRefreshPending?(pending: boolean): void;
     revalidateProviderAuth?(): void;
@@ -293,7 +305,12 @@ export function handleExtensionMessageWithDependencies(
         status: 'connected' | 'connecting' | 'disconnected' | 'error';
       }[]
     ): void;
-    setEditorTabsState?(open: boolean, sessionIds: string[], openSessionIds: string[]): void;
+    setEditorTabsState?(
+      open: boolean,
+      sessionIds: string[],
+      openSessionIds: string[],
+      activeSessionId?: string | null
+    ): void;
     setSiblingWorkspaceAlerts?(
       alerts: Extract<ExtensionMessage, { type: 'sibling-workspace-alerts/update' }>['payload']
     ): void;
@@ -400,7 +417,17 @@ export function handleExtensionMessageWithDependencies(
       deps.removeContextFile(msg.payload.path);
       break;
     case 'command/new-session':
-      deps.createSession(msg.payload?.prefill);
+      if (msg.payload?.plan) {
+        const { prompt, text } = msg.payload.plan;
+        requestPlanImplementationDraft(
+          null,
+          prompt,
+          text ? { name: `plan-${crypto.randomUUID().slice(0, 8)}.md`, text } : undefined
+        );
+        break;
+      }
+      if (msg.payload?.directory) deps.createSession(msg.payload.prefill, msg.payload.directory);
+      else deps.createSession(msg.payload?.prefill);
       break;
     case 'command/open-session':
       deps.openSession?.(msg.payload.sessionId, msg.payload.directory);
@@ -435,9 +462,6 @@ export function handleExtensionMessageWithDependencies(
         msg.payload.type === 'mcp.browser.open.failed'
       ) {
         deps.refreshMcps();
-      }
-      if (msg.payload.type === 'lsp.updated') {
-        deps.refreshLsps?.();
       }
       if (msg.payload.type === 'mcp.browser.open.failed' && isString(msg.payload.properties?.url)) {
         deps.openExternal?.(msg.payload.properties.url);
@@ -481,6 +505,12 @@ export function handleExtensionMessageWithDependencies(
     case 'todo-sessions/sync':
       appStore.setState(storePath('todoSessionIds', [...msg.payload.sessionIds]));
       break;
+    case 'working-sessions/sync':
+      appStore.setState(storePath('workingSessionIds', [...msg.payload.sessionIds]));
+      break;
+    case 'pending-question-sessions/sync':
+      appStore.setState(storePath('pendingQuestionSessionIds', msg.payload.sessionIds));
+      break;
     case 'queued-messages/sync':
       applyQueuedMessagesSnapshot(msg.payload.messages, msg.payload.mutationId);
       break;
@@ -521,10 +551,33 @@ export function handleExtensionMessageWithDependencies(
       applyModelPreferencesSnapshot(msg.payload);
       break;
     case 'editor-tabs/state':
+      // A rename can reach the editor tab before the session list has loaded the new title.
+      appStore.setState((draft) => {
+        const titles = msg.payload.sessionTitles ?? {};
+        const previous = draft.editorSessionTitles;
+        draft.editorSessionTitles = titles;
+        for (const session of draft.sessions) {
+          const title = titles[session.id];
+          // A changed tab title is a rename; an unchanged one only fills a placeholder.
+          if (
+            title &&
+            title !== session.title &&
+            (title !== previous[session.id] || isPlaceholderSessionTitle(session.title))
+          )
+            session.title = title;
+        }
+      });
+      appStore.setState(storePath('editorDraftViewIds', msg.payload.draftViewIds ?? []));
+      appStore.setState(
+        storePath('activeEditorDraftViewId', msg.payload.activeDraftViewId ?? null)
+      );
       deps.setEditorTabsState?.(
         msg.payload.open,
         msg.payload.sessionIds,
-        msg.payload.openSessionIds
+        msg.payload.openSessionIds,
+        ...(msg.payload.activeSessionId === undefined
+          ? []
+          : ([msg.payload.activeSessionId] as const))
       );
       break;
     case 'sibling-workspace-alerts/update':
@@ -585,6 +638,9 @@ export function postFocusStateWithDependencies(deps: {
   });
 }
 
+// Visibility and focus can describe the same tab activation, but focus can also arrive much later.
+const FOCUS_COALESCE_MS = 150;
+
 export function registerFocusStateTracking(deps: {
   setDocumentVisible(visible: boolean): void;
   postFocusState(): void;
@@ -592,16 +648,21 @@ export function registerFocusStateTracking(deps: {
   getActiveSessionId(): string | null;
   recheckSessionStatus(sessionId: string): void;
   syncSessionMessages(sessionId: string): void;
+  syncFocusedSessionMessages?(sessionId: string): void;
   refreshProviders(): void;
 }) {
-  const handleVisibilityChange = () => {
-    const visible = document.visibilityState === 'visible';
+  let returningFromBlur = false;
+  let visibilitySync: { sessionId: string | null; at: number } | undefined;
+  const handleVisibilityChange = (event: Event) => {
+    const visible = isChatDocumentVisible();
     deps.setDocumentVisible(visible);
     deps.postFocusState();
     if (visible) deps.refreshProviders();
 
     const sessionId = deps.getActiveSessionId();
+    visibilitySync = visible ? { sessionId, at: performance.now() } : undefined;
     if (visible && sessionId) {
+      if (event.type === 'varro-frame-visibility') sessionStore.markSessionSeen(sessionId);
       if (deps.isLoading()) deps.recheckSessionStatus(sessionId);
       deps.syncSessionMessages(sessionId);
     }
@@ -609,16 +670,31 @@ export function registerFocusStateTracking(deps: {
 
   const handleFocus = () => {
     deps.postFocusState();
-    deps.refreshProviders();
+    const sessionId = deps.getActiveSessionId();
+    const justRefreshed =
+      visibilitySync?.sessionId === sessionId &&
+      performance.now() - visibilitySync.at < FOCUS_COALESCE_MS;
+    if (!justRefreshed) deps.refreshProviders();
+    if (returningFromBlur && isChatDocumentVisible() && sessionId && !justRefreshed) {
+      deps.syncFocusedSessionMessages?.(sessionId);
+    }
+    returningFromBlur = false;
+    visibilitySync = undefined;
   };
-  const handleBlur = () => deps.postFocusState();
+  const handleBlur = () => {
+    returningFromBlur = true;
+    visibilitySync = undefined;
+    deps.postFocusState();
+  };
 
   document.addEventListener('visibilitychange', handleVisibilityChange);
+  window.addEventListener('varro-frame-visibility', handleVisibilityChange);
   window.addEventListener('focus', handleFocus);
   window.addEventListener('blur', handleBlur);
 
   return () => {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
+    window.removeEventListener('varro-frame-visibility', handleVisibilityChange);
     window.removeEventListener('focus', handleFocus);
     window.removeEventListener('blur', handleBlur);
   };

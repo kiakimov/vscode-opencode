@@ -105,7 +105,7 @@ export async function inspectSharedService(
 }
 
 /** Count active sessions on a registered service with its own credentials. */
-export async function readActiveSessionCount(
+async function readActiveSessionCount(
   service: ObservedService,
   fetchImpl: typeof fetch = fetch
 ): Promise<number> {

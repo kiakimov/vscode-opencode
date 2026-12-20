@@ -3,7 +3,12 @@
 import * as vscode from 'vscode';
 import { friendlyErrorName, isAbortedAssistantError } from '../shared/error-classification';
 import type { Persistence } from '../shared/persistence';
-import type { ExtensionMessage, ServerEvent, SessionWorkspaceScope } from '../shared/protocol';
+import type {
+  ExtensionMessage,
+  ServerEvent,
+  SessionReadMarker,
+  SessionWorkspaceScope,
+} from '../shared/protocol';
 import {
   AUTO_APPROVE_JUDGE_TIMEOUT_MS,
   getSessionWorkspaceScopeFromMetadata,
@@ -21,8 +26,8 @@ import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/works
 import { logger } from './logger';
 
 export type PendingAttentionKind = 'permission' | 'question';
-export type SiblingSessionAlertKind = 'attention' | 'completed' | 'error' | 'plan-ready';
-type CompletionAlertKind = 'completed' | 'plan-ready';
+export type SiblingSessionAlertKind = 'attention' | 'completed' | 'error';
+type CompletionAlertKind = 'completed';
 type AcknowledgedCompletionMarkers = Partial<Record<CompletionAlertKind, number>>;
 export type SiblingSessionAlertCandidate = {
   sessionID: string;
@@ -153,6 +158,11 @@ const MAX_DEFERRED_PROMPT_RECONCILIATIONS = 3;
 const MIN_EPOCH_MILLIS = 1_000_000_000_000;
 const COMPLETION_NOTIFICATION_CLOCK_SKEW_MS = 5_000;
 
+/** Acknowledgement snapshots change only with their revision, so the revision identifies them. */
+function acknowledgedCompletionFingerprint(revision: number): string {
+  return `revision:${revision}`;
+}
+
 /**
  * Owns all per-session state derived from the OpenCode event stream:
  * busy/completed/failed markers, titles, agents, and pending-attention
@@ -172,7 +182,6 @@ export class SessionStateManager {
   private readonly acknowledgedCompletedRoots: Map<string, AcknowledgedCompletionMarkers>;
   private readonly failedSessions = new Set<string>();
   private readonly failedSessionMarkers = new Map<string, number>();
-  private readonly sessionAgents = new Map<string, string>();
   private readonly sessionTitles = new Map<string, string>();
   private readonly sessionDirectories = new Map<string, string>();
   private readonly sessionWorkspaceScopes = new Map<string, SessionWorkspaceScope>();
@@ -180,6 +189,17 @@ export class SessionStateManager {
   private readonly sessionModes = new Map<string, string>();
   private readonly busyStartedAt = new Map<string, number>();
   private readonly pendingAttention = new Map<string, PendingAttentionEntry>();
+  /**
+   * Sessions and ancestors that metadata eviction must keep, reused across a catalog page.
+   * Cleared whenever busy, completed, failed, pending, or pinned parent state changes.
+   */
+  private pinnedSessionIDs: Set<string> | undefined;
+  /** Sessions whose queued workspace events still need their directory to be routed. */
+  private retainedMetadataSessionIDs: ReadonlySet<string> = new Set();
+  /** Nonzero while a catalog page is applied, so eviction waits for the page's parent links. */
+  private metadataEvictionDeferrals = 0;
+  /** Advances when `directoryFor` may resolve a session that it could not resolve before. */
+  private sessionDirectoryRevision = 0;
   private readonly resolvedPendingAttention: Record<PendingAttentionKind, Set<string>> = {
     permission: new Set(),
     question: new Set(),
@@ -236,8 +256,12 @@ export class SessionStateManager {
   private readonly reconcileIdleSince = new Map<string, number>();
   private persistenceQueue: Promise<void> = Promise.resolve();
   private acknowledgedCompletionRevision = 0;
+  /** Defers status and persistence work while a batch of reads is acknowledged. */
+  private acknowledgementBatch: { changed: boolean } | undefined;
   private acknowledgedCompletionPersistedRevision = 0;
   private readonly acknowledgedCompletionPendingRevisions = new Set<number>();
+  /** Last value this manager stored for each persisted key, so unchanged keys skip writes. */
+  private readonly persistedFingerprints = new Map<string, string>();
   private recoverySnapshotPromise: Promise<RecoverySnapshot> | undefined;
   private interruptedRecoveryLoaded = false;
   private blockingRecoveryCleanupPending = false;
@@ -318,6 +342,7 @@ export class SessionStateManager {
       (session) => !acknowledgedSessionIDs.has(session.id) || this.busySessions.has(session.id)
     );
     return this.enqueuePersistence(async () => {
+      this.persistedFingerprints.delete(INTERRUPTED_SESSIONS_KEY);
       await this.persistence.set(INTERRUPTED_SESSIONS_KEY, interruptedSessions);
       for (const sessionID of acknowledgedSessionIDs) {
         this.unclaimedInterruptedSessions.delete(sessionID);
@@ -340,15 +365,6 @@ export class SessionStateManager {
     return this.getSessionMetadata(this.sessionTitles, sessionID);
   }
 
-  isPlanSession(sessionID: string): boolean {
-    return this.getSessionMetadata(this.sessionAgents, sessionID) === 'plan';
-  }
-
-  setSessionAgent(sessionID: string, agent: string): void {
-    if (!sessionID || !agent) return;
-    if (this.rememberSessionAgent(sessionID, agent)) this.listener.onStatusChange();
-  }
-
   setSessionUnreadState(
     sessionID: string,
     kind: CompletionAlertKind,
@@ -357,8 +373,7 @@ export class SessionStateManager {
     markerAt?: number
   ): void {
     if (!unread) {
-      if (kind === 'plan-ready') this.acknowledgePlanSession(sessionID, markerAt);
-      else this.acknowledgeCompletedSession(sessionID, markerAt);
+      this.acknowledgeCompletedSession(sessionID, markerAt);
       return;
     }
     if (directory) this.setSessionDirectory(sessionID, directory);
@@ -380,13 +395,12 @@ export class SessionStateManager {
     if (this.busySessions.has(sessionID)) return;
     const completedAt = this.completedSessionMarkers.get(sessionID);
     if (completedAt !== undefined && markerAt !== undefined && markerAt < completedAt) return;
-    if (kind === 'plan-ready') {
-      this.setSessionMetadata(this.sessionAgents, sessionID, 'plan');
-    } else {
-      this.sessionAgents.delete(sessionID);
-    }
     const changed = this.addCompletedSession(sessionID, markerAt);
     if (changed) this.listener.onStatusChange();
+  }
+
+  get directoryRevision(): number {
+    return this.sessionDirectoryRevision;
   }
 
   directoryFor(sessionID: string): string | undefined {
@@ -428,7 +442,7 @@ export class SessionStateManager {
     for (const request of this.pendingForUser.values()) add(request.sessionID, 'attention');
     for (const sessionID of this.failedSessions) add(sessionID, 'error');
     for (const sessionID of this.completedSessions) {
-      add(sessionID, this.isPlanSession(sessionID) ? 'plan-ready' : 'completed');
+      add(sessionID, 'completed');
     }
 
     return [...candidates.values()]
@@ -532,9 +546,7 @@ export class SessionStateManager {
   clearCompletedInWorkspace(workspacePath: string | null | undefined): void {
     let changed = false;
     for (const sessionID of this.completedSessions) {
-      if (this.isPlanSession(sessionID) || !this.isSessionInWorkspace(sessionID, workspacePath)) {
-        continue;
-      }
+      if (!this.isSessionInWorkspace(sessionID, workspacePath)) continue;
       const acknowledgedAt = this.completedSessionMarkers.get(sessionID);
       this.deleteCompletedSession(sessionID);
       this.acknowledgeCompletedRoot(this.rootSessionIdFor(sessionID), 'completed', acknowledgedAt);
@@ -544,41 +556,65 @@ export class SessionStateManager {
   }
 
   acknowledgeCompletedSession(sessionID: string, acknowledgedAt?: number): void {
-    this.acknowledgeSessionCompletion(sessionID, 'completed', acknowledgedAt);
+    this.acknowledgeSessionCompletion(sessionID, acknowledgedAt);
   }
 
-  acknowledgePlanSession(sessionID: string, acknowledgedAt?: number): void {
-    this.acknowledgeSessionCompletion(sessionID, 'plan-ready', acknowledgedAt);
+  /** Acknowledges a batch of explicit reads with one status update and one persisted write. */
+  acknowledgeCompletedSessions(markers: readonly SessionReadMarker[]): void {
+    // Index completed sessions by root once so a large batch stays linear.
+    const completedByRoot = new Map<string, string[]>();
+    for (const sessionID of this.completedSessions) {
+      const rootSessionID = this.rootSessionIdFor(sessionID);
+      const completed = completedByRoot.get(rootSessionID);
+      if (completed) completed.push(sessionID);
+      else completedByRoot.set(rootSessionID, [sessionID]);
+    }
+    this.acknowledgementBatch = { changed: false };
+    try {
+      for (const { sessionId, seenAt } of markers) {
+        this.acknowledgeSessionCompletion(
+          sessionId,
+          seenAt,
+          completedByRoot.get(this.rootSessionIdFor(sessionId)) ?? []
+        );
+      }
+    } finally {
+      const { changed } = this.acknowledgementBatch;
+      this.acknowledgementBatch = undefined;
+      this.persistAcknowledgedCompletions();
+      if (changed) this.listener.onStatusChange();
+    }
   }
 
   private acknowledgeSessionCompletion(
     sessionID: string,
-    kind: CompletionAlertKind,
-    acknowledgedAt: number | undefined
+    acknowledgedAt: number | undefined,
+    rootCompletedSessions?: readonly string[]
   ): void {
     const rootSessionID = this.rootSessionIdFor(sessionID);
+    const candidates =
+      rootCompletedSessions ??
+      [...this.completedSessions].filter((id) => this.rootSessionIdFor(id) === rootSessionID);
     let markerAt = getNumber(acknowledgedAt);
     if (markerAt === undefined) {
-      for (const completedSessionID of this.completedSessions) {
-        if (this.rootSessionIdFor(completedSessionID) !== rootSessionID) continue;
-        const completedKind = this.isPlanSession(completedSessionID) ? 'plan-ready' : 'completed';
-        if (completedKind !== kind) continue;
+      for (const completedSessionID of candidates) {
+        if (!this.completedSessions.has(completedSessionID)) continue;
         const completedAt = this.completedSessionMarkers.get(completedSessionID);
         if (completedAt !== undefined) markerAt = Math.max(markerAt ?? completedAt, completedAt);
       }
     }
-    this.acknowledgeCompletedRoot(rootSessionID, kind, markerAt);
+    this.acknowledgeCompletedRoot(rootSessionID, 'completed', markerAt);
     let changed = false;
-    for (const completedSessionID of this.completedSessions) {
-      if (this.rootSessionIdFor(completedSessionID) !== rootSessionID) continue;
-      const completedKind = this.isPlanSession(completedSessionID) ? 'plan-ready' : 'completed';
-      if (completedKind !== kind) continue;
+    for (const completedSessionID of candidates) {
+      if (!this.completedSessions.has(completedSessionID)) continue;
       const completedAt = this.completedSessionMarkers.get(completedSessionID);
       if (markerAt !== undefined && completedAt !== undefined && completedAt > markerAt) continue;
       this.deleteCompletedSession(completedSessionID);
       changed = true;
     }
-    if (changed) this.listener.onStatusChange();
+    if (!changed) return;
+    if (this.acknowledgementBatch) this.acknowledgementBatch.changed = true;
+    else this.listener.onStatusChange();
   }
 
   /**
@@ -752,12 +788,6 @@ export class SessionStateManager {
         }
         break;
       }
-      case 'session.next.agent.switched': {
-        const sessionID = getString(props?.sessionID);
-        const agent = getString(props?.agent);
-        if (sessionID && agent) changed = this.rememberSessionAgent(sessionID, agent) || changed;
-        break;
-      }
       case 'session.error': {
         const sessionID = getString(props?.sessionID);
         if (!sessionID) break;
@@ -777,11 +807,6 @@ export class SessionStateManager {
         const sessionID = getString(info?.sessionID);
         if (!sessionID) break;
 
-        const agent = getString(info?.agent);
-        if (agent) {
-          changed = this.rememberSessionAgent(sessionID, agent) || changed;
-        }
-
         const mode = getString(info?.mode);
         if (mode) {
           this.setSessionMetadata(this.sessionModes, sessionID, mode);
@@ -793,7 +818,7 @@ export class SessionStateManager {
         if (getString(info?.role) !== 'assistant') {
           if (getString(info?.role) === 'user') {
             this.noteSuccessorProgress(sessionID);
-            // V1 can deliver the new user message without a prompt admission event.
+            // A newer user message also ends the announced turn if its admission event was missed.
             const previous = this.lastAnnouncedCompletions.get(sessionID);
             const createdAt = getNumber(asRecord(info?.time)?.created);
             if (
@@ -895,20 +920,28 @@ export class SessionStateManager {
   persist(): Promise<void> {
     const interruptedSessions = this.getInterruptedSessionSnapshots();
     const blockingRequests = this.getBlockingRequestSnapshots();
+    const acknowledgedRevision = this.acknowledgedCompletionRevision;
     const acknowledgedCompletions = Object.fromEntries(
       [...this.acknowledgedCompletedRoots].map(([rootSessionID, markers]) => [
         rootSessionID,
         { ...markers },
       ])
     );
+    const interruptedFingerprint = JSON.stringify(interruptedSessions);
+    const blockingFingerprint = JSON.stringify(blockingRequests);
     return this.enqueuePersistence(async () => {
+      // Compare inside the queue so each check sees every earlier write's outcome.
       const results = await Promise.allSettled([
-        Promise.resolve().then(() =>
-          this.persistence.set(INTERRUPTED_SESSIONS_KEY, interruptedSessions)
+        this.persistUnlessWritten(
+          INTERRUPTED_SESSIONS_KEY,
+          interruptedSessions,
+          interruptedFingerprint
         ),
-        Promise.resolve().then(() => this.persistence.set(BLOCKING_REQUESTS_KEY, blockingRequests)),
-        Promise.resolve().then(() =>
-          this.persistence.set(ACKNOWLEDGED_COMPLETIONS_KEY, acknowledgedCompletions)
+        this.persistUnlessWritten(BLOCKING_REQUESTS_KEY, blockingRequests, blockingFingerprint),
+        this.persistUnlessWritten(
+          ACKNOWLEDGED_COMPLETIONS_KEY,
+          acknowledgedCompletions,
+          acknowledgedCompletionFingerprint(acknowledgedRevision)
         ),
       ]);
       for (const result of results) {
@@ -953,6 +986,7 @@ export class SessionStateManager {
         if (!recoveredSessionIDs.has(sessionID)) this.recoveryDeletedSessionIDs.delete(sessionID);
       }
       this.mergeBlockingRequests(blockingRequests);
+      this.persistedFingerprints.delete(BLOCKING_REQUESTS_KEY);
       const blockingCleanup = await Promise.resolve()
         .then(() => this.persistence.remove(BLOCKING_REQUESTS_KEY))
         .then(
@@ -1100,6 +1134,7 @@ export class SessionStateManager {
       this.rememberResolvedPendingAttention(kind, id);
       if (kind === 'question') this.rememberQuestionResponsePending(id, request.sessionID);
       this.pendingAttention.delete(id);
+      this.pinnedSessionIDs = undefined;
       changed = true;
     }
 
@@ -1125,6 +1160,22 @@ export class SessionStateManager {
       this.listener.onStatusChange();
       void this.persist();
     }
+  }
+
+  /** Skips a storage write when this manager already stored the same value for the key. */
+  private persistUnlessWritten(key: string, value: unknown, fingerprint: string): Promise<void> {
+    if (this.persistedFingerprints.get(key) === fingerprint) return Promise.resolve();
+    return Promise.resolve()
+      .then(() => this.persistence.set(key, value))
+      .then(
+        () => {
+          this.persistedFingerprints.set(key, fingerprint);
+        },
+        (error: unknown) => {
+          this.persistedFingerprints.delete(key);
+          throw error;
+        }
+      );
   }
 
   private enqueuePersistence<T>(operation: () => Promise<T>): Promise<T> {
@@ -1153,7 +1204,12 @@ export class SessionStateManager {
     this.acknowledgedCompletionPendingRevisions.add(revision);
     const operation = this.enqueuePersistence(async () => {
       try {
+        this.persistedFingerprints.delete(ACKNOWLEDGED_COMPLETIONS_KEY);
         await this.persistence.set(ACKNOWLEDGED_COMPLETIONS_KEY, snapshot);
+        this.persistedFingerprints.set(
+          ACKNOWLEDGED_COMPLETIONS_KEY,
+          acknowledgedCompletionFingerprint(revision)
+        );
         this.acknowledgedCompletionPersistedRevision = Math.max(
           this.acknowledgedCompletionPersistedRevision,
           revision
@@ -1189,6 +1245,7 @@ export class SessionStateManager {
       };
       if (item.eventType) pending.eventType = item.eventType;
       this.pendingAttention.set(item.id, pending);
+      this.pinnedSessionIDs = undefined;
       if (item.kind === 'permission') this.deferPermissionAttention(item.id);
       const directory = trimOptionalString(item.directory);
       if (directory) {
@@ -1366,8 +1423,6 @@ export class SessionStateManager {
   ): boolean {
     const sessionID = getString(info?.id) || fallbackSessionID;
     if (sessionID) this.touchSessionMetadata(sessionID);
-    const agent = getString(info?.agent);
-    let alertChanged = !!sessionID && !!agent && this.rememberSessionAgent(sessionID, agent);
     const title = normalizeSessionTitle(getString(info?.title));
     if (sessionID && title) {
       this.setSessionMetadata(this.sessionTitles, sessionID, title);
@@ -1380,6 +1435,12 @@ export class SessionStateManager {
 
     const parentID = getString(info?.parentID);
     if (sessionID && parentID) {
+      if (this.sessionParentIDs.get(sessionID) !== parentID) {
+        // A new parent can resolve the session's directory through its root.
+        this.sessionDirectoryRevision += 1;
+        // A pinned session's new parent changes which ancestors stay pinned.
+        if (this.pinnedSessionIDs?.has(sessionID)) this.pinnedSessionIDs = undefined;
+      }
       this.setSessionMetadata(this.sessionParentIDs, sessionID, parentID);
     }
     const workspaceScope = isSessionWorkspaceScope(info?.workspaceScope)
@@ -1389,15 +1450,9 @@ export class SessionStateManager {
       this.setSessionMetadata(this.sessionWorkspaceScopes, sessionID, workspaceScope);
     }
     if (sessionID && this.isIgnoredBackgroundSession(sessionID)) {
-      alertChanged = this.deleteCompletedSession(sessionID) || alertChanged;
+      return this.deleteCompletedSession(sessionID);
     }
-    return alertChanged;
-  }
-
-  private rememberSessionAgent(sessionID: string, agent: string): boolean {
-    const changed = this.sessionAgents.get(sessionID) !== agent;
-    this.setSessionMetadata(this.sessionAgents, sessionID, agent);
-    return changed && this.completedSessions.has(sessionID);
+    return false;
   }
 
   private rememberEventWorkspace(event: ServerEvent) {
@@ -1427,7 +1482,6 @@ export class SessionStateManager {
   }
 
   private touchSessionMetadata(sessionID: string) {
-    this.getSessionMetadata(this.sessionAgents, sessionID);
     this.getSessionMetadata(this.sessionTitles, sessionID);
     this.getSessionMetadata(this.sessionDirectories, sessionID);
     this.getSessionMetadata(this.sessionWorkspaceScopes, sessionID);
@@ -1438,12 +1492,47 @@ export class SessionStateManager {
   private setSessionMetadata<T>(map: Map<string, T>, sessionID: string, value: T) {
     map.delete(sessionID);
     map.set(sessionID, value);
-    this.evictOldestSessionMetadata(map);
+    if (this.metadataEvictionDeferrals === 0) this.evictOldestSessionMetadata(map);
+  }
+
+  /**
+   * Applies a catalog page oldest-first, so the newest sessions stay in the bounded metadata.
+   * Eviction waits until the whole page is known: an old parent on the page may only become
+   * pinned through a newer child that appears later on the same page.
+   */
+  rememberSessionPage(infos: readonly Record<string, unknown>[]): void {
+    this.metadataEvictionDeferrals += 1;
+    try {
+      for (const info of infos) {
+        this.handleServerEvent({ type: 'session.updated', properties: { info } } as ServerEvent);
+      }
+    } finally {
+      this.metadataEvictionDeferrals -= 1;
+      if (this.metadataEvictionDeferrals === 0) {
+        for (const map of [
+          this.sessionTitles,
+          this.sessionDirectories,
+          this.sessionWorkspaceScopes,
+          this.sessionParentIDs,
+          this.sessionModes,
+        ])
+          this.evictOldestSessionMetadata(map);
+      }
+    }
+  }
+
+  /** Keeps metadata for sessions whose deferred workspace events are still waiting. */
+  retainSessionMetadata(sessionIDs: ReadonlySet<string>): void {
+    const current = this.retainedMetadataSessionIDs;
+    if (current.size === sessionIDs.size && [...sessionIDs].every((id) => current.has(id))) return;
+    this.retainedMetadataSessionIDs = sessionIDs;
+    this.pinnedSessionIDs = undefined;
   }
 
   private addCompletedSession(sessionID: string, markerAt?: number): boolean {
     const changed = !this.completedSessions.has(sessionID);
     this.completedSessions.add(sessionID);
+    if (changed) this.pinnedSessionIDs = undefined;
     if (markerAt !== undefined && Number.isFinite(markerAt)) {
       this.completedSessionMarkers.set(
         sessionID,
@@ -1455,7 +1544,9 @@ export class SessionStateManager {
 
   private deleteCompletedSession(sessionID: string): boolean {
     this.completedSessionMarkers.delete(sessionID);
-    return this.completedSessions.delete(sessionID);
+    const changed = this.completedSessions.delete(sessionID);
+    if (changed) this.pinnedSessionIDs = undefined;
+    return changed;
   }
 
   private acknowledgeCompletedRoot(
@@ -1467,7 +1558,7 @@ export class SessionStateManager {
     const current = this.acknowledgedCompletedRoots.get(rootSessionID) ?? {};
     const nextMarker = Math.max(current[kind] ?? acknowledgedAt, acknowledgedAt);
     if (current[kind] === nextMarker) {
-      this.persistAcknowledgedCompletions();
+      if (!this.acknowledgementBatch) this.persistAcknowledgedCompletions();
       return;
     }
     this.acknowledgedCompletedRoots.delete(rootSessionID);
@@ -1481,17 +1572,29 @@ export class SessionStateManager {
       this.acknowledgedCompletedRoots.delete(oldest);
     }
     this.acknowledgedCompletionRevision += 1;
-    this.persistAcknowledgedCompletions();
+    if (!this.acknowledgementBatch) this.persistAcknowledgedCompletions();
   }
 
   private setSessionDirectory(sessionID: string, directory: string) {
     const previous = this.sessionDirectories.get(sessionID);
     this.setSessionMetadata(this.sessionDirectories, sessionID, directory);
-    if (!isSameWorkspacePath(previous, directory)) this.listener.onSessionDirectoryChange?.();
+    if (!isSameWorkspacePath(previous, directory)) {
+      this.sessionDirectoryRevision += 1;
+      this.listener.onSessionDirectoryChange?.();
+    }
   }
 
   private evictOldestSessionMetadata<T>(map: Map<string, T>) {
     if (map.size <= MAX_SESSION_METADATA_ENTRIES) return;
+    const pinned = this.getPinnedSessionIDs();
+    for (const sessionID of map.keys()) {
+      if (map.size <= MAX_SESSION_METADATA_ENTRIES) break;
+      if (!pinned.has(sessionID)) map.delete(sessionID);
+    }
+  }
+
+  private getPinnedSessionIDs(): ReadonlySet<string> {
+    if (this.pinnedSessionIDs) return this.pinnedSessionIDs;
     // Attention outlives catalog pagination. Losing a completed chat's directory hides it
     // from workspace projections even while its unread marker is still present.
     const pinned = new Set([
@@ -1499,6 +1602,7 @@ export class SessionStateManager {
       ...this.completedSessions,
       ...this.failedSessions,
       ...[...this.pendingAttention.values()].map((request) => request.sessionID),
+      ...this.retainedMetadataSessionIDs,
     ]);
     // Set iteration also visits added ancestors; cycles stop at already-present IDs.
     // Read the map directly so eviction cannot change LRU order while traversing it.
@@ -1506,10 +1610,8 @@ export class SessionStateManager {
       const parentID = this.sessionParentIDs.get(sessionID);
       if (parentID) pinned.add(parentID);
     }
-    for (const sessionID of map.keys()) {
-      if (map.size <= MAX_SESSION_METADATA_ENTRIES) break;
-      if (!pinned.has(sessionID)) map.delete(sessionID);
-    }
+    this.pinnedSessionIDs = pinned;
+    return pinned;
   }
 
   private trackBlockingRequest(
@@ -1545,6 +1647,7 @@ export class SessionStateManager {
     };
     if (eventType) pending.eventType = eventType;
     this.pendingAttention.set(requestID, pending);
+    this.pinnedSessionIDs = undefined;
     this.clearCompletedForSessionTree(sessionID);
     if (kind === 'permission') this.deferPermissionAttention(requestID);
     else this.showBlockingNotification(kind, sessionID, label);
@@ -1556,12 +1659,12 @@ export class SessionStateManager {
     if (this.recoverySnapshotPromise || this.blockingRecoveryCleanupPending) {
       this.recoveryDeletedSessionIDs.add(sessionID);
     }
+    this.pinnedSessionIDs = undefined;
     let changed = false;
     changed = this.busySessions.delete(sessionID) || changed;
     this.serverBusySessions.delete(sessionID);
     changed = this.deleteCompletedSession(sessionID) || changed;
     changed = this.deleteFailedSession(sessionID) || changed;
-    changed = this.sessionAgents.delete(sessionID) || changed;
     changed = this.sessionTitles.delete(sessionID) || changed;
     changed = this.sessionDirectories.delete(sessionID) || changed;
     changed = this.sessionWorkspaceScopes.delete(sessionID) || changed;
@@ -1585,10 +1688,27 @@ export class SessionStateManager {
     return changed;
   }
 
+  confirmQuestionResponse(requestID: string, expected: PendingAttentionEntry): void {
+    if (expected.kind !== 'question' || this.pendingAttention.get(requestID) !== expected) return;
+    // The continuation may have gone idle before the HTTP acknowledgement arrived.
+    if (
+      this.clearBlockingRequest(
+        'question',
+        requestID,
+        undefined,
+        this.serverBusySessions.has(expected.sessionID)
+      )
+    ) {
+      this.listener.onStatusChange();
+      void this.persist();
+    }
+  }
+
   private clearBlockingRequest(
     kind: PendingAttentionKind,
     requestID: string | undefined,
-    fallbackSessionID?: string
+    fallbackSessionID?: string,
+    waitForContinuation = true
   ): boolean {
     if (!requestID) return false;
     const sessionID = this.pendingAttention.get(requestID)?.sessionID ?? fallbackSessionID;
@@ -1597,7 +1717,8 @@ export class SessionStateManager {
     this.rememberResolvedPendingAttention(kind, requestID);
     this.clearDeferredPermissionAttention(requestID);
     let changed = this.pendingAttention.delete(requestID);
-    if (kind === 'question' && sessionID && !wasResolved) {
+    if (changed) this.pinnedSessionIDs = undefined;
+    if (kind === 'question' && sessionID && !wasResolved && waitForContinuation) {
       changed = this.questionResponsePendingRequests.get(requestID) !== sessionID || changed;
       this.rememberQuestionResponsePending(requestID, sessionID);
       changed = this.clearCompletedForSessionTree(sessionID) || changed;
@@ -1724,6 +1845,7 @@ export class SessionStateManager {
 
   private clearBusy(sessionID: string): boolean {
     const wasBusy = this.busySessions.delete(sessionID);
+    if (wasBusy) this.pinnedSessionIDs = undefined;
     this.serverBusySessions.delete(sessionID);
     this.clearBusyAttempts(sessionID);
     if (wasBusy) this.busyStartedAt.delete(sessionID);
@@ -1780,6 +1902,7 @@ export class SessionStateManager {
     if (!this.busySessions.has(sessionID)) {
       this.busyStartedAt.set(sessionID, Date.now());
       this.serverBusyTerminalEvidence.delete(sessionID);
+      this.pinnedSessionIDs = undefined;
     }
     this.busySessions.add(sessionID);
     changed = this.deleteCompletedSession(sessionID) || changed;
@@ -1850,11 +1973,7 @@ export class SessionStateManager {
       ...evidence,
       observedAt: Date.now(),
     });
-    this.listener.onSessionCompleted?.(
-      sessionID,
-      this.isPlanSession(sessionID) ? 'plan-ready' : 'completed'
-    );
-    this.showCompletionNotification(sessionID);
+    this.listener.onSessionCompleted?.(sessionID, 'completed');
     return true;
   }
 
@@ -2029,6 +2148,7 @@ export class SessionStateManager {
     const previousMarker = this.failedSessionMarkers.get(sessionID);
     const marker = Math.max(previousMarker ?? 0, failedAt ?? previousMarker ?? Date.now());
     this.failedSessions.add(sessionID);
+    if (!wasFailed) this.pinnedSessionIDs = undefined;
     this.failedSessionMarkers.set(sessionID, marker);
     this.deleteCompletedSession(sessionID);
     if (!wasFailed && !this.isIgnoredBackgroundSession(sessionID)) {
@@ -2039,7 +2159,9 @@ export class SessionStateManager {
 
   private deleteFailedSession(sessionID: string): boolean {
     this.failedSessionMarkers.delete(sessionID);
-    return this.failedSessions.delete(sessionID);
+    const changed = this.failedSessions.delete(sessionID);
+    if (changed) this.pinnedSessionIDs = undefined;
+    return changed;
   }
 
   private failBusySession(
@@ -2081,14 +2203,6 @@ export class SessionStateManager {
     void vscode.window.showWarningMessage(message, 'Open Chat').then(focusChatOnOpenChat);
   }
 
-  private showCompletionNotification(sessionID: string): void {
-    if (!this.isPlanSession(sessionID)) return;
-    if (!this.notificationGate.shouldShow(sessionID)) return;
-
-    const message = `Varro has a plan ready for review${this.describeSessionSuffix(sessionID)}.`;
-    void vscode.window.showInformationMessage(message, 'Open Chat').then(focusChatOnOpenChat);
-  }
-
   private showFailureNotification(sessionID: string, detail: string | undefined): void {
     if (!this.notificationGate.shouldShow(sessionID)) return;
 
@@ -2104,7 +2218,7 @@ function focusChatOnOpenChat(action: string | undefined): void {
   if (action === 'Open Chat') void vscode.commands.executeCommand('varro.chat.focusInput');
 }
 
-export function describeQuestionRequest(props: Record<string, unknown>): string {
+function describeQuestionRequest(props: Record<string, unknown>): string {
   if (props.kind === 'native-form')
     return getString(asRecord(props.form)?.title) || 'User input required';
   const questions = Array.isArray(props.questions) ? props.questions : [];
@@ -2114,7 +2228,7 @@ export function describeQuestionRequest(props: Record<string, unknown>): string 
   );
 }
 
-export function describePermissionRequest(props: Record<string, unknown>): string {
+function describePermissionRequest(props: Record<string, unknown>): string {
   const title = getString(props.title)?.trim();
   if (title) return title;
 
@@ -2340,14 +2454,14 @@ function validateAcknowledgedCompletions(
         }
         const persistedMarkers = asRecord(persistedValue);
         if (!persistedMarkers) return undefined;
-        const markers: AcknowledgedCompletionMarkers = {};
         const completedAt = getNumber(persistedMarkers.completed);
+        // Older versions stored read markers separately for plans.
         const planReadyAt = getNumber(persistedMarkers['plan-ready']);
-        if (completedAt !== undefined) markers.completed = completedAt;
-        if (planReadyAt !== undefined) markers['plan-ready'] = planReadyAt;
-        return completedAt !== undefined || planReadyAt !== undefined
-          ? ([rootSessionID, markers] as const)
-          : undefined;
+        if (completedAt === undefined && planReadyAt === undefined) return undefined;
+        const markers: AcknowledgedCompletionMarkers = {
+          completed: Math.max(completedAt ?? 0, planReadyAt ?? 0),
+        };
+        return [rootSessionID, markers] as const;
       })
       .filter((entry): entry is readonly [string, AcknowledgedCompletionMarkers] => !!entry)
       .slice(-MAX_SESSION_METADATA_ENTRIES)

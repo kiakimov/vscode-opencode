@@ -26,61 +26,6 @@ describe(
   'readLocalSessionSummary',
   { timeout: process.platform === 'win32' ? 30_000 : 5_000 },
   () => {
-    it('reads one bounded session tree from the OpenCode database', async () => {
-      const databasePath = createDatabase();
-      const database = new DatabaseSync(databasePath);
-      const insertSession = database.prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?)');
-      insertSession.run('root', null, 100, 20, 5, 10, 2);
-      insertSession.run('child', 'root', 40, 8, 1, 4, 1);
-      insertSession.run('unrelated', null, 900, 100, 0, 0, 0);
-      const insertMessage = database.prepare('INSERT INTO message VALUES (?, ?, ?, ?)');
-      insertMessage.run(
-        'message-root',
-        'root',
-        1,
-        JSON.stringify({ role: 'assistant', tokens: { total: 7 } })
-      );
-      insertMessage.run(
-        'message-child',
-        'child',
-        2,
-        JSON.stringify({ role: 'assistant', tokens: { total: 3 } })
-      );
-      insertMessage.run('message-other', 'unrelated', 3, JSON.stringify({ role: 'assistant' }));
-      database
-        .prepare('INSERT INTO part VALUES (?, ?, ?, ?)')
-        .run('part-root', 'message-root', 'root', JSON.stringify({ type: 'text', text: 'result' }));
-      database.close();
-
-      await expect(readLocalSessionSummary('root', databasePath)).resolves.toEqual({
-        contextCharacters: { system: 0, user: 0, assistant: 6, tool: 0 },
-        messages: [
-          {
-            info: {
-              id: 'message-root',
-              role: 'assistant',
-              sessionID: 'root',
-              tokens: { total: 7 },
-            },
-            parts: [],
-          },
-        ],
-        descendants: [
-          {
-            id: 'child',
-            contextCharacters: { system: 0, user: 0, assistant: 0, tool: 0 },
-            tokens: {
-              input: 40,
-              output: 8,
-              reasoning: 1,
-              cache: { read: 4, write: 1 },
-            },
-            messages: [],
-          },
-        ],
-      });
-    });
-
     it('returns null for an unsupported schema', async () => {
       const directory = mkdtempSync(join(tmpdir(), 'varro-session-summary-'));
       temporaryDirectories.push(directory);
@@ -91,13 +36,13 @@ describe(
 
       await expect(readLocalSessionSummary('root', databasePath)).resolves.toBeNull();
       expect(logger.warn).toHaveBeenCalledWith(
-        expect.stringContaining('Unsupported OpenCode v1 database schema'),
+        expect.stringContaining('Unsupported OpenCode v2 database schema'),
         expect.objectContaining({ databasePath, platform: process.platform })
       );
     });
 
     it.each(['inline', 'stored', 'mixed'])(
-      'reads native v2 %s summaries without mixing legacy histories or modifying the database',
+      'reads native v2 %s summaries without modifying the database',
       async (storage) => {
         const databasePath = createV2Database(storage !== 'inline');
         const database = new DatabaseSync(databasePath);
@@ -114,12 +59,6 @@ describe(
           }
           return content.slice(storedCount);
         };
-        database
-          .prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?)')
-          .run('root', null, 999, 0, 0, 0, 0);
-        database
-          .prepare('INSERT INTO message VALUES (?, ?, ?, ?)')
-          .run('legacy', 'root', 1, JSON.stringify({ role: 'assistant', tokens: { input: 999 } }));
         addV2Session(database, 'root', null, [100, 20, 5, 10, 2]);
         addV2Session(database, 'child', 'root', [40, 8, 1, 4, 1]);
         addV2Session(database, 'unrelated', null, [900, 100, 0, 0, 0]);
@@ -201,7 +140,7 @@ describe(
             : database.prepare('SELECT * FROM session_part ORDER BY message_id,ordinal').all();
         database.close();
 
-        const local = await readLocalSessionSummary('root', databasePath, 2);
+        const local = await readLocalSessionSummary('root', databasePath);
         expect(local).toMatchObject({
           contextCharacters: { system: 0, user: 12, assistant: 9, tool: 21 },
           contextInputTokens: 100,
@@ -247,11 +186,46 @@ describe(
         }
         unchanged.close();
         expect(logger.warn).not.toHaveBeenCalled();
-        expect((await readLocalSessionSummary('root', databasePath, 1))?.messages).toMatchObject([
-          { info: { id: 'legacy' } },
-        ]);
       }
     );
+
+    it.each([
+      ['completed', 0],
+      ['failed', 100],
+    ] as const)('measures context after a %s compaction as %s', async (status, expected) => {
+      const databasePath = createV2Database(false);
+      const database = new DatabaseSync(databasePath);
+      addV2Session(database, 'root', null, [100, 20, 0, 0, 0]);
+      const insertMessage = database.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)');
+      insertMessage.run(
+        'reply',
+        'root',
+        'assistant',
+        1,
+        JSON.stringify({
+          model: { providerID: 'fixture', id: 'model' },
+          time: { created: 1, completed: 2 },
+          tokens: { input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } },
+          content: [],
+        })
+      );
+      insertMessage.run(
+        'compaction',
+        'root',
+        'compaction',
+        2,
+        JSON.stringify({ time: { created: 3 }, status, reason: 'manual', summary: 'Summary' })
+      );
+      database.close();
+
+      const local = await readLocalSessionSummary('root', databasePath);
+      expect(local).not.toBeNull();
+      expect(local!.contextInputTokens).toBe(expected);
+      // The summary must not fall back to the measurement taken before the compaction.
+      expect((sessionSummary.fromLocal(local!).nestedContextBreakdown?.length ?? 0) > 0).toBe(
+        expected > 0
+      );
+    });
 
     it.each(['root', 'child', 'unrelated', null])(
       'reads separately stored v2 parts for %s only when they belong to the selected tree',
@@ -283,7 +257,7 @@ describe(
         const before = database.prepare('SELECT * FROM session_part').all();
         database.close();
 
-        const local = await readLocalSessionSummary('root', databasePath, 2);
+        const local = await readLocalSessionSummary('root', databasePath);
         expect(local).toMatchObject({
           contextCharacters: { assistant: partSessionID === 'root' ? 4 : 0 },
           descendants: [
@@ -343,7 +317,7 @@ describe(
       );
       database.close();
 
-      const local = await readLocalSessionSummary('root', databasePath, 2);
+      const local = await readLocalSessionSummary('root', databasePath);
       expect(local).toMatchObject({
         contextCharacters: { system: 0, user: 0, assistant: 0, tool: 48 },
         messages: [{ parts: [{ tool: 'bash' }, { tool: 'edit' }, { tool: 'task' }] }],
@@ -388,7 +362,7 @@ describe(
           await annotations.update('root', { metadata: expectedMetadata });
         else await annotations.update('root', { parentID: 'unrelated-annotation' });
 
-        const local = await readLocalSessionSummary('root', databasePath, 2, annotations);
+        const local = await readLocalSessionSummary('root', databasePath, annotations);
         expect(local?.metadata).toEqual(expectedMetadata);
         const summary = sessionSummary.fromLocal(local!, local?.metadata);
         expect(summary).toMatchObject(
@@ -403,13 +377,11 @@ describe(
     );
 
     it('logs SQLite parsing failures instead of silently falling back', async () => {
-      const databasePath = createDatabase();
+      const databasePath = createV2Database();
       const database = new DatabaseSync(databasePath);
+      addV2Session(database, 'root');
       database
-        .prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run('root', null, 0, 0, 0, 0, 0);
-      database
-        .prepare('INSERT INTO message VALUES (?, ?, ?, ?)')
+        .prepare("INSERT INTO session_message VALUES (?, ?, 'user', ?, ?)")
         .run('invalid', 'root', 1, '{invalid');
       database.close();
       await expect(readLocalSessionSummary('root', databasePath)).resolves.toBeNull();
@@ -440,7 +412,7 @@ describe(
           .prepare(`UPDATE session_v2 SET ${column} = ? WHERE id = ?`)
           .run(column === 'revert' ? '{}' : 'source', 'root');
         database.close();
-        await expect(readLocalSessionSummary('root', databasePath, 2)).resolves.toBeNull();
+        await expect(readLocalSessionSummary('root', databasePath)).resolves.toBeNull();
       }
     );
 
@@ -449,7 +421,6 @@ describe(
       async (storage) => {
         const databasePath = createV2Database(storage === 'stored');
         const database = new DatabaseSync(databasePath);
-        database.exec('DROP TABLE part; DROP TABLE message; DROP TABLE session;');
         addV2Session(database, 'root', null, [10, 3, 0, 0, 0]);
         const content = {
           type: 'tool',
@@ -476,10 +447,10 @@ describe(
           })
         );
         database.close();
-        const local = await readLocalSessionSummary('root', databasePath, 2);
+        const local = await readLocalSessionSummary('root', databasePath);
         expect(local?.contextCharacters?.tool).toBe(17 * 1024 * 1024 + 16);
         expect(JSON.stringify(local).length).toBeLessThan(1000);
-        await expect(readLocalSessionSummary('missing', databasePath, 2)).resolves.toBeNull();
+        await expect(readLocalSessionSummary('missing', databasePath)).resolves.toBeNull();
       }
     );
 
@@ -554,7 +525,7 @@ describe(
       );
       database.close();
 
-      await expect(readLocalSessionSummary('root', databasePath, 2)).resolves.toBeNull();
+      await expect(readLocalSessionSummary('root', databasePath)).resolves.toBeNull();
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringContaining(fixture.reason),
         expect.objectContaining({ databasePath })
@@ -577,7 +548,7 @@ describe(
       addStoredPart(database, 'reply', 'root', 0, 'text', '{"type":"text","text":""}');
       database.close();
 
-      await expect(readLocalSessionSummary('root', databasePath, 2)).resolves.toBeNull();
+      await expect(readLocalSessionSummary('root', databasePath)).resolves.toBeNull();
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringContaining('Local session exceeds the part limit'),
         expect.objectContaining({ databasePath })
@@ -591,7 +562,7 @@ describe(
       database.exec('CREATE TABLE session_part (message_id TEXT)');
       database.close();
 
-      await expect(readLocalSessionSummary('root', databasePath, 2)).resolves.toBeNull();
+      await expect(readLocalSessionSummary('root', databasePath)).resolves.toBeNull();
       expect(logger.warn).toHaveBeenCalledWith(
         expect.stringContaining('Unsupported OpenCode v2 stored-part schema'),
         expect.objectContaining({ databasePath })
@@ -599,11 +570,9 @@ describe(
     });
 
     it('uses OPENCODE_DB for the default local database path', async () => {
-      const databasePath = createDatabase();
+      const databasePath = createV2Database();
       const database = new DatabaseSync(databasePath);
-      database
-        .prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run('root', null, 0, 0, 0, 0, 0);
+      addV2Session(database, 'root');
       database.close();
       vi.stubEnv('OPENCODE_DB', databasePath);
       await expect(readLocalSessionSummary('root')).resolves.toMatchObject({
@@ -613,34 +582,24 @@ describe(
     });
 
     it('projects large part bodies before returning the summary', async () => {
-      const databasePath = createDatabase();
+      const databasePath = createV2Database();
       const database = new DatabaseSync(databasePath);
-      database
-        .prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?)')
-        .run('root', null, 0, 0, 0, 0, 0);
-      database
-        .prepare('INSERT INTO message VALUES (?, ?, ?, ?)')
-        .run('message-root', 'root', 1, JSON.stringify({ role: 'user' }));
-      database
-        .prepare('INSERT INTO part VALUES (?, ?, ?, ?)')
-        .run(
-          'part-root',
-          'message-root',
-          'root',
-          JSON.stringify({ type: 'file', url: `data:text/plain,${'x'.repeat(17 * 1024 * 1024)}` })
-        );
+      addV2Session(database, 'root');
+      database.prepare("INSERT INTO session_message VALUES (?, ?, 'user', ?, ?)").run(
+        'message-root',
+        'root',
+        1,
+        JSON.stringify({
+          text: 'hello',
+          time: { created: 1 },
+          attachments: [{ type: 'file', url: `data:text/plain,${'x'.repeat(17 * 1024 * 1024)}` }],
+        })
+      );
       database.close();
 
-      await expect(readLocalSessionSummary('root', databasePath)).resolves.toEqual({
-        messages: [
-          {
-            info: { id: 'message-root', role: 'user', sessionID: 'root' },
-            parts: [],
-          },
-        ],
-        descendants: [],
-        contextCharacters: { system: 0, user: 0, assistant: 0, tool: 0 },
-      });
+      const result = await readLocalSessionSummary('root', databasePath);
+      expect(result?.messages[0]).toMatchObject({ info: { id: 'message-root' } });
+      expect(JSON.stringify(result).length).toBeLessThan(1024);
     });
   }
 );
@@ -685,29 +644,7 @@ function createDatabase(): string {
   temporaryDirectories.push(directory);
   const databasePath = join(directory, 'opencode.db');
   const database = new DatabaseSync(databasePath);
-  database.exec(`
-    CREATE TABLE session (
-      id TEXT PRIMARY KEY,
-      parent_id TEXT,
-      tokens_input INTEGER NOT NULL,
-      tokens_output INTEGER NOT NULL,
-      tokens_reasoning INTEGER NOT NULL,
-      tokens_cache_read INTEGER NOT NULL,
-      tokens_cache_write INTEGER NOT NULL
-    );
-    CREATE TABLE message (
-      id TEXT PRIMARY KEY,
-      session_id TEXT NOT NULL,
-      time_created INTEGER NOT NULL,
-      data TEXT NOT NULL
-    );
-    CREATE TABLE part (
-      id TEXT PRIMARY KEY,
-      message_id TEXT NOT NULL,
-      session_id TEXT NOT NULL,
-      data TEXT NOT NULL
-    );
-  `);
+
   database.close();
   return databasePath;
 }

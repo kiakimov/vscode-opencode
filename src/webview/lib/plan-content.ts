@@ -30,11 +30,10 @@ export function countPlanningTurns(sessionId: string, messages: readonly Message
   ).length;
 }
 
-/** Side questions summarize with the session's own context; they need OpenCode V2. */
+/** Side questions summarize with the session's own context. */
 export function canSummarizePlan(sessionId: string) {
   return (
     state.serverStatus.state === 'running' &&
-    state.serverStatus.apiVersion === 2 &&
     state.sessions.some((session) => session.id === sessionId)
   );
 }

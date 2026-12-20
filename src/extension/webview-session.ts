@@ -90,6 +90,7 @@ export class WebviewSession {
   private pendingOpenAttentionSessions = false;
   private pendingOpenCompletedSessions = false;
   private pendingCommands: QueuedCommand[] = [];
+  private lastPendingQuestionSessionIds = new Set<string>();
   private commandStateReady = false;
   private commandState:
     | { canAbort: boolean; canSwitchSessions: boolean; history: CommandHistoryState }
@@ -113,7 +114,9 @@ export class WebviewSession {
       | 'isSessionInWorkspace'
       | 'isSessionVisibleInWorkspace'
       | 'isSessionAttentionVisibleInWorkspace'
+      | 'pending'
       | 'replayBlockingRequests'
+      | 'rootSessionIdFor'
     >,
     private readonly sessionTrash: Pick<
       SessionTrashManager,
@@ -149,12 +152,18 @@ export class WebviewSession {
       sessionReadState(): InitialWebviewState['sessionReadState'];
       sessionPlanAgents(): Record<string, string>;
       todoSessionIds(): string[];
+      workingSessionIds?(): string[];
       sessionModelMigrationPending(): boolean;
       modelPreferences(): InitialWebviewState['modelPreferences'];
       modelPreferencesMigrationPending(): boolean;
       editorTabsOpen(): boolean;
       editorSessionIds(): string[];
+      activeEditorSessionId?(): string | null;
       openEditorSessionIds(): string[];
+      editorTabsDetails?(): Pick<
+        Extract<ExtensionMessage, { type: 'editor-tabs/state' }>['payload'],
+        'sessionTitles' | 'draftViewIds' | 'activeDraftViewId'
+      >;
       permissionAutomation(): NonNullable<InitialWebviewState['permissionAutomation']>;
       draftImages(): InitialWebviewState['clipboardImages'];
       flushPendingServerEvents(): void;
@@ -439,6 +448,44 @@ export class WebviewSession {
     return true;
   }
 
+  postPendingQuestionSessions(force = false) {
+    if (!this.webviewReady || this.webviewContext?.surface === 'editor') return;
+    if (!force && !this.sessionState.pending.size && !this.lastPendingQuestionSessionIds.size)
+      return;
+    const context = this.getEditorContext();
+    const workspaceDirectoryIsOpenRoot = (context.workspaceFolders ?? []).some((folder) =>
+      isSameWorkspacePath(folder.path, context.workspaceDirectory)
+    );
+    const isVisible = (id: string) =>
+      !this.isHiddenSession(id) &&
+      this.sessionState.isSessionAttentionVisibleInWorkspace(
+        id,
+        context.workspacePath,
+        context.workspaceDirectory,
+        workspaceDirectoryIsOpenRoot
+      );
+    const pendingIds = new Set<string>();
+    for (const request of this.sessionState.pending.values()) {
+      if (request.kind !== 'question' || !isVisible(request.sessionID)) continue;
+      const rootId = this.sessionState.rootSessionIdFor(request.sessionID);
+      if (this.isHiddenSession(rootId)) continue;
+      pendingIds.add(request.sessionID);
+      if (rootId !== request.sessionID && isVisible(rootId)) pendingIds.add(rootId);
+    }
+    const sessionIds = [...pendingIds];
+    if (
+      !force &&
+      pendingIds.size === this.lastPendingQuestionSessionIds.size &&
+      sessionIds.every((id) => this.lastPendingQuestionSessionIds.has(id))
+    )
+      return;
+    this.lastPendingQuestionSessionIds = pendingIds;
+    this.bridge.post({
+      type: 'pending-question-sessions/sync',
+      payload: { sessionIds },
+    });
+  }
+
   resume() {
     if (this.webviewContext?.surface !== 'editor') return;
     const view = this.bridge.getView();
@@ -591,6 +638,7 @@ export class WebviewSession {
       expandThinking: config.expandThinking,
       groupActiveEdits: config.groupActiveEdits,
       showChangedFiles: config.showChangedFiles,
+      sessionList: config.sessionList,
       showAutoApproveDots: config.showAutoApproveDots,
       busySendMode: config.busySendMode,
       remoteImages: config.remoteImages,
@@ -617,6 +665,7 @@ export class WebviewSession {
       modelPreferencesMigrationPending: this.deps.modelPreferencesMigrationPending(),
       editorTabsOpen: this.deps.editorTabsOpen(),
       editorSessionIds: this.deps.editorSessionIds(),
+      activeEditorSessionId: this.deps.activeEditorSessionId?.(),
       openEditorSessionIds: this.deps.openEditorSessionIds(),
       permissionAutomation: this.deps.permissionAutomation(),
       interruptedSessionIds: [],
@@ -628,6 +677,7 @@ export class WebviewSession {
         .map((item) => item.props),
       pinnedSessionIds: this.pinnedSessions.list(),
       todoSessionIds: this.deps.todoSessionIds(),
+      workingSessionIds: this.deps.workingSessionIds?.(),
       queuedMessages: this.deps.queuedMessages(),
     };
   }
@@ -661,6 +711,11 @@ export class WebviewSession {
       type: 'queued-messages/sync',
       payload: { messages: this.deps.queuedMessages() ?? [] },
     });
+    this.bridge.post({
+      type: 'working-sessions/sync',
+      payload: { sessionIds: this.deps.workingSessionIds?.() ?? [] },
+    });
+    this.postPendingQuestionSessions(true);
     const permissionModeRecoverySessionIds = this.deps.permissionModeRecoverySessionIds();
     const permissionModePayload: Extract<
       ExtensionMessage,
@@ -695,13 +750,17 @@ export class WebviewSession {
       }
     }
     const editorSessionIds = this.deps.editorSessionIds();
+    const editorTabs: Extract<ExtensionMessage, { type: 'editor-tabs/state' }>['payload'] = {
+      open: this.deps.editorTabsOpen(),
+      sessionIds: editorSessionIds,
+      openSessionIds: this.deps.openEditorSessionIds(),
+      ...this.deps.editorTabsDetails?.(),
+    };
+    if (this.deps.activeEditorSessionId)
+      editorTabs.activeSessionId = this.deps.activeEditorSessionId();
     this.bridge.post({
       type: 'editor-tabs/state',
-      payload: {
-        open: this.deps.editorTabsOpen(),
-        sessionIds: editorSessionIds,
-        openSessionIds: this.deps.openEditorSessionIds(),
-      },
+      payload: editorTabs,
     });
     this.bridge.post({
       type: 'permission-automation/update',

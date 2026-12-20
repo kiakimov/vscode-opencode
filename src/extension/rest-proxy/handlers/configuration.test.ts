@@ -379,8 +379,19 @@ describe('RestProxy configuration', () => {
         modelID: 'subscription-model',
       })
     );
-    expectLastApiResponse(callbacks, { id: 500, error: expect.stringContaining('V2') });
-    expect(callbacks.server.request).not.toHaveBeenCalled();
+    expectLastApiResponse(callbacks, {
+      id: 500,
+      error: 'Cannot verify prompt completion API credentials.',
+    });
+    expect(callbacks.server.request).toHaveBeenCalledWith(
+      'GET',
+      '/api/credential',
+      undefined,
+      expect.objectContaining({ unscoped: true })
+    );
+    expect(
+      vi.mocked(callbacks.server.request).mock.calls.every(([method]) => method === 'GET')
+    ).toBe(true);
   });
 
   it('rejects manually configured unsupported completion without creating chats', async () => {
@@ -392,15 +403,37 @@ describe('RestProxy configuration', () => {
     await proxy.handleRequest(
       makePayload(502, 'POST', '/varro/prompt-completion', { draft: 'Add a feature', history: [] })
     );
-    expectLastApiResponse(callbacks, { id: 502, error: expect.stringContaining('V2') });
-    expect(callbacks.server.request).not.toHaveBeenCalled();
+    expectLastApiResponse(callbacks, {
+      id: 502,
+      error: 'Cannot verify prompt completion API credentials.',
+    });
+    expect(callbacks.server.request).toHaveBeenCalledWith(
+      'GET',
+      '/api/credential',
+      undefined,
+      expect.objectContaining({ unscoped: true })
+    );
+    expect(
+      vi.mocked(callbacks.server.request).mock.calls.every(([method]) => method === 'GET')
+    ).toBe(true);
   });
 
-  it('reports direct API eligibility as a host-only check', async () => {
+  it('rejects eligibility checks when native credentials are malformed', async () => {
     const { proxy, callbacks } = createProxy();
     await proxy.handleRequest(makePayload(503, 'GET', '/varro/prompt-completion/models'));
-    expectLastApiResponse(callbacks, { id: 503, data: {} });
-    expect(callbacks.server.request).not.toHaveBeenCalled();
+    expectLastApiResponse(callbacks, {
+      id: 503,
+      error: 'Cannot verify prompt completion API credentials.',
+    });
+    expect(callbacks.server.request).toHaveBeenCalledWith(
+      'GET',
+      '/api/credential',
+      undefined,
+      expect.objectContaining({ unscoped: true })
+    );
+    expect(
+      vi.mocked(callbacks.server.request).mock.calls.every(([method]) => method === 'GET')
+    ).toBe(true);
   });
   it('does not generate or create helpers when prompt completion is disabled', async () => {
     const { proxy, callbacks } = createProxy();

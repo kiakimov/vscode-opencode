@@ -247,7 +247,7 @@ identity is revalidated first. This check does not delete records or stop a proc
 After a registered process exits, automatic mode chooses a new random port rather
 than inheriting its old fixed port. Each new launch rechecks the installed CLI and
 prefers a verified v2 executable when no command is configured. Discovery checks
-later candidates when an earlier `opencode2` command actually runs v1. A connected
+later candidates when an earlier `opencode2` command runs an unsupported version. A connected
 server's version is not evidence of the installed executable's version and does
 not select launch flags.
 
@@ -464,8 +464,7 @@ location initialization, so deleted paths and unavailable UNC shares do not prev
 an idle restart. Loaded locations are checked even when absent from session history
 or no longer accessible on disk. Running sessions and observed pending attention
 still block restart. Invalid location lists and failed loaded-location reads block
-restart rather than treating missing evidence as idle. V1 retains historical
-directory probing because its session status is location-scoped.
+restart rather than treating missing evidence as idle.
 
 ### Unexpected stops
 
@@ -562,19 +561,12 @@ that editor's exit-cleanup callback to model host loss, and kills only its verif
 isolated launch and listener. This simulates the persisted process replacement,
 not an actual machine reboot.
 
-OpenCode 1.18.34 also passes editor reload and same-port process replacement with
-both procfs-only and normal-tool inspection, for twelve reconnects without prompts.
-Evidence is under `artifacts/ai-test-data/linux-reconnect-native/same-port-v1-verified/`.
-V1 uses its original coordination path because it has no v2 shared-service discovery.
-Graceful V1 disposal encountered a separate listener-inspection failure in earlier
-runs; the abrupt-loss fixture does not establish a graceful-shutdown fix. See the
-run ledger at `artifacts/ai-test-data/linux-reconnect-native/same-port-verification.md`.
 
 Additional real-server checks inject failed lifecycle ownership confirmation during
 fresh startup, then reload three times using the independent credential companion.
 V2 also replaces that unowned fixture on another port and reattaches twice without
 consent or restart rights. These scenarios pass with procfs-only and normal Linux
-tools for OpenCode 2.0.24; V1 startup/reload cases pass on 1.18.34. The OS-inspection
+tools for OpenCode 2.0.24. The OS-inspection
 failure is injected, so this is not native PowerShell or Windows UI verification.
 Evidence and the reported Windows failure analysis are in
 `artifacts/ai-test-data/linux-reconnect-native/windows-attachment-verification.md`.
@@ -586,7 +578,6 @@ registered PID on stream degradation, a live PID, and a closed external endpoint
 each without a consent prompt. The
 startup integration test checks authentication enforcement, second-window attachment,
 disconnect/automatic-mode rediscovery, and explicit restart using isolated databases.
-Its latest macOS run passes against released OpenCode 1.16.0 and 1.18.34.
 OpenCode 2.0.22 passes configured startup and shadowed discovery, but replacement
 recovery hits a 30-second health timeout. A focused rerun against 2.0.21 also
 reproduces that timeout, despite the previous matrix passing on that release.

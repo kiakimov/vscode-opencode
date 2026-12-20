@@ -20,8 +20,133 @@ import {
 import { describe, expect, it, vi, type Mock } from 'vitest';
 
 import type { RestProxyCallbacks } from './types';
+import { SessionCatalog } from './session-catalog';
 
 describe('RestProxy session-catalog', () => {
+  it('reads one machine-wide page for 33 nested scopes and grants only matching sessions', async () => {
+    const folders = Array.from({ length: 33 }, (_, index) => ({
+      name: `repo-${index}`,
+      path: `/repo-${index}`,
+    }));
+    const rows = folders.map(({ name, path }) => ({ id: name, directory: `${path}/src` }));
+    const serverRequest = vi.fn(async () => [...rows, { id: 'other', directory: '/other' }]);
+    const getSessionCatalogFolders = vi.fn(() => []);
+    const { proxy, callbacks } = createProxy({
+      contextProvider: callbackPart('contextProvider', {
+        context: workspaceContext({ workspacePath: '/repo-0', workspaceFolders: folders }),
+        getOpenWorkspaceRoot: (path) =>
+          folders.some((folder) => folder.path === path) ? path : null,
+        getSessionCatalogFolders,
+      }),
+      server: serverWith(serverRequest),
+      getSessionHistoryScope: () => 'descendants',
+    });
+
+    await proxy.handleRequest(makePayload(33, 'GET', '/session?limit=50'));
+    expectApiResponse(callbacks, {
+      id: 33,
+      data: { items: rows.toSorted((a, b) => a.id.localeCompare(b.id)), hasMore: false },
+    });
+    expect(proxy.getAuthorizedSessionOwningRoot('repo-32')).toBe('/repo-32');
+    expect(proxy.getAuthorizedSessionOwningRoot('other')).toBeUndefined();
+    expect(serverRequest).toHaveBeenCalledOnce();
+    expect(getSessionCatalogFolders.mock.calls.length).toBeLessThanOrEqual(4);
+  });
+
+  it('projects a 10,000-row nested page once across 33 roots', async () => {
+    const folders = Array.from({ length: 33 }, (_, index) => ({
+      name: `repo-${index}`,
+      path: `/repo-${index}`,
+    }));
+    const rows = Array.from({ length: 10_000 }, (_, index) => ({
+      id: `chat-${index}`,
+      directory: `/repo-${index % 33}/src`,
+    }));
+    const { proxy, callbacks } = createProxy({
+      contextProvider: callbackPart('contextProvider', {
+        context: workspaceContext({ workspacePath: '/repo-0', workspaceFolders: folders }),
+      }),
+      server: callbackPart('server', { request: vi.fn(async () => rows) }),
+      getSessionHistoryScope: () => 'descendants',
+    });
+    const projection = vi.spyOn(SessionCatalog.prototype, 'withSessionWorkspaceScope');
+    try {
+      await proxy.handleRequest(makePayload(31, 'GET', '/session'));
+      expectApiResponse(callbacks, { id: 31, data: expect.any(Array) });
+      expect(projection).toHaveBeenCalledTimes(rows.length);
+    } finally {
+      projection.mockRestore();
+    }
+  });
+
+  it('keeps the newest sessions in bounded session metadata after a 1,000-row page', async () => {
+    // Rows arrive newest first, as OpenCode lists them.
+    const rows = Array.from({ length: 1000 }, (_, index) => ({
+      id: `chat-${index}`,
+      title: `Chat ${index}`,
+      directory: '/repo',
+      time: { created: 1, updated: 10_000 - index },
+    }));
+    const manager = createSessionStateManager();
+    const { proxy, callbacks } = createProxy({
+      server: callbackPart('server', { request: vi.fn(async () => rows) }),
+      sessionState: manager,
+    });
+
+    await proxy.handleRequest(makePayload(35, 'GET', '/session'));
+
+    expectApiResponse(callbacks, { id: 35, data: expect.any(Array) });
+    expect(manager.titleFor('chat-0')).toBe('Chat 0');
+    expect(manager.directoryFor('chat-0')).toBe('/repo');
+    expect(manager.titleFor('chat-199')).toBe('Chat 199');
+    expect(manager.titleFor('chat-999')).toBeUndefined();
+  });
+
+  it('shares the V2 nested catalog during startup, keeping per-root statuses separate', async () => {
+    const serverRequest = vi.fn(
+      async (_method: string, path: string, _body: unknown, options?: { directory?: string }) => {
+        if (path === '/experimental/session?limit=1000000') {
+          return [
+            { id: 'a', directory: '/repo-a' },
+            { id: 'b', directory: '/repo-b' },
+            { id: 'other', directory: '/outside' },
+          ];
+        }
+        if (path === '/api/debug/location')
+          return [{ directory: '/repo-a' }, { directory: '/repo-b' }];
+        if (path === '/session/status')
+          return options?.directory === '/repo-a'
+            ? { a: { type: 'busy' } }
+            : { b: { type: 'busy' } };
+        throw new Error(`Unexpected request: ${path}`);
+      }
+    );
+    const { proxy, callbacks } = createProxy({
+      server: callbackPart('server', { request: serverRequest }),
+      getSessionHistoryScope: () => 'descendants',
+    });
+    openUnsavedSiblingWorkspace(callbacks);
+    const projection = vi.spyOn(SessionCatalog.prototype, 'withSessionWorkspaceScope');
+    try {
+      await proxy.handleRequest(makePayload(34, 'GET', '/session/status'));
+      expect(projection).toHaveBeenCalledTimes(3);
+    } finally {
+      projection.mockRestore();
+    }
+    expectApiResponse(callbacks, { id: 34, data: { a: { type: 'busy' }, b: { type: 'busy' } } });
+    expect(requestsTo(serverRequest, '/api/debug/location')).toBe(1);
+    expect(
+      serverRequest.mock.calls
+        .filter(([, path]) => path === '/session/status')
+        .map(([, , , options]) => options?.directory)
+        .toSorted()
+    ).toEqual(['/repo-a', '/repo-b']);
+    expect(
+      serverRequest.mock.calls.filter(([, path]) => path.startsWith('/experimental/session'))
+    ).toHaveLength(1);
+    expect(proxy.getAuthorizedSessionOwningRoot('other')).toBeUndefined();
+  });
+
   it('loads the full session catalog for an unpaginated workspace request', async () => {
     const serverData = [{ id: 's1', directory: '/repo' }];
     const serverRequest = vi.fn(() => Promise.resolve(serverData));
@@ -492,7 +617,7 @@ describe('RestProxy session-catalog', () => {
   );
 
   it.each(['/permission', '/question'])(
-    'refreshes a warm status catalog before aggregating pending %s',
+    'refreshes a warm catalog and only polls loaded nested locations for pending %s',
     async (pendingPath) => {
       const permission = { id: 'nested-permission', sessionID: 'nested-session' };
       let childCreated = false;
@@ -504,16 +629,19 @@ describe('RestProxy session-catalog', () => {
           options?: { directory?: string }
         ) => {
           if (path === '/session/status') return {};
+          if (path === '/api/debug/location') return [{ directory: '/repo/packages/nested' }];
           if (path === '/experimental/session?limit=1000000') {
+            const historical = { id: 'historical-session', directory: '/repo/old' };
             return childCreated
               ? [
+                  historical,
                   {
                     id: 'nested-session',
                     parentID: 'parent-session',
                     directory: '/repo/packages/nested',
                   },
                 ]
-              : [];
+              : [historical];
           }
           if (path === pendingPath && options?.directory === '/repo') return [];
           if (path === pendingPath && options?.directory === '/repo/packages/nested') {
@@ -524,7 +652,10 @@ describe('RestProxy session-catalog', () => {
       );
       const { proxy, callbacks } = createProxy({
         getSessionHistoryScope: () => 'descendants',
-        server: serverWith(serverRequest),
+        server: callbackPart('server', { request: serverRequest }),
+        contextProvider: callbackPart('contextProvider', {
+          getOpenWorkspaceRoot: (path) => (path === '/repo' ? '/repo' : null),
+        }),
       });
 
       await proxy.handleRequest(makePayload(225, 'GET', '/session/status'));
@@ -537,7 +668,13 @@ describe('RestProxy session-catalog', () => {
         undefined,
         withSignal({ directory: '/repo/packages/nested' })
       );
-      expectApiResponse(callbacks, { id: 226, data: [permission] });
+      expectApiResponse(callbacks, {
+        id: 226,
+        data: { items: [permission], unavailableSessionIDs: ['historical-session'] },
+      });
+      expect(serverRequest.mock.calls.some((call) => call[3]?.directory === '/repo/old')).toBe(
+        false
+      );
       expect(requestsTo(serverRequest, '/experimental/session?limit=1000000')).toBe(2);
     }
   );
@@ -732,9 +869,11 @@ describe('RestProxy session-catalog', () => {
 
   it('uses each root session snapshot to filter aggregate statuses', async () => {
     const manager = createSessionStateManager();
+    // `local-0` is the oldest, so bounded session metadata evicts it.
     const sessions = Array.from({ length: 251 }, (_, index) => ({
       id: `local-${index}`,
       directory: '/repo',
+      time: { updated: index + 1 },
     }));
     const statuses = {
       foreign: { type: 'idle' },
@@ -1011,6 +1150,10 @@ describe('RestProxy session-catalog', () => {
 
   it('scopes status catalogs and skips malformed rows', async () => {
     const serverRequest = vi.fn(async (_method: string, path: string) => {
+      if (path === '/api/debug/location')
+        return ['/repo', '/repo/packages/other', '/worktrees/feature', '/worktrees/deleted'].map(
+          (directory) => ({ directory })
+        );
       if (path === '/project/current') {
         return { id: 'project-1', worktree: '/repo', vcs: 'git' };
       }
@@ -1046,6 +1189,10 @@ describe('RestProxy session-catalog', () => {
     const nestedDirectory = '/worktrees/feature';
     const serverRequest = vi.fn(
       async (_method: string, path: string, _body?: unknown, options?: { directory?: string }) => {
+        if (path === '/api/debug/location')
+          return ['/repo', '/repo/packages/other', '/worktrees/feature', '/worktrees/deleted'].map(
+            (directory) => ({ directory })
+          );
         if (path === '/project/current') {
           return { id: 'project-1', worktree: '/repo', vcs: 'git' };
         }
@@ -1080,6 +1227,10 @@ describe('RestProxy session-catalog', () => {
   it('keeps project-catalog statuses when a worktree directory was deleted', async () => {
     const serverRequest = vi.fn(
       async (_method: string, path: string, _body?: unknown, options?: { directory?: string }) => {
+        if (path === '/api/debug/location')
+          return ['/repo', '/repo/packages/other', '/worktrees/feature', '/worktrees/deleted'].map(
+            (directory) => ({ directory })
+          );
         if (path === '/project/current') {
           return { id: 'project-1', worktree: '/repo', vcs: 'git' };
         }
@@ -1120,6 +1271,13 @@ describe('RestProxy session-catalog', () => {
           _body?: unknown,
           options?: { directory?: string }
         ) => {
+          if (path === '/api/debug/location')
+            return [
+              '/repo',
+              '/repo/packages/other',
+              '/worktrees/feature',
+              '/worktrees/deleted',
+            ].map((directory) => ({ directory }));
           if (path === '/project/current') {
             return { id: 'project-1', worktree: '/repo', vcs: 'git' };
           }
@@ -1175,6 +1333,10 @@ describe('RestProxy session-catalog', () => {
     };
     const serverRequest = vi.fn(
       async (_method: string, path: string, _body?: unknown, options?: { directory?: string }) => {
+        if (path === '/api/debug/location')
+          return ['/repo', '/repo/packages/other', '/worktrees/feature', '/worktrees/deleted'].map(
+            (directory) => ({ directory })
+          );
         if (path === '/project/current') {
           return { id: 'project-1', worktree: '/repo', vcs: 'git' };
         }
@@ -1213,6 +1375,10 @@ describe('RestProxy session-catalog', () => {
   it('authorizes a project worktree directory only when the fresh catalog matches', async () => {
     const nestedDirectory = '/worktrees/feature';
     const serverRequest = vi.fn(async (_method: string, path: string) => {
+      if (path === '/api/debug/location')
+        return ['/repo', '/repo/packages/other', '/worktrees/feature', '/worktrees/deleted'].map(
+          (directory) => ({ directory })
+        );
       if (path === '/project/current') {
         return { id: 'project-1', worktree: '/repo', vcs: 'git' };
       }
@@ -1250,6 +1416,13 @@ describe('RestProxy session-catalog', () => {
             _body?: unknown,
             options?: { directory?: string }
           ) => {
+            if (path === '/api/debug/location')
+              return [
+                '/repo',
+                '/repo/packages/other',
+                '/worktrees/feature',
+                '/worktrees/deleted',
+              ].map((directory) => ({ directory }));
             if (path === '/project/current') {
               return { id: 'project-1', worktree: '/repo', vcs: 'git' };
             }
@@ -1296,6 +1469,10 @@ describe('RestProxy session-catalog', () => {
 
   it('loads and activates sessions from the entire OpenCode project', async () => {
     const serverRequest = vi.fn(async (_method: string, path: string) => {
+      if (path === '/api/debug/location')
+        return ['/repo', '/repo/packages/other', '/worktrees/feature', '/worktrees/deleted'].map(
+          (directory) => ({ directory })
+        );
       if (path === '/project/current') {
         return { id: 'project-1', worktree: '/repo', vcs: 'git' };
       }

@@ -1142,7 +1142,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
         VARRO_AI_REPLAY_URL: proxy.url,
         VARRO_AI_LAUNCH_INTENT: path.join(output, 'launch-intent.json'),
         VARRO_SANDBOX_FAKE_MODE: 'startup-exit',
-        VARRO_SANDBOX_FAKE_VERSION: '1.18.30',
+        VARRO_SANDBOX_FAKE_VERSION: '2.1.30',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

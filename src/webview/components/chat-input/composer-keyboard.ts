@@ -1,5 +1,14 @@
 import type { Accessor, Setter } from 'solid-js';
-import { state, inputText, readLatestDraftText, setInputText } from '../../lib/state';
+import { createEffect, createSignal, onCleanup, onSettled } from 'solid-js';
+import {
+  state,
+  currentDraftKey,
+  inputText,
+  readLatestDraftText,
+  setInputText,
+} from '../../lib/state';
+import { postMessage } from '../../lib/bridge';
+import { getNewChatDraftGeneration } from '../../lib/new-chat-draft';
 import { type MessageEditRequest } from '../../lib/message-edit-state';
 import { getComposerHistoryAction, type ComposerHistoryAction } from '../../lib/composer-history';
 import { isAgentPickerSearchable } from './agent-picker-groups';
@@ -24,11 +33,13 @@ interface KeyboardOptions {
   >;
   availability: Pick<ReturnType<typeof createSendAvailability>, 'canSend' | 'reportBlockedSend'>;
   readonly mcpAuthDialogRef: HTMLDivElement | undefined;
+  readonly editor: HTMLDivElement | undefined;
   showAgentPicker: Accessor<boolean>;
   setShowAgentPicker: Setter<boolean>;
   setShowWorkspacePicker: Setter<boolean>;
   agentFocusIndex: Accessor<number>;
   setAgentFocusIndex: Setter<number>;
+  composerSessionId: () => string | null;
   composerEditingMessage: () => MessageEditRequest | null;
   closePopups: (except?: 'mcp') => void;
   anyComposerPopupOpen: () => boolean;
@@ -40,6 +51,8 @@ interface KeyboardOptions {
   setComposerValue: (value: string) => void;
   cancelMessageEdit: () => void;
   selectComposerAgent: (agentName: string) => void;
+  canCycleAgents: () => boolean;
+  cycleComposerAgent: (direction: 'previous' | 'next') => void;
 }
 export function createComposerKeyboard(options: KeyboardOptions) {
   const {
@@ -48,6 +61,7 @@ export function createComposerKeyboard(options: KeyboardOptions) {
     setShowWorkspacePicker,
     agentFocusIndex,
     setAgentFocusIndex,
+    composerSessionId,
     composerEditingMessage,
     closePopups,
     anyComposerPopupOpen,
@@ -70,6 +84,83 @@ export function createComposerKeyboard(options: KeyboardOptions) {
   const { sendFromUi, sendWithBusyDefault } = options.send;
   const { promptCompletion, navigateMessageHistory } = options.navigation;
   const { canSend, reportBlockedSend } = options.availability;
+
+  const [tabPending, setTabPending] = createSignal(false);
+  let tabTimeout: ReturnType<typeof setTimeout> | undefined;
+  let tabHandoff:
+    | {
+        target: EventTarget | null;
+        sessionId: string | null;
+        draftKey: string;
+        draftGeneration: number;
+        edit: MessageEditRequest | null;
+      }
+    | undefined;
+
+  const canApplyAgentShortcut = () =>
+    options.canCycleAgents() &&
+    !options.mcpAuthDialogRef &&
+    !anyComposerPopupOpen() &&
+    !showCompletionMenu();
+  const agentShortcutEnabled = () => (isFocused() || tabPending()) && canApplyAgentShortcut();
+  const postAgentShortcut = (enabled: boolean) =>
+    postMessage({ type: 'composer/agent-shortcut', payload: { enabled } });
+  let agentShortcutAdvertised = false;
+  createEffect(agentShortcutEnabled, (enabled) => {
+    if (enabled === agentShortcutAdvertised) return;
+    agentShortcutAdvertised = enabled;
+    postAgentShortcut(enabled);
+  });
+
+  function endTabBindingWindow() {
+    if (tabTimeout !== undefined) clearTimeout(tabTimeout);
+    tabTimeout = undefined;
+    setTabPending(false);
+  }
+
+  function clearTabHandoff() {
+    tabHandoff = undefined;
+    endTabBindingWindow();
+  }
+
+  onSettled(() => {
+    document.addEventListener('keydown', clearTabHandoff, true);
+    document.addEventListener('pointerdown', clearTabHandoff, true);
+    window.addEventListener('blur', clearTabHandoff);
+    return () => {
+      document.removeEventListener('keydown', clearTabHandoff, true);
+      document.removeEventListener('pointerdown', clearTabHandoff, true);
+      window.removeEventListener('blur', clearTabHandoff);
+    };
+  });
+  onCleanup(() => {
+    if (tabTimeout !== undefined) clearTimeout(tabTimeout);
+    if (agentShortcutAdvertised) postAgentShortcut(false);
+  });
+
+  function noteTabFocusTarget(event: FocusEvent) {
+    if (tabHandoff && tabHandoff.target === null) tabHandoff.target = event.relatedTarget;
+  }
+
+  function switchAgent(direction: 'previous' | 'next') {
+    const { editor } = options;
+    if (!editor?.isConnected || !document.hasFocus() || !canApplyAgentShortcut()) return;
+    if (
+      tabHandoff &&
+      (tabHandoff.sessionId !== composerSessionId() ||
+        tabHandoff.draftKey !== currentDraftKey() ||
+        tabHandoff.draftGeneration !== getNewChatDraftGeneration() ||
+        tabHandoff.edit !== composerEditingMessage())
+    ) {
+      return;
+    }
+    if (document.activeElement !== editor) {
+      if (!tabHandoff?.target || tabHandoff.target !== document.activeElement) return;
+      editor.focus({ preventScroll: true });
+    }
+    clearTabHandoff();
+    options.cycleComposerAgent(direction);
+  }
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key.toLowerCase() === 's' && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) {
@@ -230,6 +321,21 @@ export function createComposerKeyboard(options: KeyboardOptions) {
       }
       sendWithBusyDefault(e.ctrlKey || e.metaKey);
     }
+
+    if (e.key === 'Tab' && !e.defaultPrevented && agentShortcutEnabled()) {
+      // Native Tab navigation can finish before VS Code delivers its resolved command.
+      // Only that command may restore focus; an unbound Tab keeps its native destination.
+      tabHandoff = {
+        target: null,
+        sessionId: composerSessionId(),
+        draftKey: currentDraftKey(),
+        draftGeneration: getNewChatDraftGeneration(),
+        edit: composerEditingMessage(),
+      };
+      setTabPending(true);
+      // Expire eligibility for new bindings, but keep authorization for a command VS Code resolved.
+      tabTimeout = setTimeout(endTabBindingWindow, 250);
+    }
   }
 
   function handlePopupEscape(e: KeyboardEvent) {
@@ -252,5 +358,5 @@ export function createComposerKeyboard(options: KeyboardOptions) {
     Object.assign(e, { varroHandled: true });
     closePopups();
   }
-  return { handleKeydown, handlePopupEscape };
+  return { handleKeydown, handlePopupEscape, noteTabFocusTarget, switchAgent };
 }

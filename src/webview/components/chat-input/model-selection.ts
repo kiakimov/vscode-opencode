@@ -13,6 +13,7 @@ import {
   setSessionUsageLimit,
 } from '../../lib/state';
 import { postMessage } from '../../lib/bridge';
+import { setDraftAgentChosenManually } from '../../lib/new-chat-draft';
 import {
   sendMessage,
   abortSession,
@@ -24,8 +25,9 @@ import { type MessageEditRequest } from '../../lib/message-edit-state';
 import { ralphStore } from '../../lib/stores/ralph-store';
 import { ralphRunner } from '../ralph/ralph-runner';
 import type { RalphSelectedModel } from '../../../shared/ralph';
-import { formatVariantLabel } from '../../lib/format';
+import { formatAgentLabel, formatVariantLabel } from '../../lib/format';
 import { getVariantsForModel } from '../../lib/model-variants';
+import { buildAgentPickerGroups, isAgentPickerSearchable } from './agent-picker-groups';
 import type { MessageEntry } from '../../types';
 import { matchesActiveTurnSelection, getActiveTurnSelection } from './active-turn-selection';
 import type { createComposerModel } from './composer-model';
@@ -76,6 +78,18 @@ export function createModelSelection(deps: RoutingOptions) {
   } = deps;
   const { currentModel } = deps;
   const { activeUsageLimit, visibleUsageLimit } = deps.quota;
+
+  const agentsInPickerOrder = createMemo(() => {
+    const agents = state.agents;
+    if (!isAgentPickerSearchable(agents.length)) return agents;
+    return buildAgentPickerGroups({
+      agents,
+      pinned: state.pinnedAgents,
+      query: '',
+      getLabel: (agent) => formatAgentLabel(agent.name),
+      getDetail: (agent) => agent.description ?? '',
+    }).flatMap((group) => group.entries.map((entry) => entry.agent));
+  });
 
   const activeRalphManagerSessionId = createMemo(() =>
     ralphStore.isRalphSession(composerSessionId())
@@ -169,7 +183,7 @@ export function createModelSelection(deps: RoutingOptions) {
     ralphStore.updateRunModel(managerSessionId, nextModel);
   }
 
-  function selectComposerAgent(agentName: string) {
+  function selectComposerAgent(agentName: string, composerOnly = false) {
     const sessionId = composerSessionId();
     const previousAgent = composerSelectedAgent();
     const model = currentModel();
@@ -193,15 +207,34 @@ export function createModelSelection(deps: RoutingOptions) {
           : previousAgent;
       setEditSelectedAgent(agentName);
       deps.pickedEditAgent = { messageId: editing.messageId, originalAgent, agent: agentName };
-    } else setSelectedAgent(agentName, { sessionId });
+    } else {
+      if (!sessionId) setDraftAgentChosenManually(true);
+      setSelectedAgent(agentName, { sessionId, persistGlobal: !composerOnly });
+    }
     // Like OpenCode, picking an agent also picks its model without making it the folder default.
-    if (nextModel) void handleSelectedModelChange(nextModel, undefined, { fromAgent: true });
+    if (nextModel) {
+      void handleSelectedModelChange(nextModel, undefined, { fromAgent: true, composerOnly });
+    }
+  }
+
+  function cycleComposerAgent(direction: 'previous' | 'next') {
+    const agents = agentsInPickerOrder();
+    if (agents.length < 2) return;
+    const current = agents.findIndex((agent) => agent.name === composerSelectedAgent());
+    const index =
+      direction === 'next'
+        ? (current + 1) % agents.length
+        : current <= 0
+          ? agents.length - 1
+          : current - 1;
+    const next = agents[index];
+    if (next) selectComposerAgent(next.name, true);
   }
 
   async function handleSelectedModelChange(
     nextModel: RalphSelectedModel,
     rememberVariant?: string | null,
-    options?: { fromAgent?: boolean }
+    options?: { fromAgent?: boolean; composerOnly?: boolean }
   ) {
     void refreshProviderLimit(nextModel.providerID, nextModel.modelID);
     if (composerEditingMessage()) {
@@ -228,6 +261,7 @@ export function createModelSelection(deps: RoutingOptions) {
     });
     if (!options?.fromAgent) rememberAgentModel(selectedSessionId, state.selectedAgent, nextModel);
     if (selectedSessionId) postSessionModelSelection(selectedSessionId, nextModel, selectionId);
+    if (options?.composerOnly) return;
     syncActiveRalphModel(nextModel);
 
     const usageLimit = activeUsageLimit();
@@ -316,6 +350,8 @@ export function createModelSelection(deps: RoutingOptions) {
     selectionCostWarning,
     queueOnlySelection,
     selectComposerAgent,
+    cycleComposerAgent,
+    canCycleAgents: () => agentsInPickerOrder().length > 1,
     handleSelectedModelChange,
     handleUsageLimitContinue,
   };

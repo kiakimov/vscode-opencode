@@ -1,6 +1,5 @@
 import { appStore } from '../../lib/stores/app-store';
 import { routingStore } from '../../lib/stores/routing-store';
-import { applySessionShareOverride } from '../../lib/session-share-overrides';
 import { isContinuationAssistantFinish } from '../../lib/message-metrics';
 import type {
   AssistantMessage,
@@ -310,15 +309,15 @@ function stripNullishSessionInfo(info: SessionEventInfo): SessionEventInfo {
 }
 
 export function mergeSessionEventInfo(info: NormalizedSessionEventInfo): Session | null {
-  if (isCompleteSessionEventInfo(info)) return applySessionShareOverride(info);
+  if (isCompleteSessionEventInfo(info)) return info;
 
   const existing = appStore.state.sessions.find((session) => session.id === info.id);
   if (existing) {
-    return applySessionShareOverride({
+    return {
       ...existing,
       ...info,
       time: { ...existing.time, ...info.time },
-    });
+    };
   }
 
   return null;

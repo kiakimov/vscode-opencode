@@ -38,43 +38,33 @@ describe('MCP defaults configuration', () => {
     });
   });
 
-  it.each([1, 2] as const)(
-    'identifies OAuth servers without exposing local or header-only credentials on API %s',
-    async (apiVersion) => {
-      const servers = {
-        oauth: { type: 'remote', url: 'https://example.com/mcp' },
-        disabled: { type: 'remote', url: 'https://disabled.example/mcp', disabled: true },
-        header: {
-          type: 'remote',
-          url: 'https://header.example/mcp',
-          oauth: false,
-          headers: { Authorization: 'secret' },
-        },
-        local: { type: 'local', command: ['browser'] },
-      };
-      mockConfigFiles(
-        new Map([
-          [
-            '/repo/opencode.json',
-            JSON.stringify({ mcp: apiVersion === 2 ? { servers } : servers }),
-          ],
-        ])
-      );
-      const { provider } = await createSidebarProviderInstance({
-        server: createServer({ apiVersion }),
-      });
-      const { posted } = attachTestView(provider);
-      await provider.handleMessage({
-        type: 'api/request',
-        payload: { id: 90, method: 'GET', path: endpoint },
-      });
-      expect(posted).toContainEqual({
-        type: 'api/response',
-        payload: { id: 90, data: expect.objectContaining({ oauthServers: ['oauth', 'disabled'] }) },
-      });
-      expect(JSON.stringify(posted)).not.toContain('secret');
-    }
-  );
+  it('identifies OAuth servers without exposing local or header-only credentials on API 2', async () => {
+    const servers = {
+      oauth: { type: 'remote', url: 'https://example.com/mcp' },
+      disabled: { type: 'remote', url: 'https://disabled.example/mcp', disabled: true },
+      header: {
+        type: 'remote',
+        url: 'https://header.example/mcp',
+        oauth: false,
+        headers: { Authorization: 'secret' },
+      },
+      local: { type: 'local', command: ['browser'] },
+    };
+    mockConfigFiles(new Map([['/repo/opencode.json', JSON.stringify({ mcp: { servers } })]]));
+    const { provider } = await createSidebarProviderInstance({
+      server: createServer({}),
+    });
+    const { posted } = attachTestView(provider);
+    await provider.handleMessage({
+      type: 'api/request',
+      payload: { id: 90, method: 'GET', path: endpoint },
+    });
+    expect(posted).toContainEqual({
+      type: 'api/response',
+      payload: { id: 90, data: expect.objectContaining({ oauthServers: ['oauth', 'disabled'] }) },
+    });
+    expect(JSON.stringify(posted)).not.toContain('secret');
+  });
 
   it('reads global and project defaults without using runtime connection state', async () => {
     const globalPath = getOpenCodeConfigPaths()[1]!;
@@ -102,7 +92,7 @@ describe('MCP defaults configuration', () => {
         ],
       ])
     );
-    const server = createServer({ apiVersion: 2 });
+    const server = createServer({});
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -132,7 +122,7 @@ describe('MCP defaults configuration', () => {
     const contents = '{"mcp":{"servers":{"docs":{"type":"local","command":["docs"]}}}}';
     const files = new Map([[path, contents]]);
     mockConfigFiles(files);
-    const server = createServer({ apiVersion: 2 });
+    const server = createServer({});
     server.readRestartBlockers.mockResolvedValue({
       totalSessionCount: 2,
       directories: [
@@ -192,7 +182,7 @@ describe('MCP defaults configuration', () => {
     ]);
     mockConfigFiles(files);
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -237,7 +227,7 @@ describe('MCP defaults configuration', () => {
     mockConfigFiles(files);
     vscodeMock.workspace.fs.stat.mockRejectedValue({ code: 'FileNotFound' });
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -273,12 +263,11 @@ describe('MCP defaults configuration', () => {
 
     async function postUpdate(
       files: Map<string, string>,
-      body: { name: string; scope: string; enabled: boolean | null },
-      apiVersion: 1 | 2 = 2
+      body: { name: string; scope: string; enabled: boolean | null }
     ) {
       mockConfigFiles(files);
       const { provider } = await createSidebarProviderInstance({
-        server: createServer({ apiVersion }),
+        server: createServer(),
       });
       const { posted } = attachTestView(provider);
       await provider.handleMessage({
@@ -399,43 +388,6 @@ describe('MCP defaults configuration', () => {
         payload: { id: 20, error: expect.stringContaining('Invalid MCP default update') },
       });
     });
-
-    it('removes a legacy partial override', async () => {
-      const globalPath = getOpenCodeConfigPaths()[1]!;
-      const files = new Map([
-        [globalPath, JSON.stringify({ mcp: { docs: { ...docs, enabled: true } } })],
-        ['/repo/opencode.json', JSON.stringify({ mcp: { docs: { enabled: false } } })],
-      ]);
-      await postUpdate(files, { name: 'docs', scope: 'project', enabled: null }, 1);
-      expect(files.get('/repo/opencode.json')).not.toContain('docs');
-    });
-  });
-
-  it('keeps legacy servers compatible when changing their default', async () => {
-    const globalPath = getOpenCodeConfigPaths()[1]!;
-    const files = new Map([
-      [
-        globalPath,
-        JSON.stringify({ mcp: { docs: { type: 'local', command: ['docs'], enabled: true } } }),
-      ],
-    ]);
-    mockConfigFiles(files);
-    const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 1 }),
-    });
-    attachTestView(provider);
-    await provider.handleMessage({
-      type: 'api/request',
-      payload: {
-        id: 4,
-        method: 'POST',
-        path: endpoint,
-        body: { name: 'docs', scope: 'global', enabled: false },
-      },
-    });
-    expect(JSON.parse(files.get(globalPath)!)).toMatchObject({
-      mcp: { docs: { type: 'local', command: ['docs'], enabled: false } },
-    });
   });
 
   it('does not promote a project-only connection into global configuration', async () => {
@@ -450,7 +402,7 @@ describe('MCP defaults configuration', () => {
       ])
     );
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -481,7 +433,7 @@ describe('MCP defaults configuration', () => {
     ]);
     mockConfigFiles(files);
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -520,7 +472,7 @@ describe('MCP defaults configuration', () => {
       .mockResolvedValueOnce({ mtime: 1, size: 10 })
       .mockResolvedValueOnce({ mtime: 2, size: 20 });
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -553,7 +505,7 @@ describe('MCP defaults configuration', () => {
       { isDirty: true, uri: { fsPath: globalPath, toString: () => globalPath } },
     ];
     const { provider } = await createSidebarProviderInstance({
-      server: createServer({ apiVersion: 2 }),
+      server: createServer({}),
     });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -573,7 +525,7 @@ describe('MCP defaults configuration', () => {
   });
 
   it('reads attached-server defaults but never edits local configuration for that server', async () => {
-    const server = createServer({ apiVersion: 2, isAttachOnly: true });
+    const server = createServer({ isAttachOnly: true });
     server.request.mockResolvedValue({
       mcp: {
         servers: { docs: { type: 'remote', url: 'https://docs.example/mcp', disabled: true } },
@@ -629,11 +581,10 @@ describe('MCP configuration import and editor access', () => {
 
   async function request(
     body: { scope: string; json?: string; name?: string },
-    apiVersion: 1 | 2 = 2,
     open = false,
     attached = false
   ) {
-    const server = createServer({ apiVersion, isAttachOnly: attached });
+    const server = createServer({ isAttachOnly: attached });
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
@@ -648,38 +599,32 @@ describe('MCP configuration import and editor access', () => {
     return posted;
   }
 
-  it.each([1, 2] as const)(
-    'writes a project import using API %s configuration nesting',
-    async (version) => {
-      const files = new Map<string, string>();
-      mockFiles(files);
-      const posted = await request(
-        {
-          scope: 'project',
-          json: JSON.stringify({ mcpServers: { docs: { ...remote, disabled: true } } }),
+  it('writes a project import using API 2 configuration nesting', async () => {
+    const files = new Map<string, string>();
+    mockFiles(files);
+    const posted = await request({
+      scope: 'project',
+      json: JSON.stringify({ mcpServers: { docs: { ...remote, disabled: true } } }),
+    });
+    const docs = { ...remote, disabled: true };
+    expect(JSON.parse(files.get('/repo/opencode.json')!)).toEqual({
+      $schema: 'https://opencode.ai/config.json',
+      mcp: { servers: { docs } },
+    });
+    expect(posted).toContainEqual({
+      type: 'api/response',
+      payload: {
+        id: 40,
+        data: {
+          global: {},
+          project: { docs: false },
+          effective: { docs: false },
+          editable: true,
+          oauthServers: ['docs'],
         },
-        version
-      );
-      const docs = version === 2 ? { ...remote, disabled: true } : { ...remote, enabled: false };
-      expect(JSON.parse(files.get('/repo/opencode.json')!)).toEqual({
-        $schema: 'https://opencode.ai/config.json',
-        mcp: version === 2 ? { servers: { docs } } : { docs },
-      });
-      expect(posted).toContainEqual({
-        type: 'api/response',
-        payload: {
-          id: 40,
-          data: {
-            global: {},
-            project: { docs: false },
-            effective: { docs: false },
-            editable: true,
-            oauthServers: ['docs'],
-          },
-        },
-      });
-    }
-  );
+      },
+    });
+  });
 
   it('preserves comments, existing servers, project overrides, and unrelated settings', async () => {
     const globalPath = getOpenCodeConfigPaths()[2]!;
@@ -780,7 +725,7 @@ describe('MCP configuration import and editor access', () => {
     const path = getOpenCodeConfigPaths()[2]!;
     const files = new Map([[path, '{ broken JSON']]);
     mockFiles(files);
-    expect(await request({ scope: 'global' }, 2, true)).toContainEqual({
+    expect(await request({ scope: 'global' }, true)).toContainEqual({
       type: 'api/response',
       payload: { id: 40, data: true },
     });
@@ -793,7 +738,7 @@ describe('MCP configuration import and editor access', () => {
   it('creates a schema-only project config when opening it for the first time', async () => {
     const files = new Map<string, string>();
     mockFiles(files);
-    await request({ scope: 'project' }, 2, true);
+    await request({ scope: 'project' }, true);
     expect(JSON.parse(files.get('/repo/opencode.json')!)).toEqual({
       $schema: 'https://opencode.ai/config.json',
     });
@@ -807,7 +752,7 @@ describe('MCP configuration import and editor access', () => {
     async (open) => {
       mockFiles(new Map());
       expect(
-        await request({ scope: 'global', json: JSON.stringify({ docs: remote }) }, 2, open, true)
+        await request({ scope: 'global', json: JSON.stringify({ docs: remote }) }, open, true)
       ).toContainEqual({ type: 'api/response', payload: { id: 40, error: expect.any(String) } });
       expect(vscodeMock.workspace.fs.writeFile).not.toHaveBeenCalled();
       expect(vscodeMock.workspace.openTextDocument).not.toHaveBeenCalled();

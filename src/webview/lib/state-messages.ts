@@ -22,6 +22,7 @@ import {
 } from './message-entry-sync';
 import { recordProviderAuthSuccess } from './provider-connection-state';
 import { markSessionResponseCompleted, markSessionSeen } from './state-session-lifecycle';
+import { isHiddenChatFrame } from './chat-visibility';
 import { flushPendingStreamingDeltasFor, shouldUseStreamingText } from './streaming-deltas';
 import { isTodoToolName, isTodoToolTitle } from './tool-normalization';
 import { isString, type UnknownRecord, isObject } from './runtime-values';
@@ -1045,7 +1046,7 @@ function recordSettledAssistantMarkers(messages: MessageEntry[]) {
   const activeSessionId = readLatestActiveSessionId();
   for (const [sessionId, message] of settledMessages) {
     if (message.error) continue;
-    if (activeSessionId === sessionId && !sessionListOwnsComposer()) {
+    if (activeSessionId === sessionId && !sessionListOwnsComposer() && !isHiddenChatFrame()) {
       markSessionSeen(sessionId, message.time.completed);
     } else {
       markSessionResponseCompleted(sessionId, message.time.completed);

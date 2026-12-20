@@ -107,6 +107,9 @@ async function createProjectAttentionHarness() {
       if (path === '/project/current') {
         return { id: 'project-1', worktree: PROJECT_ROOT, vcs: 'git' };
       }
+      if (method === 'GET' && path === '/api/debug/location') {
+        return [{ directory: PROJECT_SESSION_DIRECTORY }];
+      }
       if (method === 'GET' && (path === '/permission' || path === '/question')) {
         const directory = (options as { directory?: string } | undefined)?.directory;
         const kind = path === '/permission' ? 'permission' : 'question';
@@ -1494,37 +1497,33 @@ describe('SidebarProvider permission replay', () => {
     });
   });
 
-  it.each([1, 2] as const)(
-    'shows the external v%s server address before versions without local CLI details',
-    async (apiVersion) => {
-      const version = readMaximumTestedOpenCodeVersion(undefined, apiVersion);
-      const server = createServer({
-        isAttachOnly: true,
-        apiVersion,
-        url: 'http://127.0.0.1:4097',
-        status: { state: 'stopped' },
-        readServerInfo: vi.fn(async () => ({
-          managedProcess: false,
-          cliVersion: '0.0.1',
-          health: { healthy: true, version },
-        })),
-      });
-      await createSidebarProviderInstance({ server });
-      const item = getStatusBarItem('varro.opencode-version');
-      const address = 'Server address: http://127.0.0.1:4097\nServer IP: 127.0.0.1';
-      expect(item.tooltip).toBe(
-        `${address}\nOpenCode Server: unknown\nServer port: 4097\n\nVarro extension: 0.26.4`
-      );
+  it('shows the external v2 server address before versions without local CLI details', async () => {
+    const version = readMaximumTestedOpenCodeVersion();
+    const server = createServer({
+      isAttachOnly: true,
+      url: 'http://127.0.0.1:4097',
+      status: { state: 'stopped' },
+      readServerInfo: vi.fn(async () => ({
+        managedProcess: false,
+        cliVersion: '0.0.1',
+        health: { healthy: true, version },
+      })),
+    });
+    await createSidebarProviderInstance({ server });
+    const item = getStatusBarItem('varro.opencode-version');
+    const address = 'Server address: http://127.0.0.1:4097\nServer IP: 127.0.0.1';
+    expect(item.tooltip).toBe(
+      `${address}\nOpenCode Server: unknown\nServer port: 4097\n\nVarro extension: 0.26.4`
+    );
 
-      const statusHandler = getServerListener(server, 'status');
-      statusHandler?.({ state: 'running', url: server.url });
+    const statusHandler = getServerListener(server, 'status');
+    statusHandler?.({ state: 'running', url: server.url });
 
-      await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${version}`));
-      expect(item.tooltip).toBe(
-        `${address}\nOpenCode Server: ${version}\nServer port: 4097\n\nVarro extension: 0.26.4`
-      );
-    }
-  );
+    await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${version}`));
+    expect(item.tooltip).toBe(
+      `${address}\nOpenCode Server: ${version}\nServer port: 4097\n\nVarro extension: 0.26.4`
+    );
+  });
 
   it.each([
     { isAttachOnly: false, url: 'http://127.0.0.1:54321', port: '54321' },
@@ -1533,11 +1532,10 @@ describe('SidebarProvider permission replay', () => {
   ])(
     'shows the effective server port for $url and refreshes it after restart',
     async (testCase) => {
-      const version = readMaximumTestedOpenCodeVersion(undefined, 2);
+      const version = readMaximumTestedOpenCodeVersion();
       const server = createServer({
         isAttachOnly: testCase.isAttachOnly,
         url: testCase.url,
-        apiVersion: 2,
         readServerInfo: vi.fn(async () => ({
           managedProcess: !testCase.isAttachOnly,
           cliVersion: version,
@@ -1565,7 +1563,7 @@ describe('SidebarProvider permission replay', () => {
       readServerInfo: vi.fn(async () => ({
         managedProcess: true,
         cliVersion: readMaximumTestedOpenCodeVersion(),
-        health: { healthy: true, version: '1.16.0' },
+        health: { healthy: true, version: '2.0.6' },
       })),
     });
     await createSidebarProviderInstance({ server });
@@ -1573,15 +1571,15 @@ describe('SidebarProvider permission replay', () => {
     statusHandler?.({ state: 'running', url: 'http://127.0.0.1:4096' });
 
     const item = getStatusBarItem('varro.opencode-version');
-    await waitFor(() => expect(item.text).toBe('$(robot) OpenCode 1.16.0*'));
+    await waitFor(() => expect(item.text).toBe('$(robot) OpenCode 2.0.6*'));
     expect(item.tooltip).toBe(
-      `OpenCode CLI: ${readMaximumTestedOpenCodeVersion()}\nOpenCode Server: 1.16.0\nServer port: 4096\n\nCLI updated to OpenCode ${readMaximumTestedOpenCodeVersion()}; server 1.16.0 is stale.\n\nVarro extension: 0.26.4\nVerified w/ OpenCode ${readMaximumTestedOpenCodeVersion()}`
+      `OpenCode CLI: ${readMaximumTestedOpenCodeVersion()}\nOpenCode Server: 2.0.6\nServer port: 4096\n\nCLI updated to OpenCode ${readMaximumTestedOpenCodeVersion()}; server 2.0.6 is stale.\n\nVarro extension: 0.26.4\nVerified w/ OpenCode ${readMaximumTestedOpenCodeVersion()}`
     );
   });
 
   it.each([
-    { previousVersion: '1.18.31', updatedVersion: '1.19.0' },
-    { previousVersion: '1.19.0', updatedVersion: '1.19.1' },
+    { previousVersion: '2.4.0', updatedVersion: '2.5.0' },
+    { previousVersion: '2.5.0', updatedVersion: '2.5.1' },
   ])(
     'refreshes the displayed OpenCode version after a background update restart to $updatedVersion',
     async ({ previousVersion, updatedVersion }) => {
@@ -1618,7 +1616,7 @@ describe('SidebarProvider permission replay', () => {
   );
 
   it('shows no guessed version during startup and ignores version reads from before a restart', async () => {
-    const v2Version = readMaximumTestedOpenCodeVersion(undefined, 2);
+    const v2Version = readMaximumTestedOpenCodeVersion();
     let resolveOldInfo!: (info: {
       cliVersion: string;
       health: { healthy: boolean; version: string };
@@ -1646,17 +1644,17 @@ describe('SidebarProvider permission replay', () => {
     expect(item.text).toBe('$(robot) OpenCode');
     statusHandler?.({ state: 'running', url: 'http://127.0.0.1:4096' });
     await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${v2Version}`));
-    resolveOldInfo({ cliVersion: '1.18.31', health: { healthy: true, version: '1.18.31' } });
+    resolveOldInfo({ cliVersion: '2.4.0', health: { healthy: true, version: '2.4.0' } });
     await oldInfo;
     await Promise.resolve();
     expect(item.text).toBe(`$(robot) OpenCode ${v2Version}`);
-    expect(item.tooltip).not.toContain('1.18.31');
+    expect(item.tooltip).not.toContain('2.4.0');
   });
 
   it('describes an uninstalled patch update without repeating the verified version', async () => {
     await getVscodeMock().workspace.getConfiguration().update('server.autoUpdate', false);
-    const maximumTestedVersion = '1.19.1';
-    const installedVersion = '1.19.0';
+    const maximumTestedVersion = '2.5.1';
+    const installedVersion = '2.5.0';
     const extensionManifest = await import('./extension-manifest');
     const testedVersion = vi
       .spyOn(extensionManifest, 'readMaximumTestedOpenCodeVersion')
@@ -1701,7 +1699,7 @@ describe('SidebarProvider permission replay', () => {
     expect(provider.getStatusBarClickAction()).toBe('focus');
   });
 
-  it('shows plan-ready sessions as actionable status items', async () => {
+  it('treats completed plans as ordinary non-actionable replies', async () => {
     const { provider } = await createSidebarProviderInstance();
     const providerState = provider as unknown as {
       sessionState: { handleServerEvent(event: unknown): void };
@@ -1721,12 +1719,7 @@ describe('SidebarProvider permission replay', () => {
       properties: { sessionID: 'session-1', status: { type: 'idle' } },
     });
 
-    expect(provider.getStatusBarClickAction()).toBe('attention');
-    const statusItem = getVscodeMock().window.createStatusBarItem.mock.results.find(
-      (result) => result.value.name === 'Varro Attention'
-    )?.value;
-    expect(statusItem?.text).toBe('$(bell-dot) Varro: 1 needs attention');
-    expect(statusItem?.tooltip).toContain('Review plan: Plan ready');
+    expect(provider.getStatusBarClickAction()).toBe('focus');
   });
 
   it('shows failed sessions as actionable status items', async () => {

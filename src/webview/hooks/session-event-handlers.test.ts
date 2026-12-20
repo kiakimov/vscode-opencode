@@ -13,10 +13,6 @@ import type {
 } from '../types';
 import type { ServerEvent } from '../../shared/protocol';
 import {
-  markSessionUnshared,
-  resetSessionShareOverridesForTests,
-} from '../lib/session-share-overrides';
-import {
   cacheSessionHistoryPage,
   getSessionHistoryPrompts,
   resetMessageWindowState,
@@ -2046,7 +2042,7 @@ describe('registerSessionEventHandlers', () => {
         directory: '/repo',
         title: 'Shared session',
         version: '1',
-        share: { url: 'https://share.test/session-1' },
+        agent: 'plan',
         time: { created: 1, updated: 1 },
       },
     ];
@@ -2074,50 +2070,6 @@ describe('registerSessionEventHandlers', () => {
       version: '1',
       time: { created: 1, updated: 2 },
     });
-  });
-
-  it('suppresses stale share URLs from complete events after unsharing', () => {
-    const handlers = installHandlers();
-    flushSolid();
-    const upsertSession = vi.fn();
-    markSessionUnshared('session-1');
-    flushSolid();
-
-    try {
-      state.sessions = [
-        {
-          id: 'session-1',
-          projectID: 'project-1',
-          directory: '/repo',
-          title: 'Shared session',
-          version: '1',
-          time: { created: 1, updated: 1 },
-        },
-      ];
-
-      registerSessionEventHandlers(createDefaultDeps({ upsertSession }));
-      handlers.get('session.updated')?.({
-        properties: {
-          info: {
-            id: 'session-1',
-            projectID: 'project-1',
-            directory: '/repo',
-            title: 'Shared session',
-            version: '1',
-            share: { url: 'https://share.test/session-1' },
-            time: { created: 1, updated: 2 },
-          },
-        },
-      });
-      flushSolid();
-
-      expect(upsertSession).toHaveBeenCalledWith(
-        expect.objectContaining({ id: 'session-1', share: undefined })
-      );
-    } finally {
-      resetSessionShareOverridesForTests();
-      flushSolid();
-    }
   });
 
   it('applies child-session tool part updates when they belong to the active session tree', () => {

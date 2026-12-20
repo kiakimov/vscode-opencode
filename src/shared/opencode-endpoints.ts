@@ -1,6 +1,6 @@
 export const CURRENT_OPENCODE_ENDPOINTS = {
-  health: '/global/health',
-  eventStream: '/global/event',
+  health: '/varro/health',
+  eventStream: '/api/event',
   sessionPromptAsync(sessionID: string) {
     return `/session/${encodeURIComponent(sessionID)}/prompt_async`;
   },

@@ -223,7 +223,7 @@ function configurationProperties(): Record<string, Record<string, unknown>> {
 function readDefaultConfig(key: string, fallback?: unknown) {
   switch (key) {
     case 'server.port':
-      return 4096;
+      return null;
     case 'server.autoStart':
       return true;
     case 'server.command':
@@ -459,12 +459,12 @@ describe('extension activation', () => {
 
     expect(openCodeServerMock).toHaveBeenCalledWith(
       4096,
-      true,
+      false,
       '',
       false,
       undefined,
       secrets,
-      false
+      'local'
     );
     expect(scratchMock.prepare).toHaveBeenCalledOnce();
     expect(getMock).not.toHaveBeenCalledWith('chat.autoCompact', expect.anything());
@@ -546,41 +546,23 @@ describe('extension activation', () => {
   });
 
   it.each([null, undefined, 'auto'])(
-    'starts in automatic port mode for the unset or legacy value %s',
+    'starts a managed service in automatic port mode for the unset or legacy value %s',
     async (configuredPort) => {
+      otherSettings.set('server.mode', 'managed');
       getMock.mockImplementation((key: string, fallback?: unknown) =>
         key === 'server.port' ? configuredPort : readDefaultConfig(key, fallback)
       );
-      const { activate } = await import('./extension');
+      try {
+        const { activate } = await import('./extension');
 
-      await activate(extensionContext());
+        await activate(extensionContext());
 
-      expect(openCodeServerMock.mock.lastCall?.[0]).toBe('auto');
-    }
-  );
-
-  it.each([false, true])(
-    'remembers whether automatic mode is migrating an existing installation: %s',
-    async (existing) => {
-      getMock.mockImplementation((key: string, fallback?: unknown) =>
-        key === 'server.port' ? 'auto' : readDefaultConfig(key, fallback)
-      );
-      const values = new Map<string, unknown>();
-      if (existing) values.set('layout.initialSidebarReveal.v1', true);
-      const globalState = {
-        get: vi.fn((key: string) => values.get(key)),
-        update: vi.fn(async (key: string, value: unknown) => {
-          values.set(key, value);
-        }),
-      };
-      const { activate } = await import('./extension');
-      await activate(extensionContext({ globalState }));
-      expect(openCodeServerMock.mock.calls.at(-1)?.[0]).toBe('auto');
-      expect(openCodeServerMock.mock.calls.at(-1)?.[6]).toBe(existing);
-      expect(globalState.update).toHaveBeenCalledWith(
-        'varro.server.legacyDefaultEndpoint',
-        existing
-      );
+        expect(openCodeServerMock.mock.lastCall?.[0]).toBe('auto');
+        expect(openCodeServerMock.mock.lastCall?.[1]).toBe(true);
+        expect(openCodeServerMock.mock.lastCall?.[6]).toBe('managed');
+      } finally {
+        otherSettings.clear();
+      }
     }
   );
 
@@ -670,7 +652,7 @@ describe('extension activation', () => {
     });
 
     expect(latestServerInstance.current?.updateLaunchSettings).toHaveBeenCalledWith({
-      autoStart: true,
+      autoStart: false,
       command: '',
     });
   });
@@ -753,7 +735,7 @@ describe('extension activation', () => {
         affectsConfiguration: (key: string) => key === 'varro.server.command',
       });
       expect(latestServerInstance.current?.updateLaunchSettings).toHaveBeenCalledWith({
-        autoStart: true,
+        autoStart: false,
         command: '',
       });
     } finally {
@@ -773,7 +755,7 @@ describe('extension activation', () => {
     await Promise.resolve();
 
     expect(showInformationMessageMock).toHaveBeenCalledWith(
-      'Reload VS Code to apply the new Varro server port.',
+      'Reload VS Code to apply the new Varro server connection settings.',
       'Reload Window'
     );
     expect(executeCommandMock).toHaveBeenCalledWith('workbench.action.reloadWindow');
@@ -1469,6 +1451,22 @@ describe('extension activation', () => {
 });
 
 describe('extension manifest', () => {
+  it('exposes both agent commands and binds only Next Agent by default', () => {
+    const { commands, keybindings } = packageJson.contributes;
+    expect(commands).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ command: 'varro.chat.nextAgent', title: 'Varro: Next Agent' }),
+        expect.objectContaining({
+          command: 'varro.chat.previousAgent',
+          title: 'Varro: Previous Agent',
+        }),
+      ])
+    );
+    expect(keybindings.filter(({ command }) => command.endsWith('Agent'))).toEqual([
+      { command: 'varro.chat.nextAgent', key: 'shift+tab', when: 'varro:canSwitchAgents' },
+    ]);
+  });
+
   it('uses a packaged square vector icon for all editor view locations', () => {
     const icon = 'assets/workbench-icon.svg';
     for (const containers of Object.values(packageJson.contributes.viewsContainers)) {
@@ -1625,6 +1623,11 @@ describe('extension manifest', () => {
     });
     expect(packageJson.contributes.menus['editor/title']).toEqual([
       {
+        command: 'varro.chat.renameEditorSession',
+        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
+        group: '1_varro',
+      },
+      {
         command: 'varro.chat.newEditor',
         when: 'activeWebviewPanelId == varro.editor',
         group: 'navigation@1',
@@ -1714,6 +1717,11 @@ describe('extension manifest', () => {
         'varro.chat.remoteImages',
         'varro.chat.showChangedFiles',
         'varro.chat.sessionsPaneSide',
+        'varro.chat.showSessionListNewMessage',
+        'varro.chat.sessionTicketPattern',
+        'varro.chat.sessionDefaultAction',
+        'varro.chat.singleChatTab',
+        'varro.chat.sessionGroupsPerPage',
         'varro.chat.fontSize',
       ],
       Permissions: [
@@ -1744,7 +1752,7 @@ describe('extension manifest', () => {
       'OpenCode CLI and Server': [
         'varro.server.command',
         'varro.server.autoUpdate',
-        'varro.server.autoStart',
+        'varro.server.mode',
         'varro.server.autoRestart',
         'varro.server.warnAboutOutdatedServices',
         'varro.server.port',

@@ -117,9 +117,7 @@ export function PermissionPrompt(props: {
   const currentPermissionId = createMemo(() => props.permission.id);
   const patternHintId = createUniqueId();
   const rejectHintId = createUniqueId();
-  const nativeServer = () =>
-    state.serverStatus.state === 'running' && state.serverStatus.apiVersion === 2;
-  const canSave = () => !nativeServer() || Boolean(props.permission.always?.length);
+  const canSave = () => Boolean(props.permission.always?.length);
   createEffect(canSave, (allowed) => {
     if (!allowed) {
       setReviewScope(undefined);
@@ -191,7 +189,7 @@ export function PermissionPrompt(props: {
   const duplicateCount = () =>
     props.permission.groupMembers?.length || props.permission.duplicateIDs?.length || 0;
 
-  const handleRespond = async (response: 'once' | 'always' | 'reject', message?: string) => {
+  const handleRespond = async (response: 'once' | 'reject', message?: string) => {
     const permissionId = props.permission.id;
     if (responding()) return;
     setResponseError(undefined);
@@ -213,9 +211,9 @@ export function PermissionPrompt(props: {
       setRespondingPermissionVersion((version) => version + 1);
     }
   };
-  const chooseScope = (scope: 'session' | 'server' | 'project' | 'global') => {
+  const chooseScope = (scope: 'session' | 'project' | 'global') => {
     setAlwaysMenuOpen(false);
-    if (nativeServer() && scope !== 'server') {
+    if (canSave()) {
       let patterns = props.permission.always ?? [];
       if (props.permission.type === 'webfetch') {
         const resources = props.permission.pattern;
@@ -229,14 +227,9 @@ export function PermissionPrompt(props: {
       setPatternDraft(patterns.join('\n'));
       setResponseError(undefined);
       setReviewScope(scope);
-    } else {
-      void handleAlways(scope);
     }
   };
-  const handleAlways = async (
-    scope: 'session' | 'server' | 'project' | 'global',
-    patterns?: string[]
-  ) => {
+  const handleAlways = async (scope: 'session' | 'project' | 'global', patterns: string[]) => {
     const permissionId = props.permission.id;
     if (!canSave() || responding()) return;
     setResponseError(undefined);
@@ -245,15 +238,11 @@ export function PermissionPrompt(props: {
     setRespondingPermissionVersion((version) => version + 1);
     try {
       if (scope === 'session') {
-        if (patterns) await alwaysAllowPermissionForSession(sessionId(), permissionId, patterns);
-        else await alwaysAllowPermissionForSession(sessionId(), permissionId);
+        await alwaysAllowPermissionForSession(sessionId(), permissionId, patterns);
       } else if (scope === 'project') {
-        if (patterns) await alwaysAllowPermissionForProject(sessionId(), permissionId, patterns);
-        else await alwaysAllowPermissionForProject(sessionId(), permissionId);
-      } else if (scope === 'global' && patterns) {
-        await alwaysAllowPermissionForGlobal(sessionId(), permissionId, patterns);
+        await alwaysAllowPermissionForProject(sessionId(), permissionId, patterns);
       } else {
-        await respondPermission(sessionId(), permissionId, 'always');
+        await alwaysAllowPermissionForGlobal(sessionId(), permissionId, patterns);
       }
       setReviewScope(undefined);
     } catch (error) {
@@ -693,24 +682,14 @@ export function PermissionPrompt(props: {
               <span>For this session</span>
               <small>Matching requests in this session</small>
             </button>
-            <Show
-              when={state.serverStatus.state === 'running' && state.serverStatus.apiVersion === 1}
-            >
-              <button type="button" role="menuitem" onClick={() => chooseScope('server')}>
-                <span>Until server restart</span>
-                <small>Matching requests across sessions</small>
-              </button>
-            </Show>
             <button type="button" role="menuitem" onClick={() => chooseScope('project')}>
               <span>For this project</span>
               <small>Saved in the project OpenCode config</small>
             </button>
-            <Show when={nativeServer()}>
-              <button type="button" role="menuitem" onClick={() => chooseScope('global')}>
-                <span>Global</span>
-                <small>Saved in the global OpenCode config</small>
-              </button>
-            </Show>
+            <button type="button" role="menuitem" onClick={() => chooseScope('global')}>
+              <span>Global</span>
+              <small>Saved in the global OpenCode config</small>
+            </button>
           </div>
         </Portal>
       </Show>

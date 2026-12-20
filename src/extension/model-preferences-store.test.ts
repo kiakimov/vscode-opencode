@@ -92,10 +92,8 @@ describe('ModelPreferencesStore', () => {
 
     const updated = { ...preferences, pinnedModels: ['openai:gpt-5.5'] };
     await store.update(preferences, updated);
-    expect(persistence.set).toHaveBeenLastCalledWith(
-      'varro.modelPreferences.hostMigration.v1',
-      true
-    );
+    expect(persistence.set).toHaveBeenCalledWith('varro.modelPreferences.hostMigration.v1', true);
+    expect(persistence.set).toHaveBeenLastCalledWith('varro.modelPreferences', updated);
     expect(store.get()).toEqual(updated);
 
     await store.update(updated, { ...updated, providerOrder: [], modelOrder: [] });
@@ -135,6 +133,19 @@ describe('ModelPreferencesStore', () => {
     expect(restartedStore.get()).toEqual(updated);
   });
 
+  it('ignores an orphaned migration base after a failed snapshot write', async () => {
+    const { storage, persistence } = createMemoryPersistence();
+    storage.set('varro.modelPreferences.hostMigrationBase.v1', preferences);
+    const store = new ModelPreferencesStore(persistence);
+    vi.spyOn(persistence, 'set').mockRejectedValueOnce(new Error('write failed'));
+    await expect(store.update(preferences, { ...preferences, pinnedModels: [] })).rejects.toThrow(
+      'write failed'
+    );
+    const restored = new ModelPreferencesStore(persistence);
+    await restored.migrateLegacy(preferences);
+    expect(restored.get()).toEqual(preferences);
+  });
+
   it('merges two pre-migration updates made from the same stale webview snapshot', async () => {
     const { persistence } = createMemoryPersistence();
     const store = new ModelPreferencesStore(persistence);
@@ -162,6 +173,20 @@ describe('ModelPreferencesStore', () => {
         'anthropic:claude-opus': 'Opus',
       },
     });
+  });
+
+  it('does not publish or persist a failed change through the next update', async () => {
+    const { persistence, storage } = createMemoryPersistence();
+    storage.set('varro.modelPreferences.hostMigration.v1', true);
+    const store = new ModelPreferencesStore(persistence);
+    const base = store.get();
+    vi.spyOn(persistence, 'set').mockRejectedValueOnce(new Error('write failed'));
+    await expect(store.update(base, { ...base, pinnedModels: ['p:m'] })).rejects.toThrow(
+      'write failed'
+    );
+    expect(store.get()).toEqual(base);
+    await store.update(base, { ...base, hiddenProviders: ['other'] });
+    expect(new ModelPreferencesStore(persistence).get().pinnedModels).toEqual([]);
   });
 
   it('merges concurrent changes made from stale webview snapshots', async () => {

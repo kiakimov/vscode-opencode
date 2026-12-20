@@ -47,7 +47,6 @@ export interface ProviderLimitAdapterContext {
       isIdentityCurrent?(authStore: Record<string, ProviderAuthRecord>): Promise<boolean>;
     }
   ): Promise<ProviderLimitStatus>;
-  setProviderAuth?(providerID: string, auth: ProviderAuthRecord): Promise<void>;
 }
 
 export interface ProviderLimitAdapterCapabilities {

@@ -668,7 +668,7 @@ test('bootstrap proxy supplies only synthetic providers, streams replay, and ref
     assert.equal((await fetch(`${proxy.url}${route}`, { method: 'POST' })).status, 405);
   }
   assert.throws(() => replay.start(), /subscriber/);
-  const request = http.get(`${proxy.url}/global/event`);
+  const request = http.get(`${proxy.url}/api/event`);
   t.after(() => request.destroy());
   const [response] = await once(request, 'response');
   response.resume();

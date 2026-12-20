@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import {
   getToolKind,
   isApplyPatchTool,
-  isStructuredTool,
   isTodoToolName,
   isTodoToolTitle,
   normalizeToolName,
@@ -32,8 +31,6 @@ describe('tool normalization', () => {
 
   it('identifies specialized tools after namespace normalization', () => {
     expect(isApplyPatchTool('functions.apply_patch')).toBe(true);
-    expect(isStructuredTool('functions.apply_patch')).toBe(true);
-    expect(isStructuredTool('functions.task')).toBe(true);
   });
 
   it('recognizes todo tool names and display titles consistently', () => {

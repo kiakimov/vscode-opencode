@@ -54,7 +54,7 @@ beforeEach(() => {
   document.body.append(container);
   setState(storePath('activeSessionId', 'session-1'));
   flushSolid();
-  setState(storePath('serverStatus', { state: 'running', url: 'mock://server', apiVersion: 2 }));
+  setState(storePath('serverStatus', { state: 'running', url: 'mock://server' }));
   flushSolid();
   setState(storePath('followupModel', 'test/small'));
   flushSolid();

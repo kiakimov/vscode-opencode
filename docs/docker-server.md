@@ -7,7 +7,7 @@ For Docker Sandboxes with Varro running inside a VS Code Remote SSH workspace, u
 
 ## Recommended setup: install OpenCode on the machine
 
-Docker is usually unnecessary for Varro. For most users, installing OpenCode directly on the machine where the VS Code extension host runs gives you more flexibility and access to Varro's local integrations. Follow the [usage guide](usage.md) and leave `varro.server.autoStart` enabled so Varro can manage the server.
+Docker is usually unnecessary. Install OpenCode V2 on the VS Code extension host and use the default local mode or select managed mode. See the [usage guide](usage.md).
 
 A direct installation can use your existing project tools, dependencies, credentials, and workspace files without port forwarding or matching container mounts. It also supports local CLI session export and terminal access, file-based configuration editing, and server restart and update management. A separate Docker server uses attach-only mode, which limits these integrations as described in [Feature availability in attach-only mode](#feature-availability-in-attach-only-mode).
 
@@ -17,7 +17,7 @@ With WSL, Remote SSH, or Dev Containers, the recommended setup is still to insta
 
 ## Feature availability in attach-only mode
 
-These limits apply to both OpenCode v1 and v2 when `varro.server.autoStart` is `false` and Varro does not own a running process. Varro cannot distinguish a local manual server from a Docker port or SSH tunnel, so it treats all of them the same way.
+Use `varro.server.mode: "remote"` for a forwarded OpenCode V2 server. A loopback address alone does not establish that the service runs on the extension host. Use `"local"` for the host's verified OpenCode service and `"managed"` if Varro should start its own service.
 
 Chat, tools, session history, and embedded provider connection use the connected server's API. Workspace paths, tools, dependencies, and provider credentials must be valid on that server. Session permission rules, pending approvals, and server-memory approvals remain available through the API.
 
@@ -28,7 +28,7 @@ The following functionality is unsupported or limited in this mode:
 | Server startup, restart, and automatic CLI updates | Varro does not start, restart, or update the external server. Manage its lifecycle yourself. Retrying a connection reconnects to the existing server. |
 | Terminal provider login/logout and local installation commands | Unavailable through Varro's local CLI integration. Run the commands on the server host or inside the container. |
 | Open session in Terminal and CLI session export | Unsupported. Use OpenCode on the server host or inside the container. Varro will not launch an unrelated local CLI. |
-| Edit global AGENTS.md and import local v1 history | Unsupported through Varro in this mode. Perform these operations on the server host. Project AGENTS.md remains available through the shared workspace. |
+| Edit global AGENTS.md | Unsupported through Varro in this mode. Perform these operations on the server host. Project AGENTS.md remains available through the shared workspace. |
 | File-based model routing and provider disabling | Varro can read model routing from the API, but cannot edit the server's configuration files. Edit those files on the server host. |
 | Project permission configuration and `Allow always > For this project` | Unsupported because these operations write configuration files. Edit the server's project configuration directly, or use Allow once, session-scoped approval, or approval until server restart. An unsupported project approval leaves the request pending and displays an explanation. |
 | Provider quota checks | Unavailable because Varro cannot read server-side provider credentials. Session token and cost information reported by OpenCode remains available. |
@@ -43,9 +43,9 @@ File opening, diffs, and project context still use the VS Code workspace. Files 
 
 ## Docker setup overview
 
-Varro can attach to a separately managed OpenCode server through `http://127.0.0.1:<port>`. Setting `varro.server.autoStart` to `false` disables launching a server; it still allows Varro to connect to one that is already running.
+Varro can attach to a separately managed OpenCode V2 server through `http://127.0.0.1:<port>` in remote mode. The extension does not launch a server in this mode.
 
-This guide includes OpenCode v1 and v2 samples, with VS Code running on a macOS or Linux host and Docker publishing the server port on that host. For WSL, run the commands and open the workspace from the WSL environment where Varro runs.
+The sample runs OpenCode V2 in Docker and publishes the server on the host loopback interface.
 
 ## Connection requirements
 
@@ -63,22 +63,16 @@ Choose one API family. Complete samples are included in the repository:
 
 | Family | Package and example version | Dockerfile | Compose sample | Health endpoint |
 | --- | --- | --- | --- | --- |
-| v1 | `opencode-ai@1.19.6` | [Dockerfile.v1](../examples/docker/Dockerfile.v1) | [compose.v1.yaml](../examples/docker/compose.v1.yaml) | `/global/health` |
 | v2 | `@opencode/cli@2.5.1` | [Dockerfile.v2](../examples/docker/Dockerfile.v2) | [compose.v2.yaml](../examples/docker/compose.v2.yaml) | `/api/info` |
 
 From the Varro repository root, build the selected image:
-
-```sh
-# v1
-docker build -f examples/docker/Dockerfile.v1 -t varro-opencode:v1 examples/docker
-```
 
 ```sh
 # v2
 docker build -f examples/docker/Dockerfile.v2 -t varro-opencode:v2 examples/docker
 ```
 
-Both Dockerfiles use the same base image and tools. The v2 sample is:
+The sample uses this Dockerfile:
 
 ```dockerfile
 FROM node:24-bookworm-slim
@@ -94,13 +88,6 @@ EXPOSE 4096
 CMD ["opencode", "serve", "--hostname", "0.0.0.0", "--port", "4096"]
 ```
 
-The v1 sample replaces the package installation with:
-
-```dockerfile
-ARG OPENCODE_VERSION=1.19.6
-RUN npm install --global --allow-scripts=opencode-ai "opencode-ai@${OPENCODE_VERSION}"
-```
-
 The examples pin versions tested with Varro. See the [supported versions](usage.md#choose-and-update-opencode) before selecting another version with `--build-arg OPENCODE_VERSION=...`. Keep the version in the selected package's API family. Add any tools your project needs to the image.
 
 ## Start the container
@@ -111,7 +98,6 @@ In a terminal, change to the workspace directory you will open in VS Code. Gener
 export OPENCODE_SERVER_USERNAME=opencode
 export OPENCODE_SERVER_PASSWORD="$(openssl rand -hex 24)"
 export VARRO_WORKSPACE="$(pwd -P)"
-export VARRO_OPENCODE_FAMILY=v2
 
 docker run -d \
   --name varro-opencode \
@@ -119,13 +105,12 @@ docker run -d \
   --env OPENCODE_SERVER_USERNAME \
   --env OPENCODE_SERVER_PASSWORD \
   --mount "type=bind,source=$VARRO_WORKSPACE,target=$VARRO_WORKSPACE" \
-  --mount "type=volume,source=varro-opencode-$VARRO_OPENCODE_FAMILY-config,target=/root/.config/opencode" \
-  --mount "type=volume,source=varro-opencode-$VARRO_OPENCODE_FAMILY-data,target=/root/.local/share/opencode" \
+  --mount "type=volume,source=varro-opencode-v2-config,target=/root/.config/opencode" \
+  --mount "type=volume,source=varro-opencode-v2-data,target=/root/.local/share/opencode" \
   --workdir "$VARRO_WORKSPACE" \
-  "varro-opencode:$VARRO_OPENCODE_FAMILY"
+  "varro-opencode:v2"
 ```
 
-Use `VARRO_OPENCODE_FAMILY=v1` for the v1 image. Run only one sample at a time with the default container name and port. Each family uses separate named volumes so trying v2 does not reuse the v1 database.
 
 The bind mount lets OpenCode work on the same files as VS Code. The named volumes retain configuration, provider authentication, and session data when you replace the container. For a multi-root workspace, mount every folder at its matching absolute path.
 
@@ -137,7 +122,7 @@ Configure a provider inside the container:
 docker exec -it varro-opencode opencode auth login
 ```
 
-Alternatively, connect a provider from Varro after completing the connection setup. The container does not automatically inherit provider credentials from the host. OpenCode v1 may need an external restart and provider refresh after credentials change; Varro displays this guidance after embedded authentication in attach-only mode.
+Alternatively, connect a provider from Varro after completing the connection setup.
 
 ### Docker Compose alternative
 
@@ -149,7 +134,7 @@ docker compose up --build -d
 docker compose exec opencode opencode auth login
 ```
 
-For v1, select `compose.v1.yaml`. Set `VARRO_SERVER_PORT` before starting Compose to publish a different host port. Both samples name the container `varro-opencode`, so the checks below also work with Compose. Compose uses its own family-specific volumes; switching between `docker run` and Compose does not reuse data automatically.
+Set `VARRO_SERVER_PORT` before starting Compose to publish a different host port.
 
 ## Configure VS Code
 
@@ -157,7 +142,7 @@ Add these settings to VS Code:
 
 ```json
 {
-  "varro.server.autoStart": false,
+  "varro.server.mode": "remote",
   "varro.server.port": 4096
 }
 ```
@@ -196,15 +181,7 @@ curl --fail --show-error \
   http://127.0.0.1:4096/api/info
 ```
 
-For v1, use its health endpoint instead:
-
-```sh
-curl --fail --show-error \
-  --user "$OPENCODE_SERVER_USERNAME:$OPENCODE_SERVER_PASSWORD" \
-  http://127.0.0.1:4096/global/health
-```
-
-Both responses should contain the server version; v1 also returns `healthy: true`. These commands check the Docker endpoint directly. In v2, `opencode api` can discover or start a different local service, so it is not a substitute for this check.
+The response should contain the server version.
 
 Check the container and workspace mount:
 

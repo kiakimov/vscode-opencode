@@ -3,7 +3,16 @@ import Combine
 
 enum SessionStatus: String, Codable {
   case running, permission, question, error, completed
-  case planReady = "plan-ready"
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.singleValueContainer()
+    let value = try container.decode(String.self)
+    // Older windows still send plan-ready in version 1 snapshots.
+    guard let status = Self(rawValue: value == "plan-ready" ? "completed" : value) else {
+      throw DecodingError.dataCorruptedError(in: container, debugDescription: "Unknown session status")
+    }
+    self = status
+  }
 
   var label: String {
     switch self {
@@ -11,7 +20,6 @@ enum SessionStatus: String, Codable {
     case .permission: return "Approval needed"
     case .question: return "Question waiting"
     case .error: return "Session failed"
-    case .planReady: return "Plan ready"
     case .completed: return "Completed"
     }
   }
@@ -22,13 +30,12 @@ enum SessionStatus: String, Codable {
     case .permission: return "lock.circle"
     case .question: return "questionmark.circle"
     case .error: return "exclamationmark.circle"
-    case .planReady: return "doc.text.magnifyingglass"
     case .completed: return "checkmark.circle"
     }
   }
 
   var needsAttention: Bool { self != .running }
-  var isCompletion: Bool { self == .completed || self == .planReady }
+  var isCompletion: Bool { self == .completed }
   var isReadAttention: Bool { isCompletion || self == .error }
 }
 

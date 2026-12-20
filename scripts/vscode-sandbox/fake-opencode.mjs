@@ -1,11 +1,19 @@
 #!/usr/bin/env node
 
 import http from 'node:http';
-import { appendFileSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  readFileSync,
+  writeFileSync,
+  mkdirSync,
+  renameSync,
+  unlinkSync,
+} from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
 
 const args = process.argv.slice(2);
 const mode = process.env.VARRO_SANDBOX_FAKE_MODE || 'healthy';
-const version = process.env.VARRO_SANDBOX_FAKE_VERSION || '1.18.15';
+const version = process.env.VARRO_SANDBOX_FAKE_VERSION || '2.1.15';
 
 if (args.includes('--version') && mode === 'version-error') {
   process.stderr.write('Simulated OpenCode version lookup failure.\n');
@@ -22,7 +30,7 @@ if (args.includes('--version')) {
   process.exit(0);
 }
 
-if (args[0] === 'upgrade') {
+if (args[0] === 'upgrade' || args[0] === 'update') {
   if (mode === 'upgrade-no-change') process.exit(0);
   process.stderr.write('The fake OpenCode CLI does not perform upgrades.\n');
   process.exit(1);
@@ -53,6 +61,21 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
 
 const pidFile = process.env.VARRO_SANDBOX_PID_FILE;
 if (pidFile) writeFileSync(pidFile, `${String(process.pid)}\n`);
+const password = process.env.OPENCODE_SERVER_PASSWORD;
+const home = process.env.XDG_STATE_HOME;
+const sandbox = process.env.VARRO_TEST_STATE_ROOT;
+if (
+  !args.includes('--service') ||
+  !password ||
+  !home ||
+  !launchFile ||
+  !sandbox ||
+  resolve(home) !== resolve(sandbox, 'servers', 'opencode-service')
+) {
+  throw new Error('Managed sandbox requires private service state and credentials');
+}
+const registration = join(home, 'opencode', 'service.json');
+const authorization = `Basic ${Buffer.from(`${process.env.OPENCODE_SERVER_USERNAME || 'opencode'}:${password}`).toString('base64')}`;
 
 function sendJson(response, value, statusCode = 200) {
   response.writeHead(statusCode, { 'content-type': 'application/json' });
@@ -60,14 +83,16 @@ function sendJson(response, value, statusCode = 200) {
 }
 
 const server = http.createServer((request, response) => {
+  if (request.headers.authorization !== authorization)
+    return sendJson(response, { error: 'Unauthorized' }, 401);
   const url = new URL(request.url || '/', `http://127.0.0.1:${port}`);
   const path = url.pathname;
 
-  if (request.method === 'GET' && path === '/global/health') {
-    sendJson(response, { healthy: true, version });
+  if (request.method === 'GET' && path === '/api/info') {
+    sendJson(response, { pid: process.pid, version });
     return;
   }
-  if (request.method === 'GET' && path === '/global/event') {
+  if (request.method === 'GET' && path === '/api/event') {
     if (mode === 'event-error') {
       sendJson(response, { error: 'Simulated event stream failure.' }, 503);
       return;
@@ -80,52 +105,45 @@ const server = http.createServer((request, response) => {
     response.write(': fake OpenCode event stream\n\n');
     return;
   }
-  if (request.method === 'GET' && path === '/session') {
-    sendJson(response, []);
-    return;
+  if (request.method === 'GET') {
+    if (path === '/api/location')
+      return sendJson(response, {
+        directory: process.cwd(),
+        project: { id: 'sandbox', directory: process.cwd() },
+      });
+    if (path === '/api/debug/location') return sendJson(response, []);
+    if (path === '/api/session/active') return sendJson(response, { data: {} });
+    if (path.startsWith('/api/')) return sendJson(response, { data: [], cursor: {} });
   }
-  if (request.method === 'GET' && path === '/experimental/session') {
-    sendJson(response, []);
-    return;
-  }
-  if (request.method === 'GET' && path === '/session/status') {
-    sendJson(response, {});
-    return;
-  }
-  if (request.method === 'GET' && path === '/agent') {
-    sendJson(response, []);
-    return;
-  }
-  if (request.method === 'GET' && path === '/command') {
-    sendJson(response, []);
-    return;
-  }
-  if (request.method === 'GET' && path === '/config/providers') {
-    sendJson(response, { providers: [], default: {} });
-    return;
-  }
-  if (request.method === 'GET' && ['/mcp', '/session/status'].includes(path)) {
-    sendJson(response, {});
-    return;
-  }
-  if (request.method === 'GET' && ['/question', '/permission', '/vcs/status'].includes(path)) {
-    sendJson(response, []);
-    return;
-  }
-  if (request.method === 'POST' && path === '/global/dispose') {
-    sendJson(response, true);
-    return;
-  }
+  if (request.method === 'POST' && path === '/api/location/reload') return sendJson(response, true);
 
   sendJson(response, {});
 });
 
 server.on('error', (error) => {
-  process.stderr.write(`${error instanceof Error ? error.stack || error.message : String(error)}\n`);
+  process.stderr.write(
+    `${error instanceof Error ? error.stack || error.message : String(error)}\n`
+  );
   process.exit(1);
 });
 
 server.listen(port, '127.0.0.1', () => {
+  mkdirSync(dirname(registration), { recursive: true, mode: 0o700 });
+  const temporary = `${registration}.${process.pid}.tmp`;
+  writeFileSync(
+    temporary,
+    JSON.stringify({ url: `http://127.0.0.1:${port}`, pid: process.pid, version, password }),
+    { flag: 'wx', mode: 0o600 }
+  );
+  renameSync(temporary, registration);
+  process.on('exit', () => {
+    try {
+      if (JSON.parse(readFileSync(registration, 'utf8')).pid === process.pid)
+        unlinkSync(registration);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+    }
+  });
   process.stdout.write(`Fake OpenCode listening on http://127.0.0.1:${port}\n`);
   if (mode === 'crash-once' && launchCount === 1) {
     const crashDelayMs = process.platform === 'win32' ? 8_000 : 1_500;

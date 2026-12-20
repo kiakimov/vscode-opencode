@@ -22,9 +22,8 @@ When OpenCode asks for permission, Varro places the request beside the action th
 
 - `Once` approves only the current request.
 - `Always` opens a scope menu. `For this session` adds a session rule and approves the request once.
-  `For this project` saves an allow rule in the project OpenCode config. On v1, `Until server restart`
-  sends OpenCode's always reply, which the server keeps in memory; `For this project` also sends that
-  reply. On v2, `Global` saves the rule in the global OpenCode config, and each choice first opens a
+  `For this project` saves an allow rule in the project OpenCode config.
+  `Global` saves the rule in the global OpenCode config. Each choice first opens a
   review of the patterns to save. V2 choices then approve the request once, without a separate server
   grant.
 - `Reject` denies the request. The message button beside it opens `Reject with instructions`: type
@@ -36,13 +35,8 @@ is instructed not to retry or bypass the rejection, to continue permitted work, 
 the denied action blocks completion. Use Stop to end the run. OpenCode may also reject other pending
 requests in the same session. Skipping a question likewise lets the agent continue.
 
-On v1, this uses OpenCode's `experimental.continue_loop_on_deny: true` runtime default. Project or inline
-config can override it. If you manage the server yourself or supply `OPENCODE_CONFIG`, enable that
-setting in your own OpenCode config. After updating Varro, restart its server once active work has
-finished to load the new default.
 
-V2 does not use `experimental.continue_loop_on_deny`; that legacy setting is ignored. Rejection and
-continuation follow the v2 server's behavior and the agent's instructions.
+Rejection and continuation follow the V2 server's behavior and the agent's instructions.
 
 Read the command, path, URL, or tool details before responding. `Always` can cover later matching actions, so use `Once` when the scope is unclear. Child-session requests appear in the parent conversation, but the permission still belongs to the child.
 
@@ -51,11 +45,11 @@ Read the command, path, URL, or tool details before responding. `Always` can cov
 In `Auto approve`, OpenCode runs file reads and searches, subagent launches, todo updates, and questions without asking. Varro decides every other request in this order and stops at the first decision:
 
 1. A request that OpenCode marks as requiring confirmation, such as one from a managed policy, asks you.
-2. On v2, shell commands, MCP tools, and custom tools from plugins are checked against the `permissions` rules in your global and project OpenCode config, including rules converted from the v1 `permission` format. The last matching rule decides each requested resource, as in OpenCode:
+2. On v2, shell commands, MCP tools, and custom tools from plugins are checked against the `permissions` rules in your global and project OpenCode config, including rules converted from the singular `permission` format. The last matching rule decides each requested resource, as in OpenCode:
    - A `deny` for any resource rejects the request.
    - An `ask` that overrides an earlier `allow` asks you.
    - The config allows the request when every resource is allowed by a rule that names the tool, an MCP server prefix such as `tinyticket_*`, or a shell command pattern such as `git *`.
-   - Grants that cover everything still go to review: an action made only of wildcards, such as `*`, `*_*`, or v1's `"permission": "allow"`, and a shell rule that matches every command. Unmatched resources and ordinary ask-by-default rules also continue.
+   - Grants that cover everything still go to review: an action made only of wildcards, such as `*`, `*_*`, or `"permission": "allow"`, and a shell rule that matches every command. Unmatched resources and ordinary ask-by-default rules also continue.
    - If Varro cannot read the config within 2 seconds, it asks you.
 
    OpenCode applies an agent's own rules after your config, so a request the config allows is then checked against the rules of the agent that made it. Varro finds that agent from the request's message, including a subagent in a child session:
@@ -87,7 +81,7 @@ Commands, paths, URLs, tool metadata, and prior decisions, including rejection i
 
 ## Default mode and OpenCode rules
 
-`Default` means OpenCode decides. It does not mean every action asks for approval. V2's base policy allows most actions and asks for external-directory access and `.env` reads, with an allowance for `.env.example`. V1 asks about `doom_loop` and `external_directory` and denies `.env` reads except `.env.example`. V2 has no `doom_loop` or `lsp` permission action. Agent and user rules can override these defaults.
+`Default` leaves approval decisions to OpenCode. The base policy asks about external directories and `.env` reads. Agent rules can restrict this further.
 
 The Permissions screen keeps rule sources separate and orders them from highest to lowest
 precedence. Project rules write only to the workspace `opencode.json` or `opencode.jsonc`.
@@ -101,7 +95,7 @@ OpenCode servers that do not expose saved permissions show that layer as unavail
 
 OpenCode supports `allow`, `ask`, and `deny` rules at global, project, and agent scopes. Rules can match tools, shell commands, paths, subagents, URLs, and external directories. OpenCode uses the last matching rule.
 
-See [v2 permissions](https://opencode.ai/v2/docs/permissions/) for the recommended ordered `permissions` format with `action`, `resource`, and `effect`. Supported [v1 permissions](https://opencode.ai/docs/permissions/) remain accepted by v2, so shared configuration can keep the v1 `permission` format. Native v2 uses `shell` and `subagent` where v1 uses `bash` and `task`.
+See [OpenCode permissions](https://opencode.ai/v2/docs/permissions/) for the ordered `permissions` format.
 
 ## Session behavior
 

@@ -133,7 +133,7 @@ function matchRouteSegments(pattern: string[], segments: string[]): Record<strin
 }
 
 const API_ROUTES: ApiRoute[] = [
-  route('/global/health', methodsNoQuery('GET')),
+  route('/varro/health', methodsNoQuery('GET')),
   route('/global/config', methodsNoQuery('GET')),
   route('/model/default', methodsNoQuery('GET')),
   route('/config/providers', methodsNoQuery('GET')),
@@ -147,9 +147,8 @@ const API_ROUTES: ApiRoute[] = [
   route(VARRO_API_ENDPOINTS.mcpDefaults, methodsNoQuery('GET', 'POST')),
   route(VARRO_API_ENDPOINTS.mcpConfig, methodsNoQuery('POST')),
   route(VARRO_API_ENDPOINTS.mcpConfigOpen, methodsNoQuery('POST')),
-  route('/lsp', methodsNoQuery('GET')),
   route('/vcs/status', methodsNoQuery('GET')),
-  route('/agent', methodsNoQuery('GET')),
+  route('/agent', ({ method, url }) => method === 'GET' && optionalDirectoryQuery(url)),
   route('/question', methodsNoQuery('GET')),
   route('/permission', methodsNoQuery('GET')),
   route('/permission/:id/reply', methodsNoQuery('POST')),
@@ -286,6 +285,10 @@ const API_ROUTES: ApiRoute[] = [
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
+    `${VARRO_API_ENDPOINTS.session}/:id/working`,
+    ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
+  ),
+  route(
     `${VARRO_API_ENDPOINTS.session}/:id/reorder-pin`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
@@ -391,10 +394,6 @@ const API_ROUTES: ApiRoute[] = [
         (/^\d+$/.test(cursors[0]!) && Number.isSafeInteger(Number(cursors[0]))))
     );
   }),
-  route(
-    '/session/:id/share',
-    ({ method, url }) => (method === 'POST' || method === 'DELETE') && optionalDirectoryQuery(url)
-  ),
   route(
     '/session/:id/:action',
     ({ method, url, params }) =>

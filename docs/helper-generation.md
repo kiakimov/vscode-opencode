@@ -16,11 +16,10 @@ For a generic title, Varro checks only once and only if it saw the chat created
 without a title. An explicit rename in Varro cancels that check.
 V2 uses `/api/session/{sessionID}/generate` because stateless text generation cannot
 see attachments. This reads the session context and counts toward session usage
-without adding a message. V1 sends the opening inline images to a hidden helper
-using the original model. Both paths respect `varro.chat.fallbackTitle`.
+without adding a message. This respects `varro.chat.fallbackTitle`.
 
 For title fallback and commit messages, the existing helper-session path remains
-available on v1, when the operation is absent, and when the v2 base runner rejects
+available when the operation is absent or the V2 base runner rejects
 the exact selected model as unavailable (`400 Model unavailable`) or missing
 (`404 Model not found`) before contacting its provider.
 The isolated v2.0.15 fixture demonstrated this

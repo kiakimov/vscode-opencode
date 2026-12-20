@@ -78,14 +78,3 @@ export async function migrateRenamedSettings(
     }
   }
 }
-
-/** Whether a change touches a renamed setting under its current or released key. */
-export function affectsRenamedSetting(
-  event: Pick<vscode.ConfigurationChangeEvent, 'affectsConfiguration'>,
-  key: RenamedSetting
-): boolean {
-  return (
-    event.affectsConfiguration(`varro.${key}`) ||
-    event.affectsConfiguration(`varro.${LEGACY_KEYS[key]}`)
-  );
-}

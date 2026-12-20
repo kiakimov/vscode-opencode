@@ -1,6 +1,6 @@
 # Use Varro with Docker Sandboxes
 
-Run Varro and OpenCode inside a Docker Sandbox while using VS Code on your desktop. VS Code connects through Remote SSH, and Varro starts the OpenCode server inside the sandbox automatically. The main walkthrough uses the template's bundled OpenCode, currently V1. See [Use V2 instead](#use-v2-instead) for the optional V2 setup.
+Run OpenCode V2 inside a Docker Sandbox and connect VS Code through Remote SSH.
 
 This is a suggested setup based on Docker's documented SSH support and Varro's remote-workspace support. It has not yet been verified end to end with Docker Sandboxes.
 
@@ -101,22 +101,22 @@ pwd
 opencode --version
 ```
 
-The directory should be your project. The template currently bundles V1, but its version can change. Check that it meets Varro's [supported version requirements](usage.md#choose-and-update-opencode). No separate OpenCode installation is needed when the bundled version is supported.
+Verify the project directory and check that `opencode --version` reports a supported V2 release.
 
 Install your project's build tools and dependencies inside the sandbox too. The sandbox runs Linux, so host-installed native dependencies may not work there.
 
 ## 6. Let Varro start the server
 
-Keep Varro's normal server settings. If you previously changed them, run **Preferences: Open Remote Settings (JSON)** in the Command Palette and merge these settings into the existing file. Remove conflicting workspace overrides.
+Varro's default `local` mode only attaches to a running OpenCode service. To let Varro start the server, run **Preferences: Open Remote Settings (JSON)** in the Command Palette and merge these settings into the existing file. Remote Settings override local User settings, and Varro ignores workspace values for these settings.
 
 ```json
 {
-  "varro.server.autoStart": true,
+  "varro.server.mode": "managed",
   "varro.server.command": ""
 }
 ```
 
-Open Varro. When it first needs OpenCode, Varro should find the bundled CLI and start the server inside the sandbox. Confirm the connected version in Varro's status bar.
+Run **Developer: Reload Window** so the new mode takes effect. Open Varro. When it first needs OpenCode, Varro should find the bundled CLI and start the server inside the sandbox. Confirm the connected version in Varro's status bar.
 
 You do not need to run `opencode serve`, publish a Docker port, or create an SSH port forward for this setup. Varro and OpenCode share the sandbox's localhost network.
 
@@ -181,14 +181,14 @@ The OpenCode version must start with `2.`. Run **Preferences: Open Remote Settin
 
 ```json
 {
-  "varro.server.autoStart": true,
+  "varro.server.mode": "managed",
   "varro.server.command": "/home/agent/.local/opencode-v2/bin/opencode"
 }
 ```
 
-Bare `opencode` and `sbx run` may still select the bundled V1. The explicit executable path makes Varro use V2.
+Use an explicit path if the sandbox default executable is incompatible.
 
-Finish active work, run **Varro: Restart Server**, and confirm that the status bar shows OpenCode `2.x`. Installing V2 does not replace a running V1 server. If V1 remains connected, follow the [restart recovery steps](usage.md#if-restart-does-not-switch-to-v2). Selecting a different executable does not migrate session history; see [version differences and history](usage.md#version-differences-and-history).
+Finish active work and restart the managed server. Verify that the status bar shows OpenCode `2.x`.
 
 ## Troubleshooting
 
@@ -198,7 +198,6 @@ Finish active work, run **Varro: Restart Server**, and confirm that the status b
 | SSH cannot connect | Run `sbx ls`, then try `ssh my-app-dev.sbx` from the host terminal. Confirm Docker sign-in and rerun `sbx setup ssh` if needed. |
 | VS Code repeatedly reconnects on macOS | Set `"remote.SSH.useLocalServer": false` in local VS Code user settings, as recommended by Docker. |
 | Varro cannot find OpenCode | Check `opencode --version` and `command -v opencode` in the remote terminal and set the absolute executable path if needed. |
-| Varro shows V1 after installing V2 | Follow [Use V2 instead](#use-v2-instead) to set the explicit V2 executable path and restart the server. |
 | Varro opens the wrong project | Check the remote Explorer and selected session folder. Open the mounted project rather than `/home/agent`. |
 | Provider or model is unavailable | Configure authentication inside the sandbox. Check sandbox network rules if provider requests fail. |
 | A build fails despite working on the host | Install the required Linux toolchain and dependencies inside the sandbox. |

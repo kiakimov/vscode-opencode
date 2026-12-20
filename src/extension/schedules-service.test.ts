@@ -34,12 +34,9 @@ function automation(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function setup(
-  options: { apiVersion?: 1 | 2; state?: ServerStatus['state']; chatVisible?: boolean } = {}
-) {
+function setup(options: { state?: ServerStatus['state']; chatVisible?: boolean } = {}) {
   const listeners = new Set<(status: ServerStatus) => void>();
   const server = {
-    apiVersion: options.apiVersion ?? 2,
     status: { state: options.state ?? 'running', url: 'http://127.0.0.1:4096' } as ServerStatus,
     request: vi.fn<SchedulesServer['request']>(async () => ({ data: [automation()] })),
     on: vi.fn((_event: 'status', listener: (status: ServerStatus) => void) =>
@@ -85,20 +82,6 @@ function setup(
 }
 
 describe('SchedulesService', () => {
-  it('never asks a V1 server and hides the command there', async () => {
-    const { service, server, pending } = setup({ apiVersion: 1 });
-
-    await service.refresh();
-
-    expect(server.request).not.toHaveBeenCalled();
-    expect(service.state).toMatchObject({
-      availability: 'unavailable',
-      unsupported: true,
-      reason: 'Schedules need an OpenCode V2 server.',
-    });
-    expect(pending()).toHaveLength(0);
-  });
-
   it('reads the global list unscoped and skips malformed rows', async () => {
     const { service, server } = setup();
     server.request.mockResolvedValueOnce({
@@ -170,7 +153,7 @@ describe('SchedulesService', () => {
     emitStatus({ state: 'stopped' });
     expect(service.state).toMatchObject({ availability: 'unavailable', unsupported: true });
 
-    emitStatus({ state: 'running', url: 'http://127.0.0.1:4096', apiVersion: 2 });
+    emitStatus({ state: 'running', url: 'http://127.0.0.1:4096' });
     await waitFor(() => expect(service.state.availability).toBe('available'));
     expect(service.state.unsupported).toBe(false);
   });
@@ -209,7 +192,7 @@ describe('SchedulesService', () => {
     await waitFor(() => expect(resolveStale).toBeDefined());
 
     server.request.mockResolvedValueOnce({ data: [automation({ id: 'aut_new' })] });
-    emitStatus({ state: 'running', url: 'http://127.0.0.1:4096', apiVersion: 2 });
+    emitStatus({ state: 'running', url: 'http://127.0.0.1:4096' });
     await waitFor(() => expect(service.state.schedules[0]?.id).toBe('aut_new'));
 
     resolveStale?.({ data: [automation({ id: 'aut_old' })] });
@@ -237,7 +220,7 @@ describe('SchedulesService', () => {
       const pending =
         action === 'delete' ? service.delete('aut_1') : service.control('aut_1', action);
       emitStatus({ state: 'stopped' });
-      emitStatus({ state: 'running', url: 'http://127.0.0.1:4097', apiVersion: 2 });
+      emitStatus({ state: 'running', url: 'http://127.0.0.1:4097' });
       await service.refresh();
       const changed = vi.fn();
       service.onDidChange(changed);
@@ -383,13 +366,6 @@ describe('SchedulesService', () => {
     await expect(service.delete('missing')).rejects.toThrow('no longer exists');
     expect(server.request).toHaveBeenCalledOnce();
     expect(service.state.schedules).toHaveLength(2);
-  });
-
-  it('never deletes on a V1 server', async () => {
-    const { service, server } = setup({ apiVersion: 1 });
-
-    await expect(service.delete('aut_1')).rejects.toThrow('OpenCode V2');
-    expect(server.request).not.toHaveBeenCalled();
   });
 
   it('counts unfinished schedules inside the given folders only', async () => {

@@ -2,6 +2,7 @@ import type { Accessor, Setter } from 'solid-js';
 import { createEffect, createMemo } from 'solid-js';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import { requestWorkspaceSelection } from '../../lib/workspace-selection';
+import { newChatDirectory } from '../../lib/new-chat-draft';
 import {
   state,
   inputText,
@@ -112,10 +113,12 @@ export function createSendAvailability(options: AvailabilityOptions) {
     () => {
       const activeWorkspacePath = state.editorContext.activeWorkspacePath;
       if (
+        !connectionInitialized() ||
         !activeWorkspacePath ||
         !canSelectWorkspace() ||
         hasSendableComposerContent() ||
         manualWorkspaceSelection() ||
+        newChatDirectory() ||
         isSameWorkspacePath(activeWorkspacePath, state.editorContext.workspacePath) ||
         isSameWorkspacePath(activeWorkspacePath, pendingWorkspacePath())
       ) {
@@ -208,8 +211,7 @@ export function createSendAvailability(options: AvailabilityOptions) {
     !!composerSessionId() &&
     !composerEditingMessage() &&
     !queuedMessageEdit() &&
-    state.serverStatus.state === 'running' &&
-    state.serverStatus.apiVersion === 2;
+    state.serverStatus.state === 'running';
   createEffect(isSideQuestionDraft, (sideQuestion) => {
     if (sideQuestion) setShowBusyMenu(false);
   });

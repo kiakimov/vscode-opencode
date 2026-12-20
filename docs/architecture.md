@@ -11,7 +11,7 @@ This document maps the current Varro codebase to the runtime behavior of the ext
 5. The host replays current context, config, status, recovery, and Ralph state, then lazily attaches to a running OpenCode server or spawns `opencode serve`.
 6. Once the server is running, the webview loads sessions, agents, providers, MCP status, questions, and session statuses through the request bridge.
 7. `RestProxy` handles allowed OpenCode and local `/varro/*` requests, while `ServerEventBridge` forwards workspace-scoped SSE events.
-8. The webview stores transport data and derives higher-level running, attention-needed, failed, completed, and plan-ready UI states.
+8. The webview stores transport data and derives higher-level running, attention-needed, failed, and completed UI states.
 9. Interrupted sessions can resume after reload, while Ralph loops continue independently in the extension host.
 
 Server startup is deferred: activation only constructs `OpenCodeServer`; `SidebarProviderRuntime.ensureServerStarted()` issues the actual start when the UI first needs it.
@@ -78,7 +78,7 @@ Chat and context commands route through `SidebarProvider` and `ContextProvider`;
 
 - Orchestrates OpenCode startup, compatibility policy, restart safety, and workspace selection
 - Checks health before auto-starting
-- Connects to the OpenCode event stream at v2 `/api/event` or v1 `/global/event` and routes detailed events to directory owners while projecting safe session catalog events across open workspace roots
+- Connects to the OpenCode event stream at `/api/event` and routes detailed events to directory owners while projecting safe session catalog events across open workspace roots
 - Emits `status` and `event` to the rest of the extension
 
 `OpenCodeServer` holds the launch claim through registration, admission and startup cleanup.
@@ -92,7 +92,7 @@ The following modules in `src/extension` share that lifecycle:
 
 See [server ownership](server-ownership.md) and [Windows startup](windows-startup.md) before changing these paths.
 
-For v2 servers, the transport delegates to `OpenCodeV2Adapter` in `opencode/v2/adapter.ts`, which maps Varro's existing request paths onto v2 routes. `opencode/v2/events.ts` translates v2 events into Varro's event vocabulary, `opencode/v2/projection.ts` maps v2 sessions, permissions, agents, models, and messages into shared contracts, `opencode/v2/session-state.ts` keeps Varro metadata and fallback state for servers without native archive support, and `opencode/v2/background-work.ts` tracks background tools and jobs. `opencode-api-capabilities.ts` reads the server's OpenAPI document for optional features such as session archiving and saved-permission editing. See [OpenCode v1 and v2 support](opencode-v2-support.md).
+The transport delegates to `OpenCodeV2Adapter` in `opencode/v2/adapter.ts`, which maps Varro's existing request paths onto V2 routes. `opencode/v2/events.ts` translates v2 events into Varro's event vocabulary, `opencode/v2/projection.ts` maps v2 sessions, permissions, agents, models, and messages into shared contracts, `opencode/v2/session-state.ts` keeps Varro metadata and fallback state for servers without native archive support, and `opencode/v2/background-work.ts` tracks background tools and jobs. `opencode-api-capabilities.ts` reads the server's OpenAPI document for optional features such as session archiving and saved-permission editing. See [OpenCode V2 support](opencode-v2-support.md).
 
 Important behavior:
 
@@ -119,7 +119,7 @@ This is the main extension-side coordinator.
 
 - Composes `WebviewSession`, `SidebarProviderBridge`, `MessageRouter`, `RestProxy`, `ServerEventBridge`, and `RalphHost`
 - Connects focused services for context files, dropped files, search, provider limits, provider-file observation and revalidation, exports, usage reports, commit messages, diff and tool-output documents, queued messages, title fallback, pins, hidden sessions, and the recycle bin
-- Uses `SessionStateManager` to drive plan/failure/permission/question notifications and the status bar
+- Uses `SessionStateManager` to drive failure, permission, question, and completion notifications and the status bar
 - Keeps routing and lifecycle ownership in the focused components rather than implementing those concerns directly
 
 Supporting host components define the main boundaries:
@@ -397,7 +397,6 @@ Varro distinguishes several session states in the UI:
 - attention needed
 - failed
 - completed
-- plan ready
 
 The extension host derives attention from server events such as:
 
@@ -418,8 +417,7 @@ The webview independently derives its attention and recycle-bin UI from transpor
 The webview adds more derived states on top of that data.
 
 - `failed` also includes usage-limit failures surfaced from message or status data.
-- `plan ready` is derived from sessions whose selected agent is `plan` and have not been explicitly skipped.
-- `completed` uses unread state so old completed sessions do not keep looking new forever.
+- `completed` compares the latest reply marker with the read marker for every agent, including Plan.
 - Parent sessions can surface sub-agent counts so the session list can branch into child work.
 
 ## Notable implementation details

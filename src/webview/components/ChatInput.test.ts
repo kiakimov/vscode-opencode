@@ -85,7 +85,7 @@ import {
   providerConnectionRequest,
   resetProviderConnectionState,
 } from '../lib/provider-connection-state';
-import { fixture } from '../test-fixtures';
+import { deferred as createDeferred, fixture } from '../test-fixtures';
 import type { UnknownRecord } from '../../shared/type-utils';
 import {
   applyQueuedMessageClaimResult,
@@ -929,7 +929,7 @@ function multiRootEditorContext(workspacePath: string, activeWorkspacePath?: str
 }
 
 function runningV2Server() {
-  return { state: 'running' as const, url: 'http://localhost:4096', apiVersion: 2 as const };
+  return { state: 'running' as const, url: 'http://localhost:4096' };
 }
 
 const NO_QUEUED_ATTACHMENTS = {
@@ -2845,7 +2845,6 @@ describe('ChatInput', () => {
   it('links to the Varro repository when no status metadata is available', () => {
     setStateAndFlush('activeSessionId', null);
     setStateAndFlush('mcpStatus', {});
-    setStateAndFlush('lspStatus', []);
     setStateAndFlush('providerLimits', {});
     renderChatInput();
 
@@ -3313,43 +3312,6 @@ describe('ChatInput', () => {
     expect(mcpValue?.textContent).toBe(String(availableNames.length));
     expect(mcpValue?.textContent).not.toContain('/');
     expect(mcpValue?.querySelector('.toolbar-mcp-count-separator')).toBeNull();
-  });
-
-  it('shows active LSPs before MCPs and opens a read-only list', async () => {
-    setStateAndFlush('mcpStatus', { docs: { status: 'connected' } });
-    renderChatInput();
-
-    expect(container?.querySelector('.toolbar-lsp-count')).toBeNull();
-
-    setStateAndFlush('lspStatus', [
-      { id: 'typescript', name: 'TypeScript', root: '/repo', status: 'connected' },
-      { id: 'oxlint', name: 'Oxlint', root: '/repo', status: 'connected' },
-    ]);
-
-    const lspCount = container?.querySelector<HTMLButtonElement>('.toolbar-lsp-count');
-    expect(lspCount?.textContent).toContain('LSPs:');
-    expect(lspCount?.textContent).toContain('2');
-    expect(lspCount?.getAttribute('aria-label')).toContain('Oxlint, TypeScript');
-    expect(
-      Array.from(container?.querySelectorAll('.toolbar-lsp-count, .toolbar-mcp-count') ?? []).map(
-        (element) => element.className
-      )
-    ).toEqual(['toolbar-lsp-count', 'toolbar-mcp-count']);
-
-    lspCount?.click();
-    flushSolid();
-    await waitForDropdown();
-    flushSolid();
-
-    // The list floats above its toolbar count, like the MCP and limits popups.
-    const dropdown = container?.querySelector('.toolbar-lsp-anchor .lsp-picker-menu');
-    expect(dropdown?.textContent).toContain('LSPs');
-    expect(dropdown?.textContent).toContain('Oxlint');
-    expect(dropdown?.textContent).toContain('TypeScript');
-    expect(dropdown?.querySelectorAll('.lsp-picker-item')).toHaveLength(2);
-    expect(
-      Array.from(dropdown?.querySelectorAll('button') ?? []).map((button) => button.textContent)
-    ).toEqual(['Docs']);
   });
 
   it('shows the folder schedule count and opens the Schedules tab', () => {
@@ -3964,6 +3926,39 @@ describe('ChatInput', () => {
     expect(container?.querySelector('.context-breakdown-item')?.textContent).toBe('Other100.0%');
   });
 
+  it('resets context usage once a compaction completes', () => {
+    setupModelState();
+    setStateAndFlush('activeSessionId', 'session-1');
+    const compaction = (status: 'running' | 'completed'): MessageEntry => ({
+      info: {
+        ...userMessageEntry({ providerID: 'openai', modelID: 'gpt-4o' }).info,
+        id: 'compaction',
+        time: { created: 2 },
+      },
+      parts: [
+        {
+          id: 'compaction-part',
+          sessionID: 'session-1',
+          messageID: 'compaction',
+          type: 'compaction',
+          auto: false,
+          status,
+        },
+      ],
+    });
+    const before = assistantMessageEntry({ input: 400, output: 100 });
+    setStateAndFlush('messages', [before, compaction('running')]);
+
+    renderChatInput();
+
+    const button = container?.querySelector<HTMLButtonElement>('.chat-context-usage');
+    expect(button?.getAttribute('aria-label')).toBe('Context usage (50%)');
+
+    setStateAndFlush('messages', [before, compaction('completed')]);
+
+    expect(button?.getAttribute('aria-label')).toBe('Context usage unavailable');
+  });
+
   it('hides context usage before a new session starts', () => {
     setupModelState();
 
@@ -4252,6 +4247,50 @@ describe('ChatInput', () => {
       payload: { sessionId: 'session-1', directory: '/repo' },
     });
     expect(container?.querySelector('.context-popup')).toBeNull();
+  });
+
+  it('reads the session summary again when compaction finishes during a summary read', async () => {
+    setupModelState();
+    setStateAndFlush('activeSessionId', 'session-1');
+    const measured = assistantMessageEntry({ input: 400, output: 100 });
+    const compaction: MessageEntry = {
+      info: {
+        ...userMessageEntry({ providerID: 'openai', modelID: 'gpt-4o' }).info,
+        id: 'compaction',
+        time: { created: 2 },
+      },
+      parts: [
+        {
+          id: 'compaction-part',
+          sessionID: 'session-1',
+          messageID: 'compaction',
+          type: 'compaction',
+          auto: false,
+          status: 'completed',
+        },
+      ],
+    };
+    setStateAndFlush('messages', [measured]);
+    const first = createDeferred<Awaited<ReturnType<typeof client.varro.session.diffSummary>>>();
+    const summary = vi.mocked(client.varro.session.diffSummary);
+    summary.mockReturnValueOnce(first.promise);
+
+    renderChatInput();
+    clickSelectorAndFlush('.chat-context-usage');
+    expect(summary).toHaveBeenCalledTimes(1);
+
+    setStateAndFlush('messages', [measured, compaction]);
+    expect(summary).toHaveBeenCalledTimes(1);
+
+    first.resolve({
+      files: 0,
+      additions: 0,
+      deletions: 0,
+      tokens: 500,
+      durationMs: 0,
+      activeStartedAt: null,
+    });
+    await waitForExpectation(() => expect(summary).toHaveBeenCalledTimes(2));
   });
 
   it('loads tokens and costs for subagent sessions whose messages and snapshots are not loaded', async () => {
@@ -9824,6 +9863,35 @@ describe('ChatInput', () => {
     });
   });
 
+  it('sends an Explorer draft from the selected directory despite another active editor', async () => {
+    setupModelState();
+    const messages = captureBridgeMessages();
+    setStateAndFlush('editorContext', multiRootEditorContext('/repo-a/nested', '/repo-b'));
+    startNewChatDraft('/repo-a/nested');
+    renderChatInput({ newSession: true });
+    await settle();
+    expect(messages).not.toContainEqual(expect.objectContaining({ type: 'workspace/select' }));
+    expect(
+      container!.querySelector('.workspace-picker-button')?.getAttribute('aria-label')
+    ).toContain('nested');
+
+    enterComposerText(
+      container!.querySelector<HTMLDivElement>('.rich-composer')!,
+      'Send from nested'
+    );
+    flushSolid();
+    container!.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]')!.click();
+    await settle();
+    expect(sendMessageMock).toHaveBeenCalledWith(
+      'Send from nested',
+      expect.objectContaining({
+        newSessionWorkspace: { scope: 'folder', directory: '/repo-a/nested' },
+      })
+    );
+    startNewChatDraft();
+    flushSolid();
+  });
+
   it('preserves a manual composer workspace until the draft becomes empty again', async () => {
     const messages = captureBridgeMessages();
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-a', '/repo-a'));
@@ -11069,46 +11137,6 @@ describe('ChatInput', () => {
     expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
   });
 
-  it('recommends OpenCode v2 above the composer only for a connected v1 server', async () => {
-    const recommendation = () => container?.querySelector('.chat-provider-quota-warning');
-    setStateAndFlush('serverStatus', {
-      state: 'running',
-      url: 'http://localhost:4096',
-      apiVersion: 1,
-    });
-    renderChatInput();
-    await settle();
-    expect(recommendation()?.textContent).toContain('Update to OpenCode v2');
-    setStateAndFlush('serverStatus', {
-      state: 'running',
-      url: 'http://localhost:4096',
-      apiVersion: 2,
-    });
-    await settle();
-    expect(recommendation()).toBeNull();
-  });
-
-  it('does not offer a busy-menu side question on OpenCode V1', async () => {
-    setupMatchingActiveTurn();
-    setStateAndFlush('serverStatus', {
-      state: 'running',
-      url: 'http://localhost:4096',
-      apiVersion: 1,
-    });
-    setStateAndFlush('activeSessionId', 'session-1');
-    setStateAndFlush('sessions', [session('session-1', 1, { directory: '/repo' })]);
-    setIsLoadingAndFlush(true);
-    setInputTextAndFlush('Ordinary follow-up');
-    renderChatInput();
-    container?.querySelector<HTMLButtonElement>('[aria-label="More send options"]')!.click();
-    await settle();
-    expect(
-      [...container!.querySelectorAll('.busy-menu-label')].map((label) => label.textContent)
-    ).toEqual(['Queue', 'Steer', 'Stop and Send']);
-    expect(inputText()).toBe('Ordinary follow-up');
-    expect(sideQuestionView()).toBeNull();
-  });
-
   it.each(
     ['strip', 'inline'].flatMap((placement) =>
       ['send', 'enter'].map((action) => ({ placement, action }))
@@ -11239,37 +11267,30 @@ describe('ChatInput', () => {
     expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
   });
 
-  it.each([1, 2] as const)(
-    'handles /btw in a moved session without sending chat or a custom command on API %s',
-    async (apiVersion) => {
-      setStateAndFlush('serverStatus', {
-        state: 'running',
-        url: 'http://localhost:4096',
-        apiVersion,
-      });
-      setStateAndFlush('activeSessionId', 'session-1');
-      setStateAndFlush('sessions', [
-        session('session-1', 1, {
-          transfer: { originDirectory: '/other', available: false },
-        }),
-      ]);
-      setStateAndFlush('commands', [{ name: 'btw', template: 'Must not execute' }]);
-      setInputTextAndFlush('/btw Why?');
-      renderChatInput();
-      pressComposerEnter();
-      await settle();
-      if (apiVersion === 2) {
-        expect(sideQuestionView()).toMatchObject({ sessionID: 'session-1', question: 'Why?' });
-        expect(inputText()).toBe('');
-      } else {
-        expect(sideQuestionView()).toBeNull();
-        expect(inputText()).toBe('/btw Why?');
-      }
-      expect(state.queuedMessages).toEqual([]);
-      expect(sendMessageMock).not.toHaveBeenCalled();
-      expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
+  it('handles /btw in a moved session without sending chat or a custom command on API 2', async () => {
+    setStateAndFlush('serverStatus', {
+      state: 'running',
+      url: 'http://localhost:4096',
+    });
+    setStateAndFlush('activeSessionId', 'session-1');
+    setStateAndFlush('sessions', [
+      session('session-1', 1, {
+        transfer: { originDirectory: '/other', available: false },
+      }),
+    ]);
+    setStateAndFlush('commands', [{ name: 'btw', template: 'Must not execute' }]);
+    setInputTextAndFlush('/btw Why?');
+    renderChatInput();
+    pressComposerEnter();
+    await settle();
+    {
+      expect(sideQuestionView()).toMatchObject({ sessionID: 'session-1', question: 'Why?' });
+      expect(inputText()).toBe('');
     }
-  );
+    expect(state.queuedMessages).toEqual([]);
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
+  });
 
   it.each(['send', 'enter', 'ctrl-enter', 'meta-enter'] as const)(
     'asks /btw during active work using %s without queueing, steering, or stopping',
@@ -11737,6 +11758,21 @@ describe('ChatInput', () => {
     editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
     expect(client.varro.workspaceProblems).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps the inline problem list unchanged while typing text that keeps every reference', async () => {
+    renderChatInput();
+    const editor = container!.querySelector<HTMLElement>('.rich-composer')!;
+    const problems = state.inlineProblems;
+    let replacements = 0;
+    for (const text of ['a', 'ab', 'abc', 'abcd']) {
+      editor.textContent = text;
+      editor.dispatchEvent(new InputEvent('input', { bubbles: true }));
+      flushSolid();
+      if (state.inlineProblems !== problems) replacements += 1;
+    }
+    // Baseline before W12: 4 replacements, one per keystroke.
+    expect(replacements).toBe(0);
   });
 
   it('attaches an individual problem without sending the command text', async () => {
@@ -15474,6 +15510,138 @@ describe('ChatInput agent model selection', () => {
     expect(option).toBeDefined();
     clickAndFlush(option);
   }
+
+  function switchAgentFromHost(direction: 'previous' | 'next') {
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        data: { type: 'command/switch-agent', payload: { direction } },
+      })
+    );
+    flushSolid();
+  }
+
+  it('cycles through the searchable agent picker order in both directions', () => {
+    setupAgentModels();
+    const agentNames = ['tools/one', 'build', 'plan', 'docs/write', 'review'];
+    setStateAndFlush(
+      'agents',
+      agentNames.map((name) => ({ name, mode: 'primary', permission: [] }))
+    );
+    setStateAndFlush('pinnedAgents', ['tools/one']);
+    setStateAndFlush('selectedAgent', 'removed-agent');
+    renderChatInput();
+    focusComposer();
+
+    for (const agent of ['tools/one', 'build', 'plan', 'review', 'docs/write', 'tools/one']) {
+      switchAgentFromHost('next');
+      expect(state.selectedAgent).toBe(agent);
+    }
+    switchAgentFromHost('previous');
+    expect(state.selectedAgent).toBe('docs/write');
+    setStateAndFlush('selectedAgent', 'removed-agent');
+    switchAgentFromHost('previous');
+    expect(state.selectedAgent).toBe('docs/write');
+  });
+
+  it('keeps agent shortcuts scoped to the focused composer and preserves its draft', () => {
+    setupAgentModels();
+    setSelectedAgent('build');
+    setInputTextAndFlush('Keep this draft');
+    renderChatInput();
+    switchAgentFromHost('next');
+    expect(state.selectedAgent).toBe('build');
+
+    focusComposer();
+    switchAgentFromHost('next');
+    expect(state.selectedAgent).toBe('plan');
+    expect(state.selectedModel).toEqual(LUNA);
+    switchAgentFromHost('next');
+    expect(state.selectedAgent).toBe('build');
+    expect(state.selectedModel).toEqual(GPT_4O);
+    expect(getPersistedSelectedAgent()).toBe('build');
+    expect(inputText()).toBe('Keep this draft');
+    expect(sendMessageMock).not.toHaveBeenCalled();
+    expect(abortSessionMock).not.toHaveBeenCalled();
+
+    setStateAndFlush('agents', state.agents.slice(1));
+    switchAgentFromHost('next');
+    expect(state.selectedAgent).toBe('build');
+  });
+
+  it('gives composer completion priority over agent shortcuts', async () => {
+    setupAgentModels();
+    setStateAndFlush('commands', [skillCommand('unslop', 'Edit writing')]);
+    setInputTextAndFlush('$un');
+    renderChatInput();
+    const editor = keyUpInDraft('n');
+    await settle();
+    expect(container?.textContent).toContain('unslop');
+
+    switchAgentFromHost('next');
+    expect(state.selectedAgent).toBe('build');
+    pressKey(editor, { key: 'Tab', shiftKey: true });
+    await settle();
+    expect(inputText()).toBe('$[unslop] ');
+    expect(state.selectedAgent).toBe('build');
+  });
+
+  it('restores composer focus for a delayed VS Code command after Tab', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    setupAgentModels();
+    renderChatInput();
+    const editor = focusComposer();
+    const button = container?.querySelector<HTMLButtonElement>('[aria-label="Select agent"]');
+    expect(button).toBeDefined();
+    pressKey(editor, { key: 'Tab', shiftKey: true });
+    button?.focus();
+    flushSolid();
+    expect(document.activeElement).toBe(button);
+    expect(state.selectedAgent).toBe('build');
+
+    vi.advanceTimersByTime(300);
+    flushSolid();
+    switchAgentFromHost('next');
+    expect(document.activeElement).toBe(editor);
+    expect(state.selectedAgent).toBe('plan');
+  });
+
+  it('ignores a pending Tab command after switching to another session', () => {
+    setupAgentModels();
+    setStateAndFlush('activeSessionId', 'session-1');
+    renderChatInput();
+    const editor = focusComposer();
+    pressKey(editor, { key: 'Tab', shiftKey: true });
+    setStateAndFlush('activeSessionId', 'session-2');
+    focusComposer();
+
+    switchAgentFromHost('next');
+    expect(state.selectedAgent).toBe('build');
+    expect(getSelectedAgentForSession('session-2')).toBeNull();
+  });
+
+  it('changes the session agent and reasoning without interrupting a quota retry', () => {
+    setupAgentModels();
+    setupRetryingProviderSwitchState();
+    const providerIndex = state.providers.findIndex((provider) => provider.id === 'anthropic');
+    setState(storePath('providers', providerIndex, 'models', 'claude', 'variants', { high: {} }));
+    const claude = { providerID: 'anthropic', modelID: 'claude', variant: 'high' };
+    setStateAndFlush('agents', [
+      { name: 'build', mode: 'primary', permission: [] },
+      { name: 'review', mode: 'primary', permission: [], model: claude },
+    ]);
+    setSelectedAgent('build', { sessionId: 'session-1' });
+    flushSolid();
+    renderChatInput();
+    focusComposer();
+
+    switchAgentFromHost('next');
+    expect(getSelectedAgentForSession('session-1')).toBe('review');
+    expect(state.sessionSelectedModels['session-1']).toEqual(claude);
+    expect(getPersistedSelectedAgent()).toBe('build');
+    expect(state.sessionStatus['session-1']?.type).toBe('retry');
+    expect(abortSessionMock).not.toHaveBeenCalled();
+    expect(continueInterruptedSessionMock).not.toHaveBeenCalled();
+  });
 
   it.each(['plan', 'custom'])(
     'keeps the edited prompt agent %s through cancel and resend',

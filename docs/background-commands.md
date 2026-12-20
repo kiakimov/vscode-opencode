@@ -31,7 +31,7 @@ and model overrides can change the current session instead.
 
 `subagent: false` forces the current session. When omitted, OpenCode follows the configured command
 agent's mode. The legacy `subtask` alias is accepted by V2, but `subagent` takes precedence.
-These are V2 semantics, not a promise about V1's task behavior.
+These are V2 semantics.
 
 Definitions can also live in global command directories or JSON/JSONC config. OpenCode owns discovery,
 precedence, and reloads. Varro never rewrites definitions or adds a per-invocation background flag.

@@ -22,7 +22,7 @@ describe('startup addon diagnostics', () => {
                 { name: 'pending', status: { status: 'pending' } },
               ],
       }));
-    const failures = await new StartupDiagnostics({ apiVersion: 2, request }).read('/workspace');
+    const failures = await new StartupDiagnostics({ request }).read('/workspace');
     expect(failures).toEqual([
       { kind: 'plugin', name: 'plugin-a', timedOut: false },
       { kind: 'mcp', name: 'atlassian', timedOut: true },
@@ -34,14 +34,6 @@ describe('startup addon diagnostics', () => {
     });
   });
 
-  it('does not probe unsupported V1 endpoints', async () => {
-    const request = vi.fn<OpenCodeServer['request']>();
-    await expect(
-      new StartupDiagnostics({ apiVersion: 1, request }).read('/workspace')
-    ).resolves.toEqual([]);
-    expect(request).not.toHaveBeenCalled();
-  });
-
   it('does not infer a slow plugin from an active inventory or malformed response', async () => {
     const request = vi
       .fn<OpenCodeServer['request']>()
@@ -49,9 +41,9 @@ describe('startup addon diagnostics', () => {
       .mockResolvedValueOnce({
         data: [{ name: 'unknown', status: { status: 'failed' } }, { status: { status: 'failed' } }],
       });
-    await expect(
-      new StartupDiagnostics({ apiVersion: 2, request }).read('/workspace')
-    ).resolves.toEqual([{ kind: 'mcp', name: 'unknown', timedOut: false }]);
+    await expect(new StartupDiagnostics({ request }).read('/workspace')).resolves.toEqual([
+      { kind: 'mcp', name: 'unknown', timedOut: false },
+    ]);
   });
 
   it('bounds unavailable inventories and cancels their underlying reads', async () => {
@@ -64,7 +56,7 @@ describe('startup addon diagnostics', () => {
           if (options?.signal) signals.push(options.signal);
           return new Promise(() => {});
         });
-      const reading = new StartupDiagnostics({ apiVersion: 2, request }).read('/workspace');
+      const reading = new StartupDiagnostics({ request }).read('/workspace');
       await vi.advanceTimersByTimeAsync(1000);
       await expect(reading).resolves.toEqual([]);
       expect(signals).toHaveLength(2);

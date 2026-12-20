@@ -1,7 +1,8 @@
 import { storePath } from '@solidjs/signals';
 import { createSignal } from 'solid-js';
+import type { SessionWorkspaceTarget } from '../../shared/protocol';
 import type { SessionSetupGuide } from '../../shared/session-setup';
-import { getDefaultPrimaryAgentName } from '../hooks/routing-state';
+import { getNewChatDefaultAgent } from '../hooks/routing-state';
 import {
   clearMessages,
   currentDraftKey,
@@ -32,6 +33,8 @@ let newChatDraftGeneration = 0;
 // New Chat can reuse the already mounted blank draft.
 const [newChatOpened, setNewChatOpened] = createSignal(0);
 export { newChatOpened };
+export const [newChatDirectory, setNewChatDirectory] = createSignal<string>();
+export const [draftAgentChosenManually, setDraftAgentChosenManually] = createSignal(false);
 // Clearing a submitted draft precedes lazy session creation and the first
 // optimistic message. Keep that interval distinct from an intentional clear.
 const [firstSends, setFirstSends] = createSignal<{ id: symbol; sessionId: string | null }[]>([]);
@@ -90,11 +93,23 @@ export function getComposerWorkspacePath(newSession = false): string | null {
     !session ||
     (getDiscardableActiveBlankSessionId() && manualWorkspaceSelection())
   ) {
-    return manualWorkspaceSelection()
-      ? (state.pendingWorkspaceSelectionPath ?? state.editorContext.workspacePath)
-      : null;
+    return (
+      newChatDirectory() ??
+      (manualWorkspaceSelection()
+        ? (state.pendingWorkspaceSelectionPath ?? state.editorContext.workspacePath)
+        : null)
+    );
   }
   return session.workspaceScope === 'workspace' ? null : (session.directory ?? null);
+}
+
+export function getNewChatWorkspaceTarget(
+  selectedPath = getComposerWorkspacePath(true)
+): SessionWorkspaceTarget {
+  const { workspaceFolders = [], workspaceDirectory, workspacePath } = state.editorContext;
+  return selectedPath || workspaceFolders.length <= 1
+    ? { scope: 'folder', directory: selectedPath ?? workspacePath }
+    : { scope: 'workspace', directory: workspaceDirectory ?? workspaceFolders[0]?.path ?? null };
 }
 
 export function detachDiscardableActiveBlankSession(): string | false {
@@ -123,7 +138,10 @@ export function restoreComposerSelectionForView(
     if (showSessionPicker()) restoreSelectedModelForComposer(sessionId);
     return;
   }
-  const agent = getDefaultPrimaryAgentName(state.agents, draftAgent ?? getPersistedSelectedAgent());
+  const agent =
+    state.agents.find(
+      (item) => item.name === draftAgent && !item.hidden && item.mode !== 'subagent'
+    )?.name ?? getNewChatDefaultAgent(state.agents, getPersistedSelectedAgent());
   if (!agent) return;
   setSelectedAgent(agent, { persistGlobal: false });
   restoreSelectedModelForComposer(null, agent);
@@ -134,12 +152,14 @@ export function restoreComposerSelectionForView(
  * the server; the session is created lazily when the first message is sent.
  * An untouched blank active session is reused instead of being abandoned.
  */
-export function startNewChatDraft() {
+export function startNewChatDraft(directory?: string) {
   setFirstSends([]);
+  setDraftAgentChosenManually(false);
+  setNewChatDirectory(directory);
   newChatDraftGeneration += 1;
   const draftGeneration = newChatDraftGeneration;
   setNewChatOpened(draftGeneration);
-  const blankSessionId = getDiscardableActiveBlankSessionId();
+  const blankSessionId = directory ? false : getDiscardableActiveBlankSessionId();
   const deferTranscriptClear = !blankSessionId && state.messages.length > 0;
   const craftedText = readLatestDraftText();
   const sourceKey = currentDraftKey();
@@ -159,9 +179,9 @@ export function startNewChatDraft() {
   setShowModels(false);
   setShowModelPicker(false);
   stopLoading();
-  setPersistentShowSessionPicker(false);
+  setPersistentShowSessionPicker(false, directory);
   finishNewChatDraft(sourceKey, craftedText);
-  const agent = getDefaultPrimaryAgentName(state.agents, getPersistedSelectedAgent());
+  const agent = getNewChatDefaultAgent(state.agents, getPersistedSelectedAgent());
   setSelectedAgent(agent, { sessionId: blankSessionId || null, persistGlobal: false });
   // The new chat model follows the default agent, as in OpenCode.
   // Pass the agent because state still holds the previous one in this tick.

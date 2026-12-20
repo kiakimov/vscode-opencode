@@ -11,6 +11,7 @@ import { render } from '@solidjs/web';
 import DOMPurify from 'dompurify';
 import {
   markdownPurifierForTests,
+  loadMathRenderer,
   __parseMarkdownForTests,
   __resetMarkdownCachesForTests,
   getMermaidThemeConfigForTests,
@@ -86,6 +87,9 @@ vi.mock('./markdown-citation-links', () => ({
 }));
 
 beforeAll(installHighlightWorker);
+beforeAll(async () => {
+  await loadMathRenderer();
+});
 
 function assertInertWithSafeAnchor(root: ParentNode) {
   expect(root.querySelector('script')).toBeNull();
@@ -546,8 +550,14 @@ describe('MarkdownRenderer', () => {
     expect(stable.querySelectorAll('.external-link-icon')).toHaveLength(2);
     for (const anchor of stable.querySelectorAll('a')) dispatchAnchorClick(anchor);
     expect(send.mock.calls.map(([message]) => message)).toEqual([
-      { type: 'vscode/open-external', payload: { url: 'https://example.test/one' } },
-      { type: 'vscode/open-external', payload: { url: 'https://example.test/two' } },
+      {
+        type: 'vscode/open-external',
+        payload: { url: 'https://example.test/one', fromChat: true },
+      },
+      {
+        type: 'vscode/open-external',
+        payload: { url: 'https://example.test/two', fromChat: true },
+      },
     ]);
     unmount();
     expect(disposed.mock.calls.map(([marker]) => marker).toSorted()).toEqual([
@@ -1596,7 +1606,7 @@ $$`,
 
     expect(send).toHaveBeenCalledWith({
       type: 'vscode/open-external',
-      payload: { url: 'https://opencode.ai' },
+      payload: { url: 'https://opencode.ai', fromChat: true },
     });
   });
 
@@ -1805,7 +1815,7 @@ $$`,
     expect(document.querySelector('[role="tooltip"]')).toBeNull();
     expect(send).toHaveBeenCalledWith({
       type: 'vscode/open-external',
-      payload: { url: 'https://example.test/docs' },
+      payload: { url: 'https://example.test/docs', fromChat: true },
     });
   });
 
@@ -1931,6 +1941,7 @@ $$`,
   });
 
   it('offers click-to-load placeholders only for generated Markdown image tokens', () => {
+    const send = installSender();
     const warn = vi.spyOn(console, 'warn');
     applyState(storePath('remoteImages', 'ask'));
     mount(() =>
@@ -1950,6 +1961,12 @@ $$`,
     expect(container?.querySelector('[data-remote-image-load]')?.textContent).toBe('Load image');
     expect(container?.querySelector('img')).toBeNull();
     expect(container?.textContent).toContain('Forged');
+    container?.querySelector<HTMLAnchorElement>('.remote-markdown-image-url')?.click();
+    flushSolid();
+    expect(send).toHaveBeenCalledWith({
+      type: 'vscode/open-external',
+      payload: { url: 'https://images.test/chart.png', fromChat: true },
+    });
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -3085,7 +3102,7 @@ $$`,
         flushSolid();
         expect(send).toHaveBeenLastCalledWith({
           type: 'vscode/open-external',
-          payload: { url },
+          payload: { url, fromChat: true },
         });
       }
       expect(send).toHaveBeenCalledTimes(3);
@@ -3117,7 +3134,9 @@ $$`,
           expect(event.defaultPrevented).toBe(true);
         }
         expect(send.mock.calls).toEqual(
-          Array.from({ length: 3 }, () => [{ type: 'vscode/open-external', payload: { url } }])
+          Array.from({ length: 3 }, () => [
+            { type: 'vscode/open-external', payload: { url, fromChat: true } },
+          ])
         );
         expect(hostLinkHandler).not.toHaveBeenCalled();
       } finally {

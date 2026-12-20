@@ -56,7 +56,7 @@ export function sessionTranscriptArchivePath(): string {
 
 /** Stores reading copies, never importable execution state or live OpenCode rows. */
 export class SessionTranscriptArchive {
-  constructor(private readonly server: Pick<OpenCodeServer, 'request' | 'apiVersion'>) {}
+  constructor(private readonly server: Pick<OpenCodeServer, 'request'>) {}
 
   async archive(
     sessions: TranscriptArchiveSession[],
@@ -78,10 +78,11 @@ export class SessionTranscriptArchive {
       ? AbortSignal.any([options.signal, deadline.signal])
       : deadline.signal;
     try {
-      const histories =
-        this.server.apiVersion === 2 || roots.some((session) => session.version === 1)
-          ? await new LocalSessionTranscriptReader().read(roots, options.onProgress, signal)
-          : new Map<string, unknown[]>();
+      const histories = await new LocalSessionTranscriptReader().read(
+        roots,
+        options.onProgress,
+        signal
+      );
       for (const session of roots) {
         signal.throwIfAborted();
         const records = await this.readHistory(
@@ -122,12 +123,11 @@ export class SessionTranscriptArchive {
     const cursors = new Set<string>();
     let cursor: string | undefined;
     let bytes = 0;
-    const v2 = session.version !== 1 && this.server.apiVersion === 2;
     const append = (data: unknown[]) => {
       for (const value of data) {
         signal.throwIfAborted();
         const message = asRecord(value);
-        const info = v2 ? message : asRecord(message?.info);
+        const info = message;
         const id = info?.id;
         if (!message || !info || typeof id !== 'string' || !id || ids.has(id)) {
           throw new Error(`Missing or repeated transcript message identity for ${session.id}.`);
@@ -135,7 +135,7 @@ export class SessionTranscriptArchive {
         ids.add(id);
         if (ids.size > MAX_MESSAGES)
           throw new Error(`Transcript exceeds ${MAX_MESSAGES} messages for ${session.id}.`);
-        const record = v2 ? readNativeMessage(info) : readLegacyMessage(message);
+        const record = readNativeMessage(info);
         if (record) records.push(record);
       }
     };
@@ -143,22 +143,17 @@ export class SessionTranscriptArchive {
       append(localHistory);
       return records;
     }
-    if (session.version === 1)
-      throw new Error('Legacy cleanup requires a verified local transcript snapshot.');
     onProgress?.(`Reading API transcript ${session.id}`);
     let pages = 0;
     do {
       signal.throwIfAborted();
       const query = new URLSearchParams();
-      if (v2) {
-        query.set('limit', '200');
-        if (cursor) query.set('cursor', cursor);
-        else query.set('order', 'desc');
-      } else query.set('directory', session.directory);
+      query.set('limit', '200');
+      if (cursor) query.set('cursor', cursor);
+      else query.set('order', 'desc');
       // Native v2 history preserves successful idle boundaries, hydrates separately
       // stored parts and resolves inherited fork history without opening a location.
-      // V1 without a limit returns the complete transcript rather than a partial page.
-      const path = `/${v2 ? 'api/' : ''}session/${encodeURIComponent(session.id)}/message?${query}`;
+      const path = `/api/session/${encodeURIComponent(session.id)}/message?${query}`;
       const response = await this.server.request('GET', path, undefined, {
         unscoped: true,
         maxResponseBytes: MAX_HISTORY_BYTES,
@@ -166,7 +161,7 @@ export class SessionTranscriptArchive {
       });
       signal.throwIfAborted();
       const page = asRecord(response);
-      const data: unknown = v2 ? page?.data : response;
+      const data: unknown = page?.data;
       if (!Array.isArray(data)) throw new Error(`Malformed transcript history for ${session.id}.`);
       bytes += Buffer.byteLength(JSON.stringify(data));
       if (bytes > MAX_HISTORY_BYTES)
@@ -181,19 +176,18 @@ export class SessionTranscriptArchive {
       // OpenCode emits a next cursor for every nonempty page, then terminates
       // with { data: [], cursor: { previous: null, next: null } } on the wire.
       if (
-        v2 &&
-        (!pagination ||
-          (next !== undefined && next !== null && (typeof next !== 'string' || !next)))
+        !pagination ||
+        (next !== undefined && next !== null && (typeof next !== 'string' || !next))
       ) {
         throw new Error(`Malformed transcript pagination for ${session.id}.`);
       }
-      cursor = v2 && typeof next === 'string' ? next : undefined;
+      cursor = typeof next === 'string' ? next : undefined;
       if (cursor && (!data.length || cursors.has(cursor))) {
         throw new Error(`OpenCode repeated a transcript pagination cursor for ${session.id}.`);
       }
       if (cursor) cursors.add(cursor);
     } while (cursor);
-    return this.server.apiVersion === 2 ? records.toReversed() : records;
+    return records.toReversed();
   }
 
   private async persist(
@@ -207,7 +201,7 @@ export class SessionTranscriptArchive {
         workerData: {
           path: sessionTranscriptArchivePath(),
           snapshots,
-          version: this.server.apiVersion,
+          version: 2,
           archivedAt: Date.now(),
         },
       });
@@ -354,32 +348,6 @@ function readNativeMessage(message: UnknownRecord): TranscriptRecord | undefined
   return undefined;
 }
 
-function readLegacyMessage(message: UnknownRecord): TranscriptRecord | undefined {
-  const info = asRecord(message?.info);
-  if (!info || !Array.isArray(message?.parts))
-    throw new Error('Malformed legacy transcript message.');
-  if (info.role !== 'user' && info.role !== 'assistant')
-    throw new Error('Unsupported legacy transcript role.');
-  if (info.summary === true) return { type: 'synthetic' };
-  const texts: string[] = [];
-  const attachments: TranscriptAttachment[] = [];
-  for (const value of message.parts) {
-    const part = asRecord(value);
-    if (!part || typeof part.type !== 'string')
-      throw new Error('Malformed legacy transcript part.');
-    if (part.type === 'text' && part.synthetic !== true && part.ignored !== true) {
-      if (typeof part.text !== 'string') throw new Error('Malformed legacy transcript text.');
-      texts.push(part.text);
-    }
-    if (info.role === 'user' && part.type === 'file') attachments.push(readAttachment(part));
-  }
-  const entry = readText(info, texts.join('\n\n'));
-  if (info.role === 'assistant') return { type: 'assistant', entry };
-  if (!texts.length && !attachments.length) return { type: 'synthetic' };
-  entry.attachments = attachments;
-  return { type: 'user', entry };
-}
-
 function readAttachment(value: unknown): TranscriptAttachment {
   const file = asRecord(value);
   if (!file || typeof file.mime !== 'string') throw new Error('Malformed transcript attachment.');
@@ -460,7 +428,6 @@ try {
   const insertTurn = database.prepare('INSERT INTO transcript_turn VALUES (?, ?, ?)');
   for (const { session, turns } of workerData.snapshots) {
     const previous = previousSnapshot.get(session.id);
-    if (session.version === 1 && previous && previous.time_updated >= session.updated) continue;
     if (previous && previous.time_updated > session.updated) throw new Error('Refusing to replace a newer transcript snapshot.');
     removeSnapshot.run(session.id);
     insertSession.run(session.id, session.identity ?? session.id, session.parentID ?? null, session.title ?? '', session.directory, session.created ?? null, session.updated, session.version ?? workerData.version, workerData.archivedAt);

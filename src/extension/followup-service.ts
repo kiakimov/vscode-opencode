@@ -18,8 +18,7 @@ import { tracePrompt } from './prompt-trace';
 import type { OpenCodeServer } from './server';
 import { FollowupCache } from './followup-cache';
 
-type FollowupServer = Pick<OpenCodeServer, 'request' | 'apiVersion'> &
-  Partial<Pick<OpenCodeServer, 'url'>>;
+type FollowupServer = Pick<OpenCodeServer, 'request'> & Partial<Pick<OpenCodeServer, 'url'>>;
 const services = new WeakMap<FollowupServer, FollowupService>();
 
 type Attempt = {
@@ -79,7 +78,7 @@ export class FollowupService {
     cacheOnly?: boolean;
     isModelCurrent: () => boolean;
   }): Promise<FollowupSuggestionSet> {
-    if (this.server.apiVersion !== 2 || !input.isModelCurrent()) return EMPTY_FOLLOWUP_SUGGESTIONS;
+    if (!input.isModelCurrent()) return EMPTY_FOLLOWUP_SUGGESTIONS;
     input.signal?.throwIfAborted();
     const { key, digest, sessionKey } = this.identity(input);
     let attempt = input.cacheOnly ? undefined : this.attempts.get(key);
@@ -192,11 +191,7 @@ export class FollowupService {
     source: FollowupSource;
     action: FollowupAction & { sessionId: string };
   }): Promise<boolean> {
-    if (
-      this.server.apiVersion !== 2 ||
-      !(await this.sourceIsCurrent(input, AbortSignal.timeout(3_000)))
-    )
-      return false;
+    if (!(await this.sourceIsCurrent(input, AbortSignal.timeout(3_000)))) return false;
     const { key, digest } = this.identity(input);
     return this.cache.linkSession(key, digest, input.action);
   }
@@ -377,7 +372,6 @@ export class FollowupService {
           baseDirectory: getOpenCodeConfigDirectory(),
           isCurrent: async () =>
             (await this.sourceIsCurrent(input, signal)) &&
-            this.server.apiVersion === 2 &&
             this.server.url === serverUrl &&
             input.isModelCurrent(),
         },

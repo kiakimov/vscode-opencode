@@ -347,7 +347,7 @@ for (const width of [480, 1280]) {
           new MessageEvent('message', {
             data: {
               type: 'server/status',
-              payload: { state: 'running', url: 'mock://opencode', apiVersion: 2 },
+              payload: { state: 'running', url: 'mock://opencode' },
             },
           })
         );

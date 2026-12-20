@@ -34,9 +34,7 @@ function planReply(id: string, text: string): MessageEntry {
 
 beforeEach(() => {
   setState(storePath('sessions', [session('plan-session', { directory: '/repo' })]));
-  setState(
-    storePath('serverStatus', { state: 'running', apiVersion: 2, url: 'http://localhost:4096' })
-  );
+  setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
   flush();
 });
 
@@ -88,9 +86,7 @@ describe('resolvePlanContent', () => {
   });
 
   it('falls back to the final response when side questions are unavailable', async () => {
-    setState(
-      storePath('serverStatus', { state: 'running', apiVersion: 1, url: 'http://localhost:4096' })
-    );
+    setState(storePath('serverStatus', { state: 'stopped' }));
     flush();
     const apiCall = vi.spyOn(bridge, 'apiCall');
     const messages = [userTurn('first', 'Plan it'), userTurn('second', 'Revise')];

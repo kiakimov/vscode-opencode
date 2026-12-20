@@ -711,10 +711,8 @@ export function PermissionSettingsPanel() {
   let serverMemoryLoadGeneration = 0;
   const serverConnection = createMemo(() => {
     const status = state.serverStatus;
-    return status.state === 'running' ? `${status.apiVersion}:${status.url}` : '';
+    return status.state === 'running' ? status.url : '';
   });
-  const legacyServer = () =>
-    state.serverStatus.state === 'running' && state.serverStatus.apiVersion === 1;
   const serverMemoryReadOnly = () => {
     const memory = serverMemory();
     return serverMemoryLoading() || !memory?.supported || Boolean(memory.stale);
@@ -1126,17 +1124,15 @@ export function PermissionSettingsPanel() {
           <section class="permission-config-section">
             <div class="permission-config-heading">
               <div>
-                <h2>{legacyServer() ? 'Server memory' : 'Saved project approvals'}</h2>
+                <h2>{'Saved project approvals'}</h2>
                 <p>
-                  {legacyServer()
-                    ? 'Matching requests across sessions until OpenCode restarts.'
-                    : 'Stored by OpenCode separately from config. Persist across sessions and server restarts.'}
+                  {
+                    'Stored by OpenCode separately from config. Persist across sessions and server restarts.'
+                  }
                 </p>
               </div>
               <div class="permission-config-actions">
-                <span class="permission-config-level">
-                  {legacyServer() ? 'Until restart' : 'Persistent'}
-                </span>
+                <span class="permission-config-level">{'Persistent'}</span>
                 <button
                   type="button"
                   class="permission-memory-refresh"
@@ -1176,11 +1172,7 @@ export function PermissionSettingsPanel() {
                   <Show
                     when={memory().rules.length > 0 || untrackedServerRules().length > 0}
                     fallback={
-                      <div class="permission-config-empty">
-                        {legacyServer()
-                          ? 'No saved server allowances.'
-                          : 'No saved project approvals.'}
-                      </div>
+                      <div class="permission-config-empty">{'No saved project approvals.'}</div>
                     }
                   >
                     <For
@@ -1315,15 +1307,9 @@ export function PermissionSettingsPanel() {
                                       when={rule.retractable !== false}
                                       fallback={
                                         <span
-                                          title={
-                                            legacyServer()
-                                              ? 'Legacy OpenCode server memory can only be cleared by restarting the server'
-                                              : 'Refresh to resolve the native saved-approval ID'
-                                          }
+                                          title={'Refresh to resolve the native saved-approval ID'}
                                         >
-                                          {legacyServer()
-                                            ? 'Restart to clear'
-                                            : 'Refresh to manage'}
+                                          {'Refresh to manage'}
                                         </span>
                                       }
                                     >
@@ -1459,7 +1445,7 @@ export function PermissionSettingsPanel() {
             </Show>
           </section>
 
-          <Show when={!legacyServer() && serverConnection()} keyed>
+          <Show when={serverConnection()} keyed>
             <GlobalPermissionRules
               onSaved={() => {
                 void client.varro

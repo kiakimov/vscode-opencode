@@ -163,7 +163,11 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 0 8px 0 12px;
+  padding: 0 8px 0 var(--chat-header-start);
+}
+
+.chat-session-sidebar {
+  --chat-header-start: 12px;
 }
 
 .interactive-list-shell {
@@ -929,6 +933,31 @@ input:focus-visible {
 .user-message-card {
   position: relative;
   border: 1px solid color-mix(in srgb, var(--color-vscode-request-border) 45%, transparent);
+}
+
+.user-message-actions-trigger {
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-end: 4px;
+  z-index: 1;
+  width: 22px;
+  height: 20px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: var(--color-vscode-request-bubble);
+  color: var(--color-vscode-fg);
+  opacity: 0;
+  cursor: pointer;
+}
+
+.user-message-actions-trigger::before {
+  content: '⋯';
+}
+
+.user-message-card:hover .user-message-actions-trigger,
+.user-message-actions-trigger:focus-visible,
+.user-message-actions-trigger[aria-expanded='true'] {
+  opacity: 1;
 }
 
 .user-message-steering {

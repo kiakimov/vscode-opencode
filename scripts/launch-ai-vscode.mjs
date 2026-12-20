@@ -82,7 +82,7 @@ if (managedServer) {
 // Varro reads its executable path from user settings only, so a caller's CLI goes in this profile.
 const userSettings = {
   'varro.server.port': Number(new URL(testServerUrl).port),
-  'varro.server.autoStart': false,
+  'varro.server.mode': 'remote',
   'varro.server.autoUpdate': false,
 };
 const serverCommand = process.env.VARRO_AI_SERVER_COMMAND?.trim();
@@ -227,7 +227,7 @@ const focusDeadline = Date.now() + (replayUrl && process.platform === 'linux' ? 
 let sidebarWidth;
 while (true) {
   try {
-    await executeVscodeCommand(remoteDebuggingPort, 'Varro: Focus on Varro View');
+    await executeVscodeCommand(remoteDebuggingPort, 'Varro: Focus Chat');
     sidebarWidth = await resizeVscodeSidebar(remoteDebuggingPort, configuredSidebarWidth, 2_000);
     break;
   } catch (error) {

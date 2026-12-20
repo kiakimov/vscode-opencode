@@ -3,6 +3,7 @@ import {
   combineContextCharacters,
   countContextCharacters,
   estimateContextBreakdown,
+  estimateNestedContextBreakdown,
   type ContextMessageEntry,
 } from './context-breakdown';
 import type { AssistantMessage, Part, UserMessage } from './opencode-types';
@@ -102,5 +103,26 @@ describe('context breakdown', () => {
       estimateContextBreakdown(messages, 100)
     );
     expect(counted).toBe(1);
+  });
+
+  it.each([
+    ['completed', 0],
+    ['failed', 1],
+  ] as const)('stops nested estimates at a %s compaction boundary', (status, expected) => {
+    const measured = assistant('assistant-measured', []);
+    if (measured.info.role === 'assistant') measured.info.tokens.input = 900;
+    const compaction = user('compaction', '');
+    compaction.parts = [
+      {
+        id: 'compaction-part',
+        sessionID: 'session-1',
+        messageID: 'compaction',
+        type: 'compaction',
+        auto: false,
+        status,
+      },
+    ];
+    const breakdown = estimateNestedContextBreakdown([[...messages, measured, compaction]]);
+    expect(breakdown.length > 0 ? 1 : 0).toBe(expected);
   });
 });

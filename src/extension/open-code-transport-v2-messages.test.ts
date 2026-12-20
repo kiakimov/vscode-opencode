@@ -50,7 +50,7 @@ describe('v2 message response budgets', () => {
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
         const path = new URL(String(input)).pathname;
-        if (path === '/global/health') return Response.json({ healthy: true, version: '2.0.18' });
+        if (path === '/api/info') return Response.json({ pid: 1234, version: '2.0.18' });
         if (path.endsWith('/inbox')) return Response.json({ data: [] });
         if (path.endsWith('/message'))
           return Response.json({ data: messages, cursor: { next: 'older' } });
@@ -73,7 +73,6 @@ describe('v2 message response budgets', () => {
     captureNextCursor: true,
     maxResponseBytes: 64 * 1024,
     maxProjectedResponseBytes: 16 * 1024,
-    stripSummaryDiffs: true,
   };
 
   it('loads screenshot history without duplicating native tool content', async () => {

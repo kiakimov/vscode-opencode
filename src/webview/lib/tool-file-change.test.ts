@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { Part, ToolPart, ToolState } from '../types';
+import type { Part, ToolState } from '../types';
 import {
   getBoundedMessageFileChanges,
   getDiffFileChanges,
   getStepFileChanges,
-  getToolChangePath,
   getToolFileChange,
   getToolFileChanges,
   getToolFileChangeSignature,
@@ -884,18 +883,10 @@ describe('tool file change helpers', () => {
     expect(second).toBe(first);
   });
 
-  it('extracts the change path from tool parts', () => {
-    const part: ToolPart = {
-      id: 'part-1',
-      sessionID: 'session-1',
-      messageID: 'message-1',
-      type: 'tool',
-      callID: 'call-1',
-      tool: 'edit',
-      state: completedState({ path: 'src/app.ts' }),
-    };
-
-    expect(getToolChangePath(part)).toBe('src/app.ts');
+  it('extracts the change path from an edit', () => {
+    expect(getToolFileChange('edit', completedState({ path: 'src/app.ts' }))?.path).toBe(
+      'src/app.ts'
+    );
   });
 
   it('collects deduplicated file changes across messages including diff summaries', () => {
@@ -1239,7 +1230,7 @@ describe('tool file change helpers', () => {
       ).toMatchObject([{ kind: 'edited', countsUnknown: true }]);
     });
 
-    it('uses the recorded `exists` of a v1 write', () => {
+    it('uses the recorded `exists` of a write', () => {
       const output = 'Wrote file successfully.';
 
       expect(
@@ -1428,7 +1419,7 @@ describe('tool file change helpers', () => {
       expect(changes[2]!.path).toBe(cwd ? '/repo/packages/lib/y.ts' : '../lib/y.ts');
     });
 
-    it('resolves completed v1 patches against the project root', () => {
+    it('resolves completed patches against the project root', () => {
       const changes = getBoundedMessageFileChanges(
         [
           {

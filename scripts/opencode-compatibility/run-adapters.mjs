@@ -6,13 +6,13 @@ import { AdapterProcessCleanup } from './process-cleanup.mjs';
 const root = resolve(import.meta.dirname, '../..');
 const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 const sources = await readFile(join(root, 'src/shared/opencode-compatibility.ts'), 'utf8');
-const floor = sources.match(/MINIMUM_SUPPORTED_OPENCODE_VERSION\s*=\s*'([^']+)'/)?.[1];
 const v2Floor = sources.match(/MINIMUM_SUPPORTED_OPENCODE_V2_VERSION\s*=\s*'([^']+)'/)?.[1];
-const v1 = String(manifest.dependencies['@opencode-ai/sdk']).match(/\d+\.\d+\.\d+/)?.[0];
 const v2 = String(manifest.dependencies['@opencode/client']).match(/\d+\.\d+\.\d+/)?.[0];
-if (!floor || !v2Floor || !v1 || !v2)
+if (!v2Floor || !v2)
   throw new Error('Could not read the declared adapter versions');
-const versions = [...new Set([floor, v1, v2Floor, v2])];
+const versions = [...new Set(process.argv.length > 2 ? process.argv.slice(2) : [v2Floor, v2])];
+if (!versions.every((version) => /^2\.\d+\.\d+$/.test(version)))
+  throw new Error('The compatibility runner takes OpenCode V2 release versions.');
 const directory = join(root, 'artifacts', 'opencode-adapters');
 await mkdir(directory, { recursive: true });
 const run = await mkdtemp(join(directory, 'run-'));
@@ -26,7 +26,7 @@ for (const signal of ['SIGINT', 'SIGTERM']) {
 }
 for (const version of versions) {
   cancellation.signal.throwIfAborted();
-  const packageName = version.startsWith('2.') ? '@opencode/cli' : 'opencode-ai';
+  const packageName = '@opencode/cli';
   const prefix = join(run, version);
   // npm 12 requires explicit trust for the pinned CLI's binary-install script.
   await mkdir(prefix, { recursive: true });

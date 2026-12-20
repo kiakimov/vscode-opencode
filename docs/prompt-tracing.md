@@ -69,7 +69,7 @@ Identifier fields other than `workspaceID` use `^[A-Za-z0-9_-]{1,200}$`. `worksp
 ### Placement depends on the route
 
 - Stateless text generation and side questions put the marker at the beginning of their generated prompt.
-- Hidden-helper requests put it at the beginning of Varro's system instructions. V2 combines these instructions and user text into a transient generation prompt, so the marker remains its first line. V1 can carry it in the system message instead.
+- Hidden-helper requests put it at the beginning of Varro's system instructions. V2 combines these instructions and user text into a transient generation prompt, so the marker remains its first line.
 - Native decisions prefix the existing text input, before its JSON evidence.
 - Direct prompt completion prefixes the JSON context in the user message or Responses `input`; system instructions stay unchanged.
 

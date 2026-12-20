@@ -68,7 +68,7 @@ function createSessionStepFiles() {
   // Advances once a result accounts for removed history, so rows cached before it are dropped.
   const [historyVersion, setHistoryVersion] = createSignal(0);
   const directory = createMemo(() => getActiveSession()?.directory);
-  // V1 reports a staged rewind only as a session update.
+  // A staged rewind may be reported only as a session update.
   const stagedReverts = createMemo(() => {
     const ids = new Set(getSessionTreeIds(state.activeSessionId));
     return state.sessions
@@ -161,7 +161,7 @@ function createSessionStepFiles() {
           const id = event.properties?.info?.id ?? event.properties?.sessionID;
           if (id && id !== sessionID && (knownTree.has(id) || inTree(id))) invalidate();
         }),
-        // V1 publishes a step's files as a patch part.
+        // A projected patch can add files to the step.
         serverEvents.on('message.part.updated', (event) => {
           const part = event.properties?.part;
           if (part?.type === 'patch') refreshTree(part.sessionID);
@@ -257,7 +257,7 @@ export function ChangedFilesList(props: {
   const historyRanShell = createMemo(
     () => ranShell(history.frozen()) || ranShell(history.recent())
   );
-  // V1 patch parts compare the whole workspace, so they count only where recorded step files would.
+  // Patch parts compare the whole workspace, so they count only where recorded step files would.
   const includeWorkspaceChanges = createMemo(
     () =>
       !!stepScan() ||

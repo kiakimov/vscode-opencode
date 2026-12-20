@@ -238,7 +238,6 @@ export class RestProxy {
       maxResponseBytes: SESSION_MESSAGE_FALLBACK_MAX_BYTES,
       // The webview budget applies after attachment and disclosure projection below.
       maxProjectedResponseBytes: SESSION_MESSAGE_FALLBACK_MAX_BYTES,
-      stripSummaryDiffs: true,
     };
     if (signal) options.signal = signal;
     if (workspaceDirectory) options.directory = workspaceDirectory;
@@ -364,6 +363,13 @@ export class RestProxy {
       }
 
       const attentionReplyRequestID = parseAttentionReplyRequestID(method, payload.path);
+      const isQuestionResponse =
+        attentionReplyRequestID !== null &&
+        new URL(payload.path, 'http://localhost').pathname.startsWith('/question/');
+      const questionBeforeResponse =
+        isQuestionResponse && attentionReplyRequestID
+          ? this.callbacks.sessionState.pending.get(attentionReplyRequestID)
+          : undefined;
       const attentionReplyDirectory = attentionReplyRequestID
         ? this.catalog.resolvePendingAttentionReplyDirectory(attentionReplyRequestID)
         : null;
@@ -395,11 +401,7 @@ export class RestProxy {
         payload.body
       );
       // Scoped approvals carry their owning session in the body, not the route.
-      const nativeFormReply =
-        attentionReplyRequestID &&
-        new URL(payload.path, 'http://localhost').pathname.startsWith('/question/')
-          ? asRecord(payload.body)
-          : null;
+      const nativeFormReply = isQuestionResponse ? asRecord(payload.body) : null;
       const nativeFormSessionID =
         nativeFormReply?.kind === 'native-form' && typeof nativeFormReply.sessionID === 'string'
           ? nativeFormReply.sessionID
@@ -469,6 +471,17 @@ export class RestProxy {
         }
       }
       const scopedWorkspaceDirectory = explicitWorkspaceDirectory ?? attentionReplyDirectory;
+      if (
+        sessionCreationScope &&
+        explicitWorkspaceDirectory &&
+        this.callbacks.contextProvider
+          .getSessionFolders?.()
+          .some((folder) => isSameWorkspacePath(folder, explicitWorkspaceDirectory))
+      ) {
+        await this.callbacks.contextProvider.validateSessionFolder?.(
+          vscode.Uri.file(explicitWorkspaceDirectory)
+        );
+      }
       const activationRequest = parseSessionActivationRequest(method, payload.path, payload.body);
       const sessionHistoryScopeRequest = parseSessionHistoryScopeRequest(
         method,
@@ -492,14 +505,6 @@ export class RestProxy {
         const result = citation();
         if (result) await result;
         return;
-      }
-      if (
-        method === 'POST' &&
-        /^\/question\/[^/]+\/reply$/.test(requestPathname) &&
-        asRecord(payload.body)?.kind === 'native-form' &&
-        this.callbacks.server.apiVersion !== 2
-      ) {
-        throw new Error('Native forms require OpenCode V2');
       }
       const image = matchImage(
         {
@@ -590,8 +595,7 @@ export class RestProxy {
             this.catalog.isHiddenSession(directSessionID)
           )
             throw new Error('404 Session not found');
-          if (this.callbacks.server.apiVersion !== 2)
-            throw new Error('This action requires OpenCode V2');
+
           requestSignal?.throwIfAborted();
           if (this.callbacks.getRequestGeneration() !== requestGeneration) return;
           if (requestPathname.endsWith('/editor-mcp')) {
@@ -629,14 +633,7 @@ export class RestProxy {
             throw new Error('Child task controls do not accept a body');
           if (this.catalog.isHiddenSession(directSessionID))
             throw new Error('404 Session not found');
-          if (this.callbacks.server.apiVersion !== 2) {
-            if (method !== 'GET') throw new Error('Child task controls require OpenCode V2');
-            this.callbacks.postApiResponse(requestGeneration, {
-              id: payload.id,
-              data: { parentID: null, stopChild: false, backgroundEligible: false },
-            });
-            return;
-          }
+
           const timeout = AbortSignal.timeout(15_000);
           const signal = requestSignal ? AbortSignal.any([requestSignal, timeout]) : timeout;
           const options = { signal, maxResponseBytes: 2 * 1024 * 1024 };
@@ -676,9 +673,6 @@ export class RestProxy {
       }
 
       if (method === 'POST' && requestPathname.endsWith('/side-question') && directSessionID) {
-        if (this.callbacks.server.apiVersion !== 2) {
-          throw new Error('Side questions require OpenCode V2');
-        }
         if (this.callbacks.getStatus().state !== 'running') {
           throw new Error('Connect to OpenCode before asking a side question');
         }
@@ -794,7 +788,7 @@ export class RestProxy {
         // V2 owns durable execution claims. Its active snapshot is process-local,
         // so idle/absent cannot prove a claim needs a new prompt during startup.
         // Older V2 servers without native recovery require an explicit user send.
-        if (payload.interruptedRecovery && this.callbacks.server.apiVersion === 2) {
+        if (payload.interruptedRecovery) {
           diagnosticTimeline.record({
             event: 'interrupted-recovery',
             generation: requestGeneration,
@@ -824,25 +818,6 @@ export class RestProxy {
           )
         ) {
           throw new Error('Queued message dispatch lease is no longer current');
-        }
-        if (payload.interruptedRecovery) {
-          const admitted = await this.prompts.shouldAdmitInterruptedRecovery(
-            promptSessionID,
-            promptWorkspaceDirectory,
-            requestSignal
-          );
-          diagnosticTimeline.record({
-            event: 'interrupted-recovery',
-            generation: requestGeneration,
-            state: admitted ? 'legacy-admitted' : 'legacy-blocked',
-          });
-          if (!admitted) {
-            this.callbacks.postApiResponse(requestGeneration, {
-              id: payload.id,
-              data: { skipped: true },
-            });
-            return;
-          }
         }
       }
       if (promptSessionID && promptWorkspaceDirectory) {
@@ -994,6 +969,16 @@ export class RestProxy {
         }
         throw err;
       }
+      if (
+        response === true &&
+        attentionReplyRequestID &&
+        questionBeforeResponse?.kind === 'question'
+      ) {
+        this.callbacks.sessionState.confirmQuestionResponse(
+          attentionReplyRequestID,
+          questionBeforeResponse
+        );
+      }
       if (promptSessionID) {
         const messageID = asRecord(payload.body)?.messageID;
         await FollowupService.forServer(
@@ -1063,6 +1048,11 @@ export class RestProxy {
         if (!asRecord(payload.body)?.title && !session.parentID) {
           this.callbacks.sessionTitleFallback.trackUntitledCreation(session.id);
         }
+        if (explicitWorkspaceDirectory) {
+          await this.callbacks.contextProvider
+            .markSessionFolderUsed?.(explicitWorkspaceDirectory)
+            .catch((error) => logger.warn('Could not remember the session folder', error));
+        }
         response = this.catalog.withSessionWorkspaceScope(session, sessionCreationScope);
       }
       const forkParentSessionID = parseForkParentSessionID(method, payload.path);
@@ -1074,6 +1064,14 @@ export class RestProxy {
         if (isSafePersistedSessionId(session?.id)) {
           const inheritedScope = this.catalog.getSessionWorkspaceScope(forkParentSessionID);
           response = await this.catalog.persistForkWorkspaceScope(session, inheritedScope);
+        }
+      }
+      if (sessionCreationScope || forkParentSessionID) {
+        const session = asRecord(response);
+        if (isSafePersistedSessionId(session?.id) && !session.parentID) {
+          await this.callbacks.workingSessions.setPinned(session.id, true).catch((error) => {
+            logger.warn(`Could not mark the new session active: ${String(error)}`);
+          });
         }
       }
       if (method === 'GET' && requestPathname === '/mcp') {

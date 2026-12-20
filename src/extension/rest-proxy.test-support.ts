@@ -106,10 +106,10 @@ export function workspaceContext(workspace: {
 }
 
 export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): RestProxyCallbacks {
+  const handleServerEvent = vi.fn();
   const serverMemoryPermissions = new Map<string, OpenCodeServerMemoryPermission>();
   return {
     server: {
-      apiVersion: 1,
       getWorkspaceCwd: vi.fn(() => '/repo'),
       request: vi.fn(() => Promise.resolve(undefined)),
     },
@@ -138,12 +138,18 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
     },
     activateSession: vi.fn(() => Promise.resolve()),
     sessionState: {
-      handleServerEvent: vi.fn(),
+      handleServerEvent,
+      // Pages reach the same event handler that existing assertions observe.
+      rememberSessionPage: vi.fn((infos: readonly Record<string, unknown>[]) => {
+        for (const info of infos)
+          handleServerEvent({ type: 'session.updated', properties: { info } });
+      }),
       getSessionWorkspaceMatch: vi.fn(() => true),
       isSessionInWorkspace: vi.fn(() => true),
       workspaceScopeFor: vi.fn(() => 'folder' as const),
       sessionLineageFor: vi.fn((sessionID: string) => [sessionID]),
       pending: new Map(),
+      confirmQuestionResponse: vi.fn(),
       markSessionBusy: vi.fn((sessionID: string) => ({ sessionID, id: 1 })),
       beginPendingAttentionReconciliation: vi.fn((kind: 'permission' | 'question') => ({
         kind,
@@ -176,6 +182,7 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
         Promise.resolve(pinned ? ['session-1'] : [])
       ),
     },
+    workingSessions: { setPinned: vi.fn(async () => []) },
     todoSessions: {
       setTodo: vi.fn((_sessionID: string, todo: boolean) =>
         Promise.resolve(todo ? ['session-1'] : [])

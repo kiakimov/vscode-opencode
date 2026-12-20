@@ -17,6 +17,7 @@ import { toCssUrl } from '../UiIcon';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Session } from '../../types';
 import type { SessionDiffSummary, WebviewMessage } from '../../../shared/protocol';
+import { readSessionListOptions } from '../../../shared/session-list-options';
 import { client } from '../../lib/client';
 import {
   setManualWorkspaceSelection,
@@ -71,14 +72,12 @@ function renderHeader(
           activeSubagentLabel="Subagents"
           failedCount={options.failedCount ?? 0}
           attentionCount={0}
-          planReadyCount={0}
           completedCount={0}
           runningCount={0}
           onBack={vi.fn()}
           onOpenSubagents={vi.fn()}
           onOpenFailedSessions={vi.fn()}
           onOpenAttentionSessions={vi.fn()}
-          onOpenPlanReadySessions={vi.fn()}
           onOpenCompletedSessions={vi.fn()}
           onOpenRunningSessions={vi.fn()}
           onOpenPendingSessions={vi.fn()}
@@ -397,9 +396,7 @@ describe('ActiveChatHeader', () => {
   });
 
   it.each([false, true])('opens the V2 side-question form with busy=%s', (busy) => {
-    setState(
-      storePath('serverStatus', { state: 'running', url: 'http://localhost:4096', apiVersion: 2 })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
     flushSolid();
     setState(storePath('sessionStatus', busy ? { 'session-1': { type: 'busy' } } : {}));
     flushSolid();
@@ -468,7 +465,7 @@ describe('ActiveChatHeader', () => {
     setState(
       storePath('siblingWorkspaceAlerts', [
         { name: 'Repo B', path: '/repo-b', kinds: ['attention'], count: 2 },
-        { name: 'Repo C', path: '/repo-c', kinds: ['plan-ready'], count: 1 },
+        { name: 'Repo C', path: '/repo-c', kinds: ['completed'], count: 1 },
       ])
     );
     flushSolid();
@@ -547,8 +544,8 @@ describe('ActiveChatHeader', () => {
           {
             name: 'Repo C',
             path: '/repo-c',
-            kinds: ['completed', 'error', 'plan-ready'],
-            count: 3,
+            kinds: ['completed', 'error'],
+            count: 2,
           },
         ])
       );
@@ -564,9 +561,6 @@ describe('ActiveChatHeader', () => {
       vi.advanceTimersByTime(2_000);
       flushSolid();
       expect(icon.getAttribute('data-kind')).toBe('error');
-      vi.advanceTimersByTime(2_000);
-      flushSolid();
-      expect(icon.getAttribute('data-kind')).toBe('plan-ready');
       vi.advanceTimersByTime(2_000);
       flushSolid();
       expect(icon.getAttribute('data-kind')).toBe('attention');
@@ -631,6 +625,7 @@ describe('ActiveChatHeader', () => {
       'Open in Terminal',
       'Rename',
       'Pin session',
+      'Mark active',
       'Mark as ToDo',
       'Copy session ID',
       'Move to Recycle Bin',
@@ -756,12 +751,13 @@ describe('ActiveChatHeader', () => {
     expect(showSessionPicker()).toBe(true);
   });
 
-  it('keeps all plus clicks local and offers new-chat actions from the context menu', () => {
+  it('routes the plus by the session default while preserving explicit menu actions', () => {
     const send = vi.fn<(message: WebviewMessage) => void>();
     const createActiveSession = vi.fn();
     const createPickerSession = vi.fn();
     // SAFETY: The fixture provides the bridge callback used by postMessage.
     (window as { __sendToExtension?: (message: WebviewMessage) => void }).__sendToExtension = send;
+    setState(storePath('sessionList', readSessionListOptions({ defaultAction: 'sidebar' })));
     renderHeader(null, { showActions: true, onCreateSession: createActiveSession });
     flushSolid();
 
@@ -824,19 +820,16 @@ describe('ActiveChatHeader', () => {
           primarySessionsCount={1}
           showFailedBadge={false}
           showAttentionBadge={false}
-          showPlanReadyBadge={false}
           showCompletedBadge={false}
           showRunningBadge={false}
           failedCount={0}
           attentionCount={0}
-          planReadyCount={0}
           completedCount={0}
           runningCount={0}
           showNewChatButton
           onClearFilter={vi.fn()}
           onOpenFailedSessions={vi.fn()}
           onOpenAttentionSessions={vi.fn()}
-          onOpenPlanReadySessions={vi.fn()}
           onOpenCompletedSessions={vi.fn()}
           onOpenRunningSessions={vi.fn()}
           onOpenPendingSessions={vi.fn()}
@@ -853,10 +846,16 @@ describe('ActiveChatHeader', () => {
     flushSolid();
 
     expect(createPickerSession).toHaveBeenCalledTimes(2);
+    setState(storePath('sessionList', readSessionListOptions({ defaultAction: 'editor' })));
+    flushSolid();
+    pickerPlus.click();
+    flushSolid();
+    expect(createPickerSession).toHaveBeenCalledTimes(2);
     pickerPlus.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     flushSolid();
     expect(document.body.querySelector('[aria-label="New chat actions"]')).not.toBeNull();
     expect(send.mock.calls.filter(([message]) => message.type === 'chat/new-editor')).toEqual([
+      [{ type: 'chat/new-editor' }],
       [{ type: 'chat/new-editor' }],
     ]);
   });
@@ -870,12 +869,10 @@ describe('ActiveChatHeader', () => {
           primarySessionsCount={1}
           showFailedBadge={false}
           showAttentionBadge={false}
-          showPlanReadyBadge={false}
           showCompletedBadge={false}
           showRunningBadge={false}
           failedCount={0}
           attentionCount={0}
-          planReadyCount={0}
           completedCount={0}
           runningCount={0}
           showNewChatButton
@@ -883,7 +880,6 @@ describe('ActiveChatHeader', () => {
           onClearFilter={vi.fn()}
           onOpenFailedSessions={vi.fn()}
           onOpenAttentionSessions={vi.fn()}
-          onOpenPlanReadySessions={vi.fn()}
           onOpenCompletedSessions={vi.fn()}
           onOpenRunningSessions={vi.fn()}
           onOpenPendingSessions={vi.fn()}
@@ -968,56 +964,6 @@ describe('ActiveChatHeader', () => {
       expect(container.querySelector('[aria-label="Pinned session"]')).toBeNull();
     });
     flushSolid();
-  });
-
-  it('shows feedback after clearing an existing v1 share link from the header menu', async () => {
-    setState(storePath('sessions', [session({ share: { url: 'https://share.test/session-1' } })]));
-    flushSolid();
-    const unshare = vi.spyOn(client.session, 'unshare').mockResolvedValue(session());
-    renderHeader();
-    flushSolid();
-    const sharedMarker = container.querySelector('[aria-label="Session is shared"]');
-    expect(sharedMarker?.getAttribute('title')).toBeNull();
-    const sharedIcon = sharedMarker?.querySelector<HTMLElement>('.shared-session-icon');
-    expect(sharedIcon?.classList).toContain('ui-icon');
-    expect(sharedIcon?.style.getPropertyValue('--ui-icon-width')).toBe('12px');
-    container
-      .querySelector<HTMLElement>('.chat-header-session-title')!
-      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    flushSolid();
-    Array.from(document.body.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
-      .find((button) => button.textContent?.trim() === 'Unshare session')!
-      .click();
-    flushSolid();
-
-    await vi.waitFor(() => {
-      expect(unshare).toHaveBeenCalledWith('session-1', { directory: '/repo' });
-      const feedback = document.body.querySelector<HTMLElement>('.session-action-feedback');
-      expect(feedback?.textContent?.trim()).toBe('Session unshared');
-      expect(feedback?.querySelector('.session-action-feedback-glyph')?.classList).toContain(
-        'ui-icon'
-      );
-      expect(container.querySelector('[aria-label="Session is shared"]')).toBeNull();
-    });
-    flushSolid();
-  });
-
-  it('hides share cleanup when the backend does not support it', () => {
-    setState(
-      storePath('sessions', [
-        session({ sharingSupported: false, share: { url: 'https://share.test/old' } }),
-      ])
-    );
-    flushSolid();
-    renderHeader();
-    flushSolid();
-    container
-      .querySelector<HTMLElement>('.chat-header-session-title')!
-      .dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
-    flushSolid();
-    const menu = document.body.querySelector<HTMLElement>('[aria-label="Session actions"]');
-    expect(menu?.textContent).not.toContain('Share session');
-    expect(menu?.textContent).not.toContain('Unshare session');
   });
 
   it('shows cumulative worked duration next to the title', async () => {

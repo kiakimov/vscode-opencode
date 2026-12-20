@@ -113,7 +113,7 @@ const { databaseDetails, readAboutDatabaseMock, invalidateAboutDatabaseMock } = 
     age: '9 months',
     projects: '12',
     sessions: '345',
-    note: 'Stored V1 and V2 records. Size includes the SQLite WAL.',
+    note: 'Stored OpenCode V2 records. Size includes the SQLite WAL.',
   });
   return {
     databaseDetails: details,
@@ -510,7 +510,7 @@ describe('About command', () => {
   it('refreshes visible page data and diagnostic exports without reloading the page', async () => {
     const info = {
       ...runningServerInfo(),
-      cliVersion: '1.18.4',
+      cliVersion: '2.0.14',
       activeAgentCount: 0,
       processId: 1234,
       cliInstalledAt: new Date(2026, 8, 30, 12, 34, 56).getTime(),
@@ -568,7 +568,7 @@ describe('About command', () => {
       ...info,
       activeAgentCount: 3,
       processId: null,
-      health: { healthy: false, version: '1.18.9' },
+      health: { healthy: false, version: '2.0.19' },
       cliInstalledAt: null,
       connections: {
         startedAt: new Date(2026, 9, 1, 10).getTime(),
@@ -595,7 +595,7 @@ describe('About command', () => {
       data: expect.objectContaining({
         activeAgents: '3',
         healthy: false,
-        serverVersion: '1.18.9',
+        serverVersion: '2.0.19',
         installedOn: 'Unknown',
         vscodeClients: '2',
         otherClients: '1',
@@ -614,7 +614,7 @@ describe('About command', () => {
     );
     await receive({ action: 'copyDiagnostics', includePaths: true });
     expect(vscodeMock.env.clipboard.writeText).toHaveBeenLastCalledWith(
-      expect.stringContaining('  - **Version:** `1.18.9`')
+      expect.stringContaining('  - **Version:** `2.0.19`')
     );
     readServerInfo.mockResolvedValue({ ...info, processId: 5678 });
     await receive({ action: 'refresh' });
@@ -687,7 +687,7 @@ describe('About command', () => {
     expect(panel.webview.postMessage).not.toHaveBeenCalled();
     await receive({ action: 'copyDiagnostics' });
     expect(vscodeMock.env.clipboard.writeText).toHaveBeenLastCalledWith(
-      expect.stringContaining('  - **Version:** `1.18.4`')
+      expect.stringContaining('  - **Version:** `2.0.14`')
     );
     await receive({ action: 'refresh' });
     expect(panel.webview.postMessage).toHaveBeenLastCalledWith({
@@ -700,7 +700,7 @@ describe('About command', () => {
     register('/repo', {
       readServerInfo: vi.fn().mockResolvedValue({
         ...runningServerInfo(),
-        cliVersion: '1.18.4',
+        cliVersion: '2.0.14',
         resolvedCommand: '/Users/alex/opencode',
         activeAgentError: 'api_key=secret-credential',
       }),
@@ -767,20 +767,20 @@ describe('About command', () => {
     expect(aboutMarkdown).not.toContain('# Varro About');
     expect(aboutMarkdown).toContain('> An OpenCode agent workbench built for Visual Studio Code.');
     expect(aboutMarkdown).toContain(
-      '| Varro | OpenCode CLI | Server |\n| :--- | :--- | :--- |\n| `unknown` | `1.18.4` | **Healthy** |'
+      '| Varro | OpenCode CLI | Server |\n| :--- | :--- | :--- |\n| `unknown` | `2.0.14` | **Healthy** |'
     );
     expect(aboutMarkdown).not.toMatch(
       /SDK version|Minimum supported version|Maximum tested version|CLI command/
     );
     expect(aboutMarkdown).toContain(
-      '- **CLI:**\n  - **Version:** `1.18.4`\n  - **Install method:** bun\n  - **Binary:** `/home/me/.bun/bin/opencode`'
+      '- **CLI:**\n  - **Version:** `2.0.14`\n  - **Install method:** bun\n  - **Binary:** `/home/me/.bun/bin/opencode`'
     );
     expect(aboutMarkdown).toContain(
-      '- **Server:**\n  - **Version:** `1.18.4`\n  - **URL:** [http://127.0.0.1:4096](http://127.0.0.1:4096)\n  - **PID:** `Unknown`\n  - **Ownership:** managed by Varro\n  - **Status:** `running, event stream unknown`\n  - **Health:** healthy\n  - **Active sessions:** `1`\n  - **Started on:** Unknown\n  - **VS Code clients:** Unknown (local connected processes)\n  - **Other clients:** Unknown (local connected processes)\n- **Auto updates:** enabled'
+      '- **Server:**\n  - **Version:** `2.0.14`\n  - **URL:** [http://127.0.0.1:4096](http://127.0.0.1:4096)\n  - **PID:** `Unknown`\n  - **Ownership:** managed by Varro\n  - **Status:** `running, event stream unknown`\n  - **Health:** healthy\n  - **Active sessions:** `1`\n  - **Started on:** Unknown\n  - **VS Code clients:** Unknown (local connected processes)\n  - **Other clients:** Unknown (local connected processes)\n- **Auto updates:** enabled'
     );
     expect(aboutMarkdown).not.toContain('## Diagnostics');
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
-      expect.stringContaining('[GitHub](https://github.com/koltyakov/varro)'),
+      expect.stringContaining('[GitHub](https://github.com/kiakimov/opencode-varro)'),
       'Varro About',
       false
     );
@@ -836,7 +836,7 @@ describe('About command', () => {
     expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         content: expect.stringContaining(
-          `**OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available.**\n\n${updateInstruction}\n\n\`\`\`${process.platform === 'win32' ? 'powershell' : 'sh'}\nbun add -g opencode-ai@latest\n\`\`\``
+          `**OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available.**\n\n${updateInstruction}\n\n\`\`\`${process.platform === 'win32' ? 'powershell' : 'sh'}\nbun add -g --trust @opencode/cli@latest\n\`\`\``
         ),
       })
     );
@@ -864,7 +864,7 @@ describe('About command', () => {
     expect(aboutMarkdown).not.toContain('Varro installs it automatically');
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)?.value;
     expect(renderedAbout(panel!).documentElement.outerHTML).toContain(
-      `OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available. Install it with: bun add -g opencode-ai@latest`
+      `OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available. Install it with: bun add -g --trust @opencode/cli@latest`
     );
   });
 
@@ -899,10 +899,10 @@ describe('About command', () => {
         ...localServerInfo(),
         managedProcess: false,
         ownership: 'other-host',
-        cliVersion: '1.18.9',
+        cliVersion: '2.0.19',
         installMethod: 'curl',
         resolvedCommand: '/home/me/.opencode/bin/opencode',
-        health: { healthy: true, version: '1.18.9' },
+        health: { healthy: true, version: '2.0.19' },
       }),
     });
 
@@ -915,27 +915,24 @@ describe('About command', () => {
     );
   });
 
-  it.each([1, 2] as const)(
-    'hides the update notice at the v%s tested update ceiling',
-    async (apiVersion) => {
-      const testedVersion = readMaximumTestedOpenCodeVersion(undefined, apiVersion);
-      register('/repo', {
-        readServerInfo: vi.fn().mockResolvedValue({
-          ...localServerInfo(),
-          cliVersion: testedVersion,
-          health: { healthy: true, version: testedVersion },
-        }),
-      });
+  it('hides the update notice at the v2 tested update ceiling', async () => {
+    const testedVersion = readMaximumTestedOpenCodeVersion();
+    register('/repo', {
+      readServerInfo: vi.fn().mockResolvedValue({
+        ...localServerInfo(),
+        cliVersion: testedVersion,
+        health: { healthy: true, version: testedVersion },
+      }),
+    });
 
-      await runCommand('varro.about');
+    await runCommand('varro.about');
 
-      expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(
-        expect.objectContaining({
-          content: expect.not.stringContaining('is available'),
-        })
-      );
-    }
-  );
+    expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(
+      expect.objectContaining({
+        content: expect.not.stringContaining('is available'),
+      })
+    );
+  });
 });
 
 /** Server details as a running local server reports them to About. */
@@ -943,7 +940,7 @@ function runningServerInfo() {
   return {
     status: { state: 'running', url: 'http://localhost:4096' },
     url: 'http://localhost:4096',
-    health: { healthy: true, version: '1.18.4' },
+    health: { healthy: true, version: '2.0.14' },
     installMethod: 'bun',
   };
 }
@@ -956,14 +953,14 @@ function localServerInfo() {
     port: 4096,
     command: 'opencode',
     managedProcess: true,
-    cliVersion: '1.18.4',
+    cliVersion: '2.0.14',
     cliVersionError: null,
     installMethod: 'bun',
     resolvedCommand: '/home/me/.bun/bin/opencode',
     searchedPaths: [],
     activeAgentCount: 0,
     activeAgentError: null,
-    health: { healthy: true, version: '1.18.4' },
+    health: { healthy: true, version: '2.0.14' },
     workspaceCwd: '/repo',
   };
 }
@@ -1550,9 +1547,9 @@ describe('sidebar navigation commands', () => {
 
     await runCommand('varro.openGitHub');
 
-    expect(vscodeMock.Uri.parse).toHaveBeenCalledWith('https://github.com/koltyakov/varro');
+    expect(vscodeMock.Uri.parse).toHaveBeenCalledWith('https://github.com/kiakimov/opencode-varro');
     expect(vscodeMock.env.openExternal).toHaveBeenCalledWith({
-      value: 'https://github.com/koltyakov/varro',
+      value: 'https://github.com/kiakimov/opencode-varro',
     });
   });
 

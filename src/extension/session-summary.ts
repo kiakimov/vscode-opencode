@@ -2,6 +2,7 @@
 import {
   estimateContextBreakdownFromCharacters,
   estimateNestedContextBreakdown,
+  hasSettledCompaction,
 } from '../shared/context-breakdown';
 import type {
   ContextCharacterCounts,
@@ -381,6 +382,7 @@ function estimateLocalContextBreakdown(
     if (session.inputTokens === undefined) {
       for (let index = messages.length - 1; index >= 0; index -= 1) {
         const info = messages[index]?.info;
+        if (info?.role === 'user' && hasSettledCompaction(messages[index]?.parts)) break;
         const input = info?.role === 'assistant' ? info.tokens?.input : 0;
         if (!input || input <= 0) continue;
         inputTokens = input;

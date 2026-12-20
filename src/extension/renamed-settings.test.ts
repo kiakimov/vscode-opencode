@@ -26,7 +26,6 @@ vi.mock('vscode', () => ({
 }));
 
 import {
-  affectsRenamedSetting,
   migrateRenamedSettings,
   readRenamedString,
   writeRenamedSetting,
@@ -139,20 +138,6 @@ describe.each(RENAMES)('%s (released as %s)', (key, legacyKey) => {
     await migrateRenamedSettings(vi.fn());
 
     expect(mocks.config.update).not.toHaveBeenCalled();
-  });
-
-  it('reports changes to either key', () => {
-    for (const changed of [`varro.${key}`, `varro.${legacyKey}`]) {
-      expect(
-        affectsRenamedSetting({ affectsConfiguration: (section) => section === changed }, key)
-      ).toBe(true);
-    }
-    expect(
-      affectsRenamedSetting(
-        { affectsConfiguration: (section) => section === 'varro.chat.fontSize' },
-        key
-      )
-    ).toBe(false);
   });
 });
 

@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: The frame collector is installed by this test in its isolated browser page. */
 import { expect, test } from '@playwright/test';
-import type { Part } from '@opencode-ai/sdk/v2';
+import type { Part } from '../../src/shared/opencode-types';
 import { getListDistanceFromBottom, waitForAnimationFrames } from './helpers';
 import { appendDeltaToRapidStreaming } from './scroll-helpers';
 

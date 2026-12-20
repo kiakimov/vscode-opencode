@@ -16,38 +16,6 @@ async function serve(t, handler) {
   return `http://127.0.0.1:${server.address().port}`;
 }
 
-test('v1 keeps directory scoping and original prompt contract', async (t) => {
-  const requests = [];
-  const url = await serve(t, (request, response, body) => {
-    requests.push({
-      method: request.method,
-      url: request.url,
-      directory: request.headers['x-opencode-directory'],
-      body,
-    });
-    response.end(
-      JSON.stringify(
-        request.url === '/global/health'
-          ? { healthy: true, version: '1.18.32' }
-          : { id: 'ses_fixture' }
-      )
-    );
-  });
-  const client = new AiOpenCodeClient(url, '/fixture with spaces');
-  const body = {
-    parts: [{ type: 'text', text: 'marked prompt' }],
-    model: { providerID: 'openai', modelID: 'gpt-5.6-luna' },
-  };
-  await client.request('POST', '/session/ses_fixture/prompt_async', body);
-  assert.deepEqual(client.backend, { apiVersion: 1, version: '1.18.32' });
-  assert.deepEqual(requests.at(-1), {
-    method: 'POST',
-    url: '/session/ses_fixture/prompt_async?directory=%2Ffixture+with+spaces',
-    directory: '/fixture with spaces',
-    body,
-  });
-});
-
 test('v2 maps preparation, prompts, status, pending input, fork and cleanup to native routes', async (t) => {
   const requests = [];
   const session = {
@@ -59,7 +27,7 @@ test('v2 maps preparation, prompts, status, pending input, fork and cleanup to n
   const url = await serve(t, (request, response, body) => {
     const route = new URL(request.url, 'http://localhost').pathname;
     requests.push({ method: request.method, route, body });
-    if (route === '/global/health') {
+    if (route === '/api/info') {
       response.setHeader('content-type', 'text/html');
       response.end('<!doctype html>');
       return;
@@ -110,7 +78,7 @@ test('v2 maps preparation, prompts, status, pending input, fork and cleanup to n
   );
   assert.ok(requests.some((r) => r.route === '/api/session/ses_fixture/interrupt'));
   assert.ok(requests.some((r) => r.method === 'DELETE' && r.route === '/api/session/ses_fixture'));
-  assert.ok(requests.every((r) => r.route === '/global/health' || r.route.startsWith('/api/')));
+  assert.ok(requests.every((r) => r.route === '/api/info' || r.route.startsWith('/api/')));
 });
 
 test('v2 transcript timing diagnostics use the console without a VS Code host', async (t) => {
@@ -126,8 +94,8 @@ test('v2 transcript timing diagnostics use the console without a VS Code host', 
   };
   const url = await serve(t, (request, response) => {
     const route = new URL(request.url, 'http://localhost').pathname;
-    if (route === '/global/health') {
-      response.end(JSON.stringify({ healthy: true, version: '2.0.15' }));
+    if (route === '/api/info') {
+      response.end(JSON.stringify({ ready: true, version: '2.0.15' }));
     } else if (route === '/api/session/ses_fixture/message') {
       response.end(JSON.stringify({ data: [message] }));
     } else if (route === '/api/session/ses_fixture/inbox') {
@@ -181,8 +149,8 @@ test('v2 restores generation timing from the finite SSE log instead of parsing i
   let logRequest;
   const url = await serve(t, (request, response) => {
     const route = new URL(request.url, 'http://localhost').pathname;
-    if (route === '/global/health') {
-      response.end(JSON.stringify({ healthy: true, version: '2.0.21' }));
+    if (route === '/api/info') {
+      response.end(JSON.stringify({ ready: true, version: '2.0.21' }));
     } else if (route === `/api/session/${sessionID}/message`) {
       response.end(JSON.stringify({ data: [message] }));
     } else if (route === `/api/session/${sessionID}/inbox`) {
@@ -237,9 +205,9 @@ test('authentication failures and unknown versions cannot fall through to a diff
     new AiOpenCodeClient(url, '/fixture').request('POST', '/session', {}),
     /HTTP 401/
   );
-  assert.deepEqual(requests, ['/global/health']);
+  assert.deepEqual(requests, ['/api/info']);
   const unknown = await serve(t, (_request, response) =>
-    response.end(JSON.stringify({ healthy: true, version: '3.0.0' }))
+    response.end(JSON.stringify({ ready: true, version: '3.0.0' }))
   );
   await assert.rejects(
     new AiOpenCodeClient(unknown, '/fixture').request('POST', '/session', {}),

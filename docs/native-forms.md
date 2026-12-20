@@ -1,7 +1,7 @@
 # Native session forms
 
 OpenCode V2 forms retain their original keys, types, conditions, constraints, defaults,
-option values, and metadata. V1 questions and provider authentication use their existing paths.
+option values, and metadata. Provider authentication use their existing paths.
 
 Supported native fields are string, number, integer, boolean, multiselect, and external.
 Question-tool forms show single-choice answers as radio cards with descriptions inline after each
@@ -50,7 +50,7 @@ with new field properties or formats remain unsupported until Varro can preserve
 
 Older webviews see a visible reload/other-client fallback, not flattened native controls.
 Their positional replies are rejected by the V2 adapter. Rolling back the UI leaves the
-server's pending form intact. Native replies cannot be sent through a V1 connection.
+server's pending form intact.
 
 ## Verification
 

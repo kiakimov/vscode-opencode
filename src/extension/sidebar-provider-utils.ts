@@ -6,23 +6,6 @@ export function asRecord(value: unknown): Record<string, unknown> | undefined {
   return asRecordShared(value) ?? undefined;
 }
 
-export function assertValidJson(value: string, label: string) {
-  try {
-    JSON.parse(value);
-  } catch (err) {
-    throw new Error(
-      `${label} returned invalid JSON: ${err instanceof Error ? err.message : String(err)}`,
-      { cause: err }
-    );
-  }
-}
-
-export function normalizeCliOutput(value: unknown): string {
-  if (typeof value === 'string') return value.trim();
-  if (Buffer.isBuffer(value)) return value.toString('utf-8').trim();
-  return String(value ?? '').trim();
-}
-
 export function parseModelRoute(value: unknown): OpenCodeModelRoute | null {
   const model = asRecord(value);
   if (

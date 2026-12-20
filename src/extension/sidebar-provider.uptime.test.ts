@@ -26,7 +26,7 @@ describe('SidebarProvider server uptime', () => {
   it.each([false, true])(
     'shows the connected server PID when attach-only is %s',
     async (isAttachOnly) => {
-      const version = readMaximumTestedOpenCodeVersion(undefined, 2);
+      const version = readMaximumTestedOpenCodeVersion();
       const server = createServer({
         isAttachOnly,
         readServerInfo: vi.fn(async () => ({
@@ -50,7 +50,7 @@ describe('SidebarProvider server uptime', () => {
   it.each([undefined, null, 0, -1, 1.5, NaN, Infinity])(
     'omits an unknown or invalid server PID: %s',
     async (processId) => {
-      const version = readMaximumTestedOpenCodeVersion(undefined, 2);
+      const version = readMaximumTestedOpenCodeVersion();
       const server = createServer({
         readServerInfo: vi.fn(async () => ({ processId, health: { healthy: true, version } })),
       });
@@ -80,7 +80,7 @@ describe('SidebarProvider server uptime', () => {
     [WEEK + DAY + HOUR, '1 week 1 day'],
     [2 * WEEK + 3 * DAY + 10 * HOUR, '2 weeks 3 days'],
   ])('formats %i ms of uptime as %s', async (duration, expected) => {
-    const version = readMaximumTestedOpenCodeVersion(undefined, 2);
+    const version = readMaximumTestedOpenCodeVersion();
     const server = createServer({
       readServerInfo: vi.fn(async () => ({
         cliVersion: version,
@@ -107,7 +107,7 @@ describe('SidebarProvider server uptime', () => {
   it.each([undefined, null, 0, -1, NaN, Infinity])(
     'omits uptime when the actual start time is unavailable or invalid: %s',
     async (startedAt) => {
-      const version = readMaximumTestedOpenCodeVersion(undefined, 2);
+      const version = readMaximumTestedOpenCodeVersion();
       const server = createServer({
         isAttachOnly: true,
         readServerInfo: vi.fn(async () => ({
@@ -130,7 +130,7 @@ describe('SidebarProvider server uptime', () => {
   it('refreshes uptime while idle, clears it on stop, resets after restart, and disposes its timer', async () => {
     vi.useFakeTimers();
     vi.setSystemTime(NOW);
-    const version = readMaximumTestedOpenCodeVersion(undefined, 2);
+    const version = readMaximumTestedOpenCodeVersion();
     let startedAt = NOW - HOUR - 59 * MINUTE;
     let processId = 1234;
     const server = createServer({

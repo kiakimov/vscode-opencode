@@ -30,6 +30,7 @@ vi.mock('./logger', () => ({ logger: loggerMock }));
 import type { InitialWebviewState, ServerStatus } from '../shared/protocol';
 import type {
   BlockingRequestSnapshot,
+  PendingAttentionEntry,
   RecoverySnapshot,
   SessionStateManager,
 } from './session-state-manager';
@@ -44,7 +45,9 @@ type WebviewSessionState = Pick<
   | 'isSessionInWorkspace'
   | 'isSessionVisibleInWorkspace'
   | 'isSessionAttentionVisibleInWorkspace'
+  | 'pending'
   | 'replayBlockingRequests'
+  | 'rootSessionIdFor'
 >;
 
 function createDeferred<T>() {
@@ -139,7 +142,9 @@ function createSession(options?: {
     isSessionAttentionVisibleInWorkspace: vi.fn<
       WebviewSessionState['isSessionAttentionVisibleInWorkspace']
     >(() => true),
+    pending: new Map<string, PendingAttentionEntry>(),
     replayBlockingRequests: vi.fn<WebviewSessionState['replayBlockingRequests']>(),
+    rootSessionIdFor: vi.fn<WebviewSessionState['rootSessionIdFor']>((id) => id),
   } satisfies WebviewSessionState;
   const isVisibleInWorkspace: WebviewSessionState['isSessionVisibleInWorkspace'] = (
     sessionID,
@@ -212,6 +217,7 @@ function createSession(options?: {
     sessionReadState: vi.fn<() => InitialWebviewState['sessionReadState']>(() => ({})),
     sessionPlanAgents: vi.fn(() => ({})),
     todoSessionIds: vi.fn(() => ['todo-session']),
+    workingSessionIds: vi.fn((): string[] => []),
     sessionModelMigrationPending: vi.fn(() => false),
     modelPreferences: vi.fn<() => InitialWebviewState['modelPreferences']>(() => ({
       modelVariantSelections: {},
@@ -263,6 +269,34 @@ function createSession(options?: {
 }
 
 describe('WebviewSession', () => {
+  it('posts pending question rows for this workspace and clears them after resolution', async () => {
+    const { session, bridge, sessionState } = createSession();
+    sessionState.isSessionAttentionVisibleInWorkspace.mockImplementation(
+      (id) => id !== 'elsewhere'
+    );
+    const pending = { kind: 'question', label: 'Question', props: {} } as const;
+    sessionState.rootSessionIdFor.mockImplementation((id) =>
+      id === 'nearby-child' ? 'nearby' : id
+    );
+    sessionState.pending.set('form-1', { ...pending, sessionID: 'nearby-child' });
+    sessionState.pending.set('form-2', { ...pending, sessionID: 'elsewhere' });
+    await session.handleReady();
+    expect(bridge.post).toHaveBeenCalledWith({
+      type: 'pending-question-sessions/sync',
+      payload: { sessionIds: ['nearby-child', 'nearby'] },
+    });
+
+    bridge.post.mockClear();
+    session.postPendingQuestionSessions();
+    expect(bridge.post).not.toHaveBeenCalled();
+    sessionState.pending.delete('form-1');
+    session.postPendingQuestionSessions();
+    expect(bridge.post).toHaveBeenCalledWith({
+      type: 'pending-question-sessions/sync',
+      payload: { sessionIds: [] },
+    });
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
     vscodeMock.env.remoteName = undefined;
@@ -513,6 +547,25 @@ describe('WebviewSession', () => {
       expect(view.webview.html).toBe('<html>ready</html>');
     }
   );
+
+  it('resends the current working list after a change during HTML generation', async () => {
+    const html = createDeferred<string>();
+    const { session, bridge, deps } = createSession({ renderHtml: () => html.promise });
+    const view = createWebviewView(true);
+    await session.resolve(view as never);
+    await flushMicrotasks();
+    expect(bridge.renderHtml).toHaveBeenCalledWith(
+      expect.objectContaining({ workingSessionIds: [] })
+    );
+    deps.workingSessionIds.mockReturnValue(['session-active']);
+    html.resolve('<html>ready</html>');
+    await flushMicrotasks();
+    await session.handleReady();
+    expect(bridge.post).toHaveBeenCalledWith({
+      type: 'working-sessions/sync',
+      payload: { sessionIds: ['session-active'] },
+    });
+  });
 
   it('reloads the current view through a fresh resolve', async () => {
     const { session, bridge } = createSession();

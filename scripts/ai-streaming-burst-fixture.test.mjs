@@ -21,7 +21,7 @@ for (const kind of BURST_CASES) {
       directory: '/synthetic/isolated-bursts',
       timeline: buildReplayTimeline(capture.events).map((entry) => ({ ...entry, delayMs: 0 })),
     });
-    const request = http.get(`${server.url}/global/event`);
+    const request = http.get(`${server.url}/api/event`);
     try {
       const [response] = await once(request, 'response');
       response.resume();

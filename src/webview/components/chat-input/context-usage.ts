@@ -1,5 +1,5 @@
 import type { Accessor, Setter } from 'solid-js';
-import { createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, untrack } from 'solid-js';
 import { useMessageSnapshots } from '../../lib/message-snapshots';
 import type { SessionModelRoute, SessionTokenBreakdown } from '../../../shared/protocol';
 import {
@@ -323,17 +323,27 @@ export function createContextUsage(options: UsageOptions) {
   );
 
   let tokenBreakdownRequestId = 0;
+  let tokenBreakdownLoading = false;
+  let tokenBreakdownReloadPending = false;
   onCleanup(() => tokenBreakdownRequestId++);
   async function loadCompleteTokenBreakdown() {
+    // The host shares an in-flight summary read, which may predate the change that asked for this
+    // one. Read once more after it settles instead of accepting that older result.
+    if (tokenBreakdownLoading) {
+      tokenBreakdownReloadPending = true;
+      return;
+    }
     const sessionId = composerSessionId();
     if (!sessionId) return;
     const rootId = getSessionTreeRootId(sessionId) || sessionId;
     const requestId = ++tokenBreakdownRequestId;
+    tokenBreakdownLoading = true;
     try {
       const directory = sessionsById().get(rootId)?.directory;
       const summary = await client.varro.session.diffSummary(rootId, undefined, { directory });
       if (
         requestId !== tokenBreakdownRequestId ||
+        tokenBreakdownReloadPending ||
         (getSessionTreeRootId(composerSessionId()) || composerSessionId()) !== rootId ||
         !summary.tokenBreakdown
       ) {
@@ -345,8 +355,38 @@ export function createContextUsage(options: UsageOptions) {
         nestedBreakdown: summary.nestedContextBreakdown ?? [],
         models: summary.models ?? [],
       });
-    } catch {}
+    } catch {
+    } finally {
+      tokenBreakdownLoading = false;
+      if (tokenBreakdownReloadPending && requestId === tokenBreakdownRequestId) {
+        tokenBreakdownReloadPending = false;
+        void loadCompleteTokenBreakdown();
+      }
+    }
   }
+
+  // An open popup keeps its server breakdown current when a response or compaction changes the
+  // measured context of any loaded session in the tree.
+  createEffect(
+    () => {
+      if (!showContextPopup()) return null;
+      const lookup = messagesBySession();
+      return tokenTreeSessionIds()
+        .map(
+          (id) =>
+            getLatestAssistantMessageInfoWithTokens(lookup.get(id) ?? [], {
+              includeSubagents: true,
+            })?.id ?? ''
+        )
+        .join('\n');
+    },
+    (measuredIds, previousIds) => {
+      if (measuredIds === null || previousIds == null || measuredIds === previousIds) return;
+      // A stale server breakdown must not outlive a reset measurement if the reload fails.
+      setCompleteTokenBreakdown((current) => current && { ...current, nestedBreakdown: [] });
+      untrack(() => void loadCompleteTokenBreakdown());
+    }
+  );
 
   function toggleContextPopup() {
     if (togglePopup('context', showContextPopup, setShowContextPopup))

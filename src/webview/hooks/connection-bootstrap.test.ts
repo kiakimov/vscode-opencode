@@ -816,6 +816,25 @@ describe('connection-bootstrap helpers', () => {
     expect(selectSession).not.toHaveBeenCalled();
   });
 
+  it('puts the fork text in the newly selected session draft', async () => {
+    const selectSession = vi.fn(async () => true);
+    const applyInitialDraft = vi.fn();
+    await initConnectionWithDependencies(
+      initDeps({
+        getInitialRoute: () => ({
+          type: 'session',
+          sessionId: 'fork',
+          draftText: 'Original question',
+        }),
+        selectSession,
+        applyInitialDraft,
+      }),
+      currentGeneration
+    );
+    expect(selectSession).toHaveBeenCalledWith('fork');
+    expect(applyInitialDraft).toHaveBeenCalledExactlyOnceWith('fork', 'Original question');
+  });
+
   it('does not reapply an editor bootstrap route after reconnecting', async () => {
     let activeSessionId: string | null = null;
     let initialRouteConsumed = false;
@@ -848,6 +867,23 @@ describe('connection-bootstrap helpers', () => {
     expect(selectSession).toHaveBeenCalledWith('session-1');
     expect(activeSessionId).toBe('session-2');
   });
+
+  it.each(['editor', 'sidebar'])(
+    'restores the exact folder of an Explorer draft in %s',
+    async (surface) => {
+      const startNewSession = vi.fn();
+      const route = { type: 'new-session' as const, directory: '/repo/nested' };
+      await initConnectionWithDependencies(
+        initDeps({
+          getInitialRoute: () => (surface === 'editor' ? route : null),
+          getPersistedLastOpenedView: () => ({ ...route, timestamp: 1_000_000 }),
+          startNewSession,
+        }),
+        currentGeneration
+      );
+      expect(startNewSession).toHaveBeenCalledExactlyOnceWith('/repo/nested');
+    }
+  );
 
   it.each(['sessions-list', 'new-session'] as const)(
     'restores the saved %s view after a long absence',

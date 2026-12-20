@@ -83,6 +83,20 @@ export function writeScopedSessionMarkerState(
   storage.writeStored(key, nextStore);
 }
 
+export function advanceSeenMarkers(
+  storage: SessionMarkerStorage,
+  key: string,
+  updates: readonly { scope: string; sessionId: string; seenAt: number }[]
+) {
+  const next = readScopedSessionMarkerStore(storage, key);
+  for (const { scope, sessionId, seenAt } of updates) {
+    const markers = Object.hasOwn(next, scope) ? next[scope]! : {};
+    markers[sessionId] = Math.max(markers[sessionId] ?? 0, seenAt);
+    next[scope] = markers;
+  }
+  storage.writeStored(key, next);
+}
+
 export function updateScopedSessionMarker(
   storage: SessionMarkerStorage,
   key: string,
@@ -138,13 +152,6 @@ export function isSessionCompletedResponseUnreadMarker(
   const completedAt = completedSessionResponses[sessionId] ?? 0;
   const seenAt = lastSeenSessions[sessionId] ?? 0;
   return completedAt > seenAt;
-}
-
-export function pruneSkippedPlanSessions(
-  skippedPlanSessions: SessionMarkerMap,
-  sessionIds: Set<string>
-) {
-  return pruneSessionMarkers(skippedPlanSessions, sessionIds);
 }
 
 export function pruneSessionMarkers(markers: SessionMarkerMap, sessionIds: Set<string>) {

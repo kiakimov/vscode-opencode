@@ -8,13 +8,7 @@ import { homedir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { SessionStateManager } from './session-state-manager';
 
-export type TrayStatus =
-  | 'running'
-  | 'permission'
-  | 'question'
-  | 'error'
-  | 'plan-ready'
-  | 'completed';
+export type TrayStatus = 'running' | 'permission' | 'question' | 'error' | 'completed';
 
 export interface TraySession {
   id: string;
@@ -52,7 +46,6 @@ interface TrayProjectionHost {
     | 'rootSessionIdFor'
     | 'directoryFor'
     | 'titleFor'
-    | 'isPlanSession'
     | 'completionMarkerFor'
     | 'failureMarkerFor'
     | 'busyStartedAtFor'
@@ -69,7 +62,6 @@ const PRIORITY: Record<TrayStatus, number> = {
   question: 5,
   error: 4,
   running: 3,
-  'plan-ready': 2,
   completed: 1,
 };
 
@@ -83,7 +75,7 @@ export function projectTraySessions(host: TrayProjectionHost): TraySession[] {
       status === 'error'
         ? (host.state.failureMarkerFor(sessionID) ?? host.state.failureMarkerFor(root))
         : (host.state.completionMarkerFor(sessionID) ?? host.state.completionMarkerFor(root));
-    if (status === 'completed' || status === 'plan-ready' || status === 'error') {
+    if (status === 'completed' || status === 'error') {
       const seenAt = Math.max(host.readState[root] ?? -1, host.readState[sessionID] ?? -1);
       // Read markers survive editor reloads; a delayed terminal event can outlive its unread UI.
       // Only suppress that known turn, never a later completion or a pending request.
@@ -115,8 +107,7 @@ export function projectTraySessions(host: TrayProjectionHost): TraySession[] {
       turnStartedAt: host.state.busyStartedAtFor(root) ?? host.state.busyStartedAtFor(sessionID),
     });
   };
-  for (const id of host.state.completed)
-    add(id, host.state.isPlanSession(id) ? 'plan-ready' : 'completed');
+  for (const id of host.state.completed) add(id, 'completed');
   for (const id of host.state.busy) add(id, 'running');
   for (const id of host.runningSessionIDs ?? []) add(id, 'running');
   for (const id of host.state.failed) add(id, 'error');
@@ -275,7 +266,7 @@ export class MacOSTray {
     for (const row of this.sessions()) {
       const previous = this.observed.get(row.id);
       const updatedAt =
-        row.status === 'completed' || row.status === 'plan-ready' || row.status === 'error'
+        row.status === 'completed' || row.status === 'error'
           ? row.updatedAt || (previous?.status === row.status ? previous.updatedAt : Date.now())
           : previous?.status === row.status && previous.turnStartedAt === row.turnStartedAt
             ? previous.updatedAt

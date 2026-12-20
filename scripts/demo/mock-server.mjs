@@ -87,7 +87,6 @@ export class ProviderLimitService {
 
 export class OpenCodeServer extends EventEmitter {
   url = 'http://127.0.0.1:1';
-  apiVersion = 2;
   isAttachOnly = true;
   status = { state: 'stopped' };
   messages = new Map();
@@ -342,7 +341,7 @@ export class OpenCodeServer extends EventEmitter {
     return item;
   }
   start() {
-    this.status = { state: 'running', url: this.url, version: opencodeVersion, apiVersion: 2 };
+    this.status = { state: 'running', url: this.url, version: opencodeVersion };
     this.emit('status', this.status);
     return this.url;
   }
@@ -688,7 +687,7 @@ export class OpenCodeServer extends EventEmitter {
       if (log && this.messages.has(log[1]))
         return `data: ${JSON.stringify({ type: 'log.synced', aggregateID: log[1] })}\n\n`;
       switch (route) {
-        case '/global/health':
+        case '/varro/health':
           return { healthy: true, version: opencodeVersion };
         case '/config/providers':
           return {
@@ -749,7 +748,6 @@ export class OpenCodeServer extends EventEmitter {
         case '/permission':
           return `/${this.pending?.kind}` === route ? [this.pending.request] : [];
         case '/experimental/worktree':
-        case '/lsp':
         case '/experimental/workspace/status':
           return [];
         case '/openapi.json':

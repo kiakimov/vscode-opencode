@@ -2,7 +2,6 @@ import { flush as flushSolid, createSignal } from 'solid-js';
 import { render } from '@solidjs/web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderLimitStatus } from '../../../shared/protocol';
-import { hasProviderLimitWindowWithinThreshold } from '../../lib/format';
 import { ProviderLimitPopup } from './ProviderLimitPopup';
 
 describe('ProviderLimitPopup', () => {
@@ -76,7 +75,9 @@ describe('ProviderLimitPopup', () => {
         expect(credits?.querySelector('.provider-limit-row-bar')).toBeNull();
       }
       expect(container.querySelectorAll('.provider-limit-row-bar')).toHaveLength(1);
-      expect(hasProviderLimitWindowWithinThreshold(limit, 10)).toBe(false);
+      expect(
+        container.querySelector('.provider-limit-row .provider-limit-row-pct')?.textContent
+      ).toBe('80%');
     }
   );
 

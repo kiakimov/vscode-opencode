@@ -9,10 +9,8 @@ import {
   Switch,
   untrack,
 } from 'solid-js';
-import { OPENCODE_V1_MIGRATION_DOCS_URL } from '../../../shared/opencode-install';
 import type { ProviderLimitStatus, ProviderLimitWindow } from '../../../shared/protocol';
 import { DEFAULT_RESET_WARNING_DAYS } from '../../../shared/provider-limit-config';
-import { postMessage } from '../../lib/bridge';
 import { useSecondClock } from '../../lib/clock';
 import {
   formatProviderLimitWindowValue,
@@ -33,14 +31,12 @@ import {
   quotaWarningDismissals,
   resetWarningDismissals,
 } from './provider-quota-warning';
-import { v1MigrationDismissal } from './v1-migration-warning';
 
 const WARNING_ROTATION_MS = 15_000;
 
 /**
  * Composer warnings in one row that rotates between an expired prompt cache, low quota windows, an
- * expiring usage reset and a recommendation to leave OpenCode v1. The cache warning comes first
- * because it concerns the next message; the v2 recommendation is the least urgent and comes last.
+ * expiring usage reset. The cache warning comes first because it concerns the next message.
  */
 export function ProviderQuotaWarning(props: {
   limit: ProviderLimitStatus | null;
@@ -51,8 +47,6 @@ export function ProviderQuotaWarning(props: {
   hideExhaustedWindows?: boolean;
   resetWarningDays?: number;
   promptCache?: PromptCacheWarningInput;
-  openCodeV1?: boolean;
-  varroVersion?: string;
   onRefresh: () => void;
 }) {
   const promptCache = createPromptCacheWarning(() => props.promptCache);
@@ -110,14 +104,9 @@ export function ProviderQuotaWarning(props: {
     )
   );
   const resetExpiration = createMemo(() => expiringResets()[0]?.[0]);
-  const varroVersion = () => props.varroVersion ?? '';
-  const showMigration = createMemo(
-    () => props.openCodeV1 === true && !v1MigrationDismissal.isDismissed(varroVersion())
-  );
-  const migrationIndex = createMemo(
+  const warningCount = createMemo(
     () => cacheCount() + visibleWindows().length + Number(resetExpiration() !== undefined)
   );
-  const warningCount = createMemo(() => migrationIndex() + Number(showMigration()));
   const availableResets = createMemo(() => {
     const limit = props.limit;
     return limit?.status === 'available' ? (limit.usageLimitResets?.availableCount ?? 0) : 0;
@@ -139,10 +128,7 @@ export function ProviderQuotaWarning(props: {
     }
   );
   const activeIsCache = createMemo(() => warningIndex() < cacheCount());
-  const activeIsMigration = createMemo(() => showMigration() && warningIndex() >= migrationIndex());
-  const showResets = createMemo(
-    () => availableResets() > 0 && !activeIsCache() && !activeIsMigration()
-  );
+  const showResets = createMemo(() => availableResets() > 0 && !activeIsCache());
   const [showResetPopup, setShowResetPopup] = createSignal(false);
   let resetPopupAnchor: HTMLDivElement | undefined;
   let resetPopupButton: HTMLButtonElement | undefined;
@@ -173,7 +159,7 @@ export function ProviderQuotaWarning(props: {
     };
   });
   const isCritical = createMemo(() =>
-    visibleWindows().some((window) => getProviderLimitTone(props.limit, window) === 'error')
+    visibleWindows().some((window) => getProviderLimitTone(window) === 'error')
   );
   const activeQuota = createMemo(() => visibleWindows()[warningIndex() - cacheCount()]);
   const activeQuotaLabel = createMemo(() => {
@@ -190,18 +176,16 @@ export function ProviderQuotaWarning(props: {
       const activity = props.promptCache?.activity;
       return `No request has used the prompt cache for over ${formatDuration(activity?.likelyMs)}, so the provider has likely dropped it. The next message re-sends the whole context at the uncached rate. This is an estimate: ${activity?.description ?? ''}`;
     }
-    if (activeIsMigration())
-      return 'OpenCode v1 is connected. Updating to OpenCode v2 is recommended.';
     if (!activeQuota()) return `Reset expires in ${activeCountdown()}`;
     return activeCountdown()
       ? `${activeQuotaLabel()} · resets in ${activeCountdown()}`
       : activeQuotaLabel();
   };
   const activeIsCritical = createMemo(() => {
-    if (activeIsCache() || activeIsMigration()) return false;
+    if (activeIsCache()) return false;
     const quota = activeQuota();
     return quota
-      ? getProviderLimitTone(props.limit, quota) === 'error'
+      ? getProviderLimitTone(quota) === 'error'
       : (resetExpiration() ?? Infinity) - now() <= 24 * 60 * 60_000;
   });
   const refreshedResets = new Set<string>();
@@ -239,8 +223,6 @@ export function ProviderQuotaWarning(props: {
         quotaWarningDismissals.reload();
       if (event.key === null || event.key === STORAGE_KEYS.resetWarningDismissals)
         resetWarningDismissals.reload();
-      if (event.key === null || event.key === STORAGE_KEYS.v1MigrationWarningDismissal)
-        v1MigrationDismissal.reload();
     };
     window.addEventListener('storage', onStorage);
     cleanups.push(() => {
@@ -277,10 +259,6 @@ export function ProviderQuotaWarning(props: {
                     {formatTokenCount(props.promptCache?.contextTokens ?? 0)} tokens uncached
                   </span>
                 </Match>
-                <Match when={activeIsMigration()}>
-                  <span>Update to OpenCode v2</span>
-                  <span class="chat-quota-warning-reset"> · you are using v1</span>
-                </Match>
                 <Match when={activeQuota()}>
                   <span>{activeQuotaLabel()}</span>
                   <Show when={activeCountdown()}>
@@ -291,23 +269,6 @@ export function ProviderQuotaWarning(props: {
             </div>
           </div>
           <div class="chat-quota-warning-actions">
-            <Show when={activeIsMigration()}>
-              <button
-                type="button"
-                class="chat-quota-warning-usage"
-                aria-label="Migration guide"
-                title="Open the OpenCode v1 to v2 migration guide"
-                onClick={() =>
-                  postMessage({
-                    type: 'vscode/open-external',
-                    payload: { url: OPENCODE_V1_MIGRATION_DOCS_URL },
-                  })
-                }
-              >
-                <span class="chat-quota-warning-usage-full">Migration guide</span>
-                <span class="chat-quota-warning-usage-short">Guide</span>
-              </button>
-            </Show>
             <Show when={showResets()}>
               <div ref={(el) => (resetPopupAnchor = el)} class="chat-quota-warning-resets">
                 <button
@@ -339,26 +300,21 @@ export function ProviderQuotaWarning(props: {
               aria-label={
                 activeIsCache()
                   ? 'Dismiss prompt cache warning'
-                  : activeIsMigration()
-                    ? 'Dismiss OpenCode v2 recommendation'
-                    : `Dismiss ${props.providerName} quota warning`
+                  : `Dismiss ${props.providerName} quota warning`
               }
               title={
                 activeIsCache()
                   ? 'Dismiss until the cache is used again'
-                  : activeIsMigration()
-                    ? 'Dismiss until the next major or minor Varro release'
-                    : props.forceShow
-                      ? 'Dismiss debug preview'
-                      : expiringResets().length > 0
-                        ? 'Snooze reset reminders until the next milestone and dismiss current quota warnings'
-                        : isCritical()
-                          ? 'Dismiss until quota resets (1 hour if unknown)'
-                          : 'Dismiss until quota becomes critical or resets (1 hour if reset unknown)'
+                  : props.forceShow
+                    ? 'Dismiss debug preview'
+                    : expiringResets().length > 0
+                      ? 'Snooze reset reminders until the next milestone and dismiss current quota warnings'
+                      : isCritical()
+                        ? 'Dismiss until quota resets (1 hour if unknown)'
+                        : 'Dismiss until quota becomes critical or resets (1 hour if reset unknown)'
               }
               onClick={() => {
                 if (activeIsCache()) promptCache.dismiss();
-                else if (activeIsMigration()) v1MigrationDismissal.dismiss(varroVersion());
                 else if (props.forceShow) setDebugDismissed(true);
                 else {
                   const providerID = props.limit!.providerID;

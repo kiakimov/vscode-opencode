@@ -6,6 +6,7 @@ import {
   adoptFirstSend,
   beginFirstSend,
   firstSendPending,
+  getComposerWorkspacePath,
   setNewChatDraftSetup,
   startNewChatDraft,
   takeNewChatDraftSetup,
@@ -75,6 +76,15 @@ describe('startNewChatDraft', () => {
     startNewChatDraft();
     flushSolid();
     expect(takeNewChatDraftSetup()).toBeNull();
+  });
+
+  it('keeps an Explorer draft bound to its exact folder until a fresh draft starts', () => {
+    startNewChatDraft('/repo/nested');
+    flushSolid();
+    expect(getComposerWorkspacePath()).toBe('/repo/nested');
+    startNewChatDraft();
+    flushSolid();
+    expect(getComposerWorkspacePath()).toBeNull();
   });
 
   it('keeps the first send scoped to its draft and the session that adopted it', () => {
@@ -219,6 +229,21 @@ describe('startNewChatDraft', () => {
     expect(state.activeSessionId).toBeNull();
     expect(state.selectedAgent).toBe(expected);
     expect(getSelectedAgentForSession('session-1')).toBe(agent);
+  });
+
+  it('starts in the configured OpenCode agent even after another agent was remembered', () => {
+    setState(
+      storePath('agents', [
+        { name: 'build', mode: 'primary', permission: {} },
+        { name: 'plan', mode: 'primary', permission: {}, configuredDefault: true },
+      ])
+    );
+    setSelectedAgent('build', { sessionId: 'session-1' });
+    flushSolid();
+    startNewChatDraft();
+    flushSolid();
+    expect(state.selectedAgent).toBe('plan');
+    expect(getSelectedAgentForSession('session-1')).toBe('build');
   });
 
   it.each(['ask', 'plan'])('keeps a remembered custom agent after using %s', (agent) => {

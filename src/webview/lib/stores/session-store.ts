@@ -5,6 +5,7 @@ import { traceQueue } from '../queue-trace';
 import { isRunningSessionStatus } from '../session-event-reducer';
 
 import { readWebviewInstanceContext } from '../state-stored-values';
+import { isHiddenChatFrame } from '../chat-visibility';
 import { captureSessionStateTime, resetSessionStateClock } from '../session-state-clock';
 import { clearQuestionResponsePending } from '../state-permissions';
 import {
@@ -385,6 +386,7 @@ function recordStatusCompletionTransition(
   if (isSessionAwaitingInput(sessionId)) return;
 
   const isActiveSessionVisible =
+    !isHiddenChatFrame() &&
     state.activeSessionId === sessionId &&
     (readWebviewInstanceContext()?.surface === 'editor' || !sessionListOwnsComposer());
   if (isActiveSessionVisible) markSessionSeen(sessionId);

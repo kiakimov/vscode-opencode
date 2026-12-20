@@ -11,7 +11,7 @@ type WatcherMock = {
   dispose: ReturnType<typeof vi.fn>;
 };
 
-const { loggerMock, vscodeMock, configPathsMock, authFilePathMock } = vi.hoisted(() => ({
+const { loggerMock, vscodeMock, configPathsMock } = vi.hoisted(() => ({
   loggerMock: {
     info: vi.fn(),
     warn: vi.fn(),
@@ -32,15 +32,11 @@ const { loggerMock, vscodeMock, configPathsMock, authFilePathMock } = vi.hoisted
     },
   },
   configPathsMock: vi.fn((): string[] => []),
-  authFilePathMock: vi.fn((): string => ''),
 }));
 
 vi.mock('vscode', () => vscodeMock);
 vi.mock('./logger', () => ({ logger: loggerMock }));
 vi.mock('./open-code-process', () => ({ getOpenCodeConfigPaths: configPathsMock }));
-vi.mock('./provider-limits/provider-metadata', () => ({
-  getOpenCodeAuthFilePath: authFilePathMock,
-}));
 
 import { ProviderFileRefreshController } from './provider-file-refresh-controller';
 
@@ -49,7 +45,6 @@ const CONFIG_PATHS = [
   '/home/tester/.config/opencode/opencode.json',
   '/home/tester/.config/opencode/opencode.jsonc',
 ] as const;
-const AUTH_PATH = '/home/tester/.local/share/opencode/auth.json';
 const PENDING_STATE_KEY = 'varro.providerRefresh.pending';
 const DEBOUNCE_MS = 250;
 const RETRY_MS = 1_000;
@@ -239,7 +234,6 @@ describe('ProviderFileRefreshController', () => {
       dispose: vi.fn(),
     }));
     configPathsMock.mockReturnValue([...CONFIG_PATHS]);
-    authFilePathMock.mockReturnValue(AUTH_PATH);
   });
 
   afterEach(() => {
@@ -255,20 +249,13 @@ describe('ProviderFileRefreshController', () => {
       expect(h.fileSystem.stat).not.toHaveBeenCalled();
     });
 
-    it('restores a v3 auth-sourced pending refresh and reloads it on embedded auth change', async () => {
+    it('does not restore pending file-based sign-in restarts', async () => {
       const h = createHarness({
         persisted: { version: 3, scope: 'global', revalidateAuth: true, source: 'auth' },
       });
-
       h.controller.postStatus();
-      expect(h.postPendingStatus).toHaveBeenCalledWith(true);
-
-      await h.controller.acknowledgeEmbeddedAuthChange();
-
-      expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
       expect(h.postPendingStatus).toHaveBeenCalledWith(false);
-      expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
-      expect(h.server.restart).toHaveBeenCalledOnce();
+      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
     });
 
@@ -291,25 +278,6 @@ describe('ProviderFileRefreshController', () => {
       });
     });
 
-    it('completes a restored v1 pending refresh when the server reaches running state', async () => {
-      const h = createHarness({ persisted: { version: 1, revalidateAuth: true } });
-
-      h.controller.postStatus();
-      expect(h.postPendingStatus).toHaveBeenCalledWith(true);
-
-      emitStatusEvent(h.server, { state: 'stopped' });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(h.server.restart).not.toHaveBeenCalled();
-
-      emitStatusEvent(h.server, { state: 'running', url: 'http://127.0.0.1:4096' });
-      await vi.advanceTimersByTimeAsync(0);
-
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
-      expect(h.postPendingStatus).toHaveBeenCalledWith(false);
-    });
-
     it('ignores malformed persisted pending state', async () => {
       const h = createHarness({
         persisted: { version: 2, scope: 'galactic', revalidateAuth: true },
@@ -327,11 +295,11 @@ describe('ProviderFileRefreshController', () => {
   });
 
   describe('activation and watching', () => {
-    it('creates one watcher per config candidate plus the auth file, idempotently', () => {
+    it('creates one watcher per config candidate, idempotently', () => {
       const h = createHarness();
       h.controller.setActive(true);
 
-      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(4);
+      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(3);
       expect(vscodeMock.workspace.createFileSystemWatcher.mock.calls).toEqual([
         [
           expect.objectContaining({
@@ -351,16 +319,10 @@ describe('ProviderFileRefreshController', () => {
             pattern: 'opencode.jsonc',
           }),
         ],
-        [
-          expect.objectContaining({
-            base: { fsPath: '/home/tester/.local/share/opencode' },
-            pattern: 'auth.json',
-          }),
-        ],
       ]);
 
       h.controller.setActive(true);
-      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(4);
+      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(3);
     });
 
     it('activates without invalidation when the signature is unchanged and the server is managed', async () => {
@@ -393,9 +355,9 @@ describe('ProviderFileRefreshController', () => {
     });
 
     it('marks a pending refresh when files changed while watching was inactive', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'v1' } });
+      const h = createHarness({ files: { [CONFIG_PATHS[2]]: 'v1' } });
       await h.controller.initializeSignature();
-      h.fileSystem.files.set(AUTH_PATH, 'v2');
+      h.fileSystem.files.set(CONFIG_PATHS[2], 'v2');
 
       h.controller.setActive(true);
       await vi.advanceTimersByTimeAsync(0);
@@ -479,7 +441,7 @@ describe('ProviderFileRefreshController', () => {
       const watchers = watcherMocks();
       h.controller.setActive(false);
       for (const watcher of watchers) expect(watcher.dispose).toHaveBeenCalledOnce();
-      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(4);
+      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(3);
 
       h.setIdle(true);
       await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
@@ -514,24 +476,19 @@ describe('ProviderFileRefreshController', () => {
     });
 
     it('coalesces rapid changes into a single refresh', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1', [CONFIG_PATHS[0]]: 'c1' } });
+      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'c1' } });
       await activateWatching(h);
       resetCalls(h);
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
       h.fileSystem.files.set(CONFIG_PATHS[0], 'c2');
       fireWatcherEvent(0);
       fireWatcherEvent(1);
       fireWatcherEvent(2);
-      fireWatcherEvent(3);
 
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
 
-      expect(globalDisposeCallCount(h)).toBe(0);
+      expect(globalDisposeCallCount(h)).toBe(1);
       expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.persistence.set).toHaveBeenCalledTimes(1);
-
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-      expect(h.server.restart).toHaveBeenCalledOnce();
     });
 
     it('ignores events when the signature is unchanged', async () => {
@@ -550,7 +507,7 @@ describe('ProviderFileRefreshController', () => {
 
     it('handles create and delete events like changes', async () => {
       const h = createHarness({
-        files: { [CONFIG_PATHS[1]]: 'v1', [AUTH_PATH]: 'a1' },
+        files: { [CONFIG_PATHS[1]]: 'v1' },
       });
       await activateWatching(h);
       resetCalls(h);
@@ -561,146 +518,11 @@ describe('ProviderFileRefreshController', () => {
       expect(globalDisposeCallCount(h)).toBe(1);
       expect(h.server.restart).not.toHaveBeenCalled();
 
-      h.fileSystem.files.delete(AUTH_PATH);
-      fireWatcherEvent(3, 'onDidDelete');
+      h.fileSystem.files.delete(CONFIG_PATHS[1]);
+      fireWatcherEvent(1, 'onDidDelete');
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-      expect(globalDisposeCallCount(h)).toBe(1);
-
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-      expect(globalDisposeCallCount(h)).toBe(1);
-      expect(h.server.restart).toHaveBeenCalledOnce();
-    });
-
-    it('revalidates auth after an auth-only change', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1' } });
-      await activateWatching(h);
-      resetCalls(h);
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      fireWatcherEvent(3);
-
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.postPendingStatus).toHaveBeenCalledWith(true);
-
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.persistence.set).toHaveBeenCalledWith(PENDING_STATE_KEY, {
-        version: 3,
-        scope: 'global',
-        revalidateAuth: true,
-        source: 'auth',
-      });
-      expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
-    });
-
-    it('uses global dispose for an unmanaged auth change', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1' }, managedProcess: false });
-      await activateWatching(h);
-      resetCalls(h);
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      fireWatcherEvent(3);
-
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + RETRY_MS);
-
-      expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
+      expect(globalDisposeCallCount(h)).toBe(2);
       expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
-    });
-
-    it('does not invalidate during a transient idle gap after an auth change', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1' } });
-      await activateWatching(h);
-      resetCalls(h);
-      let statusCheck = 0;
-      h.server.request.mockImplementation(async (_method: string, path: string) => {
-        if (path === '/session/status') {
-          statusCheck += 1;
-          return statusCheck === 1 ? {} : { active: { type: 'busy' } };
-        }
-        if (path === '/question' || path === '/permission') return [];
-        return undefined;
-      });
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      fireWatcherEvent(3);
-
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + RETRY_MS);
-
-      expect(statusCheck).toBe(2);
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
-    });
-
-    it('waits for every workspace to become idle before restarting for an auth change', async () => {
-      const h = createHarness({
-        files: { [AUTH_PATH]: 'a1' },
-        workspaceDirectories: ['/repo-a', '/repo-b'],
-      });
-      await activateWatching(h);
-      resetCalls(h);
-      let siblingBusy = true;
-      h.server.request.mockImplementation(
-        async (
-          _method: string,
-          path: string,
-          _body?: unknown,
-          options?: { directory?: string }
-        ) => {
-          if (path === '/session/status') {
-            return options?.directory === '/repo-b' && siblingBusy
-              ? { active: { type: 'busy' } }
-              : {};
-          }
-          if (path === '/question' || path === '/permission') return [];
-          return undefined;
-        }
-      );
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      fireWatcherEvent(3);
-
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + RETRY_MS);
-
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.server.request).toHaveBeenCalledWith('GET', '/session/status', undefined, {
-        directory: '/repo-a',
-      });
-      expect(h.server.request).toHaveBeenCalledWith('GET', '/session/status', undefined, {
-        directory: '/repo-b',
-      });
-
-      siblingBusy = false;
-      await vi.advanceTimersByTimeAsync(3 * RETRY_MS);
-
-      expect(h.server.restart).toHaveBeenCalledOnce();
-    });
-
-    it('treats combined auth and config changes as config-sourced', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1', [CONFIG_PATHS[0]]: 'c1' } });
-      await activateWatching(h);
-      resetCalls(h);
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      h.fileSystem.files.set(CONFIG_PATHS[0], 'c2');
-      fireWatcherEvent(3);
-      fireWatcherEvent(0);
-
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-
-      expect(h.persistence.set).toHaveBeenCalledWith(PENDING_STATE_KEY, {
-        version: 3,
-        scope: 'global',
-        revalidateAuth: true,
-        source: 'config',
-      });
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
     });
 
     it('invalidates immediately when a watcher event wins the initial signature race', async () => {
@@ -783,40 +605,6 @@ describe('ProviderFileRefreshController', () => {
       expect(h.persistence.set).toHaveBeenCalledTimes(2);
       expect(globalDisposeCallCount(h)).toBe(1);
       expect(h.persistence.remove).toHaveBeenCalledOnce();
-      expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
-    });
-
-    it('restarts a managed server when auth changes during a config disposal', async () => {
-      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'c1', [AUTH_PATH]: 'a1' } });
-      await activateWatching(h);
-      resetCalls(h);
-      let releaseDispose!: () => void;
-      h.server.request.mockImplementation(async (_method: string, path: string) => {
-        if (path === '/session/status') return {};
-        if (path === '/question' || path === '/permission') return [];
-        if (path === '/global/dispose') {
-          await new Promise<void>((resolve) => {
-            releaseDispose = resolve;
-          });
-        }
-        return undefined;
-      });
-
-      h.fileSystem.files.set(CONFIG_PATHS[0], 'c2');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-      expect(globalDisposeCallCount(h)).toBe(1);
-
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      fireWatcherEvent(3);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-      releaseDispose();
-      await vi.advanceTimersByTimeAsync(0);
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-
-      expect(globalDisposeCallCount(h)).toBe(1);
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
       expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
     });
   });
@@ -981,7 +769,7 @@ describe('ProviderFileRefreshController', () => {
       expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(checks + 1);
     });
 
-    it.each(['config', 'workspace', 'auth'] as const)(
+    it.each(['config', 'workspace'] as const)(
       'resets busy backoff for a new %s request',
       async (source) => {
         const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
@@ -995,10 +783,8 @@ describe('ProviderFileRefreshController', () => {
           h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
           fireWatcherEvent(0);
           await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-        } else if (source === 'workspace') {
-          await h.controller.refreshWorkspaceState(routing('old'), routing('new'), '/repo');
         } else {
-          await h.controller.acknowledgeEmbeddedAuthChange();
+          await h.controller.refreshWorkspaceState(routing('old'), routing('new'), '/repo');
         }
 
         expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
@@ -1052,7 +838,7 @@ describe('ProviderFileRefreshController', () => {
     );
 
     it.each(['/permission', '/question'])(
-      'keeps auth refresh pending while %s blocks an otherwise idle server',
+      'keeps config refresh pending while %s blocks an otherwise idle server',
       async (blockingPath) => {
         const h = createHarness();
         await activateWatching(h);
@@ -1065,7 +851,7 @@ describe('ProviderFileRefreshController', () => {
           }
           return undefined;
         });
-        await h.controller.acknowledgeEmbeddedAuthChange();
+        await h.controller.refreshState();
         await vi.advanceTimersByTimeAsync(61_000);
         expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(7);
         expect(h.server.restart).not.toHaveBeenCalled();
@@ -1075,10 +861,8 @@ describe('ProviderFileRefreshController', () => {
 
         pending = false;
         await vi.advanceTimersByTimeAsync(30_000);
+        expect(globalDisposeCallCount(h)).toBe(1);
         expect(h.server.restart).not.toHaveBeenCalled();
-        await vi.advanceTimersByTimeAsync(RETRY_MS);
-        expect(h.server.restart).toHaveBeenCalledOnce();
-        expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
         expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
       }
     );
@@ -1428,80 +1212,6 @@ describe('ProviderFileRefreshController', () => {
     });
   });
 
-  describe('embedded auth changes', () => {
-    it('keeps a deferred auth-only invalidation until the server is idle', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1' } });
-      await activateWatching(h);
-      resetCalls(h);
-      h.setIdle(false);
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      fireWatcherEvent(3);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-
-      expect(h.postPendingStatus).toHaveBeenCalledWith(true);
-      expect(h.server.restart).not.toHaveBeenCalled();
-
-      await h.controller.acknowledgeEmbeddedAuthChange();
-
-      expect(h.persistence.remove).not.toHaveBeenCalledWith(PENDING_STATE_KEY);
-      expect(h.postRefresh).toHaveBeenCalled();
-      expect(h.server.restart).not.toHaveBeenCalled();
-
-      h.setIdle(true);
-      await vi.advanceTimersByTimeAsync(2 * RETRY_MS);
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/instance/dispose');
-      expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
-      expect(h.postPendingStatus).toHaveBeenCalledWith(false);
-      expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
-    });
-
-    it('coalesces a late auth watcher event after embedded acknowledgement', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1' } });
-      await activateWatching(h);
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-
-      await h.controller.acknowledgeEmbeddedAuthChange();
-      resetCalls(h);
-      fireWatcherEvent(3);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-
-      expect(h.persistence.set).not.toHaveBeenCalled();
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.postRefresh).not.toHaveBeenCalled();
-
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.postRefresh).toHaveBeenLastCalledWith({ revalidateAuth: true });
-    });
-
-    it('preserves a concurrent config change across embedded acknowledgement', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'a1', [CONFIG_PATHS[0]]: 'c1' } });
-      await activateWatching(h);
-      resetCalls(h);
-      h.fileSystem.files.set(AUTH_PATH, 'a2');
-      h.fileSystem.files.set(CONFIG_PATHS[0], 'c2');
-      fireWatcherEvent(3);
-      fireWatcherEvent(0);
-
-      await h.controller.acknowledgeEmbeddedAuthChange();
-
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-
-      expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.persistence.set).toHaveBeenCalledWith(
-        PENDING_STATE_KEY,
-        expect.objectContaining({ scope: 'global' })
-      );
-      expect(h.postRefresh).toHaveBeenCalled();
-    });
-  });
-
   describe('dispose', () => {
     it('stops watching, clears timers, and unsubscribes from status events', async () => {
       const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
@@ -1541,7 +1251,7 @@ describe('ProviderFileRefreshController', () => {
 
   describe('file signatures', () => {
     it('hashes file contents into a joined signature', async () => {
-      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'config', [AUTH_PATH]: 'auth' } });
+      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'config' } });
 
       const signature = await h.controller.readFilesSignature();
 
@@ -1549,7 +1259,6 @@ describe('ProviderFileRefreshController', () => {
         `${CONFIG_PATHS[0]}:${createHash('sha256').update('config').digest('hex')}`,
         `${CONFIG_PATHS[1]}:missing`,
         `${CONFIG_PATHS[2]}:missing`,
-        `${AUTH_PATH}:${createHash('sha256').update('auth').digest('hex')}`,
       ].join('|');
       expect(signature).toBe(expected);
     });
@@ -1570,7 +1279,6 @@ describe('ProviderFileRefreshController', () => {
           `${CONFIG_PATHS[0]}:unavailable`,
           `${CONFIG_PATHS[1]}:ignored`,
           `${CONFIG_PATHS[2]}:ignored`,
-          `${AUTH_PATH}:ignored`,
         ].join('|')
       );
     });
@@ -1591,7 +1299,6 @@ describe('ProviderFileRefreshController', () => {
           `${CONFIG_PATHS[0]}:ignored`,
           `${CONFIG_PATHS[1]}:ignored`,
           `${CONFIG_PATHS[2]}:ignored`,
-          `${AUTH_PATH}:ignored`,
         ].join('|')
       );
       expect(h.fileSystem.readFile).not.toHaveBeenCalled();
@@ -1613,7 +1320,6 @@ describe('ProviderFileRefreshController', () => {
           `${CONFIG_PATHS[0]}:oversized:size=1048577:mtime=10:ino=42`,
           `${CONFIG_PATHS[1]}:missing`,
           `${CONFIG_PATHS[2]}:missing`,
-          `${AUTH_PATH}:missing`,
         ].join('|')
       );
       expect(h.fileSystem.readFile).not.toHaveBeenCalled();
@@ -1622,13 +1328,13 @@ describe('ProviderFileRefreshController', () => {
     it('flags content that exceeds the size cap after stat', async () => {
       const h = createHarness();
       h.fileSystem.stat.mockImplementation(async (path: string) => {
-        if (path === AUTH_PATH) {
+        if (path === CONFIG_PATHS[2]) {
           return { size: 5, mtimeMs: 1, ino: 1, isFile: () => true };
         }
         throw enoent();
       });
       h.fileSystem.readFile.mockImplementation(async (path: string) => {
-        if (path === AUTH_PATH) return Buffer.alloc(1024 * 1024 + 1);
+        if (path === CONFIG_PATHS[2]) return Buffer.alloc(1024 * 1024 + 1);
         throw enoent();
       });
 
@@ -1638,8 +1344,7 @@ describe('ProviderFileRefreshController', () => {
         [
           `${CONFIG_PATHS[0]}:missing`,
           `${CONFIG_PATHS[1]}:missing`,
-          `${CONFIG_PATHS[2]}:missing`,
-          `${AUTH_PATH}:oversized:size=1048577:mtime=1:ino=1`,
+          `${CONFIG_PATHS[2]}:oversized:size=1048577:mtime=1:ino=1`,
         ].join('|')
       );
     });
@@ -1647,7 +1352,7 @@ describe('ProviderFileRefreshController', () => {
     it('times out slow signature reads', async () => {
       const h = createHarness();
       h.fileSystem.stat.mockImplementation((path: string) => {
-        if (path === AUTH_PATH) return new Promise<TestFileStats>(() => {});
+        if (path === CONFIG_PATHS[2]) return new Promise<TestFileStats>(() => {});
         return Promise.reject(enoent());
       });
 
@@ -1658,16 +1363,15 @@ describe('ProviderFileRefreshController', () => {
         [
           `${CONFIG_PATHS[0]}:missing`,
           `${CONFIG_PATHS[1]}:missing`,
-          `${CONFIG_PATHS[2]}:missing`,
-          `${AUTH_PATH}:unavailable`,
+          `${CONFIG_PATHS[2]}:unavailable`,
         ].join('|')
       );
     });
 
     it('captures the initial signature only once', async () => {
-      const h = createHarness({ files: { [AUTH_PATH]: 'v1' } });
+      const h = createHarness({ files: { [CONFIG_PATHS[2]]: 'v1' } });
       await h.controller.initializeSignature();
-      h.fileSystem.files.set(AUTH_PATH, 'v2');
+      h.fileSystem.files.set(CONFIG_PATHS[2], 'v2');
       await h.controller.initializeSignature();
 
       h.controller.setActive(true);
@@ -1685,7 +1389,7 @@ describe('ProviderFileRefreshController', () => {
       const h = createHarness();
       let resolveStat!: (stats: TestFileStats) => void;
       h.fileSystem.stat.mockImplementation((path: string) => {
-        if (path === AUTH_PATH) {
+        if (path === CONFIG_PATHS[2]) {
           return new Promise<TestFileStats>((resolve) => {
             resolveStat = resolve;
           });

@@ -19,8 +19,7 @@ import { resolveHelperModel } from './helper-model-selection';
 import { logger } from './logger';
 import type { OpenCodeServer } from './server';
 
-type OpenCodeRequest = Pick<OpenCodeServer, 'request'> &
-  Partial<Pick<OpenCodeServer, 'apiVersion'>>;
+type OpenCodeRequest = Pick<OpenCodeServer, 'request'>;
 
 interface CommitMessageRequest {
   model?: { providerID: string; modelID: string };
@@ -353,19 +352,17 @@ export class CommitMessageService {
     throwIfCancelled(attempt);
     const commitRules = this.getCommitRules(repository.rootUri).trim();
 
-    if (this.server.apiVersion === 2) {
-      beginGeneration();
-      const generated = await tryGenerateOneShot(this.server, {
-        prompt: `${buildSystemPrompt(commitRules)}\nReturn exactly one JSON object with a required string "subject" (at most 72 characters) and optional string "body" (at most 4000 characters). No other properties.\n\n${buildUserPrompt(changePatch, changePaths, scope, history)}`,
-        model: route,
-        directory: attempt.directory,
-        signal: attempt.controller.signal,
-        trace: { purpose: 'commit-message' },
-      });
-      if (generated) {
-        throwIfCancelled(attempt);
-        return normalizeGeneratedMessage({ parts: [{ type: 'text', text: generated.text }] });
-      }
+    beginGeneration();
+    const generated = await tryGenerateOneShot(this.server, {
+      prompt: `${buildSystemPrompt(commitRules)}\nReturn exactly one JSON object with a required string "subject" (at most 72 characters) and optional string "body" (at most 4000 characters). No other properties.\n\n${buildUserPrompt(changePatch, changePaths, scope, history)}`,
+      model: route,
+      directory: attempt.directory,
+      signal: attempt.controller.signal,
+      trace: { purpose: 'commit-message' },
+    });
+    if (generated) {
+      throwIfCancelled(attempt);
+      return normalizeGeneratedMessage({ parts: [{ type: 'text', text: generated.text }] });
     }
 
     const title = `${COMMIT_MESSAGE_SESSION_TITLE_PREFIX}${++this.helperSequence}`;
@@ -580,7 +577,7 @@ function findRepository(api: GitApi, uri: vscode.Uri): GitRepository | null {
   );
 }
 
-export function collectChangePaths(repository: GitRepository, scope: ChangeScope): string[] {
+function collectChangePaths(repository: GitRepository, scope: ChangeScope): string[] {
   const paths = new Set<string>();
   const changes =
     scope === 'staged' ? repository.state.indexChanges : repository.state.workingTreeChanges;

@@ -96,7 +96,6 @@ export function FollowupSuggestions(props: {
       !state.followupsEnabled ||
       (!state.followupModel && !sessionModel()) ||
       state.serverStatus.state !== 'running' ||
-      state.serverStatus.apiVersion !== 2 ||
       props.blocked ||
       props.working ||
       !props.finalMessageId ||

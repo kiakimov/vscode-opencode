@@ -1,18 +1,27 @@
 /* oxlint-disable anti-slop/no-unknown-parameters, anti-slop/require-safety-comment-for-type-assertion -- Native event envelopes are narrowed before projecting released payload contracts. */
 import type { FormInfo, PermissionRequest } from '@opencode/client';
 import { asRecord, isString, isNumber, type UnknownRecord } from '../../../shared/type-utils';
-import { parseServerEvent } from '../../../shared/protocol';
+import { parseServerEvent, type ServerEvent } from '../../../shared/protocol';
 import { parseSessionGoal } from '../../../shared/session-goal';
 import {
   projectV2Form,
   projectV2Permission,
-  v1Action,
+  varroAction,
   v2PartId,
   v2ToolOutput,
   projectV2Message,
   normalizeV2Error,
   type V2MessageContext,
 } from './projection';
+
+/** Passthrough events parsed while projecting, so the transport does not parse them again. */
+const passthroughParses = new WeakMap<object, ServerEvent>();
+
+/** The parse made while projecting a passthrough event, if any. */
+export function projectedServerEvent(event: unknown): ServerEvent | undefined {
+  const record = asRecord(event);
+  return record ? passthroughParses.get(record) : undefined;
+}
 
 /** Translate released v2 events into the existing Varro event vocabulary. */
 export function projectV2Event(value: unknown, context: V2MessageContext = {}): unknown[] {
@@ -235,7 +244,7 @@ export function projectV2Event(value: unknown, context: V2MessageContext = {}): 
       provider: event.type === 'session.tool.called' ? (data.native ?? data.state) : data.state,
       result:
         event.type === 'session.tool.called' ? data.resultState : (data.native ?? data.resultState),
-      name: isString(data.name) ? v1Action(data.name) : undefined,
+      name: isString(data.name) ? varroAction(data.name) : undefined,
       output: v2ToolOutput(data.content),
     });
   }
@@ -321,7 +330,11 @@ export function projectV2Event(value: unknown, context: V2MessageContext = {}): 
   )
     return emit('catalog.updated');
   if (event.type === 'config.updated') return emit('global.disposed');
-  if (parseServerEvent(event)) return [event];
+  const passthrough = parseServerEvent(event);
+  if (passthrough) {
+    passthroughParses.set(event, passthrough);
+    return [event];
+  }
   // Account for durable events which have no UI representation, without fabricating activity.
   return sessionID && isNumber(durable?.seq)
     ? [

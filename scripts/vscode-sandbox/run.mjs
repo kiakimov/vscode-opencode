@@ -14,7 +14,7 @@ const projectRoot = path.resolve(scriptDirectory, '../..');
 const suitePath = path.join(scriptDirectory, 'suite.cjs');
 const fakeCliPath = path.join(scriptDirectory, 'fake-opencode.mjs');
 const keepSandboxes = process.env.VARRO_KEEP_VSCODE_SANDBOX === '1';
-const OPTIONAL_SCENARIOS = ['v2-first-run'];
+const OPTIONAL_SCENARIOS = ['v2-first-run', 'single-chat-tab'];
 
 const SCENARIOS = [
   'clean-install-missing-cli',
@@ -105,16 +105,25 @@ function getScenarioSettings(scenario, port, fakeCommand, missingCommand) {
     'update.mode': 'none',
     'workbench.startupEditor': 'none',
     'varro.server.port': port,
+    'varro.server.mode': 'managed',
   };
 
   switch (scenario) {
+    case 'single-chat-tab':
+      return {
+        ...common,
+        'varro.debug.simulateMissingCli': true,
+        'varro.chat.singleChatTab': true,
+        'workbench.browser.openLocalhostLinks': false,
+        'workbench.externalUriOpeners': { '*': 'workbench.integratedBrowser' },
+      };
     case 'clean-install-missing-cli':
     case 'empty-window-missing-cli':
       return { ...common, 'varro.debug.simulateMissingCli': true };
     case 'invalid-cli-path':
       return { ...common, 'varro.server.command': missingCommand };
     case 'auto-start-disabled':
-      return { ...common, 'varro.server.autoStart': false };
+      return { ...common, 'varro.server.mode': 'remote' };
     case 'required-update-disabled':
     case 'v2-first-run':
       return {
@@ -150,19 +159,19 @@ function getScenarioEnvironment(scenario, root) {
     return { HOME: home, PATH: '/usr/bin:/bin' };
   }
   if (scenario === 'version-command-failure') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'version-error', VARRO_SANDBOX_FAKE_VERSION: '1.18.15' };
+    return { VARRO_SANDBOX_FAKE_MODE: 'version-error', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
   }
   if (scenario === 'malformed-cli-version') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'malformed-version', VARRO_SANDBOX_FAKE_VERSION: '1.18.15' };
+    return { VARRO_SANDBOX_FAKE_MODE: 'malformed-version', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
   }
   if (scenario === 'startup-process-exit') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'startup-exit', VARRO_SANDBOX_FAKE_VERSION: '1.18.15' };
+    return { VARRO_SANDBOX_FAKE_MODE: 'startup-exit', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
   }
   if (scenario === 'runtime-crash-recovery') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'crash-once', VARRO_SANDBOX_FAKE_VERSION: '1.18.15' };
+    return { VARRO_SANDBOX_FAKE_MODE: 'crash-once', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
   }
   if (scenario === 'event-stream-failure') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'event-error', VARRO_SANDBOX_FAKE_VERSION: '1.18.15' };
+    return { VARRO_SANDBOX_FAKE_MODE: 'event-error', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
   }
   if (
     scenario === 'required-update-disabled' ||
@@ -172,10 +181,10 @@ function getScenarioEnvironment(scenario, root) {
     return {
       VARRO_SANDBOX_FAKE_MODE:
         scenario === 'required-update-no-change' ? 'upgrade-no-change' : 'healthy',
-      VARRO_SANDBOX_FAKE_VERSION: '1.15.0',
+      VARRO_SANDBOX_FAKE_VERSION: '2.0.5',
     };
   }
-  return { VARRO_SANDBOX_FAKE_MODE: 'healthy', VARRO_SANDBOX_FAKE_VERSION: '1.18.15' };
+  return { VARRO_SANDBOX_FAKE_MODE: 'healthy', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
 }
 
 function runCode(executable, args, env, launchDetails) {
@@ -285,6 +294,7 @@ async function runScenario(scenario, vscodeExecutable) {
       await writeFile(path.join(workspace, 'DefinitelyMissing.ts'), '// unrelated namesake\n');
     }
     const port = await reservePort();
+    const inspectPort = scenario === 'single-chat-tab' ? await reservePort() : undefined;
     const fakeCommand =
       scenario === 'v2-first-run'
         ? process.env.VARRO_SANDBOX_V2_COMMAND
@@ -339,6 +349,7 @@ async function runScenario(scenario, vscodeExecutable) {
         '--no-cached-data',
         '--skip-welcome',
         '--skip-release-notes',
+        ...(inspectPort ? [`--remote-debugging-port=${inspectPort}`] : []),
         `--user-data-dir=${userData}`,
         `--extensions-dir=${extensions}`,
         `--extensionDevelopmentPath=${projectRoot}`,
@@ -356,6 +367,7 @@ async function runScenario(scenario, vscodeExecutable) {
         VARRO_SANDBOX_LAUNCH_FILE: launchFile,
         VARRO_SANDBOX_PID_FILE: pidFile,
         VARRO_SANDBOX_PORT: String(port),
+        VARRO_SANDBOX_INSPECT_PORT: inspectPort?.toString(),
         VARRO_SANDBOX_SCENARIO: scenario,
         VARRO_SANDBOX_FILE_LINK_ROOT: fileLinkRoot,
         VARRO_SANDBOX_FILE_LINK_TARGET: fileLinkTarget,

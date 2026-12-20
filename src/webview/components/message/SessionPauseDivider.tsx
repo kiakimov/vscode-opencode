@@ -12,8 +12,7 @@ export function SessionResumeButton(props: { pause: SessionPause }) {
   const canResume = () =>
     !props.pause.resumed &&
     state.activeSessionId === props.pause.sessionId &&
-    state.serverStatus.state === 'running' &&
-    state.serverStatus.apiVersion === 2;
+    state.serverStatus.state === 'running';
   const resume = async () => {
     if (!canResume() || resuming()) return;
     setResuming(true);

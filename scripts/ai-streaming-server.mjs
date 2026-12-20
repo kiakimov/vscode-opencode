@@ -34,7 +34,7 @@ const HEARTBEAT_MS = 15_000;
  * directory: absolute replay workspace path; never read, created, or written.
  *
  * Returns {url, port, start, pause, resume, close, getResult}. start() synchronously rejects a
- * closed/already-started server or absence of a /global/event subscriber, then
+ * closed/already-started server or absence of an /api/event subscriber, then
  * returns a Promise<Result>. Deadlines are cumulative delayMs from one monotonic
  * epoch, so delivery work does not accumulate timing drift. Subscriber loss at
  * delivery fails the run; reconnecting does not restart it or resend old events.
@@ -299,7 +299,8 @@ export async function createStreamingServer({
     sandboxes: [],
   };
   const bootstrap = new Map([
-    ['/global/health', { healthy: true, version: '1.18.30' }],
+    ['/api/info', { pid: process.pid, version: '2.5.1' }],
+    ['/api/debug/location', [{ directory }]],
     ['/config', {}],
     ['/global/config', {}],
     ['/config/providers', { providers: [], default: {} }],
@@ -328,7 +329,6 @@ export async function createStreamingServer({
     ['/mcp', {}],
     ['/permission', []],
     ['/question', []],
-    ['/lsp', []],
     ['/formatter', []],
     ['/vcs', {}],
     ['/vcs/status', []],
@@ -364,7 +364,7 @@ export async function createStreamingServer({
         send({ error: 'Unknown replay directory' }, 404);
         return;
       }
-      if (path === '/global/event') {
+      if (path === '/api/event') {
         response.writeHead(200, {
           'content-type': 'text/event-stream',
           'cache-control': 'no-cache',

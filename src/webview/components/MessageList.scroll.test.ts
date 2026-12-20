@@ -157,6 +157,29 @@ function mountFollowedTurn(listMetrics: { clientWidth?: number; offsetWidth?: nu
 }
 
 describe('MessageList auto-scroll', () => {
+  it('reveals the initial transcript when fractional reserve growth leaves less than one pixel to scroll', async () => {
+    const { animationFrames, layout, list, scrollTop } = mountFollowedTurn();
+    try {
+      await Promise.resolve();
+      flushFrame(animationFrames);
+      expect(list.classList).toContain('is-session-hydrating');
+      // At fractional zoom the track grows by more than a pixel, but the reserved
+      // scroll position is already within the browser's bottom tolerance.
+      scrollTop.value = 800.045;
+      prepareForComposerCollapse(container!, 1);
+      flushSolid();
+      layout.trackHeight += 1.013;
+      layout.scrollHeight += 1;
+      flushFrame(animationFrames);
+      expect(list.classList).toContain('is-session-hydrating');
+      flushFrame(animationFrames);
+      expect(list.classList).not.toContain('is-session-hydrating');
+      expect(list.scrollTop).toBeCloseTo(800.045);
+    } finally {
+      animationFrames.restore();
+    }
+  });
+
   it.each([
     { collapse: 0.125, reserve: 0, reducedMotion: false },
     { collapse: 0.875, reserve: 1, reducedMotion: false },

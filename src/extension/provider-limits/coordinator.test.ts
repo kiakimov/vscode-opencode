@@ -28,9 +28,18 @@ vi.mock('os', async () => ({
   default: { ...(await vi.importActual<typeof OsModule>('os')), homedir: () => auth.home },
   homedir: () => auth.home,
 }));
+vi.mock('./auth-store', () => ({
+  readOpenCodeV2AuthStore: async () => {
+    try {
+      return JSON.parse(await fs.readFile(auth.path, 'utf8'));
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};
+      throw error;
+    }
+  },
+}));
 vi.mock('./provider-metadata', async () => ({
   ...(await vi.importActual<typeof ProviderLimitModule>('./provider-metadata')),
-  getOpenCodeAuthFilePath: () => auth.path,
 }));
 
 let root: string;
@@ -64,6 +73,7 @@ async function accountDirectory() {
 }
 function server() {
   return {
+    url: 'http://127.0.0.1:4096',
     request: vi.fn(
       async (
         _method: string,
@@ -203,7 +213,10 @@ describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => 
           })
         );
       }
-      const backend = { request: vi.fn(async () => ({ providers: [provider] })) };
+      const backend = {
+        url: 'http://127.0.0.1:4096',
+        request: vi.fn(async () => ({ providers: [provider] })),
+      };
       const payload =
         providerID === 'openai'
           ? {

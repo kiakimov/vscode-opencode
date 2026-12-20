@@ -10,6 +10,7 @@ import {
 } from 'solid-js';
 
 import { type JSX } from '@solidjs/web';
+import { sameEntries } from '../message-list/history-segments';
 import { calculateVirtualRangeFromMetrics } from '../message-list/virtualization';
 import { isString } from '../../lib/runtime-values';
 
@@ -35,10 +36,7 @@ export function WindowedSessionItems(props: {
   const [revision, setRevision] = createSignal(0);
   const [viewport, setViewport] = createSignal({ top: 0, height: 640 });
   const [nativeFocus, setNativeFocus] = createSignal<string | null>(null);
-  const ids = createMemo(() => props.ids, {
-    equals: (previous, next) =>
-      previous.length === next.length && previous.every((id, index) => id === next[index]),
-  });
+  const ids = createMemo(() => props.ids, { equals: sameEntries });
   const indexes = createMemo(() => new Map(ids().map((id, index) => [id, index])));
   const metrics = createMemo(() => {
     revision();
@@ -132,35 +130,48 @@ export function WindowedSessionItems(props: {
     untrack(scheduleMeasure);
   });
   type Gap = { start: number; end: number };
-  const items = createMemo<Array<string | Gap>>(() => {
-    const orderedIds = ids();
-    if (orderedIds.length < WINDOW_THRESHOLD) return [...orderedIds];
-    const view = viewport();
-    const range = calculateVirtualRangeFromMetrics({
-      metrics: metrics(),
-      scrollTop: view.top,
-      viewportHeight: view.height,
-      defaultItemHeight: ESTIMATED_ROW_HEIGHT,
-      overscan: 6,
-    });
-    const retained = new Set<number>();
-    for (let index = range.start; index < range.end; index++) retained.add(index);
-    if (props.focusedIndex >= 0 && props.focusedIndex < orderedIds.length)
-      retained.add(props.focusedIndex);
-    for (const id of [...props.retainedIds, nativeFocus()]) {
-      const index = id ? indexes().get(id) : undefined;
-      if (index !== undefined) retained.add(index);
-    }
-    const result: Array<string | Gap> = [];
-    let end = 0;
-    for (const index of [...retained].toSorted((a, b) => a - b)) {
-      if (index > end) result.push({ start: end, end: index });
-      result.push(orderedIds[index]!);
-      end = index + 1;
-    }
-    if (end < orderedIds.length) result.push({ start: end, end: orderedIds.length });
-    return result;
-  });
+  // <For> keys by identity, so equal gaps must keep their objects across scroll events.
+  let gaps = new Map<string, Gap>();
+  const gap = (start: number, end: number, next: Map<string, Gap>) => {
+    const key = `${start}:${end}`;
+    const value = gaps.get(key) ?? { start, end };
+    next.set(key, value);
+    return value;
+  };
+  const items = createMemo<Array<string | Gap>>(
+    () => {
+      const orderedIds = ids();
+      if (orderedIds.length < WINDOW_THRESHOLD) return [...orderedIds];
+      const view = viewport();
+      const range = calculateVirtualRangeFromMetrics({
+        metrics: metrics(),
+        scrollTop: view.top,
+        viewportHeight: view.height,
+        defaultItemHeight: ESTIMATED_ROW_HEIGHT,
+        overscan: 6,
+      });
+      const retained = new Set<number>();
+      for (let index = range.start; index < range.end; index++) retained.add(index);
+      if (props.focusedIndex >= 0 && props.focusedIndex < orderedIds.length)
+        retained.add(props.focusedIndex);
+      for (const id of [...props.retainedIds, nativeFocus()]) {
+        const index = id ? indexes().get(id) : undefined;
+        if (index !== undefined) retained.add(index);
+      }
+      const result: Array<string | Gap> = [];
+      const nextGaps = new Map<string, Gap>();
+      let end = 0;
+      for (const index of [...retained].toSorted((a, b) => a - b)) {
+        if (index > end) result.push(gap(end, index, nextGaps));
+        result.push(orderedIds[index]!);
+        end = index + 1;
+      }
+      if (end < orderedIds.length) result.push(gap(end, orderedIds.length, nextGaps));
+      gaps = nextGaps;
+      return result;
+    },
+    { equals: sameEntries }
+  );
   return (
     <>
       <span

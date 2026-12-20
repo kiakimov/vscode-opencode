@@ -342,7 +342,7 @@ describe('RestProxy permissions', () => {
           : undefined
       );
       const { proxy, callbacks } = createProxy({
-        server: callbackPart('server', { apiVersion: 2, request: serverRequest }),
+        server: callbackPart('server', { request: serverRequest }),
       });
       await proxy.handleRequest(
         makePayload(8525, 'POST', '/varro/permission/project-allow?directory=%2Frepo', {
@@ -661,7 +661,7 @@ describe('RestProxy permissions', () => {
         : undefined
     );
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request: serverRequest }),
+      server: callbackPart('server', { request: serverRequest }),
     });
     await proxy.handleRequest(
       makePayload(985, 'POST', '/varro/permission/session-allow?directory=%2Frepo', {
@@ -694,7 +694,7 @@ describe('RestProxy permissions', () => {
     }))
   )('rejects invalid reviewed patterns %j before mutating permissions', async ({ patterns }) => {
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2 }),
+      server: callbackPart('server', {}),
     });
     await proxy.handleRequest(
       makePayload(987, 'POST', '/varro/permission/session-allow', {
@@ -780,6 +780,14 @@ describe('RestProxy permissions', () => {
       id: 856,
       data: {
         supported: true,
+        untrackedRules: [
+          {
+            id: 'internal-1',
+            projectID: 'project-1',
+            permission: 'bash',
+            pattern: 'git describe *',
+          },
+        ],
         rules: [
           {
             id: 'saved-1',
@@ -919,7 +927,7 @@ describe('RestProxy permissions', () => {
         throw new Error(`Unexpected ${method} ${path}`);
       });
       const result = createProxy({
-        server: callbackPart('server', { apiVersion: 2, request }),
+        server: callbackPart('server', { request }),
         updatePermissionRulesForSession: vi.fn().mockResolvedValue([]),
         ...overrides,
       });

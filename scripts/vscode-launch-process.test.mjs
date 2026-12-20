@@ -135,19 +135,19 @@ test('activates the workbench and retries F1 once when the palette misses focus'
 
 for (const scenario of [
   {
-    name: 'opens the cold Varro tab when its generated focus command is unavailable',
-    label: 'Varro: Focus on Varro View',
+    name: 'opens the cold OpenCode tab when its focus command is unavailable',
+    label: 'Varro: Focus Chat',
     point: { x: 1230, y: 50 },
     clicks: true,
   },
   {
-    name: 'rejects a missing or ambiguous cold Varro tab',
-    label: 'Varro: Focus on Varro View',
+    name: 'rejects a missing or ambiguous cold OpenCode tab',
+    label: 'Varro: Focus Chat',
     point: null,
     clicks: false,
   },
   {
-    name: 'does not substitute a Varro tab click for another missing command',
+    name: 'does not substitute an OpenCode tab click for another missing command',
     label: 'View: Close Editor',
     point: { x: 1230, y: 50 },
     clicks: false,
@@ -161,7 +161,7 @@ for (const scenario of [
       return request.method === 'Runtime.evaluate'
         ? {
             result: {
-              value: expression.includes('a[aria-label="Varro"]')
+              value: expression.includes('a[aria-label="OpenCode"]')
                 ? scenario.point
                 : !expression.includes('.quick-input-list'),
             },

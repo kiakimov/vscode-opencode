@@ -18,7 +18,6 @@ import type {
   DecisionProviderRequest,
   DecisionProviderStatus,
   DroppedFile,
-  LspStatus,
   McpDefaults,
   McpStatus,
   ModelPricing,
@@ -77,7 +76,6 @@ import { parseHealthResponse, type HealthResponse } from '../../shared/health';
 import { normalizeRecycleBinEntries } from '../../shared/recycle-bin';
 import { asRecord, type UnknownRecord } from '../../shared/type-utils';
 import type { McpConfigScope } from '../../shared/mcp-config';
-import { applySessionShareOverride } from './session-share-overrides';
 import { CURRENT_OPENCODE_ENDPOINTS } from '../../shared/opencode-endpoints';
 import { STARTUP_DEFAULT_MODEL_TIMEOUT_MS, withStartupDeadline } from '../../shared/startup';
 import type { StartupAddonFailure } from '../../shared/startup';
@@ -269,7 +267,7 @@ export const client = {
         ? await apiCall('GET', path, undefined, { signal: options.signal })
         : await apiCall('GET', path);
       if (!options?.limit) {
-        return requireArray<Session>(response, path).map(applySessionShareOverride);
+        return requireArray<Session>(response, path);
       }
       const page = requireRecord(response, path);
       if (!isBoolean(page.hasMore)) {
@@ -286,7 +284,7 @@ export const client = {
         throw malformedResponse(path, 'a session page with string unavailableDirectories');
       }
       const result: SessionListPage = {
-        items: requireArray<Session>(page.items, path).map(applySessionShareOverride),
+        items: requireArray<Session>(page.items, path),
         hasMore: page.hasMore,
       };
       if (page.incomplete === true) result.incomplete = true;
@@ -299,7 +297,7 @@ export const client = {
       return apiCall<Session>(
         'GET',
         withDirectory(`/session/${encodeURIComponent(id)}`, options?.directory)
-      ).then(applySessionShareOverride);
+      );
     },
     async activate(
       id: string,
@@ -311,7 +309,7 @@ export const client = {
         buildVarroSessionEndpoint(id, 'activate'),
         { directory },
         { signal: options?.signal }
-      ).then(applySessionShareOverride);
+      );
     },
     async create(
       body?: {
@@ -363,18 +361,6 @@ export const client = {
       return apiCall(
         'POST',
         withDirectory(`/session/${encodeURIComponent(id)}/resume-steering`, options?.directory)
-      );
-    },
-    async share(id: string, options?: { directory?: string }): Promise<Session> {
-      return apiCall(
-        'POST',
-        withDirectory(`/session/${encodeURIComponent(id)}/share`, options?.directory)
-      );
-    },
-    async unshare(id: string, options?: { directory?: string }): Promise<Session> {
-      return apiCall(
-        'DELETE',
-        withDirectory(`/session/${encodeURIComponent(id)}/share`, options?.directory)
       );
     },
     async init(
@@ -467,14 +453,7 @@ export const client = {
       body: SessionPromptBody,
       options?: { directory?: string; interruptedRecovery?: true }
     ): Promise<void> {
-      // `delivery` is a client-side timing concern, not a server one. "Steer" means
-      // inject this prompt into the turn that is already running: opencode's active
-      // loop re-reads session history on every step, so a prompt_async sent mid-turn
-      // is picked up on the next step. The v2 /api/session/:id/prompt endpoint admits
-      // into a separate SessionInput store that the active (v1) loop never consumes,
-      // so routing steer there dropped the message instead of steering. Always send
-      // through prompt_async; the queue/steer distinction lives entirely in the UI
-      // (queue holds the message until idle, steer sends it immediately).
+      // The queue holds prompts until idle. Steering sends the prompt immediately.
       const { delivery: _delivery, queuedMessageDispatch, ...rest } = body;
       const path = withDirectory(
         CURRENT_OPENCODE_ENDPOINTS.sessionPromptAsync(id),
@@ -915,6 +894,17 @@ export const client = {
           { todo }
         );
       },
+      async setWorkingSession(
+        sessionID: string,
+        active: boolean,
+        directory: string
+      ): Promise<string[]> {
+        return apiCall(
+          'POST',
+          withDirectory(buildVarroSessionEndpoint(sessionID, 'working'), directory),
+          { active }
+        );
+      },
       async reorderPinned(
         sourceSessionID: string,
         targetSessionID: string,
@@ -1280,12 +1270,6 @@ export const client = {
     },
   },
 
-  lsp: {
-    async status(): Promise<LspStatus[]> {
-      return requireArray<LspStatus>(await apiCall('GET', '/lsp'), '/lsp');
-    },
-  },
-
   file: {
     async status(): Promise<RepoFileStatus[]> {
       return getCachedFileStatus();
@@ -1293,8 +1277,9 @@ export const client = {
   },
 
   agent: {
-    async list(): Promise<Agent[]> {
-      return requireArray<Agent>(await apiCall('GET', '/agent'), '/agent');
+    async list(directory?: string): Promise<Agent[]> {
+      const path = withDirectory('/agent', directory);
+      return requireArray<Agent>(await apiCall('GET', path), path);
     },
   },
 
@@ -1386,8 +1371,7 @@ export type SkillSummary = {
 function parseSkillSummary(value: unknown): SkillSummary[] {
   const record = asRecord(value);
   if (!record) return [];
-  // V2 skills have an invocable ID; V1 skills are invoked by name.
-  const id = isString(record.id) && record.id ? record.id : record.name;
+  const id = record.id;
   if (!isString(id) || !id) return [];
   const location = isString(record.path) ? record.path : record.location;
   const skill: SkillSummary = {
@@ -1395,7 +1379,7 @@ function parseSkillSummary(value: unknown): SkillSummary[] {
     name: isString(record.name) && record.name ? record.name : id,
     description: isString(record.description) ? record.description : '',
   };
-  // Built-in skills report virtual locations: V2 uses skill:// URIs and V1 uses "<built-in>".
+  // Only expose filesystem paths, not virtual skill:// locations.
   if (isString(location) && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(location)) skill.path = location;
   return [skill];
 }

@@ -27,13 +27,7 @@ export type WalkthroughFile = {
   note: string | null;
 };
 
-export const OBSERVATION_KINDS = [
-  'decision',
-  'cost',
-  'limitation',
-  'difference',
-  'untested',
-] as const;
+const OBSERVATION_KINDS = ['decision', 'cost', 'limitation', 'difference', 'untested'] as const;
 export type WalkthroughObservation = {
   kind: (typeof OBSERVATION_KINDS)[number];
   note: string;

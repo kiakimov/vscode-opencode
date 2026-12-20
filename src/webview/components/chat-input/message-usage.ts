@@ -6,6 +6,7 @@ import {
 import type { AssistantMessage, Message, Part, Session, TextPart } from '../../types';
 import type { SessionModelRoute } from '../../../shared/protocol';
 import { stripContextForHistory } from '../../lib/context-history';
+import { hasSettledCompaction } from '../../../shared/context-breakdown';
 
 export type MessageInfoEntry = { info: Message };
 
@@ -44,12 +45,19 @@ export function getLatestAssistantMessageInfo(
   return null;
 }
 
+/**
+ * Returns the latest assistant message whose tokens describe the current context, or null when
+ * a later completed compaction replaced that context and no request has measured it yet.
+ */
 export function getLatestAssistantMessageInfoWithTokens(
-  messages: readonly MessageInfoEntry[],
+  messages: readonly (MessageInfoEntry & { parts?: readonly Part[] })[],
   options?: AssistantMessageLookupOptions
 ): AssistantMessage | null {
   for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const info = messages[index]?.info;
+    const entry = messages[index];
+    const info = entry?.info;
+    // V2 projects compactions as user records; assistant parts never need scanning.
+    if (info?.role === 'user' && hasSettledCompaction(entry?.parts)) return null;
     if (!info || !isAssistantMessage(info)) continue;
     if (!options?.includeSubagents && info.mode === 'subagent') continue;
     if ((info.tokens.input || 0) + (info.tokens.output || 0) > 0) return info;

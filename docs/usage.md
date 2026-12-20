@@ -43,9 +43,7 @@ opencode auth login
 
 From inside Varro, `/connect` opens the provider connection dialog. Use `opencode auth login` when a provider does not expose a supported embedded method. If you selected a custom executable such as `opencode2`, use that executable in terminal commands too.
 
-Varro selects and remembers a loopback port by default, while `varro.server.port` is empty. It does not start OpenCode at extension activation time. Instead, it starts or attaches to the server the first time the chat view needs it. An update reuses verified running servers and their credentials without a migration restart. Fresh installations do not probe the old default port 4096. See [ownership and migration](server-ownership.md).
-
-For normal use, leave `varro.server.autoStart` enabled and let Varro manage OpenCode alongside the VS Code extension host. Docker and separately managed remote servers are not recommended for general use: they disable local integrations and require you to manage networking, authentication, workspace paths, and server maintenance yourself.
+Varro does not connect at extension activation time. It connects the first time the chat view needs OpenCode. In the default `local` mode it attaches to the running OpenCode V2 service on the VS Code extension host and never starts or stops it. Set `varro.server.mode` to `"managed"` if Varro should start and own a separate service; it then selects and remembers a loopback port while `varro.server.port` is empty. Use `"remote"` for a forwarded server. Reload the window after you change the mode. An update reuses verified running servers and their credentials without a migration restart. Fresh installations do not probe the old default port 4096. See [ownership and migration](server-ownership.md).
 
 New Varro-managed v2 servers use a separate service registration so opening OpenCode
 Desktop with a different CLI version does not restart them. Configuration, provider
@@ -55,7 +53,7 @@ a managed replacement with the separate registration. Ordinary terminal CLIs use
 OpenCode's global service, while CLIs invoked by Varro tools inherit Varro's service.
 Do not run the same session concurrently in independent servers.
 
-Only use manual server management if you have a specific requirement and understand the [unsupported and limited features](docker-server.md#feature-availability-in-attach-only-mode). Set `varro.server.port` to your exact port, disable `varro.server.autoStart`, and start OpenCode yourself:
+For an external connection, see the [attach-only limits](docker-server.md#feature-availability-in-attach-only-mode). Set `varro.server.mode` to `"remote"` and `varro.server.port` to the forwarded port. For example, start the external server with:
 
 ```sh
 opencode serve --port 4096
@@ -65,7 +63,7 @@ For Docker or a separately managed remote server, read the [advanced setup guide
 
 If the CLI is installed somewhere that is not on `PATH`, set `varro.server.command` to the executable path.
 
-When `varro.server.command` is empty, Varro searches `PATH` and common install locations for `opencode2` first, then falls back to `opencode`. Current v1 and v2 packages both install `opencode`. Check the selected executable with `--version`; its name does not determine its API version.
+When `varro.server.command` is empty, Varro searches `PATH` and common install locations for `opencode2` first, then falls back to `opencode`. Check the selected executable with `--version`; its name does not determine its API version.
 
 On native Windows, download the standalone v2 CLI from the [install page](https://opencode.ai/v2/docs/), which does not currently support Windows package managers. Add the executable to `PATH` or set `varro.server.command` to its path. Run authentication commands in a Windows terminal. Varro runs on the local Windows extension host and looks for the Windows CLI. Native OpenCode data is under `%USERPROFILE%\.local\share\opencode`.
 
@@ -75,28 +73,19 @@ For WSL, open the project in a VS Code WSL window, then install and authenticate
 
 | Version | Minimum supported | Tested with this release | npm package |
 | --- | --- | --- | --- |
-| v2, recommended | 2.0.6 | 2.5.1 | `@opencode/cli` |
-| v1, still supported | 1.16.0 | 1.19.6 | `opencode-ai` |
+| OpenCode V2 | 2.0.6 | 2.5.1 | `@opencode/cli` |
 
 OpenCode v2.0.5 lacks the API Varro uses to reload global configuration. If you're still using it, let active sessions finish and update OpenCode before reconnecting.
 
-To keep using v1, retain your installation or run `npm install -g --allow-scripts=opencode-ai opencode-ai`. Set `varro.server.command` to its executable path. Setting it to `opencode` selects v1 only if that command resolves to a v1 installation. Varro detects the API automatically.
+After you change `varro.server.command`, let active work finish, then run `Varro: Restart Server` from the Command Palette. The command only restarts a Varro-managed server; restart a manually managed server in its own terminal.
 
-The v1 `1.16.0` support floor has an upstream MCP limitation: tool discovery reads
-only the first page from paginated MCP servers. Upgrade to the current v1 release
-or v2 if MCP tools are missing. Varro cannot repair the server's tool catalog.
+For an npm installation, update with `npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest`. Use the original installer for other installation methods. Native Windows supports background updates using the resolved CLI's `update <latest-version>` command. Standalone installations should use the current download from the install page if the CLI cannot determine its installation method.
 
-Both package families now provide the same `opencode` command. When switching from a package-managed v1 installation to v2, remove the v1 package with its package manager first, then install `@opencode/cli`. For npm, use `npm uninstall -g opencode-ai`, then `npm install -g --allow-scripts=@opencode/cli @opencode/cli`. This removes the package, not your history or configuration. If you keep both versions, use separate installation locations and explicit executable paths.
-
-If you previously used v1, installing v2 may leave Varro connected to the running v1 server. Check that `varro.server.command` points to the v2 executable if you set it explicitly. Let active work finish, then run `Varro: Restart Server` from the Command Palette. This is also needed after changing `varro.server.command`. The command only restarts a Varro-managed server; restart a manually managed server in its own terminal using the v2 executable. Confirm that Varro's status bar shows OpenCode v2 after reconnecting.
-
-Updates stay within the installed CLI family. For an npm installation, use `npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest` for v2 or `npm install -g --allow-scripts=opencode-ai opencode-ai@latest` for v1. Use the original installer for other installation methods. `varro.server.autoUpdate` does not switch v1 users to v2. Native Windows v2 supports background updates using the resolved CLI's `update <latest-version>` command; Windows v1 still uses a prompt. Standalone installations should use the current download from their version's install page if the CLI cannot determine its installation method.
-
-Supported v1 configuration remains accepted by v2. Native v2 configuration uses fields such as `agents`, `permissions`, and `mcp.servers`; v1 cannot read those native-v2-only shapes. Keep compatible configuration if switching between versions. Plugins require a v2 port. See the [upstream migration guide](https://opencode.ai/v2/docs/migrate-v1/).
+OpenCode V2 reads native configuration fields such as `agents`, `permissions`, and `mcp.servers`. It also accepts the legacy configuration format, with fields such as `agent`, `permission`, `small_model`, and `prompt`.
 
 ### Outdated OpenCode servers
 
-Varro runs its own OpenCode server. Terminal and desktop clients such as `opencode` start a separate background service that uses the same database. Updating the CLI replaces the executable on disk, but that service keeps running the old version until a newer client replaces it. Two server versions on one database can conflict.
+In `managed` mode, Varro runs its own OpenCode server. Terminal and desktop clients such as `opencode` start a separate background service that uses the same database. Updating the CLI replaces the executable on disk, but that service keeps running the old version until a newer client replaces it. Two server versions on one database can conflict.
 
 After its server starts, Varro checks the shared service registration in the background. It checks again every 30 minutes and whenever the registration changes. When the registered service is older than the installed OpenCode CLI, Varro shows one notification for that process across all windows:
 
@@ -106,14 +95,14 @@ After its server starts, Varro checks the shared service registration in the bac
 
 `Varro: About` always lists that service under **Other servers** in the database card. While it is outdated, About shows a notice with a **Stop server** action. Varro checks only the shared registration. It skips the check when it uses a custom database (`OPENCODE_DB`) or is attached to an external server. It never adopts or restarts that service.
 
-### If restart does not switch to v2
+### If restart does not use the new executable
 
 `Varro: Restart Server` may not be enough. An old OpenCode process can keep the port occupied, and Varro will not terminate a process it cannot identify as its own. This can also affect a leftover server from an earlier Varro run. On Windows, you may need to end the old `opencode.exe` process explicitly.
 
 1. Let active work finish in all clients using that server. Stop a manually launched server with `Ctrl+C` in its terminal. If another app or service keeps relaunching it, stop it there too.
 2. Identify the process listening on Varro's actual endpoint, shown in `Varro: About`. Replace `4096` in the examples below with that port. Run these steps on the host where Varro runs, such as the WSL distribution or SSH host for a remote workspace.
-3. Stop that old OpenCode process using the platform steps below, then run `Varro: Restart Server` again. For a manually managed server, start it with the v2 executable instead.
-4. Confirm that Varro's status bar shows OpenCode v2. If it still shows v1, check the executable rather than repeating the restart. Run your selected executable with `--version` and set `varro.server.command` to the full v2 executable path. An old `opencode2` takes precedence over `opencode` when this setting is empty. If you changed `PATH`, fully close and reopen VS Code so it picks up the new environment.
+3. Stop that old OpenCode process using the platform steps below, then run `Varro: Restart Server` again. For a manually managed server, start it with the new executable instead.
+4. Confirm the server version in `Varro: About`. If it is still old, check the executable rather than repeating the restart. Run your selected executable with `--version` and set `varro.server.command` to the full executable path. An old `opencode2` takes precedence over `opencode` when this setting is empty. If you changed `PATH`, fully close and reopen VS Code so it picks up the new environment.
 
 On native Windows, find the listening process in PowerShell:
 
@@ -127,17 +116,16 @@ Match `OwningProcess` to the PID in Task Manager's **Details** tab and confirm i
 taskkill /PID 12345 /T /F
 ```
 
-Target the confirmed server PID rather than ending every OpenCode process. If Windows reports access denied, use an elevated Task Manager or PowerShell. Stopping the process also releases Windows' lock on `opencode.exe` if it prevented replacing the old executable; complete the v2 installation before restarting.
+Target the confirmed server PID rather than ending every OpenCode process. If Windows reports access denied, use an elevated Task Manager or PowerShell. Stopping the process also releases Windows' lock on `opencode.exe` if it prevented replacing the old executable; complete the installation before restarting.
 
 On macOS or Linux, use `lsof -nP -iTCP:4096 -sTCP:LISTEN` to find the listener. After confirming it is the old OpenCode server, run `kill <PID>`. If it does not exit, use `kill -9 <PID>`, replacing `<PID>` with that process ID.
 
-### Version differences and history
+### OpenCode V2 limitations
 
-- OpenCode has discontinued session sharing. Varro no longer offers new share links; existing v1 links can be cleared with **Unshare session**. V2 does not expose an OpenCode LSP service. VS Code Problems remain available as explicit context.
+- OpenCode V2 does not expose session sharing or an OpenCode LSP service. VS Code Problems remain available as explicit context.
 - V2 cannot patch arbitrary session metadata. Varro keeps session annotations in `opencode-v2/` under its per-user state directory, described below. These annotations are local to Varro and are not synchronized to other OpenCode clients.
-- Changing CLI versions does not synchronize history. After switching to v2, opening a v1 conversation that is still in the session list imports a copy of it and its child sessions when v2 cannot load the original. The copy has new IDs and a title ending in `(v1 copy)`. You can continue it without changing the original v1 history. Imports do not execute recorded tools or send a model request.
 
-See [OpenCode v1 and v2 support](opencode-v2-support.md) for adapter details and verification coverage.
+See [OpenCode V2 support](opencode-v2-support.md) for adapter details and verification coverage.
 
 ## Local state files
 
@@ -201,12 +189,14 @@ Varro requires a trusted, non-virtual workspace because it starts a process with
 Varro is a workspace extension. In Remote SSH, Dev Containers, and similar setups where VS Code runs workspace extensions remotely, Varro and the OpenCode server run on that remote extension host. In those environments:
 
 - `127.0.0.1`, port `4096`, and a manually started OpenCode server refer to the remote host or container, not your desktop.
-- The OpenCode CLI, `varro.server.command`, provider credentials, and OpenCode configuration must be available on that host.
+- The OpenCode CLI, provider credentials, and OpenCode configuration must be available on that host. The desktop needs no OpenCode CLI, API address, password, or port forward.
+- Set host-specific server settings with **Preferences: Open Remote Settings (JSON)**. `varro.server.mode` is a machine setting, so a local User value does not apply in a remote window. Local User values of `varro.server.command` and `varro.server.port` do apply there, and Remote Settings override them. `varro.server.port` selects the endpoint only in `managed` and `remote` modes; `local` mode uses the port of the registered service.
+- In the default `local` mode, start the service on the host once, for example with `opencode service start` from an SSH session, or set `"varro.server.mode": "managed"` in Remote Settings so Varro starts it. Reload the window after you change the mode.
 - Files dragged from the desktop can use Varro's bounded content-upload fallback when their local paths are unavailable to the remote extension host.
 
 VS Code WSL follows the same rule. Check the lower-left remote indicator before troubleshooting `PATH`, configuration, credentials, or session history. A window with a `WSL` indicator uses the distribution's Linux CLI and files; a normal local window uses the native Windows CLI and files.
 
-These remote workspace environments support the recommended Varro-managed setup. Keep OpenCode alongside the extension host with `varro.server.autoStart` enabled. Connecting to a separately managed server uses [attach-only mode with reduced functionality](docker-server.md#feature-availability-in-attach-only-mode).
+These environments can use `"local"` for a running service alongside the VS Code extension host, or `"managed"` to let Varro start it. Select `"remote"` for a separately hosted endpoint with [attach-only limits](docker-server.md#feature-availability-in-attach-only-mode).
 
 ## Starting a chat
 
@@ -280,7 +270,7 @@ Select a model whose catalog advertises PDF input. Unsupported or unknown capabi
 
 Send PDFs as regular prompts. V2 one-shot generation and configured-command PDF routing are not supported by this verification.
 
-Advertised capability does not prove provider support. Native conversion was verified only with OpenCode 2.0.31, client 2.0.32, and a local OpenAI-compatible fixture receiver on October 16, 2026. No external provider/model combination is certified by that test. V1, older V2 releases, and separately hosted remote profiles remain unverified. See [PDF compatibility](pdf-compatibility.md) for the evidence and the upstream documentation disagreement.
+Advertised capability does not prove provider support. Native conversion was verified only with OpenCode 2.0.31, client 2.0.32, and a local OpenAI-compatible fixture receiver on October 16, 2026. No external provider/model combination is certified by that test. Older V2 releases and separately hosted remote profiles remain unverified. See [PDF compatibility](pdf-compatibility.md) for the evidence and the upstream documentation disagreement.
 
 ### Add vision to a text-only model
 
@@ -395,14 +385,28 @@ when full, start another side conversation instead of silently losing earlier co
 The menu preserves your composer draft and attachments. The slash action consumes
 only its command text, leaving existing attachments in the composer. Closing the
 dialog cancels only its request where supported, never the main task. Errors stay
-in the dialog with a Retry action. Switching conversation, directory, or server
-closes the dialog and discards its answer.
+in the dialog with a Retry action. Switching conversation within a chat view, directory, or server
+closes the dialog and discards its answer. In Single Chat Tab mode, switching between root chats
+keeps their separate views and side questions open.
 
 Side questions work while the main task is running or waiting for input. `/btw`
 shows only Send, never Queue, Steer, or Stop and Send. It uses a read-only snapshot
 of the current context without pausing the task or resolving its pending requests.
 Side questions require native V2 transient generation support. Unsupported servers report
 an error rather than sending a normal message or creating a helper conversation.
+
+### Links in agent replies
+
+HTTP and HTTPS links in Markdown replies follow VS Code's `workbench.externalUriOpeners` setting.
+To open all such links inside VS Code, add this entry to your user settings:
+
+```json
+{
+  "workbench.externalUriOpeners": { "*": "workbench.integratedBrowser" }
+}
+```
+
+Provider sign-in links still open in the system browser.
 
 ### Queued Messages
 
@@ -425,11 +429,11 @@ Commands offered in slash-command completion include:
 - `/settings` opens VS Code Settings filtered to Varro
 - `/export` opens a JSON export of the current session in the editor
 - `/stats` opens a Markdown token and assistant-duration report across all OpenCode projects, with sections for Today, Yesterday (local calendar day), and the last 7 and 30 rolling days; `/stats all` also includes retained all-time usage
-- Usage reports include local V1 and V2 sessions. For migrated sessions, including Varro imports, only the session with the latest update time contributes usage. Equal update times prefer V2.
+- Usage reports read V2 sessions from the local database. Earlier Varro releases could import copies of older sessions. When several stored copies of one session exist, only the copy with the latest update time contributes usage.
 - `/thinking` or `/reasoning` toggles thinking block visibility
 - `/compact` or `/summarize` compacts conversation context
-- `/btw` asks a side question without interrupting the task, on v2 with a session open
-- `/pause` interrupts the current run and pauses queued messages, on v2 with a session open
+- `/btw` asks a side question without interrupting the task, with a session open
+- `/pause` interrupts the current run and pauses queued messages, with a session open
 - `/init` analyzes the workspace and creates or improves `AGENTS.md`
 - `/review` asks the agent to review current workspace changes
 - `/ralph` starts a Ralph loop from a plan or spec document
@@ -472,7 +476,7 @@ Some commands only appear when they apply. `/ralph` appears before a session exi
 
 `/diagnostics`, `/fork`, `/abort`, `/stop`, `/undo`, `/revert`, and `/redo` can be submitted directly when applicable but are intentionally hidden from slash-command completion. `/undo` or `/revert` undoes the last turn, meaning your prompt and all of its responses. Run it again to step back one more turn. `/redo` brings back everything that was undone. These session-level actions are separate from composer undo and redo. `/diagnostics` requires `varro.chat.autoAttachProblems`; when it is off, Varro reports that Problems context is disabled.
 
-OpenCode only stages a rewind until the next message, whether `/undo` ran in Varro, the OpenCode TUI, or another client. Varro hides the rewound messages and shows a **Rewound** row above the composer. **Restore** brings the messages back, along with any file changes the rewind rolled back. On v2, **Apply** removes them immediately; otherwise, your next message removes them.
+OpenCode only stages a rewind until the next message, whether `/undo` ran in Varro, the OpenCode TUI, or another client. Varro hides the rewound messages and shows a **Rewound** row above the composer. **Restore** brings the messages back, along with any file changes the rewind rolled back. **Apply** removes them immediately. Otherwise, your next message removes them.
 
 Use `Varro: Open Global AGENTS.md` to edit OpenCode's global instructions. `Varro: Initialize Project AGENTS.md` creates the project file when needed, opens it, and starts a new chat with `/init` ready to send using the current model.
 
@@ -480,7 +484,7 @@ Use `Varro: Open Global AGENTS.md` to edit OpenCode's global instructions. `Varr
 
 Run **Varro: Export All-Time Usage to CSV** from the Command Palette and choose a `.csv` destination. Cancelling the save dialog does not query history or write a file. The command reads the local OpenCode database and `opencode-stats.db` without starting the server or fetching full transcripts through the API. It refuses attach-only connections rather than exporting an unrelated local database. Run it on the OpenCode server host.
 
-Each row groups recorded usage by **UTC day, provider, model, reasoning setting, and usage source**. Imported V1/V2 copies and live/archive duplicates use the same newest-complete-snapshot selection as `/stats`. Assistant days use recorded completion time, with pause and original migration-time corrections; unfinished records fall back to creation time. Auxiliary days use the usage event's timestamp. The export reads large assistant envelopes without the interactive report's message-body-size filter.
+Each row groups recorded usage by **UTC day, provider, model, reasoning setting, and usage source**. Imported session copies and live/archive duplicates use the same newest-complete-snapshot selection as `/stats`. Assistant days use recorded completion time, with pause and original migration-time corrections; unfinished records fall back to creation time. Auxiliary days use the usage event's timestamp. The export reads large assistant envelopes without the interactive report's message-body-size filter.
 
 Columns:
 
@@ -507,9 +511,9 @@ The CSV query extracts one compact scalar tuple per usage record and avoids unus
 
 ## Sessions
 
-**Varro: Delete Old OpenCode Sessions** removes history across all projects, oldest activity first, after preserving usage statistics. On V2 it includes dormant V1 records in the matching database, not just sessions visible through the API. The confirmation shows legacy counts and warns that V1 maintenance stops and restarts OpenCode, requires idle work, and needs other clients closed. Original timings needed by retained V2 usage are preserved first. Optional trimmed transcripts retain parent prompts and responses but omit subagent sessions. Progress uses stable stages; **Show details** opens diagnostics. See [session cleanup](session-cleanup.md) for retention, recovery, and attachment protection.
+**Varro: Delete Old OpenCode Sessions** removes history across all projects, oldest activity first, after preserving usage statistics. Original timings needed by retained usage are preserved first. Optional trimmed transcripts retain parent prompts and responses but omit subagent sessions. Progress uses stable stages; **Show details** opens diagnostics. See [session cleanup](session-cleanup.md) for retention, recovery, and attachment protection.
 
-About's **History age** uses the oldest remaining stored session, including retained V1 history, rather than the database file creation date. **Reusable space** shows freed SQLite pages that have not been returned to disk. Use **Varro: Compact OpenCode Database** or About's **Compact database...** button for separately confirmed offline compaction. It requires a local managed server, stops and restarts OpenCode, and checks available disk space before maintenance. Back up first and close other clients.
+About's **History age** uses the oldest remaining stored V2 session rather than the database file creation date. **Reusable space** shows freed SQLite pages that have not been returned to disk. Use **Varro: Compact OpenCode Database** or About's **Compact database...** button for separately confirmed offline compaction. It requires a local managed server, stops and restarts OpenCode, and checks available disk space before maintenance. Back up first and close other clients.
 
 Sessions from every open workspace root appear in one catalog. Use the folder filter above search to narrow the list; it defaults to `All folders`. Folder labels appear only when multiple roots are open. The default list is split into `Recent`, `Archive`, and `Recycle Bin`. `Archive` is a UI grouping for older ordinary sessions; opening it does not alter those sessions in OpenCode. Pinned and active-state sessions remain surfaced, while other sessions are ordered approximately by activity age.
 
@@ -523,9 +527,9 @@ cleared by a failed read.
 - Start a fresh session with `Varro: New Session` or the new chat button. Right-click the button to choose `New Chat` or `New Chat in Editor`. Crafted composer text is kept for the new session, while file, image, terminal, and message-edit context is cleared.
 - Open the session list from the back button in the header.
 - Search uses OpenCode's native root-session search across loaded and older history and returns up to 30 results. Matching fields depend on the installed OpenCode version. Run `Varro: Search Sessions` to open and focus search directly.
-- Filter or jump to `Running`, `Needs attention`, `Failed`, `Plan ready`, and `Completed` sessions from the header badges.
+- Filter or jump to `Running`, `Needs attention`, `Failed`, and `Completed` sessions from the header badges.
 - Open sub-agent sessions from the parent session row when they exist.
-- Top-level sessions can be renamed, pinned, or moved to the recycle bin. Drag a pinned session's handle, or focus it and press `ArrowUp` or `ArrowDown`, to reorder pinned sessions. Any session can open in the sidebar, an editor tab, or the OpenCode TUI, and its ID can be copied. Opening an editor session in the sidebar closes its matching editor tab. OpenCode has discontinued sharing. Existing v1 share links retain an **Unshare session** action to clear the local link.
+- Top-level sessions can be renamed, pinned, or moved to the recycle bin. Drag a pinned session's handle, or focus it and press `ArrowUp` or `ArrowDown`, to reorder pinned sessions. Any session can open in the sidebar, an editor tab, or the OpenCode TUI, and its ID can be copied. Opening an editor session in the sidebar closes its matching editor tab. OpenCode has discontinued sharing.
 - Deleted session roots move into a recycle bin section where you can restore them or delete them permanently for 24 hours before they expire.
 - Stop the active run with `Varro: Abort Session`.
 - Use `/export` to open the current session as JSON in the editor.
@@ -537,10 +541,9 @@ The indicators at the top of the chat summarize activity in other sessions. Sele
 | Indicator | Meaning |
 | --- | --- |
 | Number inside a spinner | Sessions that are running. The number is the session count. |
-| Blue dot | Sessions waiting for an answer or permission. |
-| Red dot | Failed sessions you have not opened since the failure. |
-| Yellow dot | Completed plans you have not opened since the latest plan update. |
-| Green dot | Sessions with completed work you have not opened yet. |
+| Pulsing orange dot | Sessions waiting for an answer or permission. |
+| Pulsing red dot | Failed sessions you have not opened since the failure. |
+| Static green dot | Unread replies from any agent, including Plan. |
 
 The session list uses the same status colors. Hover over any indicator to see its meaning.
 
@@ -548,9 +551,9 @@ Opening a session fetches the newest 200 messages. Scrolling to the top automati
 
 On large layouts, Varro can keep a persistent session pane beside the chat. Use `varro.chat.sessionsPaneSide` to choose whether that pane appears on the left or right.
 
-If the sidebar is hidden, Varro can show VS Code notifications when a plan is ready, a top-level session fails, or the agent is blocked on a permission or question. The Varro view icon shows a badge with the number of permissions and questions waiting outside the visible chat. It also exposes a status bar item that summarizes waiting or completed top-level sessions, including ordinary completed sessions that do not produce a notification, and alerts in sibling workspaces. Clicking that item opens pending-attention sessions first, otherwise it focuses Varro.
+If the sidebar is hidden, Varro can show VS Code notifications when a top-level session fails or the agent is blocked on a permission or question. The Varro view icon shows a badge with the number of permissions and questions waiting outside the visible chat. It also exposes a status bar item that summarizes waiting or completed top-level sessions, including ordinary completed sessions that do not produce a notification, and alerts in sibling workspaces. Clicking that item opens pending-attention sessions first, otherwise it focuses Varro.
 
-If VS Code reloads while a session was running, Varro reconnects and restores canonical history and pending inputs. OpenCode V2 owns automatic execution recovery; Varro does not send a second restart-continuation prompt. Older V2 versions or standalone services may require an explicit follow-up. V1 retains Varro's existing elected-owner continuation. Recovery can repeat external effects, and active shells are not preserved as durable processes. See [restart continuity](restart-recovery.md).
+If VS Code reloads while a session was running, Varro reconnects and restores canonical history and pending inputs. OpenCode V2 owns automatic execution recovery; Varro does not send a second restart-continuation prompt. Older V2 versions or standalone services may require an explicit follow-up. Recovery can repeat external effects, and active shells are not preserved as durable processes. See [restart continuity](restart-recovery.md).
 
 ## Plans, Reviews, And Ralph
 
@@ -562,7 +565,7 @@ If VS Code reloads while a session was running, Varro reconnects and restores ca
 - Each iteration takes the first actionable incomplete plan item and must update plan progress or report a blocker. Verification runs checks relevant to that iteration and avoids repeating a reported check unless matching files changed.
 - If verification fails, Ralph can spawn up to two repair sub-agents for that iteration before the loop moves on.
 - Ralph can pause, resume, or stop from the dashboard. It stops early when the plan starts with `DONE` and the latest completed iteration has no failed verification; otherwise it runs to the iteration cap. If the cap is reached with unchecked plan items or failed verification, the run is marked `incomplete` and can be continued with a higher limit. Manual stops and iteration errors terminate the run separately.
-- Sessions that finished with the `plan` agent surface as `Plan ready` in the session list.
+- Replies from the `plan` agent appear in the session list as ordinary completed replies.
 - The latest plan response can be opened as a saved markdown plan document.
 - The latest plan response can also be handed off to the build flow so Varro continues with implementation instead of revising the plan.
 
@@ -583,7 +586,7 @@ External edits to project-level OpenCode configuration may not be detected. If a
 - Open the model picker footer to hide or show providers and individual models.
 - Pin frequently used models to a dedicated group in the picker, or assign a local display name from the Models view. These preferences do not change the OpenCode provider/model ID.
 - Use the add and disconnect actions in the Models view to connect or disconnect provider credentials. Option/Alt-click either action to use OpenCode's terminal manager instead.
-- In the Models view, right-click a model and choose **Use as small model** on OpenCode v1 (`small_model`) or **Use for session titles** on v2 (`agents.title.model`). V2 shows one `title` badge even when it reads a v1-format `small_model` setting. The same menu offers assignments for available subagents, commit messages, and auto-approval. Small-model, title, and ordinary agent assignments update the project OpenCode configuration after checking for unsaved or concurrent changes. The vision-agent assignment writes to global OpenCode configuration and is available across workspaces; its menu entry is available even before the agent is configured. Only image-capable models can be assigned to vision. Commit-message and auto-approve assignments update their VS Code user settings instead. Model tags include inherited global assignments, with project overrides taking precedence. Open Models views refresh their tags when shared configuration changes.
+- In the Models view, right-click a model and choose **Use for session titles** (`agents.title.model`). Varro shows one `title` badge even when it reads a legacy `small_model` setting. The same menu offers assignments for available subagents, commit messages, and auto-approval. Title and ordinary agent assignments update the project OpenCode configuration after checking for unsaved or concurrent changes. They keep the configuration format that the project file already uses. The vision-agent assignment writes to global OpenCode configuration and is available across workspaces; its menu entry is available even before the agent is configured. Only image-capable models can be assigned to vision. Commit-message and auto-approve assignments update their VS Code user settings instead. Model tags include inherited global assignments, with project overrides taking precedence. Open Models views refresh their tags when shared configuration changes.
 
 The Models view also shows whether a model exposes tools, variants, vision support, and a known context-window size. A lightning marker identifies GPT model names containing `Fast`; its tooltip notes that fast models can be more expensive.
 
@@ -603,7 +606,7 @@ When Varro launches an OpenCode V2 server and no search preference exists, it su
 
 This avoids interrupting the first search with a provider-selection prompt and does not prefer a particular provider. In `random` mode, OpenCode selects an available provider and keeps it for that session. After an HTTP 429 rate-limit response, it retries with another available provider. If every provider is cooling down, the search fails.
 
-Varro preserves explicit search configuration and choices previously saved through OpenCode's selection prompt, including disabled search. The fallback does not edit your config files or saved preferences, change tool permissions, or make searches by itself. V1 and externally managed servers keep their existing behavior. Caller-provided `OPENCODE_CONFIG` also disables Varro's runtime injection.
+Varro preserves explicit search configuration and choices previously saved through OpenCode's selection prompt, including disabled search. The fallback does not edit your config files or saved preferences, change tool permissions, or make searches by itself. Externally managed servers keep their existing behavior. Caller-provided `OPENCODE_CONFIG` also disables Varro's runtime injection.
 
 Search queries are sent to external search providers. Available providers, credentials, rate limits, and possible charges depend on your OpenCode setup. Selecting `random` does not provision accounts or guarantee free searches. See [OpenCode's web search documentation](https://opencode.ai/docs/websearch) for provider details.
 
@@ -639,7 +642,7 @@ Varro automatically adds its read-only `Ask` primary agent to the managed OpenCo
 
 Runtime injection requires Varro to launch the server itself. If an OpenCode upgrade replaces a Varro-managed service without its runtime config, Varro detects the missing Ask agent and safely relaunches the owned server with that config. Startup restores it before publishing the agent catalog when the server is idle. Active sessions, pending questions, and pending approvals defer recovery until work finishes. User-defined Ask agents and caller-provided configuration are preserved; global and project config files are not modified.
 
-When Varro attaches to an unmanaged OpenCode v2 shared service or an external server, it cannot inject Ask. OpenCode's shared-service API does not support runtime agent registration. Agents already configured on the server remain available.
+When Varro attaches to an unmanaged OpenCode shared service or an external server, it cannot inject Ask. OpenCode's shared-service API does not support runtime agent registration. Agents already configured on the server remain available.
 
 Choose the config scope based on where you want the agent to appear:
 
@@ -648,7 +651,7 @@ Choose the config scope based on where you want the agent to appear:
 
 OpenCode merges global and project configuration. A project agent with the same name overrides the matching global agent fields. Keep provider credentials and other secrets in the global config, not in a committed project file.
 
-This example uses supported v1-format configuration for both CLI families. It adds `ask`, a primary agent that can inspect local code and search documentation but cannot edit files, run commands, delegate to subagents, or call unlisted custom and MCP tools. The `lsp` allowance only has an effect on v1:
+This example uses the legacy configuration format, with the singular `agent` key, which OpenCode V2 accepts. It adds `ask`, a primary agent that can inspect local code and search documentation but cannot edit files, run commands, delegate to subagents, or call unlisted custom and MCP tools:
 
 ```json
 {
@@ -664,7 +667,6 @@ This example uses supported v1-format configuration for both CLI families. It ad
         "glob": "allow",
         "grep": "allow",
         "list": "allow",
-        "lsp": "allow",
         "skill": "allow",
         "webfetch": "allow",
         "websearch": "allow",
@@ -677,13 +679,13 @@ This example uses supported v1-format configuration for both CLI families. It ad
 
 The `"*": "deny"` rule is the read-only boundary. The prompt describes expected behavior, but it does not prevent tool calls by itself. Put the catch-all rule before the specific read-oriented allowances because OpenCode uses the last matching permission rule.
 
-Omit `model` to use the configured global model, or add a provider-qualified model such as `"model": "openai/gpt-5.6-sol"` inside the agent. Add `"default_agent": "ask"` at the top level if new sessions should select it by default.
+Omit `model` to use the configured global model, or add a provider-qualified model such as `"model": "openai/gpt-5.6-sol"` inside the agent. Set `"default_agent": "plan"` at the top level to start new chats in Plan. Varro uses the effective OpenCode configuration for the chat's working directory. An existing chat keeps its selected agent.
 
 ### Agent icons
 
 Custom agents use the Iconoir `cube` icon in the agent picker and compact toolbar. Choose another icon by its kebab-case name from [Iconoir](https://iconoir.com), such as `binocular` or `code-brackets`. Solid variants use the `-solid` suffix. Icons come from the Iconoir version bundled with Varro; an unknown name falls back to `cube`.
 
-Set `icon` directly on the agent in `opencode.json` or `opencode.jsonc`. This v1-compatible format works with both OpenCode v1 and v2:
+Set `icon` directly on the agent in `opencode.json` or `opencode.jsonc`. Use the legacy configuration format with the singular `agent` key:
 
 ```jsonc
 {
@@ -699,9 +701,9 @@ Set `icon` directly on the agent in `opencode.json` or `opencode.jsonc`. This v1
 }
 ```
 
-Keep the singular `agent` key and v1-format fields such as `prompt` and `permission` for these definitions, including when running v2. Native v2 `agents` entries do not preserve arbitrary top-level fields such as `icon`.
+Keep the singular `agent` key and legacy fields such as `prompt` and `permission` for these definitions. Native V2 `agents` entries do not preserve arbitrary top-level fields such as `icon`.
 
-On v1 and v2, Varro shows Markdown agents by filename when no `name` is set and reads the top-level `icon` from frontmatter. Save this example as `.opencode/agents/reviewer.md` to create an agent named `reviewer`:
+Varro shows Markdown agents by filename when no `name` is set and reads the top-level `icon` from frontmatter. Save this example as `.opencode/agents/reviewer.md` to create an agent named `reviewer`:
 
 ```yaml
 ---
@@ -746,17 +748,7 @@ Build, Ask, and Plan retain their default icons unless an icon is configured. Af
 
 ### Session selections across editor instances
 
-On v1, Varro saves explicit model, reasoning variant, and agent selections in OpenCode session metadata.
-Opening the same session in another extension instance, including VS Code Insiders, restores those
-selections ahead of local preferences and historical messages. Session updates also refresh them in
-open views. Restoring a session does not write metadata or change its last-updated timestamp.
-
-The stored fields are `metadata.varro.model`, containing `provider`, `model`, and an optional
-`variant`, and `metadata.varro.agent`, containing the agent name. A model selection without a variant
-clears the previous reasoning selection. Existing sessions without these fields retain the previous
-local and history-based fallback behavior until an explicit selection is saved.
-
-On v2, the adapter stores these annotations locally in Varro's state directory rather than writing them to OpenCode session metadata. Other OpenCode clients do not receive them.
+The adapter stores explicit model, reasoning variant, and agent selections locally in Varro's state directory rather than writing them to OpenCode session metadata. Other OpenCode clients do not receive them.
 
 Varro merges its fields under `metadata.varro`, preserving workspace scope and unrelated metadata:
 
@@ -797,8 +789,6 @@ The composer can show model and session metadata:
 When an applicable provider quota has 25% or less remaining, a warning above the composer shows the percentage left in each low window and its reset time. The warning becomes critical at 10% remaining. A low weekly or monthly allowance appears even when the 5-hour allowance is healthy. **View usage** opens the provider's usage page in your browser and is hidden when its URL is unknown.
 
 Closing a yellow warning hides each displayed quota until it becomes critical at 10% remaining or resets. Closing a red warning hides critical quotas until they reset. Each window is tracked independently, including when yellow and red quotas appear together. Dismissals persist across session switches and reloads, with a one-hour fallback when the reset time is unknown. A newly low window can still warn independently.
-
-While Varro is connected to an OpenCode v1 server, the same row also recommends updating to v2 and links to the [migration guide](https://opencode.ai/docs/migrate-v1/). Closing the recommendation hides it until the next major or minor Varro release; patch releases do not bring it back.
 
 For UI debugging, set `varro.debug.showQuotaWarning` to `true` to show available quotas regardless of remaining allowance or saved dismissals. The setting updates live. Closing the debug preview does not save a dismissal; toggle the setting off and on to show it again.
 
@@ -901,7 +891,7 @@ This allows a flow where the main agent orchestrates work across different model
 
 In OpenCode, this is configured by assigning `model` per agent or subagent. If a subagent does not define its own model, it inherits the model of the primary agent that invoked it.
 
-The following example uses the supported v1 format for compatibility with both versions. For native v2 configuration, use `agents` instead of `agent`, `agents.title.model` instead of `small_model`, and `request.body.temperature` instead of `temperature`. See the [v2 migration reference](https://opencode.ai/v2/docs/migrate-v1/#agents-and-modes).
+The following example uses the legacy configuration format, which OpenCode V2 accepts. For native V2 configuration, use `agents` instead of `agent`, `agents.title.model` instead of `small_model`, and `request.body.temperature` instead of `temperature`. See the [upstream mapping of legacy fields](https://opencode.ai/v2/docs/migrate-v1/#agents-and-modes).
 
 ```json
 {
@@ -956,7 +946,7 @@ Additional recommendations:
 - Explicitly pin important subagents to their own models.
 - Use project `opencode.json` or `.opencode/agents/` if you want team-shared routing.
 - Keep provider credentials and secrets in your user-level OpenCode config instead of project config.
-- Use rules with `action: "subagent"` in native v2 `permissions`, or `permission.task` in v1-format configuration, to control which subagents a primary agent may invoke.
+- Use rules with `action: "subagent"` in native V2 `permissions`, or `permission.task` in the legacy configuration format, to control which subagents a primary agent may invoke.
 
 ## Permissions And Questions
 
@@ -975,13 +965,11 @@ parent conversation while keeping the request owned by the child session.
 agent determine which actions are allowed, denied, or sent to Varro for manual approval. Varro does
 not add session-level permission rules in this mode.
 
-OpenCode defaults depend on the version and agent. V2's base policy allows most actions and asks for
-external-directory access and `.env` reads, with an allowance for `.env.example`. V1 asks for
-`doom_loop` and external-directory access and denies `.env` reads except `.env.example`.
+OpenCode defaults depend on the agent. The V2 base policy allows most actions and asks for
+external-directory access and `.env` reads, with an allowance for `.env.example`.
 V2 has no `doom_loop` or `lsp` permission action. Agent rules can further restrict these defaults.
 
-See [v2 permissions](https://opencode.ai/v2/docs/permissions/) or
-[v1 permissions](https://opencode.ai/docs/permissions/) for the full list of permission keys
+See [V2 permissions](https://opencode.ai/v2/docs/permissions/) for the full list of permission keys
 and configuration examples for global and per-agent `allow`, `ask`, and `deny` rules. Rules can match
 tools, commands, paths, subagents, skills, URLs, and external directories. When multiple patterns
 match, the last matching rule wins.
@@ -1075,7 +1063,7 @@ Nothing runs automatically. To start a walkthrough, run `Varro: Walk Through Cha
 
 The result opens as a Markdown report in the preview, like `/stats`. Each stop shows the exact diff hunks under one header per file, with the file and each hunk's start line linked so they open in the editor (in VS Code and VS Code Insiders; other forks show plain paths). **Also changed** holds the summary of trivial edits and one line listing the files no stop explains, including generated files such as lockfiles, which are never sent to the model, and binary or omitted content. The explanations are AI-written; regenerate after the code changes.
 
-Walkthroughs require OpenCode v2. They need a capable model, so they never use OpenCode's `small_model` or the commit-message model chain:
+Walkthroughs need a capable model, so they never use OpenCode's `small_model` or the commit-message model chain:
 
 1. The review model from `varro.walkthrough.model`, set with **Use for reviews** in a model's context menu in the Models view, where it shows a **review** tag. Add `#variant` to the setting, such as `openai/gpt-6-sol#high`, to pick its reasoning.
 2. Otherwise the active chat's selected model and reasoning.
@@ -1104,6 +1092,7 @@ Varro renders OpenCode output as structured UI instead of plain text only.
 - A slow-request banner when an OpenCode request has been waiting for more than 15 seconds
 - A jump-to-latest button when you scroll away from the bottom of the chat; clicking it returns to the newest message and re-enables auto-follow
 - Completed turn summaries expose `Copy final response` and `Fork chat from here` actions. Copying uses the final assistant text from that turn.
+- Right-click your prompt or use its **…** menu to choose **Fork from here** or **Undo to here**. You can fork while the agent works. Undo becomes available when the session is idle.
 
 OpenCode controls automatic compaction through its own configuration and defaults. Varro does not override it. Use the compact action or `/compact` to request compaction on demand.
 
@@ -1115,14 +1104,14 @@ Editable user messages expose an edit action. Sending the replacement removes th
 
 ### Shell Edits In Claude Agent Chats
 
-Claude Code (the `claude-agent` provider) often edits files with shell commands, such as Python scripts or `sed`, rather than edit tools. For these OpenCode v2 steps, Varro shows the files OpenCode recorded as changed during the step below its command, in the same rows as edit-tool changes:
+Claude Code (the `claude-agent` provider) often edits files with shell commands, such as Python scripts or `sed`, rather than edit tools. For these steps, Varro shows the files OpenCode recorded as changed during the step below its command, in the same rows as edit-tool changes:
 
 - **Edited rows** list the files a command names, by absolute path or relative to its working folder, including after a simple `cd`. Their line counts and diffs come from OpenCode's snapshots before and after the step, and follow `Varro: Show File Diffs` like other edits.
 - **N other files changed during this step** groups the remaining recorded files in a closed, muted row. OpenCode records every change in the checkout while a step runs, whoever made it, so these can come from another chat, a background process, or you. A script that builds its paths, rather than naming them, also lands here.
 
 Naming a file is not proof that the command changed it: a command that only reads a file that another chat edited at the same time still lists it as edited. Completed steps fold these rows into `Explored`, which counts named files as edits and leaves the other files out unless they are all the group contains.
 
-The snapshots must be on this machine. With a remote or attach-only server, the rows show file names without line counts or diffs. Steps from other providers, OpenCode v1 chats, and steps without a shell command are unchanged.
+The snapshots must be on this machine. With a remote or attach-only server, the rows show file names without line counts or diffs. Steps from other providers and steps without a shell command are unchanged.
 
 ### Changed-Files Panel
 
@@ -1141,13 +1130,13 @@ Recorded steps have limits:
 - **They can differ from Git's current status.** The comparison starts when the chat started, not at the last commit. Files stay listed after you commit them, and changes made before the chat are not counted. Changes made after the last recorded step do not appear.
 - **They skip some files.** OpenCode leaves out files ignored by Git and new files over 2 MB. Subagent and shell changes appear after their step ends.
 - **Applying a rewind can hide the totals.** OpenCode can keep a subagent after **Apply** removes the prompt that started it. If the remaining history does not identify that subagent's parent step, the panel leaves its files out and shows **Details omitted**.
-- **Status and line counts need local OpenCode v2 snapshots.** With OpenCode v1 or a remote server, files known only from step records show no status or line counts. That includes a file that the chat's own edit tools changed if a subagent, a shell command, or another tool could have changed it too. The panel then hides its line total, and files that were later restored usually stay listed. Remote v2 chats leave a restored file out only when the first and last snapshots that cover it are identical, because that needs no access to the server's files.
+- **Status and line counts need local OpenCode snapshots.** With a remote server, files known only from step records show no status or line counts. That includes a file that the chat's own edit tools changed if a subagent, a shell command, or another tool could have changed it too. The panel then hides its line total, and files that were later restored usually stay listed. Remote chats leave a restored file out only when the first and last snapshots that cover it are identical, because that needs no access to the server's files.
 
 ## VS Code Commands And Keybindings
 
 - `Varro: Focus Chat`
 - `Varro: New Session`
-- `Varro: New Chat Editor`
+- `Varro: New Chat Editor` - each open draft gets its own row in the session list until its first message creates the session. The command returns to the unsent draft, typed text included, instead of opening another one. The draft row also appears under `Active`, and `Close session` in its context menu discards the draft.
 - `Varro: New Chat Window`
 - `Varro: New Terminal Editor`
 - `Varro: Search Sessions`
@@ -1165,7 +1154,7 @@ Recorded steps have limits:
 - `Varro: Next Session`
 - `Varro: Go Back in Session History` or `Varro: Go Forward in Session History`, or `Alt+Left` / `Alt+Right` (`Ctrl+-` / `Ctrl+Shift+-` on macOS) while the sidebar chat has focus
 - `Varro: Restart Server`
-- `Varro: Show OpenCode Schedules` opens the **OpenCode Schedules** tab listing OpenCode v2 automations (timers, cron schedules, and MCP event watches) with their next and last runs and last output. You can pause or resume a schedule, run an active timer schedule now (OpenCode 2.4.5 or newer), and delete a paused or completed schedule after confirming. Pause an active schedule before deleting it. **Current project** limits the list to the chat's folder; turn it off to see schedules from every folder on the server. The composer shows a calendar count when the selected folder has unfinished schedules; select it to open the tab with **Current project** on. The command is hidden with OpenCode v1 or a server without automations
+- `Varro: Show OpenCode Schedules` opens the **OpenCode Schedules** tab listing OpenCode automations (timers, cron schedules, and MCP event watches) with their next and last runs and last output. You can pause or resume a schedule, run an active timer schedule now (OpenCode 2.4.5 or newer), and delete a paused or completed schedule after confirming. Pause an active schedule before deleting it. **Current project** limits the list to the chat's folder; turn it off to see schedules from every folder on the server. The composer shows a calendar count when the selected folder has unfinished schedules; select it to open the tab with **Current project** on. The command is hidden with a server without automations
 - `Varro: About`
 - `Varro: Open GitHub`
 - `Varro: Show Output`
@@ -1215,11 +1204,18 @@ Chat:
 - `varro.chat.remoteImages` - `off`, `ask`, or `on` for HTTPS Markdown image previews; user settings only; defaults to `ask`
 - `varro.chat.showChangedFiles` - show the [changed-files panel](#changed-files-panel) above the chat input; defaults to `false`
 - `varro.chat.sessionsPaneSide` - on large screens, show the sessions pane on the `left` or `right`; defaults to `right`
+- `varro.chat.showSessionListNewMessage` - show the entire new-message block below the session list, including controls and status. Defaults to `true`.
+- `varro.chat.sessionDefaultAction` - open a session row in an `editor` tab (default) or the `sidebar`.
+- `varro.chat.singleChatTab` - reuse one pinned editor tab for chats (off by default). Close all chat tabs before changing this setting. The change takes effect after the last chat tab closes. Switching sessions updates the tab title and keeps each chat's drafts, scroll position, and `/btw` dialog. Unpin and close the tab to release all its views without changing **Active**, deleting history, or stopping running agents.
+- `varro.chat.sessionTicketPattern` - override the case-insensitive ticket pattern in User Settings, for example `"\\b(?:RLPR|OPS)-\\d+\\b"`.
+- `varro.chat.sessionGroupsPerPage` - number of date or ticket groups to show at a time (default `10`). Use the ellipsis button to show the next batch.
+
+**Active** filters the loaded catalog to the working list. New conversations start active. Use **Close session** to remove a conversation from this list, or **Mark active** to bring it back. Opening and closing editor tabs does not change the list. Searching still finds conversations outside it. A working-list change does not interrupt the agent or modify OpenCode history.
 - `varro.chat.fontSize` - chat text size from `6` through `100`; defaults to `null`, which uses VS Code's `chat.fontSize`. Tool and diff editor content follows `chat.editor.fontSize`
 
 The chat input shows elapsed time during active turns. When three or more panels are visible above the input, Varro groups them into tabs.
 
-The session list scope is not a setting. Use the scope picker inside the session search field to choose which OpenCode sessions appear. **Folder** shows exact working-directory matches, **Nested** includes folders beneath it in the same OpenCode project, and **Project** shows the entire containing Git project. Varro remembers the choice for each project; non-Git folders offer Folder and Nested independently.
+Use the scope picker inside the session search field to choose which OpenCode sessions appear. **Folder** shows exact working-directory matches, **Nested** includes folders beneath it in the same OpenCode project, and **Project** shows the entire containing Git project. Varro remembers the choice for each project; non-Git folders offer Folder and Nested independently. Below the divider, choose **Plain**, **By day**, or **By ticket**. Varro remembers grouping independently of the scope.
 
 Permissions:
 
@@ -1260,12 +1256,12 @@ Usage and Limits:
 
 OpenCode CLI and Server:
 
-- `varro.server.command` - optional path to the OpenCode CLI executable. Empty prefers `opencode2`, then `opencode`; use your v1 executable's path to keep v1 selected. Read from user or remote settings only; workspace and folder values are ignored
-- `varro.server.autoUpdate` - automatically install updates within the installed CLI family in the background: v2 on Windows, macOS, and Linux; v1 on macOS and Linux. V1 stays on v1; v2 stays on v2. Native Windows v2 runs `update <latest-version>` through the resolved CLI and verifies the installed version without stopping the server first. Server restarts still wait for active work and require Varro ownership. Native Windows v1 uses an upgrade prompt instead because a running server can lock `opencode.exe`. Before opening a prompted Windows update command, Varro waits for active work and stops its managed server; stop a manually launched server yourself. Failed automatic updates show tailored recovery guidance. Defaults to `true`
-- `varro.server.autoStart` - auto-start `opencode serve` when Varro first needs it; defaults to `true`
-- `varro.server.autoRestart` - restart OpenCode if it stops unexpectedly; defaults to `true`. All open windows share up to three quick restarts. If OpenCode still does not stay up, Varro shows the exit code and its last error output, and keeps trying in the background at longer intervals. When off, Varro shows that message right away and waits for **Restart Server**; a window still reconnects if another window restarts the server. The choice applies to running windows, so a newly opened window can start the server again. Varro never launches a server while `varro.server.autoStart` is off
+- `varro.server.command` - optional path to the OpenCode CLI executable. Empty prefers `opencode2`, then `opencode`. Read from user or remote settings only; workspace and folder values are ignored
+- `varro.server.autoUpdate` - automatically install OpenCode V2 CLI updates in the background on Windows, macOS, and Linux. Applies only in managed mode. Native Windows runs `update <latest-version>` through the resolved CLI and verifies the installed version without stopping the server first. Server restarts still wait for active work and require Varro ownership. Before opening a prompted Windows update command, Varro waits for active work and stops its managed server; stop a manually launched server yourself. Failed automatic updates show tailored recovery guidance. Defaults to `true`
+- `varro.server.mode` - `"local"` (default), `"managed"`, or `"remote"`. Reload the window after changing it. An explicitly saved legacy `autoStart` value is used only when no mode is set: `true` selects `"managed"`, `false` selects `"remote"`.
+- `varro.server.autoRestart` - restart a managed OpenCode service if it stops unexpectedly. External services remain under their owner's control.
 - `varro.server.warnAboutOutdatedServices` - notify when an OpenCode service started by a terminal or desktop client is older than the installed CLI and shares Varro's database; defaults to `true`. `Varro: About` shows that service either way. See [Outdated OpenCode servers](#outdated-opencode-servers)
-- `varro.server.port` - leave empty to select and remember a local port automatically, or set an integer from 1 through 65535 for a fixed endpoint without fallback. An existing `"auto"` value still selects automatically. Reload the VS Code window after changing it
+- `varro.server.port` - in `managed` and `remote` modes, leave empty to select and remember a local port automatically, or set an integer from 1 through 65535 for a fixed endpoint without fallback. `local` mode uses the registered service's port. Workspace settings can also set this value. An existing `"auto"` value still selects automatically. Reload the VS Code window after changing it
 
 ### Advanced and debug settings
 
@@ -1291,16 +1287,16 @@ Other settings were renamed or removed without backward compatibility. Varro no 
 
 ## Troubleshooting
 
-- OpenCode CLI missing: follow [First Run And Connection](#first-run-and-connection) for v2 or [Choose And Update OpenCode](#choose-and-update-opencode) for v1.
-- OpenCode CLI incompatible: Varro supports the v1 API from `1.16.0` and the v2 API from `2.0.6`. This release was tested with v1 `1.19.6` and v2 `2.5.1`. Varro selects the API automatically, including when `varro.server.command` points to a custom binary such as `opencode2`. Updates use the installed CLI's package family.
-- OpenCode v2 authentication: Varro captures managed-server credentials automatically and redacts them from output. Existing local services use their registered credentials. An externally managed server can also use `OPENCODE_SERVER_PASSWORD` and `OPENCODE_SERVER_USERNAME` from the extension host's environment.
-- OpenCode v2 session settings: Varro stores mutable session annotations locally because the released v2 API cannot update session metadata. Session sharing is unavailable through this API, so its menu action is disabled. Existing v1-format configuration remains supported.
+- OpenCode CLI missing: follow [First Run And Connection](#first-run-and-connection).
+- OpenCode CLI incompatible: Varro requires OpenCode V2 `2.0.6` or later. This release was tested with `2.5.1`. Varro checks the reported version, including when `varro.server.command` points to a custom binary such as `opencode2`. Install OpenCode V2 as described in [Choose And Update OpenCode](#choose-and-update-opencode).
+- OpenCode V2 authentication: Varro captures managed-server credentials automatically and redacts them from output. Existing local services use their registered credentials. An externally managed server can also use `OPENCODE_SERVER_PASSWORD` and `OPENCODE_SERVER_USERNAME` from the extension host's environment.
+- OpenCode V2 session settings: Varro stores mutable session annotations locally. OpenCode 2.0.6 to 2.0.14 cannot update session metadata, and local storage works across the whole supported range. The V2 API has no session sharing. OpenCode V2 also accepts the legacy configuration format.
 - CLI not on `PATH`: set `varro.server.command` to the executable path.
 - Windows host mismatch: install OpenCode in Windows for a native VS Code window, or inside the distribution for a VS Code WSL window. Run `Varro: About` and check `Platform` if the active extension host is unclear.
 - Windows update reports a locked file: finish active sessions and close the OpenCode update terminal before retrying. Stop any OpenCode server not managed by Varro yourself.
 - OpenCode stopped working, is not starting, or is not responding: these messages describe the OpenCode process, not the extension. They include the exit code or signal and the last error OpenCode printed. Varro reconnects by itself when OpenCode works again. If it recovered before you saw a message, find the reason with **Show Output**.
 - Waiting for another Varro window to start OpenCode: windows share one server, and only one window starts it. The others connect when it is ready. If the wait does not end, close or reload the window that is starting it.
-- OpenCode already running on another port: update `varro.server.port` and optionally disable `varro.server.autoStart`.
+- OpenCode already running on another port: select `"local"` to follow its standard service registration, or set the forwarded port in `"remote"` mode.
 - No models available: connect a provider from the Models view, run `/connect`, or run `opencode auth login`, then reload providers or reopen Varro.
 - Provider authentication failed: use `Re-authenticate` on the failed response or provider row, complete the API-key or OAuth flow, then send a new prompt. Use terminal setup if the embedded method is unavailable.
 - Provider badge missing: quota metadata is only shown when OpenCode or the provider exposes usable limit information.

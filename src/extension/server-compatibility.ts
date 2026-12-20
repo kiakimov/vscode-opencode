@@ -1,6 +1,5 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- Server, process, and extension API values are validated before state transitions. */
 import {
-  MINIMUM_SUPPORTED_OPENCODE_VERSION,
   MINIMUM_SUPPORTED_OPENCODE_V2_VERSION,
   OPENCODE_UPDATE_REQUIRED_PREFIX,
 } from '../shared/opencode-compatibility';
@@ -18,15 +17,13 @@ export function isSupportedOpenCodeVersion(version: string | undefined): boolean
   const normalized = typeof version === 'string' ? extractVersion(version) : null;
   return (
     normalized !== null &&
-    openCodeApiVersion(normalized) !== null &&
+    openCodeApiVersion(normalized) === 2 &&
     compareVersions(normalized, minimumVersion(normalized)) >= 0
   );
 }
 
-export function minimumVersion(version: string | undefined): string {
-  return openCodeApiVersion(extractVersion(version ?? '') ?? '') === 2
-    ? MINIMUM_SUPPORTED_OPENCODE_V2_VERSION
-    : MINIMUM_SUPPORTED_OPENCODE_VERSION;
+export function minimumVersion(_version: string | undefined): string {
+  return MINIMUM_SUPPORTED_OPENCODE_V2_VERSION;
 }
 
 interface UpdateRequiredError {
@@ -51,11 +48,7 @@ export function createUpdateRequiredError(options: {
   const summary = `${OPENCODE_UPDATE_REQUIRED_PREFIX} Varro requires OpenCode ${required} or newer, but ${options.observed}. ${options.reason}`;
   const installMethod = options.failure?.installMethod ?? options.installMethod;
   const suggestedCommand = installMethod
-    ? getUpgradeCommand(
-        installMethod,
-        process.platform,
-        openCodeApiVersion(required) === 2 ? '@opencode/cli' : 'opencode-ai'
-      ) || OPENCODE_UPGRADE_COMMAND
+    ? getUpgradeCommand(installMethod, process.platform) || OPENCODE_UPGRADE_COMMAND
     : OPENCODE_UPGRADE_COMMAND;
   const canSuggestCommand =
     !options.blockedBy ||
@@ -73,7 +66,7 @@ export function createUpdateRequiredError(options: {
         instruction = 'Enable varro.server.autoUpdate, then restart the Varro server.';
         break;
       case 'auto-start-disabled':
-        instruction = 'Enable varro.server.autoStart, then restart the Varro server.';
+        instruction = 'Select managed mode in varro.server.mode, then reload the window.';
         break;
       case 'foreign-owner':
         instruction =

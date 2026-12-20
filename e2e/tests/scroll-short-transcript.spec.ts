@@ -191,7 +191,7 @@ for (const width of [480, 1280]) {
     });
     const composer = page.locator('[role="textbox"][aria-multiline="true"]').first();
     await composer.fill(
-      "Check in v1 and v2 if I switch from Ask to Build mode and back and force, when a prompt ends up in build, agent should not be still thinking it's in ask mode."
+      "Check in OpenCode V2 if I switch from Ask to Build mode and back and force, when a prompt ends up in build, agent should not be still thinking it's in ask mode."
     );
     await composer.evaluate(async (node) => {
       const dataTransfer = new DataTransfer();

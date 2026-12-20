@@ -12,8 +12,7 @@ import { parseModelRoute } from './sidebar-provider-utils';
 import { parseJsonObject, tryGenerateOneShot } from './one-shot-generation';
 import { tracePrompt } from './prompt-trace';
 
-type OpenCodeRequest = Pick<OpenCodeServer, 'request'> &
-  Partial<Pick<OpenCodeServer, 'apiVersion'>>;
+type OpenCodeRequest = Pick<OpenCodeServer, 'request'>;
 
 type SessionRecord = {
   id: string;
@@ -146,7 +145,6 @@ export class SessionTitleFallback {
       ? isSessionTitleFallbackCandidate
       : isPlaceholderSessionTitle;
     if (!needsTitle(session.title)) return null;
-    if (source.images.length && this.server.apiVersion !== 2 && !source.model) return null;
 
     this.generationAttempts.set(sessionID, (this.generationAttempts.get(sessionID) ?? 0) + 1);
     const title = await this.generateTitle(sessionID, source, attempt);
@@ -178,43 +176,42 @@ export class SessionTitleFallback {
   }
 
   private async generateTitle(sessionID: string, source: TitleSource, attempt: RenameAttempt) {
-    if (this.server.apiVersion === 2) {
-      const prompt = `${buildTitleSystemPrompt()}\nReturn exactly one JSON object with a single string property "title".\n\n${source.prompt}`;
-      const options = {
-        directory: attempt.workspaceDirectory,
-        signal: attempt.controller.signal,
-      };
-      const trace = { purpose: 'session-title', sessionID } as const;
-      let generated;
-      if (source.images.length) {
-        // Stateless generation accepts only text. Session generation sees the original images
-        // with the chat model without appending another turn or changing the model.
-        const response = await this.server.request(
-          'POST',
-          `/api${sessionPath(sessionID)}/generate`,
-          { prompt: await tracePrompt(this.server, { ...trace, ...options, prompt }) },
-          options
-        );
-        const text = asRecord(asRecord(response)?.data)?.text;
-        if (typeof text !== 'string') return null;
-        generated = { text };
-      } else {
-        const model = await this.resolveTitleModel(source.model, attempt.workspaceDirectory);
-        if (!this.isCurrentAttempt(sessionID, attempt)) return null;
-        generated = await tryGenerateOneShot(this.server, { prompt, model, ...options, trace });
-      }
-      if (generated) {
-        if (!this.isCurrentAttempt(sessionID, attempt)) return null;
-        const value = asRecord(parseJsonObject(generated.text));
-        if (
-          !value ||
-          Object.keys(value).some((key) => key !== 'title') ||
-          typeof value.title !== 'string' ||
-          value.title.length > 80
-        )
-          return null;
-        return parseTitle(value);
-      }
+    const prompt = `${buildTitleSystemPrompt()}\nReturn exactly one JSON object with a single string property "title".\n\n${source.prompt}`;
+    const options = {
+      directory: attempt.workspaceDirectory,
+      signal: attempt.controller.signal,
+    };
+    const trace = { purpose: 'session-title', sessionID } as const;
+    let generated;
+    let model: ModelRoute | null = null;
+    if (source.images.length) {
+      // Stateless generation accepts only text. Session generation sees the original images
+      // with the chat model without appending another turn or changing the model.
+      const response = await this.server.request(
+        'POST',
+        `/api${sessionPath(sessionID)}/generate`,
+        { prompt: await tracePrompt(this.server, { ...trace, ...options, prompt }) },
+        options
+      );
+      const text = asRecord(asRecord(response)?.data)?.text;
+      if (typeof text !== 'string') return null;
+      generated = { text };
+    } else {
+      model = await this.resolveTitleModel(source.model, attempt.workspaceDirectory);
+      if (!this.isCurrentAttempt(sessionID, attempt)) return null;
+      generated = await tryGenerateOneShot(this.server, { prompt, model, ...options, trace });
+    }
+    if (generated) {
+      if (!this.isCurrentAttempt(sessionID, attempt)) return null;
+      const value = asRecord(parseJsonObject(generated.text));
+      if (
+        !value ||
+        Object.keys(value).some((key) => key !== 'title') ||
+        typeof value.title !== 'string' ||
+        value.title.length > 80
+      )
+        return null;
+      return parseTitle(value);
     }
     const title = `${TITLE_SESSION_PREFIX}: ${sessionID}`;
     attempt.pendingTitle = title;
@@ -231,11 +228,8 @@ export class SessionTitleFallback {
       this.hiddenSessions.hide(attempt.hiddenSessionID);
       if (!attempt.hiddenSessionID || !this.isCurrentAttempt(sessionID, attempt)) return null;
 
-      // The configured small model may be text-only. Keep images on the original chat model.
-      const route = source.images.length
-        ? source.model
-        : await this.resolveTitleModel(source.model, attempt.workspaceDirectory);
-      if (!this.isCurrentAttempt(sessionID, attempt)) return null;
+      // Image titles always finish above, so the helper session only sees text.
+      const route = model;
       const request: TitleMessageRequest = {
         system: await tracePrompt(this.server, {
           purpose: 'session-title',
@@ -245,7 +239,7 @@ export class SessionTitleFallback {
           signal: attempt.controller.signal,
           prompt: buildTitleSystemPrompt(),
         }),
-        parts: [{ type: 'text', text: source.prompt }, ...source.images],
+        parts: [{ type: 'text', text: source.prompt }],
         format: titleOutputFormat(),
       };
       if (route) {

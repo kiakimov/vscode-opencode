@@ -21,7 +21,10 @@ export class SidebarProviderBridge {
   private deliveryFailureHandler?: () => void;
   private deliveryState: DeliveryState = { epoch: 0, pending: 0, failed: false };
 
-  constructor(private readonly extensionUri: vscode.Uri) {}
+  constructor(
+    private readonly extensionUri: vscode.Uri,
+    private readonly frameNonce?: string
+  ) {}
 
   setView(view: vscode.WebviewView | vscode.WebviewPanel | undefined) {
     const replacingView = view !== this.view;
@@ -147,7 +150,12 @@ export class SidebarProviderBridge {
 
   async renderHtml(initialState: InitialWebviewState) {
     const assets = this.getWebviewAssetUris();
-    return renderWebviewHtml(this.view?.webview.cspSource || '', initialState, assets);
+    return renderWebviewHtml(
+      this.view?.webview.cspSource || '',
+      initialState,
+      assets,
+      this.frameNonce
+    );
   }
 
   webviewOptions() {

@@ -5374,19 +5374,20 @@ export function MessageList(props: { quotaResetSection?: QuotaResetSection | nul
       // spring is still farther away. Finish it so a later live edit lands immediately.
       const belowBottomTarget =
         containerRef.scrollTop < currentBottomScrollTop - (bottomFollowMotion.active ? 0 : 1);
-      const trackGrew = currentHeight > lastAutoScrolledTrackHeight + 1;
-      // Mounted measurements can shrink the provisional tail after the last follow write.
-      // The browser already clamped to the new bottom; settle against that geometry.
+      // At the initial bottom, a browser clamp or fractional spacer growth can
+      // change geometry without a scroll write. Settle against the measured position.
       if (
         initialPositioningSessionId() === sessionId &&
         !belowBottomTarget &&
-        currentHeight < lastAutoScrolledTrackHeight - 1 &&
+        (Math.abs(currentHeight - lastAutoScrolledTrackHeight) > 1 ||
+          Math.abs(currentBottomScrollTop - lastAutoScrolledBottomScrollTop) > 1) &&
         activityExitBottomTarget === null
       ) {
         lastAutoScrolledTrackHeight = currentHeight;
         lastAutoScrolledBottomScrollTop = currentBottomScrollTop;
         bottomFollowSettleFrames = 0;
       }
+      const trackGrew = currentHeight > lastAutoScrolledTrackHeight + 1;
       const preservesNearBottomOffset =
         bottomFollowPreservesNearBottomOffset &&
         !trackGrew &&

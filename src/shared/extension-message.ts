@@ -1,4 +1,5 @@
 import { MAX_PASTED_TEXT_BYTES, pastedTextBytes } from './pasted-text';
+import { readSessionListOptions } from './session-list-options';
 import { isExtensionContexts } from './extension-context';
 import {
   isDatabaseAttachment,
@@ -62,6 +63,8 @@ const KNOWN_TYPES = new Set<string>([
   'queued-messages/claim-result',
   'pinned-sessions/sync',
   'todo-sessions/sync',
+  'working-sessions/sync',
+  'pending-question-sessions/sync',
   'permission-modes/sync',
   'session-models/sync',
   'session-plan-state/sync',
@@ -85,6 +88,7 @@ const KNOWN_TYPES = new Set<string>([
   'command/open-skill-settings',
   'command/open-mcp-settings',
   'command/switch-session',
+  'command/switch-agent',
   'command/navigate-history',
   'command/abort',
   'ralph/state',
@@ -174,8 +178,20 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
     case 'command/new-session': {
       if (record.payload === undefined) return { type };
       const payload = asRecord(record.payload);
-      if (!payload || !isString(payload.prefill)) return null;
-      return { type, payload: { prefill: payload.prefill } };
+      if (!payload) return null;
+      const { prefill, directory } = payload;
+      if (payload.plan !== undefined) {
+        const plan = asRecord(payload.plan);
+        if (!isString(plan?.prompt)) return null;
+        const prompt = plan.prompt;
+        if (plan.text === undefined) return { type, payload: { plan: { prompt } } };
+        if (!isString(plan.text)) return null;
+        return { type, payload: { plan: { prompt, text: plan.text } } };
+      }
+      if (prefill !== undefined && !isString(prefill)) return null;
+      if (directory !== undefined && !isString(directory)) return null;
+      if (directory === undefined) return isString(prefill) ? { type, payload: { prefill } } : null;
+      return { type, payload: isString(prefill) ? { prefill, directory } : { directory } };
     }
 
     case 'command/open-session': {
@@ -223,7 +239,8 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
       return { type, payload: { pending: payload.pending } };
     }
 
-    case 'command/switch-session': {
+    case 'command/switch-session':
+    case 'command/switch-agent': {
       const payload = asRecord(record.payload);
       if (payload?.direction !== 'previous' && payload?.direction !== 'next') return null;
       return { type, payload: { direction: payload.direction } };
@@ -430,6 +447,8 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
       if (isBoolean(payload.expandThinking)) config.expandThinking = payload.expandThinking;
       if (isBoolean(payload.groupActiveEdits)) config.groupActiveEdits = payload.groupActiveEdits;
       if (isBoolean(payload.showChangedFiles)) config.showChangedFiles = payload.showChangedFiles;
+      const sessionList = asRecord(payload.sessionList);
+      if (sessionList) config.sessionList = readSessionListOptions(sessionList);
       if (isBoolean(payload.showAutoApproveDots))
         config.showAutoApproveDots = payload.showAutoApproveDots;
       if (payload.busySendMode === 'queue' || payload.busySendMode === 'steer')
@@ -466,7 +485,9 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
     }
 
     case 'pinned-sessions/sync':
-    case 'todo-sessions/sync': {
+    case 'todo-sessions/sync':
+    case 'working-sessions/sync':
+    case 'pending-question-sessions/sync': {
       const payload = asRecord(record.payload);
       if (
         !Array.isArray(payload?.sessionIds) ||
@@ -787,21 +808,47 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
 
     case 'editor-tabs/state': {
       const payload = asRecord(record.payload);
-      return payload &&
-        isBoolean(payload.open) &&
-        Array.isArray(payload.sessionIds) &&
-        payload.sessionIds.every(isString) &&
-        Array.isArray(payload.openSessionIds) &&
-        payload.openSessionIds.every(isString)
-        ? {
-            type,
-            payload: {
-              open: payload.open,
-              sessionIds: payload.sessionIds,
-              openSessionIds: payload.openSessionIds,
-            },
-          }
-        : null;
+      if (
+        !payload ||
+        !isBoolean(payload.open) ||
+        !Array.isArray(payload.sessionIds) ||
+        !payload.sessionIds.every(isString) ||
+        !Array.isArray(payload.openSessionIds) ||
+        !payload.openSessionIds.every(isString)
+      )
+        return null;
+      const next: Extract<ExtensionMessage, { type: 'editor-tabs/state' }>['payload'] = {
+        open: payload.open,
+        sessionIds: payload.sessionIds,
+        openSessionIds: payload.openSessionIds,
+      };
+      if (payload.activeSessionId !== undefined) {
+        if (payload.activeSessionId !== null && !isString(payload.activeSessionId)) return null;
+        next.activeSessionId = payload.activeSessionId;
+      }
+      if (payload.sessionTitles !== undefined) {
+        const titles = asRecord(payload.sessionTitles);
+        if (!titles) return null;
+        const entries = payload.openSessionIds.flatMap((id) => {
+          const title = titles[id];
+          return isString(title) && title.trim() ? [[id, title] as const] : [];
+        });
+        if (entries.length) next.sessionTitles = Object.fromEntries(entries);
+      }
+      if (payload.draftViewIds !== undefined) {
+        if (!Array.isArray(payload.draftViewIds) || !payload.draftViewIds.every(isString))
+          return null;
+        next.draftViewIds = payload.draftViewIds;
+      }
+      if (payload.activeDraftViewId !== undefined) {
+        if (
+          !isString(payload.activeDraftViewId) ||
+          !next.draftViewIds?.includes(payload.activeDraftViewId)
+        )
+          return null;
+        next.activeDraftViewId = payload.activeDraftViewId;
+      }
+      return { type, payload: next };
     }
 
     case 'quota-continuations/sync': {
@@ -1108,12 +1155,9 @@ function parseSiblingWorkspaceAlerts<T>(value: T): SiblingWorkspaceAlert[] | nul
       record.count < 1 ||
       !Array.isArray(record.kinds) ||
       record.kinds.length < 1 ||
-      record.kinds.length > 4 ||
+      record.kinds.length > 3 ||
       new Set(record.kinds).size !== record.kinds.length ||
-      record.kinds.some(
-        (kind) =>
-          kind !== 'attention' && kind !== 'completed' && kind !== 'error' && kind !== 'plan-ready'
-      )
+      record.kinds.some((kind) => kind !== 'attention' && kind !== 'completed' && kind !== 'error')
     ) {
       return null;
     }

@@ -1,8 +1,8 @@
-export type OpenCodeApiVersion = 1 | 2;
+export type OpenCodeApiVersion = 2;
 
 export function openCodeApiVersion(version: string): OpenCodeApiVersion | null {
   const major = version.match(/^(?:opencode\s+v?)?(\d+)\./)?.[1];
-  return major === '1' ? 1 : major === '2' ? 2 : null;
+  return major === '2' ? 2 : null;
 }
 
 export function basicAuthorization(password: string, username = 'opencode'): string {

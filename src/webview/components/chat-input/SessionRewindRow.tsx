@@ -37,8 +37,7 @@ export function SessionRewindRow(props: { sessionID: string | null; directory?: 
     const current = revert();
     return Boolean(current?.diff) || (current?.files?.length ?? 0) > 0;
   };
-  const canApply = () =>
-    state.serverStatus.state === 'running' && state.serverStatus.apiVersion === 2;
+  const canApply = () => state.serverStatus.state === 'running';
   const label = () => {
     const count = rewoundPrompts();
     return count > 0 ? `Rewound ${count} ${count === 1 ? 'prompt' : 'prompts'}` : 'Rewound';

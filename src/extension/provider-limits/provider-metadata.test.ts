@@ -1,10 +1,8 @@
 /* oxlint-disable anti-slop/no-chained-type-assertions, anti-slop/require-safety-comment-for-type-assertion -- SAFETY: These tests deliberately pass malformed provider-limit payloads through the runtime normalizer. */
-import { join } from 'path';
 import { describe, expect, it } from 'vitest';
 import {
   buildProviderLimitProbe,
   extractOpenCodeProviderLimit,
-  getOpenCodeAuthFilePath,
   parseProviderAuthStore,
   parseProviderLimitHeaders,
   parseRateLimitResetAt,
@@ -13,18 +11,6 @@ import { type ProviderMetadata } from './types';
 import { VARRO_USER_AGENT } from './adapter-utils';
 
 describe('provider limit helpers', () => {
-  it('resolves the OpenCode auth path from XDG data home', () => {
-    expect(
-      getOpenCodeAuthFilePath({ XDG_DATA_HOME: '/tmp/data' } as NodeJS.ProcessEnv, '/Users/test')
-    ).toBe(join('/tmp/data', 'opencode', 'auth.json'));
-  });
-
-  it('falls back to the standard local share data dir', () => {
-    expect(getOpenCodeAuthFilePath({} as NodeJS.ProcessEnv, '/Users/test')).toBe(
-      join('/Users/test', '.local', 'share', 'opencode', 'auth.json')
-    );
-  });
-
   it('parses reset values as durations and timestamps', () => {
     expect(parseRateLimitResetAt('1m30s', 10_000)).toBe(100_000);
     expect(parseRateLimitResetAt('250ms', 10_000)).toBe(10_250);
@@ -137,7 +123,7 @@ describe('provider limit helpers', () => {
     });
   });
 
-  it('builds provider probes from auth.json and known provider defaults', () => {
+  it('builds provider probes from credentials and known provider defaults', () => {
     const authStore = parseProviderAuthStore(
       JSON.stringify({
         openai: { type: 'oauth', access: 'token-1', accountId: 'acct_openai' },

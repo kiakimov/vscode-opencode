@@ -74,33 +74,7 @@ export function formatLabelWithProvider(
   return `${base} (${providerName})`;
 }
 
-export function getPrimaryProviderLimitWindow(limit: ProviderLimitStatus | null | undefined) {
-  if (!limit || limit.status !== 'available' || limit.windows.length === 0) return null;
-
-  return [...limit.windows].toSorted((a, b) => compareProviderLimitWindows(a, b))[0] ?? null;
-}
-
-/**
- * Resolve which window the toolbar chip should show.
- *
- * - If `selectedId` matches an available window, prefer it.
- * - Otherwise fall back to the narrowest period window (5h, D, W, M).
- */
-export function resolveProviderLimitWindow(
-  limit: ProviderLimitStatus | null | undefined,
-  selectedId?: string | null
-): ProviderLimitWindow | null {
-  if (!limit || limit.status !== 'available' || limit.windows.length === 0) return null;
-
-  const selected = selectedId ? limit.windows.find((w) => w.id === selectedId) : null;
-  return selected ?? getDefaultProviderLimitWindow(limit);
-}
-
-export function getProviderLimitTone(
-  limit: ProviderLimitStatus | null | undefined,
-  window?: ProviderLimitWindow | null
-) {
-  const target = window ?? getPrimaryProviderLimitWindow(limit);
+export function getProviderLimitTone(target: ProviderLimitWindow | null | undefined) {
   if (!target) return 'default';
   if (target.remaining <= 0) return 'error';
   const percent = getWindowPercent(target);
@@ -131,23 +105,7 @@ export function getOrderedProviderLimitWindows(
 ): ProviderLimitWindow[] {
   limit = getProviderLimitDisplay(limit);
   if (!limit || limit.status !== 'available') return [];
-  return [...limit.windows].toSorted((a, b) => compareProviderLimitDisplayWindows(a, b));
-}
-
-export function hasProviderLimitWindowWithinThreshold(
-  limit: ProviderLimitStatus | null | undefined,
-  thresholdPercent: number
-) {
-  if (!limit || limit.status !== 'available') return false;
-  if (thresholdPercent >= 100 && limit.windows.length > 0) return true;
-
-  for (const window of limit.windows) {
-    if (window.remaining <= 0) return true;
-    const remaining = getProviderLimitWindowRemainingPercent(window);
-    if (remaining != null && remaining <= thresholdPercent) return true;
-  }
-
-  return false;
+  return limit.windows.toSorted(compareProviderLimitDisplayWindows);
 }
 
 export function formatProviderLimitWindowValue(window: ProviderLimitWindow, value: number) {
@@ -158,11 +116,7 @@ export function formatProviderLimitWindowReset(resetAt: number, now = Date.now()
   return formatRelativeReset(resetAt, now);
 }
 
-export function formatProviderLimitCompact(
-  limit: ProviderLimitStatus | null | undefined,
-  window?: ProviderLimitWindow | null
-) {
-  const target = window ?? getPrimaryProviderLimitWindow(limit);
+export function formatProviderLimitCompact(target: ProviderLimitWindow | null | undefined) {
   if (!target) return '';
 
   const remainingPercent = getProviderLimitWindowRemainingPercent(target);
@@ -188,11 +142,7 @@ export function formatProviderLimitCompact(
     : `${formatCompactValue(target.remaining)} ${suffix}`;
 }
 
-export function formatProviderLimitCompactPrefix(
-  limit: ProviderLimitStatus | null | undefined,
-  window?: ProviderLimitWindow | null
-) {
-  const target = window ?? getPrimaryProviderLimitWindow(limit);
+export function formatProviderLimitCompactPrefix(target: ProviderLimitWindow | null | undefined) {
   if (!target) return '';
   return getProviderLimitWindowPeriodLabel(target);
 }
@@ -211,7 +161,7 @@ export function getProviderLimitCompactBadges(
   const fallbackCount = options?.fallbackCount ?? 1;
   const windows = getOrderedProviderLimitWindows(limit).filter(isProviderLimitWindowInline);
   const preferred = windows.filter((window) => {
-    const prefix = formatProviderLimitCompactPrefix(limit, window);
+    const prefix = formatProviderLimitCompactPrefix(window);
     return preferredPeriods.includes(prefix);
   });
   const visible =
@@ -219,21 +169,21 @@ export function getProviderLimitCompactBadges(
       ? preferred
       : windows
           .filter((window) => {
-            const value = formatProviderLimitCompact(limit, window);
+            const value = formatProviderLimitCompact(window);
             if (!value) return false;
-            const prefix = formatProviderLimitCompactPrefix(limit, window);
+            const prefix = formatProviderLimitCompactPrefix(window);
             return !!prefix || windows.length === 1;
           })
           .slice(0, fallbackCount);
 
   return visible.flatMap((window) => {
-    const value = formatProviderLimitCompact(limit, window);
+    const value = formatProviderLimitCompact(window);
     if (!value) return [];
-    const prefix = formatProviderLimitCompactPrefix(limit, window);
+    const prefix = formatProviderLimitCompactPrefix(window);
     return [
       {
         label: prefix === 'D' ? `${prefix} ${value}` : value,
-        tone: getProviderLimitTone(limit, window),
+        tone: getProviderLimitTone(window),
       },
     ];
   });
@@ -297,10 +247,6 @@ function compareProviderLimitWindows(a: ProviderLimitWindow, b: ProviderLimitWin
   const bRatio = getWindowRatio(b);
   if (aRatio !== bRatio) return aRatio - bRatio;
   return getWindowPriority(a) - getWindowPriority(b);
-}
-
-function getDefaultProviderLimitWindow(limit: ProviderLimitStatus) {
-  return getOrderedProviderLimitWindows(limit)[0] ?? null;
 }
 
 function compareProviderLimitDisplayWindows(a: ProviderLimitWindow, b: ProviderLimitWindow) {

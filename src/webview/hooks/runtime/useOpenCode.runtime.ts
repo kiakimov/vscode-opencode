@@ -150,8 +150,8 @@ export async function manageChildTask(sessionId: string, action: 'stop' | 'backg
   return getCurrentOpenCodeRuntime().manageChildTask(sessionId, action);
 }
 
-export async function undoSession() {
-  await getCurrentOpenCodeRuntime().undoSession();
+export async function undoSession(target?: { sessionId: string; messageId: string }) {
+  await getCurrentOpenCodeRuntime().undoSession(target);
 }
 
 export async function redoSession() {

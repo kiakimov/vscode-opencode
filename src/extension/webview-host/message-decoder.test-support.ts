@@ -56,6 +56,8 @@ export const VALID_WEBVIEW_MESSAGES = {
   },
   'chat/new-editor': { type: 'chat/new-editor' },
   'chat/new-window': { type: 'chat/new-window' },
+  'chat/reveal-draft': { type: 'chat/reveal-draft', payload: { viewId: 'editor-1' } },
+  'chat/close-draft': { type: 'chat/close-draft', payload: { viewId: 'editor-1' } },
   'window-chat-theme/set-reversed': {
     type: 'window-chat-theme/set-reversed',
     payload: { reversed: true },
@@ -80,6 +82,7 @@ export const VALID_WEBVIEW_MESSAGES = {
     payload: { sessionId: 'session-1', seenAt: 100 },
   },
   'webview/focus': { type: 'webview/focus', payload: { focused: true } },
+  'composer/agent-shortcut': { type: 'composer/agent-shortcut', payload: { enabled: true } },
   'permission/reveal': { type: 'permission/reveal', payload: { permissionId: 'permission-1' } },
   'providers/watch': { type: 'providers/watch', payload: { active: true } },
   'terminal/run': {
@@ -102,10 +105,6 @@ export const VALID_WEBVIEW_MESSAGES = {
   'session/open-in-opencode': {
     type: 'session/open-in-opencode',
     payload: { sessionId: 'session-1' },
-  },
-  'session/import-v1': {
-    type: 'session/import-v1',
-    payload: { sessionId: 'session-1', directory: '/workspace' },
   },
   'editor/route-changed': {
     type: 'editor/route-changed',
@@ -210,6 +209,7 @@ export const VALID_WEBVIEW_MESSAGES = {
     type: 'vscode/open-external',
     payload: { url: 'https://example.com' },
   },
+  'config/session-grouping': { type: 'config/session-grouping', payload: { grouping: 'day' } },
   'config/update': {
     type: 'config/update',
     payload: { desktopSessionPaneSide: 'right', defaultPermissionMode: 'auto' },

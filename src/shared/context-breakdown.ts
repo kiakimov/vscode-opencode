@@ -10,6 +10,13 @@ export type ContextBreakdownSegment = {
 
 export type ContextMessageEntry = { info: Message; parts: Part[] };
 
+/** True when a finished compaction replaced the context measured by earlier responses. */
+export function hasSettledCompaction(parts: readonly Part[] | undefined): boolean {
+  return !!parts?.some(
+    (part) => part.type === 'compaction' && part.status !== 'running' && part.status !== 'failed'
+  );
+}
+
 type AssistantPartCharacters = { assistant: number; tool: number };
 
 export type ContextCharacterCounts = {
@@ -154,6 +161,7 @@ export function estimateNestedContextBreakdown(
     let sessionInputTokens = 0;
     for (let index = messages.length - 1; index >= 0; index -= 1) {
       const info = messages[index]?.info;
+      if (info?.role === 'user' && hasSettledCompaction(messages[index]?.parts)) break;
       const input = info?.role === 'assistant' ? info.tokens?.input : 0;
       if (!input || input <= 0) continue;
       sessionInputTokens = input;

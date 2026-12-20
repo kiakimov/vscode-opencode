@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => {
   const config = {
     update: vi.fn(() => Promise.resolve()),
     get: vi.fn(() => true),
-    inspect: vi.fn<() => { globalValue?: string }>(),
+    inspect: vi.fn<() => { globalValue?: string; workspaceValue?: string }>(),
   };
 
   return {
@@ -45,6 +45,7 @@ const mocks = vi.hoisted(() => {
       },
       ConfigurationTarget: {
         Global: 'global',
+        Workspace: 'workspace',
       },
     },
   };
@@ -174,6 +175,7 @@ function createActionFixture() {
     selectWorkspace: vi.fn(() => Promise.resolve()),
     postTerminalSelection: vi.fn(),
     postConfigState: vi.fn(),
+    saveSessionGrouping: vi.fn(async () => {}),
     handleReadyMessage: vi.fn(() => Promise.resolve()),
     handleDroppedPaths: vi.fn(() => Promise.resolve()),
     handleDroppedContent: vi.fn(() => Promise.resolve()),
@@ -188,9 +190,10 @@ function createActionFixture() {
     openSessionInTerminal: vi.fn(),
     openSessionInEditor: vi.fn(),
     openSessionInSidebar: vi.fn(),
-    importLegacySession: vi.fn(() => Promise.resolve()),
     openNewEditor: vi.fn(),
     openNewWindow: vi.fn(),
+    revealEditorDraft: vi.fn(),
+    closeEditorDraft: vi.fn(),
     editorRouteChanged: vi.fn(),
     handleRalphMessage: vi.fn<SidebarProviderActionDeps['handleRalphMessage']>(),
     handlePromptCacheMessage: vi.fn<SidebarProviderActionDeps['handlePromptCacheMessage']>(),
@@ -650,7 +653,7 @@ describe('createSidebarProviderActions', () => {
         fsPath,
         'global'
       );
-      expect(updateLaunchSettings).toHaveBeenCalledWith({ command: fsPath, autoStart: true });
+      expect(updateLaunchSettings).toHaveBeenCalledWith({ command: fsPath, autoStart: false });
       expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
         'varro.server.restart'
       );
@@ -662,7 +665,7 @@ describe('createSidebarProviderActions', () => {
       expect(mocks.config.update).toHaveBeenCalledOnce();
       await actions.setupServer('automatic');
       expect(mocks.config.update).toHaveBeenLastCalledWith('server.command', undefined, 'global');
-      expect(updateLaunchSettings).toHaveBeenLastCalledWith({ command: '', autoStart: true });
+      expect(updateLaunchSettings).toHaveBeenLastCalledWith({ command: '', autoStart: false });
       expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledTimes(2);
       expect(mocks.vscode.window.showInformationMessage).not.toHaveBeenCalled();
       expect(mocks.vscode.env.clipboard.writeText).not.toHaveBeenCalled();
@@ -701,7 +704,7 @@ describe('createSidebarProviderActions', () => {
       expect(mocks.config.update).not.toHaveBeenCalled();
       expect(updateLaunchSettings).toHaveBeenCalledExactlyOnceWith({
         command: fsPath,
-        autoStart: true,
+        autoStart: false,
       });
       expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
         'varro.server.restart'
@@ -751,7 +754,7 @@ describe('createSidebarProviderActions', () => {
       expect(mocks.config.update).not.toHaveBeenCalled();
       expect(updateLaunchSettings).toHaveBeenCalledExactlyOnceWith({
         command: '',
-        autoStart: true,
+        autoStart: false,
       });
       expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledWith('varro.server.restart');
       await vi.waitFor(() =>
@@ -791,7 +794,7 @@ describe('createSidebarProviderActions', () => {
       );
       expect(updateLaunchSettings).toHaveBeenCalledExactlyOnceWith({
         command: '',
-        autoStart: true,
+        autoStart: false,
       });
       expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledWith('varro.server.restart');
       expect(mocks.config.update).not.toHaveBeenCalled();
@@ -1177,6 +1180,16 @@ describe('createSidebarProviderActions', () => {
     expect(mocks.vscode.commands.executeCommand).not.toHaveBeenCalled();
   });
 
+  it('uses the configured VS Code opener for links in chat replies', async () => {
+    const { actions } = createActionFixture();
+    const url = 'https://example.com/docs';
+    await actions.openExternal(url, true);
+    expect(mocks.vscode.env.openExternal).toHaveBeenCalledWith(
+      { value: url },
+      { allowContributedOpeners: true }
+    );
+  });
+
   it.each(['javascript:alert(1)', 'file:///etc/passwd', 'command:test', 'http://', 'https://'])(
     'rejects the external URL %s',
     async (url) => {
@@ -1201,6 +1214,14 @@ describe('createSidebarProviderActions', () => {
       ['chat.sessionsPaneSide', 'right', 'global'],
       ['permissions.defaultMode', 'full', 'global'],
     ]);
+    expect(deps.postConfigState).toHaveBeenCalledOnce();
+  });
+
+  it('saves grouping from the panel without writing to settings', async () => {
+    const { actions, deps } = createActionFixture();
+    await actions.updateConfig({ grouping: 'day' });
+    expect(deps.saveSessionGrouping).toHaveBeenCalledWith('day');
+    expect(mocks.config.update).not.toHaveBeenCalled();
     expect(deps.postConfigState).toHaveBeenCalledOnce();
   });
 

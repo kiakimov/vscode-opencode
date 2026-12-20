@@ -1,10 +1,19 @@
-import type { SetupAction, WebviewMessage } from '../shared/protocol';
+import type {
+  ChatPlanDraft,
+  SetupAction,
+  WebviewMessage,
+  SessionReadMarker,
+} from '../shared/protocol';
 import type { DroppedContentDirectory } from '../shared/dropped-content-policy';
 import { logger } from './logger';
 
 type ApiRequestPayload = Extract<WebviewMessage, { type: 'api/request' }>['payload'];
 type ApiCancelPayload = Extract<WebviewMessage, { type: 'api/cancel' }>['payload'];
-type ConfigUpdatePayload = Extract<WebviewMessage, { type: 'config/update' }>['payload'];
+type ConfigUpdateMessage = Extract<
+  WebviewMessage,
+  { type: 'config/update' | 'config/session-grouping' }
+>;
+type ConfigUpdatePayload = ConfigUpdateMessage['payload'];
 type CommandStatePayload = Extract<WebviewMessage, { type: 'commands/state' }>['payload'];
 export type CommandHistoryState = { canNavigateBack: boolean; canNavigateForward: boolean };
 type DroppedContentFile = Extract<
@@ -68,7 +77,7 @@ export interface MessageRouterCallbacks {
     history?: CommandHistoryState
   ): void;
   acknowledgeSessionSeen(sessionId: string): void;
-  updateSessionReadState(sessionId: string, seenAt: number): Promise<void>;
+  updateSessionReadState(markers: SessionReadMarker[]): Promise<void>;
   setWebviewFocus(focused: boolean): void;
   revealPermission(permissionId: string): void;
   setProviderWatchActive(active: boolean): void;
@@ -87,12 +96,14 @@ export interface MessageRouterCallbacks {
     model?: Extract<WebviewMessage, { type: 'session/open-in-editor' }>['payload']['model'],
     rootSessionId?: string,
     directory?: string,
-    inWindow?: boolean
+    inWindow?: boolean,
+    draftText?: string
   ): void | Promise<void>;
   openSessionInSidebar(sessionId: string, directory?: string): void | Promise<void>;
-  importLegacySession(sessionId: string, directory: string): Promise<void>;
-  openNewEditor(): void | Promise<void>;
+  openNewEditor(plan?: ChatPlanDraft): void | Promise<void>;
   openNewWindow(): void | Promise<void>;
+  revealEditorDraft(viewId: string): void;
+  closeEditorDraft(viewId: string): void;
   editorRouteChanged(
     route: Extract<WebviewMessage, { type: 'editor/route-changed' }>['payload']['route']
   ): void;
@@ -132,7 +143,7 @@ export interface MessageRouterCallbacks {
   readContextFile(path: string): Promise<void>;
   openPath(payload: OpenPathPayload): Promise<void>;
   openText(payload: OpenTextPayload): Promise<void>;
-  openExternal(url: string): Promise<void>;
+  openExternal(url: string, fromChat?: boolean): Promise<void>;
   updateConfig(payload: ConfigUpdatePayload): Promise<void>;
   handleApiRequest(payload: ApiRequestPayload): Promise<void>;
   cancelApiRequest(payload: ApiCancelPayload): void;
@@ -232,7 +243,9 @@ export class MessageRouter {
           this.callbacks.acknowledgeSessionSeen(msg.payload.sessionId);
           break;
         case 'session-read-state/update':
-          await this.callbacks.updateSessionReadState(msg.payload.sessionId, msg.payload.seenAt);
+          await this.callbacks.updateSessionReadState(
+            Array.isArray(msg.payload) ? msg.payload : [msg.payload]
+          );
           break;
         case 'webview/focus':
           this.handleWebviewFocusMessage(msg);
@@ -267,6 +280,18 @@ export class MessageRouter {
             : this.callbacks.openSessionInOpenCode(msg.payload.sessionId));
           break;
         case 'session/open-in-editor':
+          if (msg.payload.draftText) {
+            await this.callbacks.openSessionInEditor(
+              msg.payload.sessionId,
+              msg.payload.title,
+              msg.payload.model,
+              msg.payload.rootSessionId,
+              msg.payload.directory,
+              msg.payload.inWindow,
+              msg.payload.draftText
+            );
+            break;
+          }
           if (msg.payload.inWindow) {
             await this.callbacks.openSessionInEditor(
               msg.payload.sessionId,
@@ -298,14 +323,18 @@ export class MessageRouter {
             ? this.callbacks.openSessionInSidebar(msg.payload.sessionId, msg.payload.directory)
             : this.callbacks.openSessionInSidebar(msg.payload.sessionId));
           break;
-        case 'session/import-v1':
-          await this.callbacks.importLegacySession(msg.payload.sessionId, msg.payload.directory);
-          break;
         case 'chat/new-editor':
-          await this.callbacks.openNewEditor();
+          if (msg.payload) await this.callbacks.openNewEditor(msg.payload);
+          else await this.callbacks.openNewEditor();
           break;
         case 'chat/new-window':
           await this.callbacks.openNewWindow();
+          break;
+        case 'chat/reveal-draft':
+          this.callbacks.revealEditorDraft(msg.payload.viewId);
+          break;
+        case 'chat/close-draft':
+          this.callbacks.closeEditorDraft(msg.payload.viewId);
           break;
         case 'editor/route-changed':
           this.callbacks.editorRouteChanged(msg.payload.route);
@@ -401,7 +430,8 @@ export class MessageRouter {
           await this.handleOpenExternalMessage(msg);
           break;
         case 'config/update':
-          await this.handleConfigUpdateMessage(msg);
+        case 'config/session-grouping':
+          await this.callbacks.updateConfig(msg.payload);
           break;
         case 'api/request':
           await this.handleApiRequestMessage(msg);
@@ -520,11 +550,7 @@ export class MessageRouter {
   private async handleOpenExternalMessage(
     msg: Extract<WebviewMessage, { type: 'vscode/open-external' }>
   ) {
-    await this.callbacks.openExternal(msg.payload.url);
-  }
-
-  private async handleConfigUpdateMessage(msg: Extract<WebviewMessage, { type: 'config/update' }>) {
-    await this.callbacks.updateConfig(msg.payload);
+    await this.callbacks.openExternal(msg.payload.url, msg.payload.fromChat === true);
   }
 
   private async handleApiRequestMessage(msg: Extract<WebviewMessage, { type: 'api/request' }>) {

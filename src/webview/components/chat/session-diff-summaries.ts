@@ -3,6 +3,7 @@ import type { SessionDiffSummary } from '../../../shared/protocol';
 import { client } from '../../lib/client';
 import { getSessionTreeUpdated, state } from '../../lib/state';
 import { readSessionPauses } from '../../../shared/session-pauses';
+import type { Session } from '../../types';
 
 type SessionDiffSummaryCacheEntry = {
   status: 'loading' | 'ready' | 'error';
@@ -14,6 +15,8 @@ type SessionDiffSummaryRequest = {
   sessionId: string;
   directory?: string;
   updated: number;
+  /** The queued row's session, so every check reads the revision from the same source. */
+  session?: Pick<Session, 'id' | 'metadata'>;
 };
 
 const SESSION_DIFF_SUMMARY_CONCURRENCY = 4;
@@ -119,13 +122,17 @@ function isCurrentDiffSummaryRequest(request: SessionDiffSummaryRequest) {
   return (
     relevantDiffSummarySessionIds.has(request.sessionId) &&
     // Check the revision at dispatch and settlement, independently of the row that queued it.
-    untrack(() => getRevision(request.sessionId)) === request.updated
+    untrack(() => getRevision(request.sessionId, request.session)) === request.updated
   );
 }
 
-function getRevision(sessionId: string): number {
+/** Rows pass their own session so a list update does not make every row scan the list. */
+function getRevision(sessionId: string, session?: Pick<Session, 'id' | 'metadata'>): number {
   const pauses = readSessionPauses(
-    state.sessions.find((session) => session.id === sessionId)?.metadata
+    (session?.id === sessionId
+      ? session
+      : state.sessions.find((candidate) => candidate.id === sessionId)
+    )?.metadata
   );
   return Math.max(getSessionTreeUpdated(sessionId), ...pauses.map((pause) => pause.pausedAt));
 }

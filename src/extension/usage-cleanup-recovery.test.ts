@@ -68,12 +68,15 @@ async function fixture() {
   database.exec(
     'CREATE TABLE message (data TEXT); CREATE TABLE part (data TEXT); CREATE TABLE session_message (data TEXT); CREATE TABLE session_part (data TEXT); CREATE TABLE session_inbox (payload TEXT);'
   );
-  archive.exec('CREATE TABLE usage_artifact (session_id TEXT,path TEXT);');
+  archive.exec(
+    'CREATE TABLE usage_session (id TEXT PRIMARY KEY,version INTEGER); CREATE TABLE usage_artifact (session_id TEXT,path TEXT);'
+  );
   const add = async (id: string, name: string, exists = true) => {
     const folder = join(root, id);
     await mkdir(folder);
     const path = join(folder, name);
     if (exists) await writeFile(path, 'Keep until references are checked');
+    archive.prepare('INSERT INTO usage_session VALUES (?, 2)').run(id);
     archive.prepare('INSERT INTO usage_artifact VALUES (?, ?)').run(id, path);
     return path;
   };
@@ -81,6 +84,13 @@ async function fixture() {
 }
 
 describe('batched artifact recovery', () => {
+  it('keeps unverified journal entries even without matching history text', async () => {
+    const f = await fixture();
+    await f.add('unverified', 'tool_orphan.txt');
+    f.archive.exec('DELETE FROM usage_session');
+    expect((await readUsageCleanupArtifacts(['unverified'])).get('unverified')).toEqual([]);
+  });
+
   it.each([
     'tool_[1].txt',
     'tool_(1).txt',

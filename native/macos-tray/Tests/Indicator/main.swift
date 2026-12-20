@@ -47,9 +47,8 @@ check(dot.hitTest(NSPoint(x: 13, y: 5)) == nil && !dot.acceptsFirstResponder, "T
 
 let colors: [(SessionStatus, CGFloat, CGFloat, CGFloat)] = [
   (.completed, 0x73, 0xc9, 0x91),
-  (.planReady, 0xcc, 0xa7, 0x00),
-  (.permission, 0x00, 0x7f, 0xd4),
-  (.question, 0x00, 0x7f, 0xd4),
+  (.permission, 0xd1, 0x86, 0x16),
+  (.question, 0xd1, 0x86, 0x16),
   (.error, 0xf4, 0x47, 0x47),
 ]
 for (status, red, green, blue) in colors {
@@ -121,7 +120,6 @@ func matches(_ status: SessionStatus) -> Bool {
 
 let rotationRows = [
   row(.completed, time: 1_800_000_000_004),
-  row(.planReady, time: 1_800_000_000_003),
   row(.permission, time: 1_800_000_000_002),
   row(.question, time: 1_800_000_000_001),
   row(.error),
@@ -134,13 +132,11 @@ pump(for: 1.6)
 check(matches(.completed), "The initial color stays visible before the three-second interval")
 indicator.update(Array(rotationRows.reversed()) + [row(.completed, time: 1_800_000_000_004)])
 pump(for: 1.6)
-check(matches(.planReady), "Repeated snapshots, row reordering, and count changes do not restart rotation")
+check(matches(.permission), "Repeated snapshots, row reordering, and count changes do not restart rotation")
 pump(for: 3.1)
-check(matches(.permission), "The next three-second interval shows the unread attention color")
+check(matches(.error), "Questions and permissions share one orange step before the unread error color")
 pump(for: 3.1)
-check(matches(.error), "Questions and permissions share one blue step before the unread error color")
-pump(for: 3.1)
-check(matches(.completed) && button.title == "6", "Rotation wraps around without changing the unread counter")
+check(matches(.completed) && button.title == "5", "Rotation wraps around without changing the unread counter")
 indicator.update([row(.question)])
 check(matches(.question), "Removing other event colors immediately shows the remaining unread color")
 dot.needsDisplay = false

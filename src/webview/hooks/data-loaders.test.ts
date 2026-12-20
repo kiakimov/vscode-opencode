@@ -530,6 +530,51 @@ describe('data loaders', () => {
     expect(setSelectedAgent).toHaveBeenCalledWith(expected, { persistGlobal: false });
   });
 
+  it('does not write the draft agent into the session covered by the list', async () => {
+    const setSelectedAgent = vi.fn();
+    await loadAgentsWithDependencies(
+      {
+        listAgents: async () => [
+          { ...buildAgent('plan'), configuredDefault: true },
+          buildAgent('build'),
+        ],
+        getActiveSessionId: () => 'covered-chat',
+        getComposerSessionId: () => null,
+        getSelectedAgent: () => 'removed-agent',
+        getSelectedAgentForSession: () => 'build',
+        getPersistedSelectedAgent: () => 'build',
+        setAllAgents: vi.fn(),
+        setPrimaryAgents: vi.fn(),
+        setSelectedAgent,
+      },
+      vi.fn()
+    );
+    expect(setSelectedAgent).toHaveBeenCalledExactlyOnceWith('plan', { persistGlobal: false });
+  });
+
+  it('looks up agents in the full-workspace draft directory instead of the active root', async () => {
+    setState(
+      storePath('editorContext', {
+        ...state.editorContext,
+        workspaceDirectory: '/workspace',
+        workspacePath: '/repo-a',
+        workspaceFolders: [
+          { path: '/repo-a', name: 'A' },
+          { path: '/repo-b', name: 'B' },
+        ],
+      })
+    );
+    flushSolid();
+    clientMocks.agentList.mockImplementation(async (directory?: string) => [
+      { ...buildAgent(directory === '/workspace' ? 'plan' : 'build'), configuredDefault: true },
+    ]);
+
+    await expect(createStateBoundLoader().loadAgents()).resolves.toBe(true);
+    flushSolid();
+    expect(clientMocks.agentList).toHaveBeenCalledWith('/workspace');
+    expect(state.selectedAgent).toBe('plan');
+  });
+
   it('loads configured defaults independently of shared connection status', async () => {
     const setMcpStatus = vi.fn();
     const setMcpDefaults = vi.fn();

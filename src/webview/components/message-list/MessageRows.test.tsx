@@ -312,6 +312,33 @@ describe('AssistantDialogSummaryForMessage', () => {
     expect(more?.disabled).toBe(false);
   });
 
+  it('hands a plan to the draft frame without resetting the source chat', async () => {
+    const send = vi.spyOn(bridge, 'postMessage').mockReturnValue(true);
+    vi.stubGlobal('__initialWebviewState', {
+      webviewContext: { surface: 'editor', singleChatTab: true },
+    });
+    try {
+      setState(storePath('sessions', [session('session-1')]));
+      setState(storePath('activeSessionId', 'session-1'));
+      flushSolid();
+      renderPlanSummary('session-1', 'frame-plan', [textPart('plan-text', '1. Change the file')]);
+      clickPlanMenuItem('More ways to implement the plan', 'Implement in new chat');
+      await vi.waitFor(() =>
+        expect(send).toHaveBeenCalledWith({
+          type: 'chat/new-editor',
+          payload: {
+            prompt: buildLinkedPlanImplementationPrompt('session-1'),
+            text: '1. Change the file',
+          },
+        })
+      );
+      expect(state.activeSessionId).toBe('session-1');
+    } finally {
+      send.mockRestore();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('implements in a new chat with the plan attached and skips it here', async () => {
     setState(
       storePath('sessions', [
@@ -423,9 +450,7 @@ describe('AssistantDialogSummaryForMessage', () => {
 
   it('offers a summarized plan only after more than one planning turn', async () => {
     setState(storePath('sessions', [session('session-1', { title: 'Plan', directory: '/repo' })]));
-    setState(
-      storePath('serverStatus', { state: 'running', apiVersion: 2, url: 'http://localhost:4096' })
-    );
+    setState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
     const turn = (id: string): MessageEntry => ({
       info: { ...userMessage(id), sessionID: 'session-1' },
       parts: [textPart(`${id}-text`, `Prompt ${id}`)],

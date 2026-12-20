@@ -1,6 +1,7 @@
 import { ariaBoolean } from '../../lib/aria';
 import { For, createEffect, createMemo, createSignal, onCleanup, onSettled, Show } from 'solid-js';
 import { CONTEXT_COLORS, type ContextSnapshot } from '../../../shared/context-inspector';
+import { hasSettledCompaction } from '../../../shared/context-breakdown';
 import { state } from '../../lib/state';
 import { client } from '../../lib/client';
 import {
@@ -209,7 +210,10 @@ export function ContextPopup(props: {
     for (let i = state.messages.length - 1; i >= 0; i--) {
       const { info, parts } = state.messages[i]!;
       if (info.sessionID !== props.sessionId) continue;
-      if (info.role === 'user' && parts.some((p) => p.type === 'compaction')) return info.id;
+      if (info.role === 'user' && parts.some((p) => p.type === 'compaction')) {
+        // A completed compaction replaces the measured context, so it must invalidate the snapshot.
+        return `${hasSettledCompaction(parts) ? 'compacted' : 'compacting'}:${info.id}`;
+      }
       if (info.role !== 'assistant') continue;
       if (info.time.completed) return `${info.id}:${info.time.completed}`;
       const step = parts.findLast((p) => p.type === 'step-finish');
@@ -221,7 +225,7 @@ export function ContextPopup(props: {
     () => {
       const session = props.sessionId;
       const server = state.serverStatus;
-      if (!session || server.state !== 'running' || server.apiVersion !== 2) return null;
+      if (!session || server.state !== 'running') return null;
       return { session, directory: directory(), url: server.url, step: lastStep(), retry: retry() };
     },
     (key, previous) => {
@@ -229,7 +233,8 @@ export function ContextPopup(props: {
         !key ||
         key.session !== previous?.session ||
         key.url !== previous.url ||
-        key.directory !== previous.directory
+        key.directory !== previous.directory ||
+        (key.step !== previous.step && key.step.startsWith('compacted:'))
       )
         setSnapshot(null);
       setFailed(false);

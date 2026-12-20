@@ -98,6 +98,34 @@ describe('routing-state helpers', () => {
     });
   });
 
+  it('uses the configured OpenCode default for new drafts and keeps explicit selections', () => {
+    const build = agent('build');
+    const plan = agent('plan', { configuredDefault: true });
+    const args = {
+      loadedAgents: [build, plan],
+      previousAgents: [build, agent('plan'), agent('review')],
+      draftAgentChosenManually: false,
+      activeSessionId: null,
+      selectedAgent: 'build',
+      sessionSelectedAgent: null,
+      persistedSelectedAgent: 'build',
+    };
+    expect(reconcileLoadedAgents(args).nextSelectedAgent?.value).toBe('plan');
+    expect(reconcileLoadedAgents({ ...args, selectedAgent: 'plan' }).nextSelectedAgent).toBeNull();
+    expect(
+      reconcileLoadedAgents({
+        ...args,
+        selectedAgent: 'review',
+        persistedSelectedAgent: 'review',
+        draftAgentChosenManually: true,
+        loadedAgents: [...args.loadedAgents, agent('review')],
+      }).nextSelectedAgent
+    ).toBeNull();
+    expect(
+      reconcileLoadedAgents({ ...args, activeSessionId: 'chat' }).nextSelectedAgent
+    ).toBeNull();
+  });
+
   it('keeps the current draft choice instead of restoring a previous chat agent', () => {
     expect(
       reconcileLoadedAgents({

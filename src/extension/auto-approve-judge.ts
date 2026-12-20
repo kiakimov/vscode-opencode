@@ -37,8 +37,7 @@ import {
   PRIOR_REJECTION_RETRY_CONDITION,
 } from './permission-review-policy';
 
-type OpenCodeRequest = Pick<OpenCodeServer, 'request'> &
-  Partial<Pick<OpenCodeServer, 'apiVersion'>>;
+type OpenCodeRequest = Pick<OpenCodeServer, 'request'>;
 type JevPermissionJudge = Pick<JevDecisions, 'isAutoApproveEnabled' | 'judgePermission' | 'model'>;
 type JudgeModel = NonNullable<AutoApproveJudgeRequest['model']>;
 type GitWorkTree = { gitDirectory: string; commonDirectory: string };
@@ -117,7 +116,7 @@ export class AutoApproveJudge {
         decision: 'ask',
         reason: 'Could not verify this VS Code lookup.',
       };
-      if (!workspacePath || this.server.apiVersion !== 2 || !this.editorMcp) return manual;
+      if (!workspacePath || !this.editorMcp) return manual;
       try {
         const [agents, agentID, configured] = await Promise.all([
           this.readAgentPermissions(workspacePath),
@@ -141,10 +140,7 @@ export class AutoApproveJudge {
       }
     }
     const approvedReferences = request.approvedReferences || [];
-    const configuredDecision =
-      this.server.apiVersion === 2
-        ? await this.judgeConfiguredPermission(permission, workspacePath)
-        : null;
+    const configuredDecision = await this.judgeConfiguredPermission(permission, workspacePath);
     if (configuredDecision) {
       this.audit('configured-rule', permission, configuredDecision);
       return configuredDecision;

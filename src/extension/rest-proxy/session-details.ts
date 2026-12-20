@@ -9,7 +9,6 @@ import {
   combineSessionStepFiles,
   createStepFilesBudget,
   isStepFilesBudgetSpent,
-  readV1SessionStepRecord,
   reserveDiscoveryBudget,
   splitStepFilesBudget,
   STEP_FILES_API_STOP_MS,
@@ -145,7 +144,6 @@ export class SessionDetails {
     // One hanging list must not use the time for reading the subagents that were found.
     const stop = AbortSignal.timeout(Math.max(0, Math.round(budget.deadline - Date.now())));
     const readSignal = AbortSignal.any([signal, stop]);
-    const canPage = this.callbacks.server.apiVersion === 2;
     const sessions: StepSession[] = [];
     const seen = new Set([rootID]);
     const unfinished = new Set<string>();
@@ -176,7 +174,7 @@ export class SessionDetails {
       const unfinishedParents: typeof queue = [];
       for (const [index, page] of pages.entries()) {
         const parent = batch[index]!;
-        if (page === 'too-large' && canPage && parent.limit > STEP_FILES_SMALL_CHILD_PAGE) {
+        if (page === 'too-large' && parent.limit > STEP_FILES_SMALL_CHILD_PAGE) {
           unfinishedParents.push({ ...parent, limit: STEP_FILES_SMALL_CHILD_PAGE });
           continue;
         }
@@ -191,7 +189,6 @@ export class SessionDetails {
           // Varro's hidden helper sessions are not subagents of the chat.
           if (!session || seen.has(session.id) || this.catalog.isHiddenSession(session.id))
             continue;
-          // V1 returns all children at once.
           if (sessions.length >= STEP_FILES_MAX_API_SESSIONS) {
             unfinished.add(parent.id);
             break;
@@ -218,13 +215,11 @@ export class SessionDetails {
   ): Promise<{ data: unknown[]; nextCursor?: string } | 'too-large'> {
     let path = `/session/${encodeURIComponent(parentID)}/children`;
     let maxResponseBytes = budget.bytes;
-    if (this.callbacks.server.apiVersion === 2) {
-      const query = new URLSearchParams({ limit: String(limit) });
-      if (cursor) query.set('cursor', cursor);
-      path += `?${query}`;
-      // Keep enough for a smaller page when this one is too large.
-      if (limit > STEP_FILES_SMALL_CHILD_PAGE) maxResponseBytes = Math.ceil(budget.bytes / 2);
-    }
+    const query = new URLSearchParams({ limit: String(limit) });
+    if (cursor) query.set('cursor', cursor);
+    path += `?${query}`;
+    // Keep enough for a smaller page when this one is too large.
+    if (limit > STEP_FILES_SMALL_CHILD_PAGE) maxResponseBytes = Math.ceil(budget.bytes / 2);
     let response: unknown;
     try {
       response = await this.scope.request('GET', path, undefined, {
@@ -254,40 +249,17 @@ export class SessionDetails {
   ): Promise<SessionStepRecord> {
     const path = `/session/${encodeURIComponent(session.id)}`;
     const options = { stepFilesBudget: budget, signal };
-    let current: StepSession | null;
     try {
-      if (this.callbacks.server.apiVersion === 2) {
-        return (await this.scope.request('GET', `${path}/step-files`, undefined, {
-          ...options,
-          // The budget limits what is read; absolute paths can make the record larger than that.
-          maxProjectedResponseBytes: Infinity,
-        })) as SessionStepRecord;
-      }
-      // The child list can be older than a rewind.
-      current = parseStepSession(await this.scope.request('GET', path, undefined, options));
+      return (await this.scope.request('GET', `${path}/step-files`, undefined, {
+        ...options,
+        // The budget limits what is read; absolute paths can make the record larger than that.
+        maxProjectedResponseBytes: Infinity,
+      })) as SessionStepRecord;
     } catch (error) {
       if (!(error instanceof OpenCodeResponseTooLargeError)) throw error;
       // What is left cannot even hold the session itself.
       return { id: session.id, unread: true };
     }
-    return readV1SessionStepRecord(
-      current ?? session,
-      async (cursor, limit, maxResponseBytes) => {
-        const query = new URLSearchParams({ limit: String(limit) });
-        if (cursor) query.set('before', cursor);
-        const response = await this.scope.request('GET', `${path}/message?${query}`, undefined, {
-          ...options,
-          captureNextCursor: true,
-          maxResponseBytes,
-        });
-        const page = asRecord(response);
-        return {
-          data: page?.data,
-          nextCursor: typeof page?.nextCursor === 'string' ? page.nextCursor : undefined,
-        };
-      },
-      budget
-    );
   }
 
   private async readSessionDiffSummary(sessionID: string): Promise<SessionDiffSummary> {
@@ -317,9 +289,7 @@ export class SessionDetails {
       }),
       this.requestSessionMessagesForSummary(`/session/${encodedSessionID}/message`),
       this.readSessionListForSummary(),
-      this.callbacks.server.apiVersion === 2
-        ? this.scope.request('GET', `/session/${encodedSessionID}`)
-        : undefined,
+      this.scope.request('GET', `/session/${encodedSessionID}`),
     ]);
     const descendants = collectDescendantSessions(sessions, sessionID);
     return sessionSummary.fromRemote(
@@ -384,7 +354,6 @@ export class SessionDetails {
         await this.scope.request('GET', path, undefined, {
           maxResponseBytes: SESSION_MESSAGE_FALLBACK_MAX_BYTES,
           maxProjectedResponseBytes: SESSION_MESSAGE_RESPONSE_MAX_BYTES,
-          stripSummaryDiffs: true,
         })
       );
     } catch (err) {

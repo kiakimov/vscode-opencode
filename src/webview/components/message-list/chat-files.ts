@@ -135,7 +135,7 @@ export function getChatFileEvents(
         continue;
       }
       if (getToolKind(tool) === 'read') continue;
-      // V1 reports completed patches relative to the project root, not the session directory.
+      // Completed patch tools can report paths relative to the project root, not the session directory.
       const base =
         state.status === 'completed' && isApplyPatchTool(tool) && info.path?.root
           ? info.path.root

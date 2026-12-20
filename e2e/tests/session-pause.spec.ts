@@ -13,7 +13,7 @@ for (const width of [486, 900]) {
         new MessageEvent('message', {
           data: {
             type: 'server/status',
-            payload: { state: 'running', url: 'mock://opencode', apiVersion: 2 },
+            payload: { state: 'running', url: 'mock://opencode' },
           } satisfies ExtensionMessage,
         })
       );

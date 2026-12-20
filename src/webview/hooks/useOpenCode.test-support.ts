@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     sessionCreate: vi.fn(),
     sessionDelete: vi.fn(),
     sessionGet: vi.fn(),
+    sessionGoal: vi.fn(),
     sessionMessages: vi.fn(),
     sessionDeleteMessage: vi.fn(),
     sessionTodos: vi.fn(),
@@ -93,6 +94,7 @@ vi.mock('../lib/client', () => ({
       create: clientMocks.sessionCreate,
       delete: clientMocks.sessionDelete,
       get: clientMocks.sessionGet,
+      goal: clientMocks.sessionGoal,
       messages: clientMocks.sessionMessages,
       deleteMessage: clientMocks.sessionDeleteMessage,
       todos: clientMocks.sessionTodos,
@@ -337,6 +339,7 @@ beforeEach(() => {
     parts: [],
   });
   clientMocks.sessionInit.mockResolvedValue(true);
+  clientMocks.sessionGoal.mockResolvedValue(null);
   clientMocks.sessionActivate.mockImplementation(async (sessionId: string) => session(sessionId));
   clientMocks.sessionUpdate.mockResolvedValue(session());
   clientMocks.sessionUnrevert.mockResolvedValue(session());

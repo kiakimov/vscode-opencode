@@ -49,6 +49,7 @@ function createPermission(overrides: Partial<Permission> = {}): Permission {
     sessionID: 'session-1',
     messageID: 'message-1',
     title: 'bash npm run test',
+    always: ['npm run test'],
     metadata: {},
     time: { created: 0 },
     ...overrides,
@@ -66,7 +67,7 @@ beforeEach(() => {
   mocks.alwaysAllowPermissionForSession.mockResolvedValue(undefined);
   mocks.permissionMode = 'default';
   mocks.alwaysAllowPermissionForGlobal.mockReset();
-  applyState(storePath('serverStatus', { state: 'running', apiVersion: 1 }));
+  applyState(storePath('serverStatus', { state: 'running' }));
   applyState(storePath('sessions', []));
   applyState(storePath('messages', []));
 });
@@ -120,7 +121,7 @@ describe('PermissionPrompt', () => {
   });
 
   it('offers only one-time decisions when v2 provides no save scope', () => {
-    applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    applyState(storePath('serverStatus', { state: 'running' }));
     mountView(() => PermissionPrompt({ permission: createPermission({ always: [] }) }));
 
     expect(container?.querySelector('[aria-label="Allow always"]')).toBeNull();
@@ -455,58 +456,8 @@ describe('PermissionPrompt', () => {
     expect(document.activeElement).toBe(restored);
   });
 
-  it.each(['session', 'server', 'project'] as const)(
-    'approves only the chosen %s scope',
-    async (scope) => {
-      mountView(() => PermissionPrompt({ permission: createPermission() }));
-
-      const trigger = container?.querySelector<HTMLButtonElement>('[aria-label="Allow always"]');
-      trigger?.click();
-      flushSolid();
-      await Promise.resolve();
-      flushSolid();
-
-      const menu = document.body.querySelector('[aria-label="Always allow scope"]');
-      expect(menu?.textContent).toContain('For this session');
-      expect(menu?.textContent).toContain('Until server restart');
-      expect(menu?.textContent).toContain('For this project');
-      expect(trigger?.getAttribute('aria-expanded')).toBe('true');
-      expect(mocks.respondPermission).not.toHaveBeenCalled();
-      expect(mocks.alwaysAllowPermissionForSession).not.toHaveBeenCalled();
-      expect(mocks.alwaysAllowPermissionForProject).not.toHaveBeenCalled();
-
-      menu
-        ?.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-        .item(['session', 'server', 'project'].indexOf(scope))
-        .dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      flushSolid();
-      expect(document.body.querySelector('[role="menu"]')).toBeNull();
-      expect(mocks.respondPermission).toHaveBeenCalledTimes(scope === 'server' ? 1 : 0);
-      expect(mocks.alwaysAllowPermissionForSession).toHaveBeenCalledTimes(
-        scope === 'session' ? 1 : 0
-      );
-      expect(mocks.alwaysAllowPermissionForProject).toHaveBeenCalledTimes(
-        scope === 'project' ? 1 : 0
-      );
-      if (scope === 'server') {
-        expect(mocks.respondPermission).toHaveBeenCalledWith('session-1', 'permission-1', 'always');
-      } else {
-        const approve =
-          scope === 'session'
-            ? mocks.alwaysAllowPermissionForSession
-            : mocks.alwaysAllowPermissionForProject;
-        expect(approve).toHaveBeenCalledWith('session-1', 'permission-1');
-      }
-      await Promise.resolve();
-      flushSolid();
-      trigger?.click();
-      flushSolid();
-      expect(document.body.querySelector('[role="menu"]')).not.toBeNull();
-    }
-  );
-
   it('reviews config-backed project approvals on V2 before submitting', async () => {
-    applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    applyState(storePath('serverStatus', { state: 'running' }));
     mountView(() =>
       PermissionPrompt({ permission: createPermission({ always: ['git diff --stat'] }) })
     );
@@ -562,7 +513,7 @@ describe('PermissionPrompt', () => {
   it.each(['session', 'project', 'global'] as const)(
     'prefills V2 WebFetch %s reviews with requested URLs instead of wildcard save suggestions',
     async (scope) => {
-      applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+      applyState(storePath('serverStatus', { state: 'running' }));
       const url = 'https://example.com/requested?query=value';
       const permission = createPermission({
         type: 'webfetch',
@@ -599,7 +550,7 @@ describe('PermissionPrompt', () => {
   it.each([undefined, '*'])(
     'uses the WebFetch metadata URL when request resources are %s',
     async (pattern) => {
-      applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+      applyState(storePath('serverStatus', { state: 'running' }));
       mountView(() =>
         PermissionPrompt({
           permission: createPermission({
@@ -623,7 +574,7 @@ describe('PermissionPrompt', () => {
   );
 
   it('preserves the review draft and expansion on same-ID refreshes and resets for a new ID', async () => {
-    applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    applyState(storePath('serverStatus', { state: 'running' }));
     const [permission, setPermission] = createSignal(
       createPermission({
         always: ['git *'],
@@ -680,7 +631,7 @@ describe('PermissionPrompt', () => {
   });
 
   it('cancels the review with Escape and restores the original actions and keyboard focus', async () => {
-    applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+    applyState(storePath('serverStatus', { state: 'running' }));
     mountView(() => PermissionPrompt({ permission: createPermission({ always: ['git *'] }) }));
     container!.querySelector<HTMLButtonElement>('[aria-label="Allow always"]')!.click();
     flushSolid();
@@ -803,7 +754,7 @@ describe('PermissionPrompt', () => {
   it.each(['session', 'global'] as const)(
     'retains a failed reviewed %s draft and supports cancellation',
     async (scope) => {
-      applyState(storePath('serverStatus', { state: 'running', apiVersion: 2 }));
+      applyState(storePath('serverStatus', { state: 'running' }));
       const approve =
         scope === 'session'
           ? mocks.alwaysAllowPermissionForSession
@@ -881,16 +832,24 @@ describe('PermissionPrompt', () => {
       flushSolid();
       document.body
         .querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
-        .item(scope === 'project' ? 2 : 0)
+        .item(scope === 'project' ? 1 : 0)
         .click();
       flushSolid();
+      container!
+        .querySelector('form')!
+        .dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      flushSolid();
+      await Promise.resolve();
       await Promise.resolve();
       flushSolid();
       await Promise.resolve();
       flushSolid();
 
       expect(container?.querySelector('[role="alert"]')?.textContent).toBe(message);
-      expect(container?.querySelector('.permission-prompt')).not.toBeNull();
+      [...container!.querySelectorAll<HTMLButtonElement>('form button')]
+        .find((button) => button.textContent === 'Cancel')!
+        .click();
+      flushSolid();
       expect(mocks.respondPermission).not.toHaveBeenCalled();
       const once = container?.querySelector<HTMLButtonElement>('[aria-label="Allow once"]');
       expect(once?.disabled).toBe(false);

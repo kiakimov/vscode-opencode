@@ -23,7 +23,7 @@ describe('one-shot generation dispatch', () => {
           paths,
         })
         .mockResolvedValueOnce({ data: { text: 'Done' } });
-      expect(await tryGenerateOneShot({ apiVersion: 2, request }, input())).toEqual({
+      expect(await tryGenerateOneShot({ request }, input())).toEqual({
         text: 'Done',
       });
       expect(request.mock.calls[1]?.[1]).toBe('/api/experimental/generate/text');
@@ -39,7 +39,7 @@ describe('one-shot generation dispatch', () => {
         },
       })
       .mockRejectedValueOnce(new Error('503 Provider failed'));
-    await expect(tryGenerateOneShot({ apiVersion: 2, request }, input())).rejects.toThrow('503');
+    await expect(tryGenerateOneShot({ request }, input())).rejects.toThrow('503');
     expect(request).toHaveBeenCalledTimes(2);
   });
   it.each(['400 Model unavailable: test/small', '404 Model not found: test/small'])(
@@ -49,7 +49,7 @@ describe('one-shot generation dispatch', () => {
         .fn()
         .mockResolvedValueOnce(specification)
         .mockRejectedValueOnce(new Error(message));
-      expect(await tryGenerateOneShot({ apiVersion: 2, request }, input())).toBeNull();
+      expect(await tryGenerateOneShot({ request }, input())).toBeNull();
       expect(request).toHaveBeenCalledTimes(2);
     }
   );
@@ -65,7 +65,7 @@ describe('one-shot generation dispatch', () => {
       });
     await expect(
       tryGenerateOneShot(
-        { apiVersion: 2, request },
+        { request },
         {
           ...input(),
           signal: controller.signal,
@@ -80,16 +80,13 @@ describe('one-shot generation dispatch', () => {
       .fn()
       .mockResolvedValueOnce(specification)
       .mockResolvedValueOnce({ data: { text: 42 } });
-    await expect(tryGenerateOneShot({ apiVersion: 2, request }, input())).rejects.toThrow(
-      'invalid one-shot'
-    );
+    await expect(tryGenerateOneShot({ request }, input())).rejects.toThrow('invalid one-shot');
     expect(request).toHaveBeenCalledTimes(2);
   });
-  it('does no request on v1 and no generation without the advertised operation', async () => {
+  it('does no generation without the advertised operation', async () => {
     const request = vi.fn(async () => ({ paths: {} }));
-    expect(await tryGenerateOneShot({ apiVersion: 1, request }, input())).toBeNull();
     expect(request).not.toHaveBeenCalled();
-    expect(await tryGenerateOneShot({ apiVersion: 2, request }, input())).toBeNull();
+    expect(await tryGenerateOneShot({ request }, input())).toBeNull();
     expect(request).toHaveBeenCalledOnce();
   });
   it('preserves model, variant, directory and cancellation, without creating sessions', async () => {
@@ -98,7 +95,7 @@ describe('one-shot generation dispatch', () => {
       .mockResolvedValueOnce(specification)
       .mockResolvedValueOnce({ data: { text: '{"title":"Test"}' } });
     const options = input();
-    expect(await tryGenerateOneShot({ apiVersion: 2, request }, options)).toEqual({
+    expect(await tryGenerateOneShot({ request }, options)).toEqual({
       text: '{"title":"Test"}',
     });
     expect(request).toHaveBeenLastCalledWith(
@@ -123,7 +120,7 @@ describe('one-shot generation dispatch', () => {
       .mockRejectedValueOnce(new Error(message));
     await expect(
       tryGenerateOneShot(
-        { apiVersion: 2, request },
+        { request },
         {
           ...input(),
           retryModelAdmission: { baseDirectory: '/base', isCurrent: async () => true },
@@ -139,9 +136,9 @@ describe('one-shot generation dispatch', () => {
         .fn()
         .mockResolvedValueOnce(specification)
         .mockRejectedValueOnce(new Error(message));
-      await expect(
-        tryGenerateOneShot({ apiVersion: 2, request }, { ...input(), model: null })
-      ).rejects.toThrow(message);
+      await expect(tryGenerateOneShot({ request }, { ...input(), model: null })).rejects.toThrow(
+        message
+      );
       expect(request).toHaveBeenCalledTimes(2);
     }
   );
@@ -152,7 +149,7 @@ describe('one-shot generation dispatch', () => {
       return specification;
     });
     await expect(
-      tryGenerateOneShot({ apiVersion: 2, request }, { ...input(), signal: controller.signal })
+      tryGenerateOneShot({ request }, { ...input(), signal: controller.signal })
     ).rejects.toThrow();
     expect(request).toHaveBeenCalledOnce();
   });

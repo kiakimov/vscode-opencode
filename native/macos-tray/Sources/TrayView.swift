@@ -67,7 +67,7 @@ struct TrayView: View {
           section("Needs attention", rows: filtered.filter { $0.needsAttention && $0.session.status != .completed })
           section("Unread completions", rows: filtered.filter { $0.connected && $0.session.status == .completed })
           section("Active", rows: filtered.filter { $0.connected && $0.session.status == .running })
-          section("Disconnected", rows: filtered.filter { !$0.connected && $0.session.status != .completed && $0.session.status != .planReady })
+          section("Disconnected", rows: filtered.filter { !$0.connected && $0.session.status != .completed })
         }.padding(16)
           .fixedSize(horizontal: false, vertical: true)
           .background(heightMeasurement(.content))

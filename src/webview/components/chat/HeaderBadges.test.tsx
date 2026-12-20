@@ -4,7 +4,6 @@ import {
   AttentionSessionsBadge,
   CompletedSessionsBadge,
   FailedSessionsBadge,
-  PlanReadyBadge,
   RunningSessionsBadge,
   PendingSessionsBadge,
 } from './HeaderBadges';
@@ -40,7 +39,6 @@ describe('header status badges', () => {
     ['.chat-header-pending-badge', 'Sessions pending background tasks'],
     ['.chat-header-attention-badge', 'Sessions waiting for input or permission'],
     ['.chat-header-failed-badge', 'Failed sessions'],
-    ['.chat-header-plan-badge', 'Completed plans ready in another chat'],
     ['.chat-header-completed-badge', 'Completed sessions'],
   ])('shows the meaning of %s after one second', async (selector, meaning) => {
     cleanup = render(
@@ -50,7 +48,6 @@ describe('header status badges', () => {
           <PendingSessionsBadge count={2} onClick={vi.fn()} />
           <AttentionSessionsBadge count={1} onClick={vi.fn()} />
           <FailedSessionsBadge count={1} onClick={vi.fn()} />
-          <PlanReadyBadge count={1} onClick={vi.fn()} />
           <CompletedSessionsBadge count={1} onClick={vi.fn()} />
         </>
       ),

@@ -24,6 +24,19 @@ const mocks = vi.hoisted(() => ({
   stat: vi.fn(),
   rm: vi.fn(),
   vscode: {
+    EventEmitter: class<T> {
+      private readonly listeners = new Set<(value: T) => void>();
+      event = (listener: (value: T) => void) => {
+        this.listeners.add(listener);
+        return { dispose: () => this.listeners.delete(listener) };
+      };
+      fire(value: T) {
+        for (const listener of this.listeners) listener(value);
+      }
+      dispose() {
+        this.listeners.clear();
+      }
+    },
     env: {
       remoteName: undefined as string | undefined,
       uriScheme: 'vscode',
@@ -36,6 +49,7 @@ const mocks = vi.hoisted(() => ({
     },
     window: {
       state: { focused: true, active: true },
+      showInputBox: vi.fn<() => Promise<string | undefined>>(),
       registerUriHandler: vi.fn((_handler: UriHandler) => ({ dispose: vi.fn() })),
       createStatusBarItem: vi.fn((_id: string, _alignment: number, _priority: number) => ({
         name: '',
@@ -235,6 +249,7 @@ export function createContextProvider() {
     context,
     terminalSelection: null,
     getOpenWorkspaceRoot: vi.fn<(path: string) => string | null>((path: string) => path),
+    getSessionFolders: vi.fn<() => string[]>(() => []),
     clearTerminalSelection: vi.fn(),
     readFile: vi.fn(() => Promise.resolve()),
     openPath: vi.fn(() => Promise.resolve()),
@@ -249,7 +264,6 @@ export function createServer(
   overrides: Partial<{
     isAttachOnly: boolean;
     url: string;
-    apiVersion: 1 | 2;
     status: { state: string; url?: string; message?: string };
     on: ReturnType<typeof vi.fn>;
     off: ReturnType<typeof vi.fn>;
@@ -265,7 +279,6 @@ export function createServer(
   }> = {}
 ) {
   return {
-    apiVersion: 1 as const,
     isAttachOnly: false,
     url: 'http://127.0.0.1:4096',
     status: { state: 'running', url: 'http://127.0.0.1:4096' },

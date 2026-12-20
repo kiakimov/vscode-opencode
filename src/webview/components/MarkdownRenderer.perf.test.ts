@@ -4,6 +4,7 @@ import hljs from 'highlight.js/lib/core';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { installHighlightWorker } from '../lib/highlight-worker.test-support';
 import {
+  loadMathRenderer,
   markdownPurifierForTests,
   __parseMarkdownForTests,
   __resetMarkdownCachesForTests,
@@ -16,6 +17,9 @@ let container: HTMLDivElement;
 let cleanup: (() => void) | undefined;
 
 beforeAll(installHighlightWorker);
+beforeAll(async () => {
+  await loadMathRenderer();
+});
 
 beforeEach(() => {
   __resetMarkdownCachesForTests();

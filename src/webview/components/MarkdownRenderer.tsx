@@ -11,7 +11,7 @@ import {
 import { type JSX, Portal } from '@solidjs/web';
 
 import DOMPurify from 'dompurify';
-import { renderToString as renderKatex } from 'katex';
+import type * as Katex from 'katex';
 import { marked, Tokenizer } from 'marked';
 import type { Token, Tokens } from 'marked';
 import type { Mermaid, MermaidConfig } from 'mermaid';
@@ -63,6 +63,7 @@ import { showSessionActionFeedback } from './chat/SessionActionFeedback';
 
 interface MarkdownProps {
   content: string;
+  userMessage?: boolean;
   sessionID?: string;
   directory?: string;
   cacheByContent?: boolean;
@@ -125,6 +126,7 @@ type IncompleteStreamingMarkdown = {
 };
 
 type MarkdownHydrationFlags = {
+  math: boolean;
   copyButtons: boolean;
   mermaid: boolean;
   remoteImages: boolean;
@@ -305,6 +307,36 @@ const KATEX_RENDER_OPTIONS = {
   trust: false,
   output: 'htmlAndMathml',
 } as const;
+let katex: typeof Katex | undefined;
+export async function loadMathRenderer() {
+  katex ??= await import('katex');
+  return katex;
+}
+
+function renderKatex(tex: string, options: typeof KATEX_RENDER_OPTIONS & { displayMode: boolean }) {
+  if (katex) return katex.renderToString(tex, options);
+  // Keep formulas readable until the first math-containing row loads the renderer.
+  return `<span class="katex-pending${options.displayMode ? ' math-block' : ''}">${escapeHtml(tex)}</span>`;
+}
+
+async function hydrateMath(root: HTMLElement) {
+  const pending = root.querySelectorAll<HTMLElement>('.katex-pending');
+  if (!pending.length) return;
+  try {
+    const math = await loadMathRenderer();
+    for (const element of pending) {
+      // Streaming moves appended fragments out of their staging root before the import resolves.
+      if (!element.isConnected) continue;
+      math.render(element.textContent ?? '', element, {
+        ...KATEX_RENDER_OPTIONS,
+        displayMode: element.classList.contains('math-block'),
+      });
+      element.classList.remove('katex-pending');
+    }
+  } catch (error) {
+    logWarn('markdown:math', error);
+  }
+}
 // Models also put the formula on the same lines as its display delimiters.
 const DISPLAY_MATH_BLOCK_RE = /^\$\$((?:\\[\s\S]|[^\\])+?)\$\$(?=\n|$)/;
 // CJK prose does not require spaces around formulas. Keep ASCII word boundaries strict.
@@ -1078,6 +1110,7 @@ function linkifySessionReferences(fragment: DocumentFragment) {
 }
 
 function rehydrateKatexMath(fragment: DocumentFragment) {
+  if (!katex) return;
   for (const element of Array.from(fragment.querySelectorAll<HTMLElement>('.katex'))) {
     const annotation = element.querySelector('annotation[encoding="application/x-tex"]');
     const tex = annotation?.textContent;
@@ -2104,7 +2137,7 @@ function linkifyPaths(fragment: DocumentFragment) {
     if (
       !parent ||
       parent.closest(
-        'a, button, code, pre, svg, .katex, .interactive-result-code-block, .mermaid-diagram, .markdown-task-checkbox, .markdown-inline-slot'
+        'a, button, code, pre, svg, .katex, .katex-pending, .interactive-result-code-block, .mermaid-diagram, .markdown-task-checkbox, .markdown-inline-slot'
       )
     ) {
       continue;
@@ -2240,6 +2273,7 @@ function applyCodeBlockCopyIcons(root: HTMLDivElement | undefined) {
 
 function getMarkdownHydrationFlags(html: string): MarkdownHydrationFlags {
   return {
+    math: html.includes('katex-pending'),
     copyButtons: html.includes('data-copy'),
     mermaid: html.includes('data-mermaid-source'),
     remoteImages: html.includes('data-remote-image'),
@@ -2559,6 +2593,7 @@ export async function hydrateMermaidDiagramsForTests(root: HTMLDivElement | unde
 }
 
 function hydrateRenderedMarkdown(root: HTMLDivElement | undefined, flags: MarkdownHydrationFlags) {
+  if (root && flags.math) void hydrateMath(root);
   if (flags.copyButtons) applyCodeBlockCopyIcons(root);
   if (flags.mermaid) void hydrateMermaidDiagramsForTests(root);
 }
@@ -2756,6 +2791,13 @@ export function MarkdownRenderer(props: MarkdownProps) {
     }
   }
 
+  function openMarkdownLink(url: string) {
+    postMessage({
+      type: 'vscode/open-external',
+      payload: props.userMessage ? { url } : { url, fromChat: true },
+    });
+  }
+
   function hydrateRemoteImages(root?: HTMLElement) {
     if (!root || disposed) return;
     for (const element of root.querySelectorAll<HTMLElement>('[data-remote-image]')) {
@@ -2767,7 +2809,14 @@ export function MarkdownRenderer(props: MarkdownProps) {
       remoteImageDisposers.set(
         element,
         mountMarkdownIsland(
-          () => <RemoteMarkdownImage source={source} alt={alt} onLoadAll={loadAllRemoteImages} />,
+          () => (
+            <RemoteMarkdownImage
+              source={source}
+              alt={alt}
+              onLoadAll={loadAllRemoteImages}
+              onOpenSource={openMarkdownLink}
+            />
+          ),
           element
         )
       );
@@ -3263,7 +3312,7 @@ export function MarkdownRenderer(props: MarkdownProps) {
         e.preventDefault();
         // VS Code's webview host forwards bubbled link clicks even when default is prevented.
         e.stopPropagation();
-        postMessage({ type: 'vscode/open-external', payload: { url: href! } });
+        openMarkdownLink(href!);
       }
       return;
     }

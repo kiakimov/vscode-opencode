@@ -7,8 +7,7 @@ import { normalizeSessionTitle } from '../../../shared/session-title';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import { renameSession } from '../../hooks/useOpenCode';
 import { postMessage } from '../../lib/bridge';
-import { observePopupViewport } from '../../lib/popup-position';
-import { unshareSession } from '../../lib/session-sharing';
+import { observePopupViewport, placeMenuAtPoint } from '../../lib/popup-position';
 import { client } from '../../lib/client';
 import { getSelectedModelForSession, setError, setState, state } from '../../lib/state';
 import { openSideQuestion, sideQuestionUnavailableReason } from './side-question';
@@ -88,6 +87,7 @@ export function SessionActionsMenu(props: {
   isPinned: boolean;
   showOpenInSidebar?: boolean;
   showOpenAsEditor?: boolean;
+  editorRootSessionId?: string;
   inputIdPrefix: string;
   onMenuRef: (element: HTMLDivElement) => void;
   onEscape: () => void;
@@ -124,6 +124,7 @@ export function SessionActionsMenu(props: {
       type: 'session/open-in-editor',
       payload: {
         sessionId,
+        rootSessionId: props.editorRootSessionId,
         directory,
         title,
         model,
@@ -162,6 +163,18 @@ export function SessionActionsMenu(props: {
     showSessionActionFeedback('Session ID copied');
   };
   const isTodo = () => state.todoSessionIds.includes(props.session.id);
+  const isWorking = () => state.workingSessionIds.includes(props.session.id);
+  const toggleWorkingSession = async () => {
+    const { id, directory } = props.session;
+    const active = !isWorking();
+    props.state.close();
+    try {
+      const ids = await client.varro.session.setWorkingSession(id, active, directory);
+      setState(storePath('workingSessionIds', ids));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const toggleTodo = async () => {
     const sessionId = props.session.id;
     const directory = props.session.directory;
@@ -173,12 +186,6 @@ export function SessionActionsMenu(props: {
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     }
-  };
-  const unshare = async () => {
-    const session = props.session;
-    props.state.close();
-    if (!(await unshareSession(session))) return;
-    showSessionActionFeedback('Session unshared');
   };
   const updateRenameSelection = (input: HTMLInputElement) => {
     props.state.setRenameSelection({
@@ -194,16 +201,9 @@ export function SessionActionsMenu(props: {
       if (!menu) return;
       const margin = 8;
       menu.style.maxHeight = `calc(100vh - ${2 * margin}px)`;
-      return observePopupViewport(menu, () => {
-        const { x, y } = props.state.position();
-        const { width, height } = menu.getBoundingClientRect();
-        const maxLeft = window.innerWidth - margin - width;
-        const maxTop = window.innerHeight - margin - height;
-        // Flip above the click if possible, otherwise slide up just enough to fit.
-        const top = y > maxTop && y - height >= margin ? y - height : y;
-        menu.style.left = `${Math.max(margin, Math.min(x, maxLeft))}px`;
-        menu.style.top = `${Math.max(margin, Math.min(top, maxTop))}px`;
-      });
+      return observePopupViewport(menu, () =>
+        placeMenuAtPoint(menu, props.state.position(), margin)
+      );
     }
   );
 
@@ -283,8 +283,7 @@ export function SessionActionsMenu(props: {
               <Show
                 when={
                   props.session.id === state.activeSessionId &&
-                  state.serverStatus.state === 'running' &&
-                  state.serverStatus.apiVersion === 2
+                  state.serverStatus.state === 'running'
                 }
               >
                 <div class="session-item-actions-separator" role="separator" />
@@ -330,6 +329,9 @@ export function SessionActionsMenu(props: {
                   }}
                 >
                   {props.isPinned ? 'Unpin session' : 'Pin session'}
+                </button>
+                <button type="button" role="menuitem" onClick={() => void toggleWorkingSession()}>
+                  {isWorking() ? 'Close session' : 'Mark active'}
                 </button>
                 <button
                   type="button"
@@ -411,11 +413,6 @@ export function SessionActionsMenu(props: {
               <button type="button" role="menuitem" onClick={() => void copySessionId()}>
                 Copy session ID
               </button>
-              <Show when={props.session.sharingSupported !== false && props.session.share?.url}>
-                <button type="button" role="menuitem" onClick={() => void unshare()}>
-                  Unshare session
-                </button>
-              </Show>
               <Show when={!props.session.parentID}>
                 <div class="session-item-actions-separator" role="separator" />
                 <Show when={props.onHide}>

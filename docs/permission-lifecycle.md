@@ -33,8 +33,8 @@ and agent configuration determines whether an action is allowed, denied, or aske
 about `todowrite` or `question`, Varro replies once without installing a broader session rule.
 
 Ordinary sends in Default mode preserve existing session rules, including session-scoped `Always`
-approvals. Only an explicit mode change resets those rules. Sending an empty rule set is a no-op on
-v1's append-style API but clears saved approvals on v2's replacement API.
+approvals. Only an explicit mode change resets those rules. Sending an empty rule set clears saved
+approvals because the V2 session update API replaces the rules.
 
 `Auto` is not a broader OpenCode rule set. OpenCode must still emit an ask so Varro has a
 specific request ID and complete action context to judge. Giving `auto` allow-all rules would bypass
@@ -127,7 +127,7 @@ Questions use the same acknowledgement rule. Submitting an answer or rejection i
 owning conversation in a non-terminal transition state. A failed request rolls that state back; an
 accepted request keeps it until an authoritative busy, idle, or error update arrives.
 The gap between removing the question and receiving continuation status must not be classified as a
-completed or plan-ready turn. Resolved request IDs remain tombstoned for the current workspace so a
+completed turn. Resolved request IDs remain tombstoned for the current workspace so a
 stale pending snapshot cannot restore the prompt; only a new explicit ask event may reuse the ID.
 
 Initial webview state includes persisted pending requests so reload does not strand a session.
@@ -252,10 +252,7 @@ summarize the eventual final response normally. For idle rejection-only historie
 `Permission rejected` terminal summary. Generic command-level `permission denied` errors must not
 be classified as user rejection.
 
-Varro-managed servers default `experimental.continue_loop_on_deny` to `true` in their temporary
-runtime config. On V1, OpenCode returns the denied tool result to the model and continues its
-existing loop. V2 lists that key as an unsupported legacy setting and ignores it; rejection and
-continuation follow the V2 server's behavior. In either case, Varro must not approve the tool,
+Rejection and continuation follow the V2 server's behavior. Varro must not approve the tool,
 abort/restart the turn, or submit a synthetic user message to resume it. OpenCode also rejects other
 pending permissions in the same owning session when one is rejected.
 
@@ -283,7 +280,7 @@ Existing servers must reload runtime config before the default takes effect. Nev
 inside a permission-response transaction.
 
 Skipping a question similarly completes its tool with `QuestionRejectedError` and
-`The user dismissed this question`. On V1, the continuation setting also applies to skipped questions.
+`The user dismissed this question`.
 Label the question tool with a compact `Question skipped` summary instead of generic input/error
 JSON. Render the terminal turn summary with `Question skipped` only for idle skip-only histories;
 other question failures remain generic failures.
@@ -303,11 +300,10 @@ hidden retry phase into default or auto mode.
 
 Default mode presents `Reject`, `Once`, and an `Always` scope menu.
 The `Allow always` button only opens the menu; it has no default or remembered scope.
-On V1, choosing a scope immediately submits that approval. On V2, session, project, and global
-choices open a resource-pattern review prefilled from the request's `always` suggestions. V2 WebFetch
-reviews instead use the requested URL resources, falling back to the metadata URL when needed, so a
-wildcard save suggestion does not default to allowing every URL. Same-ID request refreshes must retain
-the review scope, draft, focus, and command expansion; only a different request ID resets them. The user
+Session, project, and global choices open a resource-pattern review prefilled from the request's
+`always` suggestions. WebFetch reviews instead use the requested URL resources, falling back to the
+metadata URL when needed, so a wildcard save suggestion does not default to allowing every URL.
+Same-ID request refreshes must retain the review scope, draft, focus, and command expansion; only a different request ID resets them. The user
 may edit those patterns, keep them unchanged, or cancel without resolving the request. Saving requires
 explicit confirmation. The review replaces the ordinary action row with Cancel and Save & allow;
 cancelling restores the original actions without sending a permission reply.
@@ -325,18 +321,16 @@ ID and owning session against the server before changing rules.
 - `Allow always` > `For this session` adds the request's server-provided `always` patterns to that
   session's permission rules, then replies `once` to the pending request so the approval does not
   enter server-wide memory.
-- `Until server restart` is available only on V1 and sends OpenCode's `always` response. The resulting
-  rules apply to matching requests across sessions in that server instance until OpenCode restarts.
-  V2's `always` response instead creates durable project-scoped database approvals, so V2 must not
-  offer this temporary scope.
+- Varro does not offer an `Until server restart` scope. The V2 `always` response creates durable
+  project-scoped database approvals, not temporary rules.
 - `For this project` first persists the request's server-provided `always` patterns in
-  project OpenCode configuration, then replies `once` on V2. The config is the only standing grant;
-  deleting it must not leave a database approval behind. V1 still sends `always` for the current
-  runtime. The config write must not call OpenCode's config-update route, dispose an instance, or
+  project OpenCode configuration, then replies `once`. The config is the only standing grant;
+  deleting it must not leave a database approval behind. The config write must not call
+  OpenCode's config-update route, dispose an instance, or
    restart the server. Never derive or broaden project rules from webview display metadata.
 - V2 manual review may replace the suggested session/project patterns explicitly. Global approval
   writes the reviewed patterns to global OpenCode config and replies `once`, never `always` or a
-  saved-permission PATCH. It requires V2 and a locally managed connection. Attach-only connections
+  saved-permission PATCH. It requires a locally managed connection. Attach-only connections
   cannot edit host files. Global config edits preserve unrelated settings and comments, serialize by
   canonical file path across windows, and reject dirty documents and concurrent file changes.
   Native permission-array edits preserve existing entry formatting and comments where possible;
@@ -363,22 +357,20 @@ ID and owning session against the server before changing rules.
    IDs are stored in workspace state, scoped by server address, API version, and project, so host reloads
    retain the management link. Capture these IDs after successful approval even when the Permissions
    screen is closed. Reconcile restored IDs against the native list and discard removed entries; a
-   new ID with the same scope is not proof of user approval. Legacy process-only observations are not
-   persisted. OpenCode's
+   new ID with the same scope is not proof of user approval. Mirrored observations without a native ID
+   are not persisted. OpenCode's
    saved-permission endpoint can also return internal allowances that the user did not add; those belong
-   only in the separate origin-unknown section, not the observed user-managed layer. Legacy OpenCode
-   permission replies keep `always` rules in an
-  internal instance-local array with no list or removal endpoint. Varro mirrors those replies from
-  their authoritative request scopes so the layer remains visible; those entries require an OpenCode
-  restart to clear.
+   only in the separate origin-unknown section, not the observed user-managed layer. Until the native
+  list returns a matching saved row, Varro mirrors an observed `always` reply from its authoritative
+  request scopes so the layer remains visible. A matching native row replaces the mirrored entry.
 - In auto mode, a successful `Always` response rechecks other visible requests in the same
   conversation tree so requests that were already judged can use the new preference.
 - `Reject` denies the request.
 - `Reject with instructions` sends `reject` with trimmed, nonempty feedback in `message` for every
   represented group member. The form replaces the action row like the standing-approval review;
-  Cancel sends no reply. V1 wraps the feedback in its own rejection error. V2 passes `message` to the
-  model verbatim, so the adapter prefixes V1's `The user rejected permission to use this specific
-  tool call with the following feedback:` wording to keep the tool classified as rejected after
+  Cancel sends no reply. V2 passes `message` to the model verbatim, so the adapter prefixes
+  `The user rejected permission to use this specific tool call with the following feedback:`
+  wording to keep the tool classified as rejected after
   reload. Automatic replies never carry feedback.
 
 The Permissions screen must preserve these scopes as independent layers. Project edits write only to
@@ -404,7 +396,7 @@ On servers advertising saved-permission PATCH support, the same layer can edit
 its action/resource patterns. The host validates the owning project and managed
 rule ID, waits for the confirmed update, replaces the tracked scope, and refreshes
 the list. Saved rules remain allowances, not editable allow/ask/deny effects.
-Legacy restart-only entries remain non-editable. Conflicts and request failures
+Mirrored entries without a native ID remain non-editable. Conflicts and request failures
 retain the draft and do not replace project/session rules or resolve pending asks.
 
 - A failed response must leave the user with an actionable retry.
@@ -424,9 +416,9 @@ session ID, title, metadata, and standing approval patterns.
 
 - `Once` removes only the answered group member and leaves later members actionable.
 - `Reject` explicitly responds to every member represented by the grouped prompt.
-- Server-memory and V1 project scopes send `always` for the displayed group leader, then remove the
-  matching group after OpenCode accepts the standing response. They do not explicitly reply to every
-  represented ID. V2 project approval replies `once` after persisting config and removes only that
+- An `always` reply goes to the displayed group leader. Varro removes the matching group after
+  OpenCode accepts the standing response and does not explicitly reply to every represented ID.
+  Project approval replies `once` after persisting config and removes only that
   answered member; other already-pending requests remain actionable until acknowledged.
 - Reconciliation and reply events must preserve every underlying request ID, not only the displayed
   leader ID.
@@ -529,7 +521,7 @@ read only from user settings, and there is no separate Jev on/off setting; the o
   storage via **Add decision model** in the Models view menu, or `TYPESAFE_API_KEY`); without a key
   the value is inert and the chat judge reviews. `NativeDecisions.model` is `null` for these values,
   so they never reach OpenCode's decision API.
-- Any other `provider/model` selects an OpenCode-hosted decision model. V1 stays inactive; V2 must
+- Any other `provider/model` selects an OpenCode-hosted decision model. The server must
   advertise `/api/experimental/generate/decisions` in its OpenAPI document, and the Models view
   validates selections against `/api/model?types=decision`. Native generation uses the server's base
   configuration and credentials, with no session or workspace override.
@@ -756,8 +748,8 @@ incoming metadata cannot bypass an active local mode update or recovery.
 
 - Switching to auto installs Varro's ask-based auto rules, invalidates the authority of older mode
   work, and syncs pending requests into the judge flow.
-- Switching to default appends the selected agent's resolved OpenCode rules after Varro's prior
-  session rules so the configured policy applies under OpenCode's append-only session update API.
+- Switching to default places the selected agent's resolved OpenCode rules after Varro's prior
+  session rules so the configured policy applies.
   Recovery without agent context appends a conservative ask-by-default fallback. Any unfinished auto
   verdict must not approve after the switch.
 - Switching to full first installs allow-all rules, then responds to locally known pending requests,

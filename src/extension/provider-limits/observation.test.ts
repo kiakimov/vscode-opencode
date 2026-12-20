@@ -15,9 +15,18 @@ vi.mock('os', async () => {
   const actual = await vi.importActual<typeof OsModule>('os');
   return { ...actual, homedir: () => auth.home, default: { ...actual, homedir: () => auth.home } };
 });
+vi.mock('./auth-store', () => ({
+  readOpenCodeV2AuthStore: async () => {
+    try {
+      return JSON.parse(await fs.readFile(auth.path, 'utf8'));
+    } catch (error) {
+      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};
+      throw error;
+    }
+  },
+}));
 vi.mock('./provider-metadata', async () => ({
   ...(await vi.importActual<typeof ProviderLimitModule>('./provider-metadata')),
-  getOpenCodeAuthFilePath: () => auth.path,
 }));
 
 describe.skipIf(process.platform === 'win32')('shared quota observation', () => {
@@ -65,6 +74,7 @@ describe.skipIf(process.platform === 'win32')('shared quota observation', () => 
     coordinator = new ProviderQuotaCoordinator(root)
   ) {
     const server = {
+      url: 'http://127.0.0.1:4096',
       request: vi.fn(async () => ({
         providers: [
           { id: providerID, models: {}, options: { apiKey: 'opencode-oauth-dummy-key' } },

@@ -55,7 +55,6 @@ export function sideQuestionUnavailableReason(
   draft = inputText()
 ): string | null {
   if (state.serverStatus.state !== 'running') return 'Connect to OpenCode';
-  if (state.serverStatus.apiVersion !== 2) return 'Requires OpenCode V2';
   const session = state.sessions.find((entry) => entry.id === state.activeSessionId);
   if (!session) return 'Open a conversation';
   if (!checkComposerDraft) return null;

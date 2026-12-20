@@ -112,9 +112,10 @@ export function renderEditorWebviewPlaceholderHtml(options?: StartupLogoOptions)
 export function renderWebviewHtml(
   cspSource: string,
   initialState: InitialWebviewState,
-  assets: WebviewAssetUris
+  assets: WebviewAssetUris,
+  frameNonce?: string
 ) {
-  const nonce = randomNonce();
+  const nonce = frameNonce ?? randomNonce();
   const serializedInitialState = serializeForInlineScript(initialState);
   const scriptUri = appendCacheKey(assets.scriptUri, assets.version);
   const cssUri = appendCacheKey(assets.cssUri, assets.version);
@@ -197,7 +198,8 @@ export function renderWebviewHtml(
       window.addEventListener('unhandledrejection', handleFailure);
       window.__clearVarroBootstrapFailureHandlers = clearHandlers;
     })();
-    const vscode = acquireVsCodeApi();
+    const vscode = ${frameNonce ? 'window.frameElement.varroApi' : 'acquireVsCodeApi()'};
+    ${frameNonce ? 'vscode.initialize();' : ''}
     window.__initialWebviewState = ${serializedInitialState};
     window.__initialTheme = window.__initialWebviewState.theme;
     window.__sendToExtension = function(msg) { vscode.postMessage(msg); };

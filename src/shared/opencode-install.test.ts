@@ -7,7 +7,6 @@ import {
   getUpgradeCommand,
   OPENCODE_INSTALL_COMMAND,
   OPENCODE_TERMINAL_COMMANDS,
-  OPENCODE_V1_INSTALL_COMMAND,
 } from './opencode-install';
 
 describe('detectInstallMethod', () => {
@@ -24,7 +23,7 @@ describe('detectInstallMethod', () => {
     expect(
       detectInstallMethod({
         resolvedCommand:
-          '/Users/me/.nvm/versions/node/v22/lib/node_modules/opencode-ai/bin/opencode',
+          '/Users/me/.nvm/versions/node/v22/lib/node_modules/@opencode/cli/bin/opencode',
         configuredCommand: '/Users/me/.nvm/versions/node/v22/bin/opencode',
       })
     ).toBe('npm');
@@ -43,12 +42,12 @@ describe('detectInstallMethod', () => {
     ['/Users/me/.opencode/bin/opencode', 'curl'],
     ['/Users/me/.bun/bin/opencode', 'bun'],
     ['/Users/me/Library/pnpm/opencode', 'pnpm'],
-    ['/Users/me/.config/yarn/global/node_modules/opencode-ai/bin/opencode', 'yarn'],
-    ['/home/me/.local/share/yarn/global/node_modules/opencode-ai/bin/opencode', 'yarn'],
+    ['/Users/me/.config/yarn/global/node_modules/@opencode/cli/bin/opencode', 'yarn'],
+    ['/home/me/.local/share/yarn/global/node_modules/@opencode/cli/bin/opencode', 'yarn'],
     ['/opt/homebrew/bin/opencode', 'brew'],
     ['/home/linuxbrew/.linuxbrew/bin/opencode', 'brew'],
     ['/Users/me/.npm-global/bin/opencode', 'npm'],
-    ['/usr/lib/node_modules/opencode-ai/bin/opencode', 'npm'],
+    ['/usr/lib/node_modules/@opencode/cli/bin/opencode', 'npm'],
     ['/Users/me/.nvm/versions/node/v22.12.0/bin/opencode', 'npm'],
     ['/Users/me/.local/share/fnm/node-versions/v22.12.0/installation/bin/opencode', 'npm'],
     ['/Users/me/.volta/bin/opencode', 'npm'],
@@ -62,7 +61,7 @@ describe('detectInstallMethod', () => {
     ['C:\\Users\\me\\AppData\\Local\\pnpm\\opencode.exe', 'pnpm'],
     ['C:\\Users\\me\\AppData\\Local\\Yarn\\bin\\opencode.cmd', 'yarn'],
     [
-      'C:\\Users\\me\\AppData\\Local\\Yarn\\Data\\global\\node_modules\\opencode-ai\\bin\\opencode',
+      'C:\\Users\\me\\AppData\\Local\\Yarn\\Data\\global\\node_modules\\@opencode/cli\\bin\\opencode',
       'yarn',
     ],
     ['C:\\Users\\me\\.opencode\\bin\\opencode.exe', 'curl'],
@@ -80,7 +79,7 @@ describe('detectInstallMethod', () => {
     // separates them, and `brew upgrade` cannot repair an npm install.
     expect(
       detectInstallMethod({
-        resolvedCommand: '/opt/homebrew/lib/node_modules/opencode-ai/bin/opencode',
+        resolvedCommand: '/opt/homebrew/lib/node_modules/@opencode/cli/bin/opencode',
       })
     ).toBe('npm');
     // The real homebrew/core layout: the formula runs `npm install` into
@@ -89,13 +88,13 @@ describe('detectInstallMethod', () => {
     expect(
       detectInstallMethod({
         resolvedCommand:
-          '/opt/homebrew/Cellar/opencode/1.18.5/libexec/lib/node_modules/opencode-ai/bin/opencode',
+          '/opt/homebrew/Cellar/opencode-v2/2.5.1/libexec/lib/node_modules/@opencode/cli/bin/opencode',
       })
     ).toBe('brew');
     expect(
       detectInstallMethod({
         resolvedCommand:
-          '/home/linuxbrew/.linuxbrew/Cellar/opencode/1.18.5/libexec/lib/node_modules/opencode-ai/bin/opencode',
+          '/home/linuxbrew/.linuxbrew/Cellar/opencode-v2/2.5.1/libexec/lib/node_modules/@opencode/cli/bin/opencode',
       })
     ).toBe('brew');
   });
@@ -103,12 +102,12 @@ describe('detectInstallMethod', () => {
   it('keeps package-manager globals ahead of their node_modules segment', () => {
     expect(
       detectInstallMethod({
-        resolvedCommand: '/home/me/.bun/install/global/node_modules/opencode-ai/bin/opencode',
+        resolvedCommand: '/home/me/.bun/install/global/node_modules/@opencode/cli/bin/opencode',
       })
     ).toBe('bun');
     expect(
       detectInstallMethod({
-        resolvedCommand: '/home/me/Library/pnpm/global/5/node_modules/opencode-ai/bin/opencode',
+        resolvedCommand: '/home/me/Library/pnpm/global/5/node_modules/@opencode/cli/bin/opencode',
       })
     ).toBe('pnpm');
   });
@@ -122,26 +121,13 @@ describe('detectInstallMethod', () => {
   it('does not treat a project-local dependency as a global npm install', () => {
     expect(
       detectInstallMethod({
-        resolvedCommand: '/project/node_modules/opencode-ai/bin/opencode',
+        resolvedCommand: '/project/node_modules/@opencode/cli/bin/opencode',
       })
     ).toBe('unknown');
   });
 });
 
 describe('getUpgradeCommand', () => {
-  it.each([
-    ['npm', 'npm install -g --allow-scripts=opencode-ai opencode-ai@latest'],
-    ['pnpm', 'pnpm add -g opencode-ai@latest'],
-    ['yarn', 'yarn global add opencode-ai@latest'],
-    ['bun', 'bun add -g opencode-ai@latest'],
-    // Unqualified: OpenCode is in homebrew/core now, and a tap-qualified name
-    // fails outright against a core install.
-    ['brew', 'brew upgrade opencode'],
-    ['curl', 'curl -fsSL https://opencode.ai/install | bash'],
-  ] as const)('maps %s to its own upgrade command', (method, expected) => {
-    expect(getUpgradeCommand(method, 'darwin')).toBe(expected);
-  });
-
   it('never recommends the shell installer on windows', () => {
     expect(getUpgradeCommand('curl', 'win32')).toBeNull();
   });
@@ -154,8 +140,8 @@ describe('getUpgradeCommand', () => {
     ['brew', 'brew upgrade anomalyco/tap/opencode-v2'],
     ['curl', 'curl -fsSL https://opencode.ai/v2/install | bash'],
   ] as const)('keeps v2 %s recovery in the v2 package family', (method, expected) => {
-    expect(getUpgradeCommand(method, 'darwin', '@opencode/cli')).toBe(expected);
-    expect(getRecoveryCommand('network', method, 'darwin', '@opencode/cli')).toBe(expected);
+    expect(getUpgradeCommand(method, 'darwin')).toBe(expected);
+    expect(getRecoveryCommand('network', method, 'darwin')).toBe(expected);
     expect(OPENCODE_TERMINAL_COMMANDS).toContain(expected);
   });
 
@@ -241,7 +227,7 @@ describe('describeUpgradeFailure', () => {
   it('tells windows users to close the running binary', () => {
     const message = describeUpgradeFailure('windows-file-locked', 'npm', 'win32');
     expect(message).toContain('Close the OpenCode TUI');
-    expect(message).toContain('npm install -g --allow-scripts=opencode-ai opencode-ai@latest');
+    expect(message).toContain('npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest');
   });
 
   it('falls back to reinstall guidance when no command is safe to suggest', () => {
@@ -295,9 +281,6 @@ describe('OPENCODE_TERMINAL_COMMANDS', () => {
       }
     }
     expect(OPENCODE_TERMINAL_COMMANDS).toContain(
-      'npm i -g --allow-scripts=opencode-ai opencode-ai'
-    );
-    expect(OPENCODE_TERMINAL_COMMANDS).toContain(
       'npm i -g --allow-scripts=@opencode/cli @opencode/cli'
     );
     expect(OPENCODE_TERMINAL_COMMANDS).toContain('opencode upgrade');
@@ -306,15 +289,13 @@ describe('OPENCODE_TERMINAL_COMMANDS', () => {
   // npm 12 blocks the postinstall that installs the binary unless the package is allowed.
   it('lets every npm command run install scripts for only the package it installs', () => {
     const npmCommands = OPENCODE_TERMINAL_COMMANDS.filter((command) => command.startsWith('npm '));
-    expect(npmCommands).toEqual(
-      expect.arrayContaining([OPENCODE_INSTALL_COMMAND, OPENCODE_V1_INSTALL_COMMAND])
-    );
+    expect(npmCommands).toEqual(expect.arrayContaining([OPENCODE_INSTALL_COMMAND]));
     for (const command of npmCommands) {
       const packageName = command
         .split(' ')
         .at(-1)
         ?.replace(/@latest$/, '');
-      expect(packageName === '@opencode/cli' || packageName === 'opencode-ai', command).toBe(true);
+      expect(packageName === '@opencode/cli', command).toBe(true);
       expect(command.match(/--[a-z-]*scripts\S*/g), command).toEqual([
         `--allow-scripts=${packageName}`,
       ]);

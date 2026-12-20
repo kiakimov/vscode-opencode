@@ -3,8 +3,8 @@ import { CURRENT_OPENCODE_ENDPOINTS, parseSessionPromptEndpoint } from './openco
 
 describe('OpenCode endpoints', () => {
   it('builds the currently supported wire paths', () => {
-    expect(CURRENT_OPENCODE_ENDPOINTS.health).toBe('/global/health');
-    expect(CURRENT_OPENCODE_ENDPOINTS.eventStream).toBe('/global/event');
+    expect(CURRENT_OPENCODE_ENDPOINTS.health).toBe('/varro/health');
+    expect(CURRENT_OPENCODE_ENDPOINTS.eventStream).toBe('/api/event');
     expect(CURRENT_OPENCODE_ENDPOINTS.sessionPromptAsync('session / one')).toBe(
       '/session/session%20%2F%20one/prompt_async'
     );

@@ -1,8 +1,4 @@
-import type {
-  ProviderLimitStatus,
-  ProviderLimitUnit,
-  ProviderLimitWindow,
-} from '../../shared/protocol';
+import type { ProviderLimitUnit, ProviderLimitWindow } from '../../shared/protocol';
 import { isAbortedAssistantError } from '../../shared/error-classification';
 import { isExhaustedQuotaMessage } from '../../shared/quota-continuation';
 import type { MessageEntry, SessionStatus } from '../types';
@@ -251,31 +247,6 @@ export function deriveUsageLimitNotice(params: {
   }
 
   return null;
-}
-
-export function createUsageLimitProviderLimit(
-  notice: UsageLimitNotice | null | undefined
-): ProviderLimitStatus | null {
-  if (!notice) return null;
-
-  return {
-    providerID: notice.providerID || 'usage-limit',
-    modelID: notice.modelID,
-    status: 'available',
-    source: 'provider',
-    checkedAt: Date.now(),
-    note: notice.message,
-    windows: [
-      {
-        id: notice.unit === 'unknown' ? 'limit' : notice.unit,
-        label: getUsageLimitLabel(notice.unit),
-        unit: notice.unit,
-        remaining: 0,
-        limit: null,
-        resetAt: notice.retryAt,
-      },
-    ],
-  };
 }
 
 function inferUsageLimitUnit(message: string): ProviderLimitUnit {

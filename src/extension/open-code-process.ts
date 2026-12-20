@@ -41,8 +41,7 @@ import {
 } from '../shared/opencode-install';
 import type { ServerStatus } from '../shared/protocol';
 import { asRecord } from '../shared/type-utils';
-import { parseHealthResponse } from '../shared/health';
-import { CURRENT_OPENCODE_ENDPOINTS } from '../shared/opencode-endpoints';
+import type { ServerMode } from './extension-config';
 import { STARTUP_CREDENTIAL_TIMEOUT_MS, withStartupDeadline } from '../shared/startup';
 import {
   parseManagedServerOwnershipLease,
@@ -66,6 +65,7 @@ import {
 import {
   findListeningPids,
   inspectLocalServerAccount,
+  isLoopbackPortRefusing,
   inspectWindowsManagedListener,
   isProcessAlive,
   isProcessGroupAlive,
@@ -235,8 +235,6 @@ interface MaintenanceCallbacks {
 
 interface MaybeSuggestCliUpdateCallbacks {
   readLatestCliVersion: () => Promise<string | null>;
-  upgradeRunningServer: (targetVersion: string) => Promise<boolean>;
-  requestMaintenanceCheck: () => void;
   getWorkspaceCwd: () => string | undefined;
   prepareForWindowsCliUpgrade: (targetVersion?: string) => Promise<void>;
   finishWindowsCliUpgrade?: () => void | Promise<void>;
@@ -394,7 +392,7 @@ const MAX_SERVER_PORT = 65_535;
 let staleConfigSweep: Promise<void> | null = null;
 let lastStaleConfigSweepAt = 0;
 
-export function validateServerPort(value: unknown): number {
+function validateServerPort(value: unknown): number {
   if (
     typeof value !== 'number' ||
     !Number.isInteger(value) ||
@@ -769,6 +767,73 @@ export class OpenCodeProcess {
       this.privateServiceSelected = true;
   }
 
+  private localIdentity?: string;
+
+  private get localServiceFile() {
+    return join(
+      process.env.XDG_STATE_HOME || join(homedir(), '.local', 'state'),
+      'opencode',
+      'service.json'
+    );
+  }
+
+  matchesLocalListener(account?: { kind: string; identity?: string }): boolean {
+    return (
+      account?.kind === 'same-user' &&
+      !!this.localIdentity &&
+      account.identity === this.localIdentity
+    );
+  }
+
+  get localServicePassword(): string | undefined {
+    return this.credentialUrl === this.url ? this.serverPassword : undefined;
+  }
+
+  async connectLocalService(signal: AbortSignal) {
+    this.localIdentity = undefined;
+    this.credentialUrl = undefined;
+    const registration = await readJsonFile(this.localServiceFile, asRecord);
+    const unavailable =
+      'No verified local OpenCode V2 service. Run "opencode service start", then reconnect Varro.';
+    signal.throwIfAborted();
+    if (typeof registration?.version === 'string' && openCodeApiVersion(registration.version) !== 2)
+      throw new Error('The registered OpenCode service is unsupported. OpenCode V2 is required.');
+    if (
+      !registration ||
+      typeof registration.url !== 'string' ||
+      typeof registration.version !== 'string' ||
+      typeof registration.password !== 'string' ||
+      !registration.password ||
+      registration.password.length > 4096
+    )
+      throw new Error(unavailable);
+    const url = URL.parse(registration.url);
+    if (
+      !url ||
+      url.origin !== registration.url ||
+      url.hostname !== '127.0.0.1' ||
+      url.protocol !== 'http:' ||
+      !url.port
+    )
+      throw new Error(unavailable);
+    const account = await inspectLocalServerAccount(Number(url.port));
+    if (
+      account.kind !== 'same-user' ||
+      !account.identity ||
+      !account.birthIdentity ||
+      !account.pid ||
+      registration.pid !== account.pid
+    )
+      throw new Error(unavailable);
+    signal.throwIfAborted();
+    this._port = validateServerPort(Number(url.port));
+    this.serverUsername = 'opencode';
+    this.serverPassword = registration.password;
+    this.credentialUrl = this.url;
+    this.localIdentity = account.identity;
+    return { pid: account.pid, version: registration.version };
+  }
+
   discoverSharedServer(): false | Promise<boolean> {
     if (openCodeApiVersion(this.installedCliVersionCache?.value ?? '') !== 2) return false;
     return this.discoverSharedEndpoint().then((endpoint) => {
@@ -789,7 +854,7 @@ export class OpenCodeProcess {
 
   private async discoverSharedEndpoint(
     targetUrl?: string,
-    privateOnly = this.privateServiceSelected
+    privateOnly = this.privateServiceSelected || this.mode === 'managed'
   ): Promise<Endpoint | undefined> {
     const privateFile = join(this.serviceStateHome, 'opencode', 'service.json');
     const files = [
@@ -894,6 +959,9 @@ export class OpenCodeProcess {
   }
 
   async discoverServerCredentials(): Promise<void> {
+    // Local reconnects revalidate the registration and listener as a pair.
+    // Remote endpoints use environment or saved credentials, never a local lease.
+    if (this.mode !== 'managed') return;
     const targetUrl = this.url;
     const endpoint = await this.discoverSharedEndpoint(targetUrl);
     if (this.url !== targetUrl) return;
@@ -925,7 +993,8 @@ export class OpenCodeProcess {
     command?: string,
     simulateMissingCli = false,
     ownershipLeasePath?: string,
-    private readonly linuxProcRoot = '/proc'
+    private readonly linuxProcRoot = '/proc',
+    private readonly mode: ServerMode = autoStart ? 'managed' : 'remote'
   ) {
     this.isAutomaticPort = port === 'auto';
     const validatedPort = validateServerPort(port === 'auto' ? 4096 : port);
@@ -937,6 +1006,7 @@ export class OpenCodeProcess {
     this.checkOwnershipFiles = ownershipLeasePath === undefined;
     this.ownershipLeasePath =
       ownershipLeasePath ?? getManagedServerOwnershipLeasePath(port === 'auto' ? 4096 : port);
+    if (this.mode !== 'managed') return;
     try {
       const rawLease = readFileSync(this.ownershipLeasePath, 'utf-8');
       try {
@@ -959,13 +1029,8 @@ export class OpenCodeProcess {
   private startupOwnershipClaim: ManagedServerOwnershipClaimHandle | null = null;
   private readonly checkOwnershipFiles: boolean;
   private automaticPortSelected = false;
-  private registrationObserved = false;
   private lastConnectionVerification = 0;
   private connectionVerification: Promise<void> | null = null;
-
-  get hasHistoricalRegistration(): boolean {
-    return this.registrationObserved || this.ownershipLeaseCandidate !== null;
-  }
 
   /** Keep the existing default lease/claim path for old windows and rollback. */
   async refreshStartupRegistration(signal?: AbortSignal): Promise<boolean> {
@@ -992,7 +1057,6 @@ export class OpenCodeProcess {
           );
       }
       if (marker) {
-        this.registrationObserved = true;
         if (marker.port && marker.executable && marker.birthIdentity) {
           const candidate: ManagedServerOwnershipLease = {
             version: 1,
@@ -1055,7 +1119,6 @@ export class OpenCodeProcess {
       if (!lease)
         throw new Error('Cannot verify the existing OpenCode registration; it was left untouched');
     }
-    this.registrationObserved = true;
     let verification: Awaited<ReturnType<OpenCodeProcess['inspectOwnershipLease']>>;
     try {
       verification = await this.inspectOwnershipLease(lease);
@@ -1232,7 +1295,7 @@ export class OpenCodeProcess {
     const deadline = AbortSignal.timeout(3000);
     const signal = parentSignal ? AbortSignal.any([parentSignal, deadline]) : deadline;
     try {
-      for (const route of ['/api/info', '/api/status', CURRENT_OPENCODE_ENDPOINTS.health]) {
+      for (const route of ['/api/info', '/api/status']) {
         const endpoint = `${url}${route}`;
         const anonymous = await fetch(endpoint, { redirect: 'error', signal });
         await anonymous.body?.cancel();
@@ -1270,10 +1333,7 @@ export class OpenCodeProcess {
           continue;
         }
         const info = asRecord(await authenticated.json());
-        const healthy =
-          route === CURRENT_OPENCODE_ENDPOINTS.health
-            ? parseHealthResponse(info)?.healthy === true
-            : typeof info?.pid === 'number' || info?.ready === true;
+        const healthy = typeof info?.pid === 'number' || info?.ready === true;
         if (!healthy || typeof info?.version !== 'string') continue;
         if (!openCodeApiVersion(info.version)) return false;
         return this.url === url;
@@ -2119,11 +2179,17 @@ export class OpenCodeProcess {
   }
 
   get isAutoUpdateEnabled(): boolean {
-    return vscode.workspace.getConfiguration('varro').get<boolean>('server.autoUpdate', true);
+    return (
+      this.mode === 'managed' &&
+      vscode.workspace.getConfiguration('varro').get<boolean>('server.autoUpdate', true)
+    );
   }
 
   get isAutoRestartEnabled(): boolean {
-    return vscode.workspace.getConfiguration('varro').get<boolean>('server.autoRestart', true);
+    return (
+      this.mode === 'managed' &&
+      vscode.workspace.getConfiguration('varro').get<boolean>('server.autoRestart', true)
+    );
   }
 
   /**
@@ -2131,6 +2197,15 @@ export class OpenCodeProcess {
    * rights: attaching still verifies the registration and its credentials.
    */
   async readReplacementEvidence(): Promise<string | null> {
+    if (this.mode === 'local') {
+      const registration = await readJsonFile(this.localServiceFile, asRecord);
+      return typeof registration?.pid === 'number' && typeof registration.url === 'string'
+        ? `local:${registration.pid}:${registration.url}`
+        : null;
+    }
+    if (this.mode === 'remote') {
+      return (await isLoopbackPortRefusing(this._port)) ? null : `remote:${this._port}`;
+    }
     const lease = await this.readOwnershipLease();
     if (lease && isProcessAlive(lease.pid)) return `lease:${lease.owner}`;
     const connection = await this.readManagedConnectionRecord();
@@ -2834,9 +2909,7 @@ export class OpenCodeProcess {
   }
 
   async serializeInjectedConfig() {
-    const config: Record<string, unknown> = {
-      experimental: { continue_loop_on_deny: true },
-    };
+    const config: Record<string, unknown> = {};
     if (!(await this.hasConfiguredValue(containsAskAgent, 'an existing Ask agent'))) {
       config.agent = { ask: ASK_AGENT };
     }
@@ -3055,10 +3128,9 @@ export class OpenCodeProcess {
     }
 
     const command = this.resolveCommand();
-    const v2 = openCodeApiVersion(this.installedCliVersionCache?.value ?? '') === 2;
     // Nested CLIs inherit this private service registration. Desktop must not
     // replace our listener when its bundled CLI requires another service version.
-    const args = ['serve', ...(v2 ? ['--service'] : []), '--port', String(this._port)];
+    const args = ['serve', '--service', '--port', String(this._port)];
     this.serverPassword = undefined;
     this.serverUsername = undefined;
     this.credentialUrl = undefined;
@@ -3084,10 +3156,8 @@ export class OpenCodeProcess {
         env: this.buildServerEnv(configPath, owner),
         windowsHide: true,
       };
-      if (v2) {
-        setEnvironmentValue(spawnOptions.env ?? {}, 'XDG_STATE_HOME', this.serviceStateHome);
-        this.privateServiceSelected = true;
-      }
+      setEnvironmentValue(spawnOptions.env ?? {}, 'XDG_STATE_HOME', this.serviceStateHome);
+      this.privateServiceSelected = true;
       const password =
         getEnvironmentValue(spawnOptions.env ?? {}, 'OPENCODE_SERVER_PASSWORD') ||
         randomBytes(32).toString('base64url');
@@ -4701,15 +4771,10 @@ export class OpenCodeProcess {
       )
         return;
       // Switch to the installed v2 CLI before checking for further updates. The
-      // v1 server's upgrade endpoint would update its own binary, not the v2 CLI.
-      const switchingToV2 =
-        health?.healthy &&
-        openCodeApiVersion(health.version ?? '') === 1 &&
-        openCodeApiVersion(installedCliVersion ?? '') === 2;
       // Only the verified owner installs CLI updates, so windows sharing a reused
       // server do not race installers. Updates stay within the running family.
       const updatedCliVersion =
-        switchingToV2 || (callbacks.reusedServer && !this._managedProcess)
+        callbacks.reusedServer && !this._managedProcess
           ? null
           : await callbacks.maybeSuggestCliUpdate(installedCliVersion);
       const restartCliVersion = updatedCliVersion || installedCliVersion;
@@ -4770,7 +4835,7 @@ export class OpenCodeProcess {
     installedCliVersion: string | null,
     callbacks: MaybeSuggestCliUpdateCallbacks
   ): Promise<string | null> {
-    if (!installedCliVersion) return null;
+    if (!installedCliVersion || openCodeApiVersion(installedCliVersion) !== 2) return null;
 
     const now = Date.now();
     if (now - this.lastCliUpdateCheckAt < OpenCodeProcess.CLI_UPDATE_CHECK_INTERVAL_MS) {
@@ -4793,15 +4858,12 @@ export class OpenCodeProcess {
     }
 
     let backgroundFailure: UpgradeFailureReport | null = null;
-    if (
-      this.isBackgroundCliAutoUpdateEnabled() &&
-      (process.platform !== 'win32' || openCodeApiVersion(installedCliVersion) === 2)
-    ) {
+    if (this.isBackgroundCliAutoUpdateEnabled()) {
       if (this.lastSuggestedCliVersion === latestCliVersion) {
         return null;
       }
       try {
-        await this.runBackgroundCliUpgrade(installedCliVersion, latestCliVersion, callbacks);
+        await this.runBackgroundCliUpgrade(installedCliVersion, latestCliVersion);
         this.lastSuggestedCliVersion = latestCliVersion;
         return latestCliVersion;
       } catch (err) {
@@ -4831,10 +4893,6 @@ export class OpenCodeProcess {
     )
       .then(async (action) => {
         if (action === OpenCodeProcess.CLI_UPGRADE_ACTION) {
-          if (await callbacks.upgradeRunningServer(latestCliVersion)) {
-            callbacks.requestMaintenanceCheck();
-            return;
-          }
           await this.runTerminalCliUpgrade(latestCliVersion, callbacks);
         }
       })
@@ -4854,16 +4912,12 @@ export class OpenCodeProcess {
     const cause = err instanceof Error ? err.message : String(err);
     const { installMethod } = this.getInstallInfo();
     const kind = classifyUpgradeFailure(cause, process.platform);
-    const packageName =
-      openCodeApiVersion(this.installedCliVersionCache?.value ?? '') === 2
-        ? '@opencode/cli'
-        : 'opencode-ai';
     return {
       cause,
       kind,
       installMethod,
-      guidance: describeUpgradeFailure(kind, installMethod, process.platform, packageName),
-      suggestedCommand: getRecoveryCommand(kind, installMethod, process.platform, packageName),
+      guidance: describeUpgradeFailure(kind, installMethod, process.platform),
+      suggestedCommand: getRecoveryCommand(kind, installMethod, process.platform),
     };
   }
 
@@ -4935,7 +4989,7 @@ export class OpenCodeProcess {
     }
 
     // Re-scan automatic discovery when the version cache expires so a newly
-    // installed v2 CLI can replace the cached v1 path on the next idle restart.
+    // installed v2 CLI can replace the cached CLI path on the next idle restart.
     if (!this.command) {
       this.resolvedCommandCache = null;
       const key = this.getResolvedCommandCacheKey();
@@ -4946,7 +5000,7 @@ export class OpenCodeProcess {
         this.resolvedCommandCache = { key, value: command, found: true };
         try {
           const version = await this.readResolvedCliVersion();
-          // A command named opencode2 can be a wrapper around v1. Its name
+          // A command named opencode2 can be a wrapper around an unsupported binary. Its name
           // must not hide a real v2 installation later in the search path.
           if (openCodeApiVersion(version ?? '') === 2) return version;
           fallback ??= { command, version };
@@ -4990,8 +5044,8 @@ export class OpenCodeProcess {
     try {
       const version = installedVersion ?? (await this.readInstalledCliVersion());
       if (!version) return null;
-      const packageName = openCodeApiVersion(version) === 2 ? '@opencode%2Fcli' : 'opencode-ai';
-      const res = await fetch(`https://registry.npmjs.org/${packageName}/latest`, {
+      if (openCodeApiVersion(version) !== 2) return null;
+      const res = await fetch('https://registry.npmjs.org/@opencode%2Fcli/latest', {
         signal: AbortSignal.timeout(OpenCodeProcess.CLI_REGISTRY_TIMEOUT_MS),
       });
       if (!res.ok) {
@@ -5033,24 +5087,10 @@ export class OpenCodeProcess {
     return [stderr, stdout.trim()].filter(Boolean).join('\n');
   }
 
-  private async runBackgroundCliUpgrade(
-    installedCliVersion: string,
-    latestCliVersion: string,
-    callbacks: MaybeSuggestCliUpdateCallbacks
-  ) {
+  private async runBackgroundCliUpgrade(installedCliVersion: string, latestCliVersion: string) {
     logger.info(
       `Automatically updating OpenCode CLI from ${installedCliVersion} to ${latestCliVersion} in background`
     );
-    // V2's Windows updater retains the running image while replacing the install.
-    // Use that CLI directly rather than the legacy server upgrade endpoint.
-    const windowsV2 = process.platform === 'win32' && openCodeApiVersion(installedCliVersion) === 2;
-    if (!windowsV2 && (await callbacks.upgradeRunningServer(latestCliVersion))) {
-      logger.info(
-        `Updated OpenCode CLI to ${latestCliVersion} through the running OpenCode server`
-      );
-      await this.verifyUpgradedCli(latestCliVersion, '');
-      return;
-    }
     const diagnostics = await this.upgradeCli(latestCliVersion);
     await this.verifyUpgradedCli(latestCliVersion, diagnostics);
     logger.info(`Updated OpenCode CLI to ${latestCliVersion} in background`);

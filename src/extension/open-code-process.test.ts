@@ -402,6 +402,7 @@ describe('v2 shared service routing', () => {
     'shares validated %s service credentials between extension instances',
     async (version) => {
       const root = await temporaryDirectory('varro-shared-credentials-');
+      vi.stubEnv('VARRO_TEST_STATE_ROOT', root);
       vi.stubEnv('XDG_STATE_HOME', root);
       const registration = JSON.stringify({
         url: 'http://127.0.0.1:4096',
@@ -409,8 +410,9 @@ describe('v2 shared service routing', () => {
         version,
         password: 'shared-fixture-password',
       });
-      await mkdir(join(root, 'opencode'));
-      const path = join(root, 'opencode/service.json');
+      const serviceDir = join(getVarroStateDirectory('servers'), 'opencode-service', 'opencode');
+      await mkdir(serviceDir, { recursive: true });
+      const path = join(serviceDir, 'service.json');
       await writeFile(path, registration);
       vi.mocked(Service.discover).mockRejectedValue(new Error('Unsupported discovery contract'));
       const authorization = `Basic ${Buffer.from('opencode:shared-fixture-password').toString('base64')}`;
@@ -441,13 +443,6 @@ describe('v2 shared service routing', () => {
       }
     }
   );
-
-  it('does not discover a v2 service for a v1 CLI', async () => {
-    const manager = new OpenCodeProcess(4096, true, 'opencode');
-    manager.rememberInstalledCliVersion('1.18.31');
-    expect(await manager.discoverSharedServer()).toBe(false);
-    expect(Service.discover).not.toHaveBeenCalled();
-  });
 
   it.each([
     {
@@ -514,7 +509,9 @@ describe('v2 shared service routing', () => {
           true,
           'opencode2',
           false,
-          join(root, 'lease.json')
+          join(root, 'lease.json'),
+          undefined,
+          'local'
         );
         manager.rememberInstalledCliVersion('2.0.6');
         expect(await manager.discoverSharedServer()).toBe(expected);
@@ -567,20 +564,6 @@ describe('v2 shared service routing', () => {
       expect(process.env.XDG_STATE_HOME).toBe(join(tmpdir(), 'state'));
     }
   );
-
-  it('keeps v1 launches in their original state directory', () => {
-    spawnMock.mockReturnValue(fakeChild({ exitCode: null, signalCode: null }));
-    const manager = new OpenCodeProcess(4096, true, 'opencode');
-    manager.rememberInstalledCliVersion('1.18.34');
-    manager.launchServer(launchCallbacks('/repo'));
-    expect(spawnMock).toHaveBeenCalledWith(
-      manager.resolveCommand(),
-      ['serve', '--port', '4096'],
-      expect.objectContaining({
-        env: expect.objectContaining({ XDG_STATE_HOME: join(tmpdir(), 'state') }),
-      })
-    );
-  });
 
   it('prefers the private registration and keeps rediscovery off the Desktop service', async () => {
     const root = await temporaryDirectory('varro-private-service-');
@@ -964,23 +947,23 @@ describe('OpenCodeProcess Windows termination', () => {
 });
 
 describe('OpenCodeProcess update notification actions', () => {
-  it.each([
-    ['1.14.20', '1.14.22', 'opencode-ai'],
-    ['2.0.0', '2.0.1', '@opencode%2Fcli'],
-  ])('checks the registry for selected CLI %s', async (installed, latest, packageName) => {
-    const manager = new OpenCodeProcess(4096, false);
-    // A stale cache must not override the version passed by maintenance.
-    manager.rememberInstalledCliVersion(installed.startsWith('1.') ? '2.0.0' : '1.14.20');
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(JSON.stringify({ version: latest })));
+  it.each([['2.0.0', '2.0.1', '@opencode%2Fcli']])(
+    'checks the registry for selected CLI %s',
+    async (installed, latest, packageName) => {
+      const manager = new OpenCodeProcess(4096, false);
+      // A stale cache must not override the version passed by maintenance.
+      manager.rememberInstalledCliVersion('2.0.6');
+      const fetchMock = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValue(new Response(JSON.stringify({ version: latest })));
 
-    await expect(manager.readLatestCliVersion(installed)).resolves.toBe(latest);
-    expect(fetchMock).toHaveBeenCalledWith(
-      `https://registry.npmjs.org/${packageName}/latest`,
-      expect.any(Object)
-    );
-  });
+      await expect(manager.readLatestCliVersion(installed)).resolves.toBe(latest);
+      expect(fetchMock).toHaveBeenCalledWith(
+        `https://registry.npmjs.org/${packageName}/latest`,
+        expect.any(Object)
+      );
+    }
+  );
 
   it('does not check for updates when no CLI is installed', async () => {
     const manager = new OpenCodeProcess(4096, false);
@@ -993,95 +976,47 @@ describe('OpenCodeProcess update notification actions', () => {
   it('rejects a registry release from another major version', async () => {
     const manager = new OpenCodeProcess(4096, false);
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(JSON.stringify({ version: '2.0.1' }))
+      new Response(JSON.stringify({ version: '3.0.1' }))
     );
-    await expect(manager.readLatestCliVersion('1.14.20')).resolves.toBeNull();
-  });
-
-  it('does not promote or automatically upgrade v1 to v2', async () => {
-    const manager = new OpenCodeProcess(4096, false, '/custom/opencode-v1');
-    const upgradeRunningServer = vi.fn();
-    const upgradeCli = vi.spyOn(manager, 'upgradeCli');
-    await manager.maybeSuggestCliUpdate('1.14.20', {
-      readLatestCliVersion: vi.fn().mockResolvedValue('2.0.1'),
-      upgradeRunningServer,
-      requestMaintenanceCheck: vi.fn(),
-      getWorkspaceCwd: () => undefined,
-      prepareForWindowsCliUpgrade: vi.fn(),
-    });
-    expect(upgradeRunningServer).not.toHaveBeenCalled();
-    expect(upgradeCli).not.toHaveBeenCalled();
-    expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
+    await expect(manager.readLatestCliVersion('2.14.20')).resolves.toBeNull();
   });
 
   it.each(['linux', 'win32'])(
     'automatically updates the selected v2 CLI on %s',
     async (platform) => {
       Object.defineProperty(process, 'platform', { value: platform, configurable: true });
-      const manager = new OpenCodeProcess(4096, false, '/custom/opencode2');
+      const manager = new OpenCodeProcess(4096, true, '/custom/opencode2');
       const upgradeCli = vi.spyOn(manager, 'upgradeCli').mockResolvedValue('');
-      const upgradeRunningServer = vi.fn().mockResolvedValue(false);
       const prepareForWindowsCliUpgrade = vi.fn();
       vi.spyOn(manager, 'readInstalledCliVersion').mockResolvedValue('2.0.1');
       await expect(
         manager.maybeSuggestCliUpdate('2.0.0', {
           readLatestCliVersion: vi.fn().mockResolvedValue('2.0.1'),
-          upgradeRunningServer,
-          requestMaintenanceCheck: vi.fn(),
           getWorkspaceCwd: () => undefined,
           prepareForWindowsCliUpgrade,
         })
       ).resolves.toBe('2.0.1');
       expect(upgradeCli).toHaveBeenCalledWith('2.0.1');
-      expect(upgradeRunningServer).toHaveBeenCalledTimes(platform === 'win32' ? 0 : 1);
       expect(prepareForWindowsCliUpgrade).not.toHaveBeenCalled();
       expect(vscodeMock.window.showInformationMessage).not.toHaveBeenCalled();
     }
   );
-
-  it('does not auto-update a Windows v1 CLI even when it is named opencode2', async () => {
-    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
-    const manager = new OpenCodeProcess(4096, false, 'C:\\OpenCode\\opencode2.exe');
-    const upgradeCli = vi.spyOn(manager, 'upgradeCli');
-    const upgradeRunningServer = vi.fn();
-
-    await expect(
-      manager.maybeSuggestCliUpdate('1.18.33', {
-        readLatestCliVersion: vi.fn().mockResolvedValue('1.18.34'),
-        upgradeRunningServer,
-        requestMaintenanceCheck: vi.fn(),
-        getWorkspaceCwd: () => undefined,
-        prepareForWindowsCliUpgrade: vi.fn(),
-      })
-    ).resolves.toBeNull();
-
-    expect(upgradeCli).not.toHaveBeenCalled();
-    expect(upgradeRunningServer).not.toHaveBeenCalled();
-    expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
-      expect.stringContaining('upgrade 1.18.34'),
-      'Run Upgrade'
-    );
-  });
 
   it('honors disabled auto-update for the Windows v2 CLI', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     const manager = new OpenCodeProcess(4096, false, 'C:\\OpenCode\\opencode2.exe');
     vi.spyOn(manager, 'isAutoUpdateEnabled', 'get').mockReturnValue(false);
     const upgradeCli = vi.spyOn(manager, 'upgradeCli');
-    const upgradeRunningServer = vi.fn();
 
     await expect(
       manager.maybeSuggestCliUpdate('2.0.21', {
         readLatestCliVersion: vi.fn().mockResolvedValue('2.0.22'),
-        upgradeRunningServer,
-        requestMaintenanceCheck: vi.fn(),
         getWorkspaceCwd: () => undefined,
         prepareForWindowsCliUpgrade: vi.fn(),
       })
     ).resolves.toBeNull();
 
     expect(upgradeCli).not.toHaveBeenCalled();
-    expect(upgradeRunningServer).not.toHaveBeenCalled();
     expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining('update 2.0.22'),
       'Run Upgrade'
@@ -1093,17 +1028,15 @@ describe('OpenCodeProcess update notification actions', () => {
     vscodeMock.window.showInformationMessage.mockResolvedValueOnce('Run Upgrade');
     const manager = new OpenCodeProcess(4096, false);
 
-    await manager.maybeSuggestCliUpdate('1.14.20', {
-      readLatestCliVersion: vi.fn().mockResolvedValue('1.14.22'),
-      upgradeRunningServer: vi.fn().mockRejectedValue(new Error('upgrade endpoint failed')),
-      requestMaintenanceCheck: vi.fn(),
+    await manager.maybeSuggestCliUpdate('2.14.20', {
+      readLatestCliVersion: vi.fn().mockResolvedValue('2.14.22'),
       getWorkspaceCwd: () => undefined,
-      prepareForWindowsCliUpgrade: vi.fn().mockResolvedValue(undefined),
+      prepareForWindowsCliUpgrade: vi.fn().mockRejectedValue(new Error('preparation failed')),
     });
 
     await vi.waitFor(() => {
       expect(loggerMock.warn).toHaveBeenCalledWith(
-        'Failed to handle OpenCode CLI update notification action: upgrade endpoint failed'
+        'Failed to handle OpenCode CLI update notification action: preparation failed'
       );
     });
   });
@@ -1116,12 +1049,10 @@ describe('OpenCodeProcess update notification actions', () => {
       kind: 'permission-denied',
       installMethod: 'npm',
       guidance: 'Use the npm install command instead.',
-      suggestedCommand: 'npm install -g opencode-ai@latest',
+      suggestedCommand: 'npm install -g @opencode/cli@latest',
     };
     const notificationCallbacks = {
       readLatestCliVersion: vi.fn().mockResolvedValue(null),
-      upgradeRunningServer: vi.fn().mockResolvedValue(false),
-      requestMaintenanceCheck: vi.fn(),
       getWorkspaceCwd: () => undefined,
       prepareForWindowsCliUpgrade: vi.fn().mockRejectedValue(new Error('active sessions')),
     };
@@ -1134,7 +1065,7 @@ describe('OpenCodeProcess update notification actions', () => {
           callbacks: typeof notificationCallbacks
         ) => void;
       }
-    ).reportFailedBackgroundUpgrade('1.14.22', failure, notificationCallbacks);
+    ).reportFailedBackgroundUpgrade('2.14.22', failure, notificationCallbacks);
 
     await vi.waitFor(() => {
       expect(loggerMock.warn).toHaveBeenCalledWith(
@@ -1186,7 +1117,7 @@ describe('OpenCodeProcess startup termination', () => {
     expect(kill).toHaveBeenCalledWith(-wrapperPid, 'SIGKILL');
     expect(spawnMock).toHaveBeenCalledWith(
       '/usr/bin/opencode-wrapper',
-      ['serve', '--port', '4096'],
+      ['serve', '--service', '--port', '4096'],
       expect.objectContaining({ detached: true })
     );
     expect(manager.process).toBeNull();
@@ -1541,31 +1472,6 @@ describe('OpenCodeProcess server ownership leases', () => {
         } finally {
           release();
         }
-      }
-    );
-
-    it.each(['missing', 'html', 'public-html'] as const)(
-      'verifies V1 credentials with %s obsolete health routes',
-      async (route) => {
-        const { manager, fetchMock, authorization } = await fixture();
-        fetchMock.mockImplementation(async (url, options) => {
-          if (route === 'public-html' && !String(url).endsWith('/global/health'))
-            return new Response('<html>OpenCode frontend</html>', {
-              headers: { 'content-type': 'text/html' },
-            });
-          if (new Headers(options?.headers).get('Authorization') !== authorization)
-            return new Response(null, { status: 401 });
-          return String(url).endsWith('/global/health')
-            ? new Response(JSON.stringify({ healthy: true, version: '1.18.34' }))
-            : route === 'html'
-              ? new Response('<html>OpenCode frontend</html>', {
-                  headers: { 'content-type': 'text/html' },
-                })
-              : new Response(null, { status: 404 });
-        });
-        await expect(manager.refreshStartupRegistration()).resolves.toBe(true);
-        expect(manager.hasCredentialVerifiedConnection).toBe(true);
-        expect(manager.managedProcess).toBe(false);
       }
     );
 
@@ -4973,7 +4879,7 @@ describe('OpenCodeProcess server ownership leases', () => {
       getStatus: () => ({ state: 'running', url: manager.url }),
       readInstalledCliVersion,
       maybeSuggestCliUpdate: vi.fn().mockResolvedValue(null),
-      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '1.0.0' }),
+      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '2.5.1' }),
       hasActiveSessions: vi.fn().mockResolvedValue(false),
       takeOwnershipOfExistingServer: vi.fn().mockResolvedValue(false),
       restartServerForCliUpdate,
@@ -5049,7 +4955,7 @@ describe('OpenCodeProcess server ownership leases', () => {
       getStatus: () => ({ state: 'stopped' }),
       readInstalledCliVersion: () => installedVersion,
       maybeSuggestCliUpdate: vi.fn().mockResolvedValue(null),
-      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '1.0.0' }),
+      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '2.5.1' }),
       hasActiveSessions: vi.fn().mockResolvedValue(false),
       takeOwnershipOfExistingServer: vi.fn().mockResolvedValue(false),
       restartServerForCliUpdate: vi.fn().mockResolvedValue(undefined),
@@ -5058,7 +4964,7 @@ describe('OpenCodeProcess server ownership leases', () => {
     manager.requestMaintenanceCheck(tick, true);
     expect(tick).not.toHaveBeenCalled();
 
-    resolveInstalledVersion('1.0.0');
+    resolveInstalledVersion('2.5.1');
     await operation;
 
     expect(tick).toHaveBeenCalledOnce();
@@ -5066,9 +4972,9 @@ describe('OpenCodeProcess server ownership leases', () => {
 
   it.each([
     {
-      name: 'v1 upgrade',
-      serverVersion: '1.17.13',
-      cliVersion: '1.18.34',
+      name: 'alternate upgrade',
+      serverVersion: '2.17.13',
+      cliVersion: '2.18.34',
       owned: true,
       active: false,
       restart: true,
@@ -5085,8 +4991,8 @@ describe('OpenCodeProcess server ownership leases', () => {
     },
     {
       name: 'same version',
-      serverVersion: '1.18.34',
-      cliVersion: '1.18.34',
+      serverVersion: '2.18.34',
+      cliVersion: '2.18.34',
       owned: true,
       active: false,
       restart: false,
@@ -5094,26 +5000,17 @@ describe('OpenCodeProcess server ownership leases', () => {
     },
     {
       name: 'older CLI',
-      serverVersion: '1.18.34',
-      cliVersion: '1.17.13',
+      serverVersion: '2.18.34',
+      cliVersion: '2.17.13',
       owned: true,
       active: false,
       restart: false,
       checksUpdate: true,
     },
     {
-      name: 'family migration',
-      serverVersion: '1.17.13',
-      cliVersion: '2.0.22',
-      owned: true,
-      active: false,
-      restart: false,
-      checksUpdate: false,
-    },
-    {
       name: 'unknown server',
       serverVersion: undefined,
-      cliVersion: '1.18.34',
+      cliVersion: '2.18.34',
       owned: true,
       active: false,
       restart: false,
@@ -5121,7 +5018,7 @@ describe('OpenCodeProcess server ownership leases', () => {
     },
     {
       name: 'unknown CLI',
-      serverVersion: '1.17.13',
+      serverVersion: '2.17.13',
       cliVersion: null,
       owned: true,
       active: false,
@@ -5130,8 +5027,8 @@ describe('OpenCodeProcess server ownership leases', () => {
     },
     {
       name: 'busy server',
-      serverVersion: '1.17.13',
-      cliVersion: '1.18.34',
+      serverVersion: '2.17.13',
+      cliVersion: '2.18.34',
       owned: true,
       active: true,
       restart: false,
@@ -5139,8 +5036,8 @@ describe('OpenCodeProcess server ownership leases', () => {
     },
     {
       name: 'unverified owner',
-      serverVersion: '1.17.13',
-      cliVersion: '1.18.34',
+      serverVersion: '2.17.13',
+      cliVersion: '2.18.34',
       owned: false,
       active: false,
       restart: false,
@@ -5224,7 +5121,7 @@ describe('OpenCodeProcess server ownership leases', () => {
       const manager = new OpenCodeProcess(4096, true);
       manager.managedProcess = true;
       const ownership = vi.spyOn(manager, 'refreshManagedServerOwnership').mockResolvedValue(true);
-      const health = vi.fn().mockResolvedValue({ healthy: true, version: '1.17.13' });
+      const health = vi.fn().mockResolvedValue({ healthy: true, version: '2.17.13' });
       const activity = vi.fn().mockResolvedValue(false);
       ({ ownership, health, activity })[failedCheck].mockRejectedValue(
         new Error('Inspection unavailable')
@@ -5235,7 +5132,7 @@ describe('OpenCodeProcess server ownership leases', () => {
         reusedServer: true,
         isDisposing: () => false,
         getStatus: () => ({ state: 'running', url: manager.url }),
-        readInstalledCliVersion: vi.fn().mockResolvedValue('1.18.34'),
+        readInstalledCliVersion: vi.fn().mockResolvedValue('2.18.34'),
         maybeSuggestCliUpdate: update,
         readHealthInfo: health,
         hasActiveSessions: activity,
@@ -5300,16 +5197,16 @@ describe('OpenCodeProcess server ownership leases', () => {
     await manager.runMaintenanceTick({
       isDisposing: () => false,
       getStatus: () => ({ state: 'running', url: manager.url }),
-      readInstalledCliVersion: vi.fn().mockResolvedValue('1.18.2'),
+      readInstalledCliVersion: vi.fn().mockResolvedValue('2.18.2'),
       maybeSuggestCliUpdate: vi.fn().mockResolvedValue(null),
-      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '1.17.18' }),
+      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '2.17.18' }),
       hasActiveSessions: vi.fn().mockResolvedValue(false),
       takeOwnershipOfExistingServer: () => manager.takeOwnershipOfExistingServer(),
       restartServerForCliUpdate,
     });
 
     expect(manager.managedProcess).toBe(true);
-    expect(restartServerForCliUpdate).toHaveBeenCalledWith('1.17.18', '1.18.2');
+    expect(restartServerForCliUpdate).toHaveBeenCalledWith('2.17.18', '2.18.2');
     expect(JSON.parse(await readFile(leasePath, 'utf-8'))).toMatchObject({
       version: 1,
       pid: MOCK_LINUX_PID,
@@ -5756,7 +5653,6 @@ describe('OpenCodeProcess config ownership', () => {
     'foreign',
     'replaced',
     'unmanaged',
-    'v1',
     'custom-runtime',
     'malformed',
   ])(
@@ -5766,7 +5662,7 @@ describe('OpenCodeProcess config ownership', () => {
       process.env.XDG_CONFIG_HOME = join(root, 'config');
       const manager = new OpenCodeProcess(4096, true, 'opencode');
       await manager.syncInjectedConfigFile();
-      manager.rememberInstalledCliVersion(scenario === 'v1' ? '1.19.5' : '2.2.7');
+      manager.rememberInstalledCliVersion('2.2.7');
       const state = manager as unknown as {
         injectedConfigPath: string;
         hostOwner: string;
@@ -5827,7 +5723,7 @@ describe('OpenCodeProcess config ownership', () => {
     }
   );
 
-  it.each(['2.0.5', '2.2.7', '1.19.5', 'unknown'])(
+  it.each(['2.0.5', '2.2.7', '2.19.5', 'unknown'])(
     'defaults web search to random only for managed V2 configuration: %s',
     async (version) => {
       const root = await temporaryDirectory('varro-search-version-');
@@ -5970,7 +5866,7 @@ describe('OpenCodeProcess config ownership', () => {
   );
 
   it.each([
-    { installed: '1.18.33', running: '2.0.20', expected: true },
+    { installed: '2.18.33', running: '2.0.20', expected: true },
     { installed: '2.0.20', running: '2.0.19', expected: false },
   ])(
     'uses the running $running version instead of installed $installed for runtime rewrites',
@@ -6121,7 +6017,7 @@ describe('OpenCodeProcess config ownership', () => {
     }
   );
 
-  it.each(['1.18.33', '2.0.5', '2.0.19'])(
+  it.each(['2.0.5', '2.0.19'])(
     'does not inject unverified stream settings for OpenCode %s',
     async (version) => {
       const root = await temporaryDirectory('varro-stream-version-');
@@ -6172,9 +6068,7 @@ describe('OpenCodeProcess config ownership', () => {
       });
       const manager = new OpenCodeProcess(4096, true, 'opencode');
 
-      expect(JSON.parse(await manager.serializeInjectedConfig())).toEqual({
-        experimental: { continue_loop_on_deny: true },
-      });
+      expect(JSON.parse(await manager.serializeInjectedConfig())).toEqual({});
     }
   );
 
@@ -6193,9 +6087,7 @@ describe('OpenCodeProcess config ownership', () => {
     vscodeMock.workspace.workspaceFolders = [{ uri: { fsPath: workspace } }];
     const manager = new OpenCodeProcess(4096, true, 'opencode');
 
-    expect(JSON.parse(await manager.serializeInjectedConfig())).toEqual({
-      experimental: { continue_loop_on_deny: true },
-    });
+    expect(JSON.parse(await manager.serializeInjectedConfig())).toEqual({});
 
     await Promise.all([
       rm(project, { recursive: true, force: true }),
@@ -6222,9 +6114,7 @@ describe('OpenCodeProcess config ownership', () => {
     vscodeMock.workspace.workspaceFolders = [{ uri: { fsPath: workspace } }];
     const manager = new OpenCodeProcess(4096, true, 'opencode');
 
-    expect(JSON.parse(await manager.serializeInjectedConfig())).toEqual({
-      experimental: { continue_loop_on_deny: true },
-    });
+    expect(JSON.parse(await manager.serializeInjectedConfig())).toEqual({});
     expect(loggerMock.warn).not.toHaveBeenCalled();
 
     await Promise.all([
@@ -6260,7 +6150,7 @@ describe('OpenCodeProcess config ownership', () => {
     ]);
   });
 
-  it('injects continuation defaults and Ask without overriding compaction', async () => {
+  it('injects Ask without overriding compaction', async () => {
     const manager = new OpenCodeProcess(4096, true, 'opencode');
 
     await manager.syncInjectedConfigFile();
@@ -6270,7 +6160,6 @@ describe('OpenCodeProcess config ownership', () => {
       const config = JSON.parse(await readFile(env.OPENCODE_CONFIG!, 'utf-8'));
       expect(config).not.toHaveProperty('compaction');
       expect(config).toMatchObject({
-        experimental: { continue_loop_on_deny: true },
         agent: { ask: { mode: 'primary' } },
       });
     } finally {
@@ -6293,10 +6182,10 @@ describe('OpenCodeProcess config ownership', () => {
     );
   });
 
-  it('leaves inline and project continuation overrides for OpenCode to apply after defaults', async () => {
+  it('leaves inline and project config overrides for OpenCode to apply after defaults', async () => {
     const project = await temporaryDirectory('varro-project-config-');
     const projectConfig = join(project, 'opencode.json');
-    const override = JSON.stringify({ experimental: { continue_loop_on_deny: false } });
+    const override = JSON.stringify({ compaction: { auto: false } });
     await writeFile(projectConfig, override, 'utf-8');
     process.env.OPENCODE_CONFIG_CONTENT = override;
     vscodeMock.workspace.workspaceFolders = [{ uri: { fsPath: project } }];
@@ -6307,9 +6196,7 @@ describe('OpenCodeProcess config ownership', () => {
       const env = (manager as unknown as { buildServerEnv(): NodeJS.ProcessEnv }).buildServerEnv();
       expect(env.OPENCODE_CONFIG_CONTENT).toBe(override);
       expect(env.OPENCODE_CONFIG).not.toBe(projectConfig);
-      expect(JSON.parse(await readFile(env.OPENCODE_CONFIG!, 'utf-8'))).toMatchObject({
-        experimental: { continue_loop_on_deny: true },
-      });
+      expect(JSON.parse(await readFile(env.OPENCODE_CONFIG!, 'utf-8'))).toMatchObject({});
       expect(await readFile(projectConfig, 'utf-8')).toBe(override);
     } finally {
       await manager.cleanupPreparedInjectedConfigFile();
@@ -6350,9 +6237,7 @@ describe('OpenCodeProcess config ownership', () => {
     await manager.releaseExitedProcess(first as unknown as ChildProcess);
 
     expect(firstPath).not.toBe(secondPath);
-    expect(JSON.parse(await readFile(secondPath, 'utf-8'))).toMatchObject({
-      experimental: { continue_loop_on_deny: true },
-    });
+    expect(JSON.parse(await readFile(secondPath, 'utf-8'))).toMatchObject({});
     await manager.cleanupPreparedInjectedConfigFile();
   });
 
@@ -6394,7 +6279,7 @@ describe('OpenCodeProcess config ownership', () => {
 
     expect(spawnMock).toHaveBeenCalledWith(
       command,
-      ['serve', '--port', '4096'],
+      ['serve', '--service', '--port', '4096'],
       expect.objectContaining({ cwd: 'C:\\work & trees', windowsHide: true })
     );
   });
@@ -6403,7 +6288,7 @@ describe('OpenCodeProcess config ownership', () => {
     spawnMock.mockImplementation(() => {
       const child = fakeChild({ kill: vi.fn() });
       queueMicrotask(() => {
-        child.stdout.emit('data', Buffer.from('1.18.26\n'));
+        child.stdout.emit('data', Buffer.from('2.18.26\n'));
         child.emit('exit', 0, null);
         child.emit('close', 0, null);
       });
@@ -6413,22 +6298,22 @@ describe('OpenCodeProcess config ownership', () => {
 
     await expect(
       Promise.all([manager.readInstalledCliVersion(), manager.readInstalledCliVersion()])
-    ).resolves.toEqual(['1.18.26', '1.18.26']);
-    await expect(manager.readInstalledCliVersion()).resolves.toBe('1.18.26');
+    ).resolves.toEqual(['2.18.26', '2.18.26']);
+    await expect(manager.readInstalledCliVersion()).resolves.toBe('2.18.26');
 
     expect(spawnMock).toHaveBeenCalledOnce();
 
     manager.clearResolvedCommandCache();
-    await expect(manager.readInstalledCliVersion()).resolves.toBe('1.18.26');
+    await expect(manager.readInstalledCliVersion()).resolves.toBe('2.18.26');
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });
 
   it('reuses a known installed CLI version without launching another probe', async () => {
     const manager = new OpenCodeProcess(4096, true, 'opencode');
 
-    manager.rememberInstalledCliVersion('1.18.26');
+    manager.rememberInstalledCliVersion('2.18.26');
 
-    await expect(manager.readInstalledCliVersion()).resolves.toBe('1.18.26');
+    await expect(manager.readInstalledCliVersion()).resolves.toBe('2.18.26');
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
@@ -6711,7 +6596,7 @@ describe('OpenCodeProcess install resolution', () => {
   it.each([
     { configured: false, laterVersion: '2.0.17', brokenWrapper: false },
     { configured: true, laterVersion: '2.0.17', brokenWrapper: false },
-    { configured: false, laterVersion: '1.18.33', brokenWrapper: false },
+    { configured: false, laterVersion: '3.0.1', brokenWrapper: false },
     { configured: false, laterVersion: '2.0.17', brokenWrapper: true },
   ])(
     'verifies shadowed CLI candidates with $configured, $laterVersion, $brokenWrapper',
@@ -6738,7 +6623,7 @@ describe('OpenCodeProcess install resolution', () => {
             child.stderr.emit('data', Buffer.from('wrapper failed'));
             child.emit('close', 1, null);
           } else {
-            child.stdout.emit('data', Buffer.from(command === wrapper ? '1.18.34' : laterVersion));
+            child.stdout.emit('data', Buffer.from(command === wrapper ? '3.0.0' : laterVersion));
             child.emit('close', 0, null);
           }
         });
@@ -6747,7 +6632,7 @@ describe('OpenCodeProcess install resolution', () => {
       expect(manager.resolveCommand()).toBe(wrapper);
       const useLater = !configured && laterVersion.startsWith('2.');
       await expect(manager.readInstalledCliVersion()).resolves.toBe(
-        useLater ? laterVersion : '1.18.34'
+        useLater ? laterVersion : '3.0.0'
       );
       expect(manager.resolveCommand()).toBe(useLater ? installed : wrapper);
       expect(spawnMock).toHaveBeenCalledTimes(configured ? 1 : 2);
@@ -6759,15 +6644,15 @@ describe('OpenCodeProcess install resolution', () => {
   it.each([
     { name: 'idle managed server', configured: false, active: false, managed: true },
     { name: 'busy managed server', configured: false, active: true, managed: true },
-    { name: 'explicit v1 CLI', configured: true, active: false, managed: true },
+    { name: 'explicit alternate CLI', configured: true, active: false, managed: true },
     { name: 'unmanaged server', configured: false, active: false, managed: false },
   ])('checks a newly installed v2 CLI for $name', async ({ configured, active, managed }) => {
     Object.defineProperty(process, 'platform', { value: 'linux', configurable: true });
     const directory = await temporaryDirectory('varro-opencode-discovery-');
-    const v1 = join(directory, 'opencode');
+    const alternate = join(directory, 'opencode');
     const v2 = join(directory, 'opencode2');
-    await writeFile(v1, '');
-    const manager = new OpenCodeProcess(4096, true, configured ? v1 : '');
+    await writeFile(alternate, '');
+    const manager = new OpenCodeProcess(4096, true, configured ? alternate : '');
     vi.spyOn(
       manager as unknown as { serverPathEntries(): string[] },
       'serverPathEntries'
@@ -6775,7 +6660,7 @@ describe('OpenCodeProcess install resolution', () => {
     spawnMock.mockImplementation((command: string) => {
       const child = fakeChild({ kill: vi.fn() });
       queueMicrotask(() => {
-        child.stdout.emit('data', Buffer.from(command === v2 ? '2.0.6\n' : '1.18.26\n'));
+        child.stdout.emit('data', Buffer.from(command === v2 ? '2.0.20\n' : '2.0.6\n'));
         child.emit('close', 0, null);
       });
       return child;
@@ -6786,33 +6671,33 @@ describe('OpenCodeProcess install resolution', () => {
       getStatus: () => ({ state: 'running' as const, url: manager.url }),
       readInstalledCliVersion: () => manager.readInstalledCliVersion(),
       maybeSuggestCliUpdate: vi.fn().mockResolvedValue(null),
-      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '1.18.26' }),
+      readHealthInfo: vi.fn().mockResolvedValue({ healthy: true, version: '2.0.6' }),
       hasActiveSessions: vi.fn().mockResolvedValue(active),
       takeOwnershipOfExistingServer: vi.fn().mockResolvedValue(false),
       restartServerForCliUpdate,
     };
     manager.managedProcess = managed;
-    await expect(manager.readInstalledCliVersion()).resolves.toBe('1.18.26');
-    expect(manager.resolveCommand()).toBe(v1);
+    await expect(manager.readInstalledCliVersion()).resolves.toBe('2.0.6');
+    expect(manager.resolveCommand()).toBe(alternate);
     await writeFile(v2, '');
 
     // Routine reads retain the short-lived version cache.
-    await expect(manager.readInstalledCliVersion()).resolves.toBe('1.18.26');
+    await expect(manager.readInstalledCliVersion()).resolves.toBe('2.0.6');
     expect(spawnMock).toHaveBeenCalledOnce();
     vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 5 * 60_000);
     await manager.runMaintenanceTick(callbacks);
 
-    expect(manager.resolveCommand()).toBe(configured ? v1 : v2);
-    if (!configured) expect(callbacks.maybeSuggestCliUpdate).not.toHaveBeenCalled();
+    expect(manager.resolveCommand()).toBe(configured ? alternate : v2);
+    expect(callbacks.maybeSuggestCliUpdate).toHaveBeenCalledWith(configured ? '2.0.6' : '2.0.20');
     if (!configured && managed && !active) {
-      expect(restartServerForCliUpdate).toHaveBeenCalledWith('1.18.26', '2.0.6');
+      expect(restartServerForCliUpdate).toHaveBeenCalledWith('2.0.6', '2.0.20');
     } else {
       expect(restartServerForCliUpdate).not.toHaveBeenCalled();
     }
     if (active) {
       callbacks.hasActiveSessions.mockResolvedValue(false);
       await manager.runMaintenanceTick(callbacks);
-      expect(restartServerForCliUpdate).toHaveBeenCalledWith('1.18.26', '2.0.6');
+      expect(restartServerForCliUpdate).toHaveBeenCalledWith('2.0.6', '2.0.20');
     }
   });
 
@@ -6825,35 +6710,35 @@ describe('OpenCodeProcess install resolution', () => {
   ])('prefers v2 across search directories on %s with suffix %s', async (platform, suffix) => {
     Object.defineProperty(process, 'platform', { value: platform, configurable: true });
     const directory = await temporaryDirectory('varro-opencode-discovery-');
-    const v1Directory = join(directory, 'v1');
+    const otherDirectory = join(directory, 'alternate');
     const v2Directory = join(directory, 'v2');
-    await mkdir(v1Directory);
+    await mkdir(otherDirectory);
     await mkdir(v2Directory);
-    const v1 = join(v1Directory, `opencode${suffix}`);
+    const alternate = join(otherDirectory, `opencode${suffix}`);
     const v2 = join(v2Directory, `opencode2${suffix}`);
-    await writeFile(v1, '');
+    await writeFile(alternate, '');
     await writeFile(v2, '');
     const manager = new OpenCodeProcess(4096, true, '  ');
     vi.spyOn(
       manager as unknown as { serverPathEntries(): string[] },
       'serverPathEntries'
-    ).mockReturnValue([v1Directory, v2Directory]);
+    ).mockReturnValue([otherDirectory, v2Directory]);
     expect(manager.resolveCommandInfo()).toEqual({ command: v2, found: true });
 
     manager.updateLaunchSettings({ autoStart: true, command: 'opencode' });
-    expect(manager.resolveCommandInfo()).toEqual({ command: v1, found: true });
+    expect(manager.resolveCommandInfo()).toEqual({ command: alternate, found: true });
 
-    manager.updateLaunchSettings({ autoStart: true, command: v1 });
-    expect(manager.resolveCommandInfo()).toEqual({ command: v1, found: true });
+    manager.updateLaunchSettings({ autoStart: true, command: alternate });
+    expect(manager.resolveCommandInfo()).toEqual({ command: alternate, found: true });
 
     manager.updateLaunchSettings({ autoStart: true, command: '' });
     expect(manager.resolveCommandInfo()).toEqual({ command: v2, found: true });
 
     await rm(v2);
     manager.clearResolvedCommandCache();
-    expect(manager.resolveCommandInfo()).toEqual({ command: v1, found: true });
+    expect(manager.resolveCommandInfo()).toEqual({ command: alternate, found: true });
 
-    await rm(v1);
+    await rm(alternate);
     manager.clearResolvedCommandCache();
     expect(manager.resolveCommandInfo()).toEqual({
       command: platform === 'win32' ? 'opencode.cmd' : 'opencode',
@@ -6956,7 +6841,7 @@ describe('OpenCodeProcess install resolution', () => {
 
     expect(report.kind).toBe('network');
     expect(report.suggestedCommand).toBe(
-      'npm install -g --allow-scripts=opencode-ai opencode-ai@latest'
+      'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest'
     );
   });
 });

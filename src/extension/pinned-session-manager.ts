@@ -9,9 +9,10 @@ export class PinnedSessionManager {
 
   constructor(
     private readonly persistence: Persistence,
-    private readonly onChanged?: (sessionIds: string[]) => void
+    private readonly onChanged?: (sessionIds: string[]) => void,
+    private readonly storageKey = PINNED_SESSION_IDS_KEY
   ) {
-    const stored = persistence.get<unknown>(PINNED_SESSION_IDS_KEY);
+    const stored = persistence.get<unknown>(storageKey);
     this.ids = Array.isArray(stored)
       ? [...new Set(stored.filter((id): id is string => typeof id === 'string' && id.length > 0))]
       : [];
@@ -25,7 +26,7 @@ export class PinnedSessionManager {
     return this.mutate(async () => {
       const next = this.ids.filter((id) => id !== sessionID);
       if (pinned) next.unshift(sessionID);
-      await this.persistence.set(PINNED_SESSION_IDS_KEY, next);
+      await this.persistence.set(this.storageKey, next);
       this.ids = next;
       this.onChanged?.(this.list());
       return this.list();
@@ -42,7 +43,7 @@ export class PinnedSessionManager {
       const next = [...this.ids];
       const [sourceID] = next.splice(sourceIndex, 1);
       next.splice(targetIndex, 0, sourceID!);
-      await this.persistence.set(PINNED_SESSION_IDS_KEY, next);
+      await this.persistence.set(this.storageKey, next);
       this.ids = next;
       this.onChanged?.(this.list());
       return this.list();

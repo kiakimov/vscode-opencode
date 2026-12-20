@@ -69,7 +69,6 @@ function projection() {
     rootSessionIdFor: (id: string) => (id === 'child' ? 'root' : id),
     directoryFor: () => '/repo',
     titleFor: (id: string) => (id === 'root' ? 'Root chat' : 'Child chat'),
-    isPlanSession: () => false,
     completionMarkerFor: () => 123,
     failureMarkerFor: () => 124,
     busyStartedAtFor: vi.fn((_id: string): number | undefined => undefined),
@@ -143,10 +142,8 @@ describe('tray session projection', () => {
     host.state.completed.add('root');
     host.readState.root = 123;
     expect(projectTraySessions(host)).toEqual([]);
-    host.state.isPlanSession = () => true;
-    expect(projectTraySessions(host)).toEqual([]);
     host.readState.root = 122;
-    expect(projectTraySessions(host)[0]?.status).toBe('plan-ready');
+    expect(projectTraySessions(host)[0]?.status).toBe('completed');
     host.readState.root = 1_000;
     host.state.pendingForUser.set('ask', {
       sessionID: 'child',
@@ -453,10 +450,8 @@ describe.skipIf(process.platform === 'win32')(
       tray.update();
       await publishUpdate(tray, () => expect(frames).toHaveLength(2));
       expect(frames.at(-1)?.sessions[0]?.updatedAt).toBe(startedAt);
-      rows = [row('plan-ready', Date.now())];
-      await publishUpdate(tray, () =>
-        expect(frames.at(-1)?.sessions[0]?.status).toBe('plan-ready')
-      );
+      rows = [row('error', Date.now())];
+      await publishUpdate(tray, () => expect(frames.at(-1)?.sessions[0]?.status).toBe('error'));
       rows = [];
       await publishUpdate(tray, () => expect(frames.at(-1)?.sessions).toEqual([]));
       rows = [row('completed', Date.now())];
@@ -506,7 +501,7 @@ describe.skipIf(process.platform === 'win32')(
       expect(frames.at(-1)?.sessions).toEqual([]);
     });
 
-    it.each(['completed', 'plan-ready', 'permission', 'question', 'error'] as const)(
+    it.each(['completed', 'permission', 'question', 'error'] as const)(
       'keeps %s attention until the authoritative session snapshot clears it',
       async (status) => {
         await listen();

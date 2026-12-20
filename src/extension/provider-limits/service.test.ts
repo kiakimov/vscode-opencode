@@ -11,7 +11,6 @@ const mocks = vi.hoisted(() => ({
   extractOpenCodeConsoleLimitMock: vi.fn(),
   extractOpenCodeProviderLimitMock: vi.fn(),
   fetchProviderLimitFromAdapterMock: vi.fn(),
-  getOpenCodeAuthFilePathMock: vi.fn(() => '/home/test/.local/share/opencode/auth.json'),
   parseProviderAuthStoreMock: vi.fn((_raw: string) => ({})),
 }));
 
@@ -33,7 +32,6 @@ vi.mock('./provider-metadata', async () => {
     ...actual,
     extractOpenCodeConsoleLimit: mocks.extractOpenCodeConsoleLimitMock,
     extractOpenCodeProviderLimit: mocks.extractOpenCodeProviderLimitMock,
-    getOpenCodeAuthFilePath: mocks.getOpenCodeAuthFilePathMock,
     parseProviderAuthStore: mocks.parseProviderAuthStoreMock,
   };
 });
@@ -63,6 +61,7 @@ function deferred<T>() {
 
 function createServer() {
   return {
+    url: 'http://127.0.0.1:4096',
     request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(
       async (_method: string, path: string, _body?: unknown) => {
         if (path === '/config/providers') {
@@ -79,6 +78,7 @@ function createServer() {
 
 function createProviderServer(providers: Array<{ id: string; models: Record<string, unknown> }>) {
   return {
+    url: 'http://127.0.0.1:4096',
     request: vi.fn<(method: string, path: string, body?: unknown) => Promise<unknown>>(
       async (_method: string, path: string, _body?: unknown) => {
         if (path === '/config/providers') {
@@ -129,41 +129,37 @@ function createStatus(status: ProviderLimitStatus['status']): ProviderLimitStatu
 }
 
 describe('ProviderLimitService', () => {
-  it.each([1, 2] as const)(
-    'does not read local credentials for a v%s Docker port',
-    async (apiVersion) => {
-      const server = {
-        ...createServer(),
-        apiVersion,
-        url: 'http://127.0.0.1:4096',
-        isAttachOnly: true,
-      };
-      const service = new ProviderLimitService(server);
-      await expect(service.get('anthropic', 'claude-sonnet-4')).resolves.toMatchObject({
-        status: 'unsupported',
-        note: expect.stringContaining('attach-only mode'),
-      });
-      expect(mocks.readFileMock).not.toHaveBeenCalled();
-      expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
-      expect(mocks.fetchProviderLimitFromAdapterMock).not.toHaveBeenCalled();
-      if (apiVersion === 1) expect(server.request).not.toHaveBeenCalled();
-      else
-        expect(server.request).toHaveBeenCalledWith(
-          'GET',
-          '/config/providers',
-          undefined,
-          expect.anything()
-        );
-      service.dispose();
-    }
-  );
+  it('does not read local credentials for a v2 Docker port', async () => {
+    const server = {
+      ...createServer(),
+      url: 'http://127.0.0.1:4096',
+      isAttachOnly: true,
+    };
+    const service = new ProviderLimitService(server);
+    await expect(service.get('anthropic', 'claude-sonnet-4')).resolves.toMatchObject({
+      status: 'unsupported',
+      note: expect.stringContaining('attach-only mode'),
+    });
+    expect(mocks.readFileMock).not.toHaveBeenCalled();
+    expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
+    expect(mocks.fetchProviderLimitFromAdapterMock).not.toHaveBeenCalled();
+    expect(server.request).toHaveBeenCalledWith(
+      'GET',
+      '/config/providers',
+      undefined,
+      expect.anything()
+    );
+    service.dispose();
+  });
 
   beforeEach(() => {
     vi.clearAllMocks();
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-04-30T00:00:00.000Z'));
     mocks.readFileMock.mockResolvedValue('{}');
-    mocks.readV2AuthStoreMock.mockResolvedValue({});
+    mocks.readV2AuthStoreMock.mockImplementation(async () =>
+      mocks.parseProviderAuthStoreMock(await mocks.readFileMock())
+    );
     mocks.extractOpenCodeProviderLimitMock.mockReturnValue(null);
     mocks.extractOpenCodeConsoleLimitMock.mockReturnValue(null);
     mocks.fetchProviderLimitFromAdapterMock.mockResolvedValue(null);
@@ -178,7 +174,7 @@ describe('ProviderLimitService', () => {
   it.each([false, true])(
     'uses native Console limits without local credentials, attach-only=%s',
     async (isAttachOnly) => {
-      const server = { ...createServer(), apiVersion: 2 as const, isAttachOnly };
+      const server = { ...createServer(), isAttachOnly };
       server.request.mockImplementation(async (_method, path) => {
         if (path === '/config/providers') return { providers: [{ id: 'opencode-go', models: {} }] };
         if (path === '/api/experimental/usage/limits')
@@ -227,7 +223,7 @@ describe('ProviderLimitService', () => {
     'malformed',
     'signed-out',
   ])('does not switch accounts after native limits return %s', async (failure) => {
-    const server = { ...createServer(), apiVersion: 2 as const };
+    const server = { ...createServer() };
     server.request.mockImplementation(async (_method, path) => {
       if (path === '/config/providers') return { providers: [{ id: 'opencode', models: {} }] };
       if (path === '/api/experimental/usage/limits') {
@@ -249,7 +245,6 @@ describe('ProviderLimitService', () => {
   it('retains local adapters only when the native route is absent', async () => {
     const server = {
       ...createProviderServer([{ id: 'opencode-go', models: {} }]),
-      apiVersion: 2 as const,
       url: 'http://127.0.0.1:4096',
     };
     server.request.mockImplementation(async (_method, path) => {
@@ -270,7 +265,6 @@ describe('ProviderLimitService', () => {
   it('restores OpenAI limits on a credential-only V2 reconnection using only the active server account', async () => {
     const server = {
       ...createServer(),
-      apiVersion: 2 as const,
       url: 'http://127.0.0.1:60632',
       isAttachOnly: true,
     };
@@ -317,7 +311,6 @@ describe('ProviderLimitService', () => {
             credentialID: 'active',
           },
         },
-        setProviderAuth: undefined,
       })
     );
     expect(mocks.readFileMock).not.toHaveBeenCalled();
@@ -359,7 +352,6 @@ describe('ProviderLimitService', () => {
     async (failure) => {
       const server = {
         ...createServer(),
-        apiVersion: 2 as const,
         url: 'http://127.0.0.1:4096',
         isAttachOnly: true,
       };
@@ -394,10 +386,9 @@ describe('ProviderLimitService', () => {
     }
   );
 
-  it('uses active V2 credentials instead of stale V1 auth and leaves rotation to V2', async () => {
+  it('uses active V2 credentials instead of stale file credentials and leaves rotation to V2', async () => {
     const server = {
       ...createProviderServer([{ id: 'xai', models: { grok: {} } }]),
-      apiVersion: 2 as const,
       url: 'http://127.0.0.1:4096',
     };
     const auth = { xai: { type: 'oauth', access: 'active-v2-token', refresh: 'v2-refresh' } };
@@ -413,18 +404,21 @@ describe('ProviderLimitService', () => {
     const service = new ProviderLimitService(server);
     await expect(service.get('xai', 'grok')).resolves.toMatchObject({ status: 'available' });
     expect(mocks.fetchProviderLimitFromAdapterMock).toHaveBeenCalledWith(
-      expect.objectContaining({ authStore: auth, setProviderAuth: undefined })
+      expect.objectContaining({ authStore: auth })
+    );
+    // OpenCode V2 rotates OAuth tokens itself, so adapters get no way to replace credentials.
+    expect(mocks.fetchProviderLimitFromAdapterMock.mock.calls[0]?.[0]).not.toHaveProperty(
+      'setProviderAuth'
     );
     expect(mocks.readFileMock).not.toHaveBeenCalled();
     service.dispose();
   });
 
   it.each(['missing database', 'remote server'])(
-    'does not fall back to V1 credentials for V2 with a %s',
+    'does not fall back to file credentials for V2 with a %s',
     async (failure) => {
       const server = {
         ...createProviderServer([{ id: 'xai', models: { grok: {} } }]),
-        apiVersion: 2 as const,
         url: failure === 'remote server' ? 'https://remote.example' : 'http://localhost:4096',
       };
       mocks.readV2AuthStoreMock.mockRejectedValue(new Error('Database unavailable'));
@@ -1131,7 +1125,6 @@ describe('ProviderLimitService', () => {
     it('shows the last known quotas when the credential store cannot be read', async () => {
       const v2Service = new ProviderLimitService({
         ...server,
-        apiVersion: 2,
         url: 'http://127.0.0.1:4096',
       });
       mocks.readV2AuthStoreMock.mockResolvedValueOnce({

@@ -1,0 +1,249 @@
+import { expect, test } from '@playwright/test';
+import type { InitialWebviewState } from '../../src/shared/protocol';
+import type { Session } from '../../src/webview/types';
+import { installPlaybackCapture, postWebviewMessage } from './helpers';
+
+test('shows both editor drafts and replaces the submitted one with its session', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 450, height: 650 });
+  await page.goto('/e2e/harness/index.html?scenario=session-search');
+  await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible();
+
+  await postWebviewMessage(page, {
+    type: 'editor-tabs/state',
+    payload: {
+      open: true,
+      sessionIds: [],
+      openSessionIds: [],
+      draftViewIds: ['editor-1', 'editor-2'],
+      activeDraftViewId: 'editor-2',
+    },
+  });
+  const drafts = page.getByRole('group', { name: 'Open drafts' });
+  const first = drafts.getByRole('button', { name: 'New session 1' });
+  const second = drafts.getByRole('button', { name: 'New session 2' });
+  await expect(first).toBeVisible();
+  await expect(second).toHaveAttribute('aria-current', 'page');
+  const revealedDrafts = () =>
+    page.evaluate(() => {
+      // SAFETY: The browser harness exposes the draft reveal requests it receives.
+      const harness = (
+        window as typeof window & { __varroE2E?: { revealedDraftViewIds: string[] } }
+      ).__varroE2E;
+      return harness?.revealedDraftViewIds;
+    });
+  await first.click({ position: { x: 2, y: 2 } });
+  await expect.poll(revealedDrafts).toEqual(['editor-1']);
+  await page.keyboard.press('Tab');
+  await expect(second).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.locator('.session-item.keyboard-focus')).toHaveCount(0);
+  await page.keyboard.press('Enter');
+  await expect.poll(revealedDrafts).toEqual(['editor-1', 'editor-2']);
+
+  const time = Date.now();
+  await postWebviewMessage(page, {
+    type: 'server/event',
+    payload: {
+      type: 'session.created',
+      workspaceDirectory: '/workspace/varro',
+      properties: {
+        info: {
+          id: 'ses_submitted',
+          projectID: 'project-varro',
+          directory: '/workspace/varro',
+          title: 'New Chat',
+          version: '2',
+          time: { created: time, updated: time },
+        },
+      },
+    },
+  });
+  await postWebviewMessage(page, {
+    type: 'editor-tabs/state',
+    payload: {
+      open: true,
+      sessionIds: ['ses_submitted'],
+      openSessionIds: ['ses_submitted'],
+      activeSessionId: 'ses_submitted',
+      draftViewIds: ['editor-2'],
+    },
+  });
+  // The only remaining draft needs no number.
+  const remaining = drafts.getByRole('button', { name: 'New session', exact: true });
+  await expect(remaining).toBeVisible();
+  await expect(first).toHaveCount(0);
+  await expect(second).toHaveCount(0);
+  await expect(
+    page.locator('.session-item-main[aria-current="page"]').getByText('New Chat', { exact: true })
+  ).toBeVisible();
+  await remaining.click();
+  await expect.poll(revealedDrafts).toEqual(['editor-1', 'editor-2', 'editor-2']);
+});
+
+test('closes an unsent draft from its row menu and lists it under Active', async ({ page }) => {
+  await page.setViewportSize({ width: 450, height: 650 });
+  await page.goto('/e2e/harness/index.html?scenario=session-search');
+  await expect(page.getByRole('textbox', { name: 'Search sessions' })).toBeVisible();
+  await postWebviewMessage(page, {
+    type: 'editor-tabs/state',
+    payload: { open: true, sessionIds: [], openSessionIds: [], draftViewIds: ['editor-1'] },
+  });
+  const draft = page
+    .getByRole('group', { name: 'Open drafts' })
+    .getByRole('button', { name: 'New session', exact: true });
+
+  // Draft titles line up with session titles and use the same text style, including the
+  // centered wide list.
+  const draftTitle = draft.locator('.session-item-title-text');
+  const sessionTitle = page
+    .locator('.session-item[data-session-id] .session-item-title-text')
+    .first();
+  const titleStyle = (element: Element) => ({
+    x: Math.round(element.getBoundingClientRect().x),
+    font: getComputedStyle(element).font,
+  });
+  for (const width of [450, 1200]) {
+    await page.setViewportSize({ width, height: 650 });
+    await expect(draftTitle).toBeVisible();
+    await expect(sessionTitle).toBeVisible();
+    await expect
+      .poll(async () => [
+        await draftTitle.evaluate(titleStyle),
+        await sessionTitle.evaluate(titleStyle),
+      ])
+      .toEqual([await sessionTitle.evaluate(titleStyle), await sessionTitle.evaluate(titleStyle)]);
+  }
+  await page.setViewportSize({ width: 450, height: 650 });
+
+  await page.getByRole('button', { name: 'Show only active sessions' }).click();
+  await expect(page.getByRole('button', { name: 'Clear Active filter' })).toBeVisible();
+  await expect(draft).toBeVisible();
+
+  await draft.click({ button: 'right' });
+  const menu = page.getByRole('menu', { name: 'Draft actions' });
+  await expect(menu.getByRole('menuitem', { name: 'Close session' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await expect(draft).toBeFocused();
+
+  // A click near the right edge keeps the whole menu inside the window, like session menus.
+  const row = await draft.boundingBox();
+  await draft.click({ button: 'right', position: { x: (row?.width ?? 0) - 4, y: 8 } });
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(() => menu.evaluate((element) => element.getBoundingClientRect().right))
+    .toBeLessThanOrEqual(450 - 8);
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+
+  // A very narrow panel keeps both 8px margins around the menu.
+  await page.setViewportSize({ width: 180, height: 650 });
+  await draft.click({ button: 'right', position: { x: 4, y: 8 } });
+  await expect(menu).toBeVisible();
+  await expect
+    .poll(() =>
+      menu.evaluate((element) => {
+        const { left, right } = element.getBoundingClientRect();
+        return { left: Math.round(left), right: Math.round(right) };
+      })
+    )
+    .toEqual({ left: 8, right: 180 - 8 });
+  await page.keyboard.press('Escape');
+  await expect(menu).toHaveCount(0);
+  await page.setViewportSize({ width: 450, height: 650 });
+  await draft.click({ button: 'right' });
+  await menu.getByRole('menuitem', { name: 'Close session' }).click();
+  await expect(menu).toHaveCount(0);
+  const closedDrafts = () =>
+    page.evaluate(() => {
+      // SAFETY: The browser harness exposes the draft close requests it receives.
+      const harness = (window as typeof window & { __varroE2E?: { closedDraftViewIds: string[] } })
+        .__varroE2E;
+      return harness?.closedDraftViewIds;
+    });
+  await expect.poll(closedDrafts).toEqual(['editor-1']);
+});
+
+test('opens rows in a narrow grouped list and reveals groups in batches', async ({ page }) => {
+  await page.setViewportSize({ width: 450, height: 650 });
+  const sessions = Array.from({ length: 30 }, (_, index): Session => {
+    const date = new Date();
+    date.setHours(12, 0, 0, 0);
+    date.setDate(date.getDate() - index);
+    const updated = date.getTime();
+    return {
+      id: `session-${index}`,
+      projectID: 'fixture',
+      directory: '/repo',
+      title: `Conversation ${index}`,
+      version: '2',
+      time: { created: updated, updated },
+      summary: { files: 0, additions: 0, deletions: 0 },
+    };
+  });
+  await installPlaybackCapture(page, {
+    session: sessions[0],
+    initialMessages: [],
+    childSessions: [
+      ...Array.from({ length: 101 }, (_, index) => ({
+        ...sessions[0]!,
+        id: `session-today-${index}`,
+        title: `Today conversation ${index}`,
+      })),
+      ...sessions.slice(1),
+    ].map((session) => ({ session, status: { type: 'idle' } })),
+  });
+  const settings: Partial<InitialWebviewState> = {
+    sessionList: {
+      showComposer: false,
+      grouping: 'day',
+      ticketPattern: '',
+      defaultAction: 'sidebar',
+      groupsPerPage: 10,
+    },
+    workingSessionIds: ['session-0'],
+  };
+  await page.addInitScript((state) => {
+    Reflect.set(window, 'varroInitialStateOverrides', state);
+  }, settings);
+  await page.goto('/e2e/harness/index.html?scenario=session-playback');
+  await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+  await expect(page.locator('.session-list-new-session')).toHaveCount(0);
+  await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(10);
+  const today = page.locator('.session-list-custom-groups > .session-list-section').first();
+  await expect(today.getByText('Conversation 0', { exact: true })).toBeInViewport();
+  const listTitle = page.locator('.chat-header-title-text').filter({ hasText: 'Sessions' }).first();
+  const groupTitle = today.locator('.chat-header-title-text');
+  await expect(groupTitle).toHaveText('Today (102)');
+  const titleStyle = (element: Element) => ({
+    x: element.getBoundingClientRect().x,
+    font: getComputedStyle(element).font,
+  });
+  expect(await groupTitle.evaluate(titleStyle)).toEqual(await listTitle.evaluate(titleStyle));
+  await page.setViewportSize({ width: 1200, height: 370 });
+  await expect
+    .poll(async () => {
+      const group = await groupTitle.evaluate(titleStyle);
+      const header = await listTitle.evaluate(titleStyle);
+      return { offset: group.x - header.x, sameFont: group.font === header.font };
+    })
+    .toEqual({ offset: 0, sameFont: true });
+  await page.setViewportSize({ width: 450, height: 650 });
+  const second = page.locator('.session-list-custom-groups > .session-list-section').nth(1);
+  await expect(second.locator('.session-list-section-title')).toHaveText(/^\d{4}-\d{2}-\d{2}$/);
+  await second.locator('.session-list-section-toggle').click();
+  await expect(second.getByText('Conversation 1', { exact: true })).toBeInViewport();
+  await page.getByRole('button', { name: 'Show more sessions' }).click();
+  await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(20);
+  await page.getByRole('button', { name: 'Show only active sessions' }).click();
+  const clearActive = page.getByRole('button', { name: 'Clear Active filter' });
+  await expect(clearActive).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Show only active sessions' })).toHaveCount(0);
+  await expect(page.locator('.session-list-custom-groups')).toHaveCount(0);
+  await expect(page.locator('.session-list-view .session-item')).toHaveCount(1);
+  await expect(page.locator('.session-list-view .session-item')).toContainText('Conversation 0');
+  await clearActive.click();
+  await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(10);
+});

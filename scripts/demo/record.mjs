@@ -359,7 +359,7 @@ try {
   try {
     await sidebarFrame.waitFor({ timeout: 6000 });
   } catch {
-    await executeVscodeCommand(port, 'Varro: Focus on Varro View');
+    await executeVscodeCommand(port, 'Varro: Focus Chat');
   }
   const panel = page.locator('.part.auxiliarybar');
   await sidebarFrame.waitFor();

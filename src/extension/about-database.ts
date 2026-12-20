@@ -17,7 +17,7 @@ export type AboutDatabaseDetails = {
 const QUERY_TIMEOUT_MS = 3_000;
 const CACHE_TTL_MS = 30_000;
 const COUNT_NOTE =
-  'Stored V1 and V2 records, including copies and child sessions. History age uses the oldest stored session, including retained V1 history. Size includes the SQLite WAL; reusable space stays in the file until compaction. Archives are separate.';
+  'Stored OpenCode V2 records, including copies and child sessions. History age uses the oldest stored session. Size includes the SQLite WAL; reusable space stays in the file until compaction. Archives are separate.';
 
 /** About polls every five seconds; database reads run separately and reuse a short-lived cache. */
 export class AboutDatabase {
@@ -241,19 +241,15 @@ try {
   database.exec('PRAGMA busy_timeout = 1000; BEGIN;');
   freeBytes = database.prepare('PRAGMA freelist_count').get().freelist_count * database.prepare('PRAGMA page_size').get().page_size;
   const tables = new Set(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name));
-  if (!tables.has('project') || (!tables.has('session') && !tables.has('session_v2'))) throw new Error('Unsupported OpenCode database schema.');
+  if (!tables.has('project') || !tables.has('session_v2')) throw new Error('Unsupported OpenCode database schema.');
   projects = database.prepare('SELECT count(*) AS count FROM project').get().count;
   parentPort.postMessage({ sizeBytes, freeBytes, projects, complete: false });
-  sessions = 0;
-  for (const table of ['session', 'session_v2']) {
-    if (!tables.has(table)) continue;
-    const hasCreated = database.prepare('PRAGMA table_info(' + table + ')').all().some((row) => row.name === 'time_created');
-    const row = hasCreated
-      ? database.prepare("SELECT count(*) AS count, min(CASE WHEN typeof(time_created) IN ('integer','real') AND time_created > 0 AND time_created <= ? THEN time_created END) AS oldest FROM " + table).get(workerData.now)
-      : database.prepare('SELECT count(*) AS count FROM ' + table).get();
-    sessions += row.count;
-    if (typeof row.oldest === 'number' && (oldestAt === null || row.oldest < oldestAt)) oldestAt = row.oldest;
-  }
+  const hasCreated = database.prepare('PRAGMA table_info(session_v2)').all().some((row) => row.name === 'time_created');
+  const row = hasCreated
+    ? database.prepare("SELECT count(*) AS count, min(CASE WHEN typeof(time_created) IN ('integer','real') AND time_created > 0 AND time_created <= ? THEN time_created END) AS oldest FROM session_v2").get(workerData.now)
+    : database.prepare('SELECT count(*) AS count FROM session_v2').get();
+  sessions = row.count;
+  oldestAt = row.oldest ?? null;
   result = { sizeBytes, freeBytes, oldestAt, projects, sessions, complete: true };
 } catch (error) {
   result = { sizeBytes, freeBytes, oldestAt, projects, sessions, complete: true, error: error instanceof Error ? error.message.slice(0, 200) : 'Could not read the database.' };

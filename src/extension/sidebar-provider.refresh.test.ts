@@ -39,10 +39,7 @@ type ProviderRefreshAccess = {
   providerAuthChanged(): Promise<void>;
 };
 
-// Provider file watchers are created in this order: config.json, opencode.json, opencode.jsonc,
-// auth.json (asserted by the observation tests below).
 const CONFIG_WATCHER = 0;
-const AUTH_WATCHER = 3;
 
 /** Fires the change listener of the provider file watcher created at `index`, if it exists. */
 function fireWatcherChange(index: number) {
@@ -96,43 +93,6 @@ describe('SidebarProvider provider refresh', () => {
 
     expect(providerFileSystem.stat).not.toHaveBeenCalled();
     expect(providerFileSystem.readFile).not.toHaveBeenCalled();
-    await provider.dispose();
-  });
-
-  it('refreshes providers after an auth change without opening the Models view', async () => {
-    vi.useFakeTimers();
-    const server = createServer({
-      request: vi.fn(async (_method: string, path: string) =>
-        path === '/session/status' ? {} : []
-      ),
-    });
-    const { provider } = await createSidebarProviderInstance({ server });
-    const { posted } = attachTestView(provider);
-
-    (provider as unknown as ProviderRefreshAccess).startProviderFileObservation();
-    await vi.advanceTimersByTimeAsync(0);
-
-    expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(4);
-    expect(vscodeMock.workspace.createFileSystemWatcher.mock.calls).toEqual([
-      [expect.objectContaining({ pattern: 'config.json' })],
-      [expect.objectContaining({ pattern: 'opencode.json' })],
-      [expect.objectContaining({ pattern: 'opencode.jsonc' })],
-      [expect.objectContaining({ pattern: 'auth.json' })],
-    ]);
-
-    posted.length = 0;
-    mockRegularProviderFiles('logout', 1);
-    fireWatcherChange(AUTH_WATCHER);
-    await vi.advanceTimersByTimeAsync(300);
-
-    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-
-    await vi.advanceTimersByTimeAsync(1_000);
-
-    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-    expect(server.restart).toHaveBeenCalledOnce();
-    expect(posted).toContainEqual({ type: 'providers/refresh' });
-    expect(posted).toContainEqual({ type: 'providers/refresh' });
     await provider.dispose();
   });
 
@@ -191,39 +151,6 @@ describe('SidebarProvider provider refresh', () => {
     await provider.dispose();
   });
 
-  it('restarts managed OpenCode after embedded reauthentication', async () => {
-    vi.useFakeTimers();
-    const server = createServer({
-      request: vi.fn(async (_method: string, path: string) =>
-        path === '/session/status' ? {} : []
-      ),
-    });
-    const { provider } = await createSidebarProviderInstance({ server });
-    const { posted } = attachTestView(provider);
-    const access = provider as unknown as ProviderRefreshAccess;
-
-    access.startProviderFileObservation();
-    await vi.advanceTimersByTimeAsync(0);
-    posted.length = 0;
-    mockRegularProviderFiles('reauth', 2);
-    fireWatcherChange(AUTH_WATCHER);
-
-    await provider.handleMessage({ type: 'providers/auth-changed' });
-    await vi.advanceTimersByTimeAsync(1_000);
-
-    expect(server.restart).toHaveBeenCalledOnce();
-    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-    expect(server.request).not.toHaveBeenCalledWith('POST', '/instance/dispose');
-    expect(posted).toContainEqual({ type: 'providers/status', payload: { pending: true } });
-    expect(posted).toContainEqual({ type: 'providers/status', payload: { pending: false } });
-    expect(posted).toContainEqual({
-      type: 'providers/refresh',
-      payload: { revalidateAuth: true },
-    });
-    expect(posted).toContainEqual({ type: 'providers/refresh' });
-    await provider.dispose();
-  });
-
   it('refreshes OpenCode v2 authentication without restarting the server', async () => {
     const server = createServer({
       request: vi.fn(async (_method: string, path: string) =>
@@ -251,81 +178,6 @@ describe('SidebarProvider provider refresh', () => {
     await provider.dispose();
   });
 
-  it('defers an embedded auth reload until the active turn is idle', async () => {
-    vi.useFakeTimers();
-    let idle = false;
-    const server = createServer({
-      request: vi.fn(async (_method: string, path: string) => {
-        if (path === '/question' || path === '/permission') return [];
-        if (path === '/session/status') return idle ? {} : { active: { type: 'busy' } };
-        return undefined;
-      }),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
-    });
-    const { provider } = await createSidebarProviderInstance({ server });
-    const { posted } = attachTestView(provider);
-    const access = provider as unknown as ProviderRefreshAccess;
-
-    access.startProviderFileObservation();
-    await vi.advanceTimersByTimeAsync(0);
-    posted.length = 0;
-    mockRegularProviderFiles('reauth', 2);
-    fireWatcherChange(AUTH_WATCHER);
-    await vi.advanceTimersByTimeAsync(300);
-
-    expect(posted).toContainEqual({ type: 'providers/status', payload: { pending: true } });
-
-    await provider.handleMessage({ type: 'providers/auth-changed' });
-    idle = true;
-    await vi.advanceTimersByTimeAsync(2_000);
-
-    expect(server.restart).toHaveBeenCalledOnce();
-    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-    expect(posted).toContainEqual({ type: 'providers/status', payload: { pending: false } });
-    expect(posted).toContainEqual({
-      type: 'providers/refresh',
-      payload: { revalidateAuth: true },
-    });
-    await provider.dispose();
-  });
-
-  it('keeps a restored auth reload pending while a turn is busy', async () => {
-    vi.useFakeTimers();
-    const values = new Map<string, unknown>([
-      [
-        'varro.providerRefresh.pending',
-        {
-          version: 3,
-          scope: 'global',
-          revalidateAuth: true,
-          source: 'auth',
-        },
-      ],
-    ]);
-    const workspaceState = createStoredWorkspaceState(values);
-    const server = createServer({
-      request: vi.fn(async (_method: string, path: string) =>
-        path === '/session/status' ? { active: { type: 'busy' } } : []
-      ),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
-    });
-    const { provider } = await createSidebarProviderInstance({
-      server,
-      workspaceState: workspaceState as never,
-    });
-    const { posted } = attachTestView(provider);
-
-    await provider.handleMessage({ type: 'providers/auth-changed' });
-    await vi.advanceTimersByTimeAsync(1_000);
-
-    expect(server.restart).not.toHaveBeenCalled();
-    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-    expect(values.has('varro.providerRefresh.pending')).toBe(true);
-    expect(posted).toContainEqual({ type: 'providers/status', payload: { pending: true } });
-    expect(posted).toContainEqual({ type: 'providers/refresh' });
-    await provider.dispose();
-  });
-
   it('preserves a concurrent config refresh after embedded reauthentication', async () => {
     vi.useFakeTimers();
     const server = createServer({
@@ -340,15 +192,14 @@ describe('SidebarProvider provider refresh', () => {
     access.startProviderFileObservation();
     await vi.advanceTimersByTimeAsync(0);
     mockRegularProviderFiles('changed', 2);
-    fireWatcherChange(AUTH_WATCHER);
     fireWatcherChange(CONFIG_WATCHER);
 
     await provider.handleMessage({ type: 'providers/auth-changed' });
 
     await vi.advanceTimersByTimeAsync(1_000);
 
-    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-    expect(server.restart).toHaveBeenCalledOnce();
+    expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose');
+    expect(server.restart).not.toHaveBeenCalled();
     await provider.dispose();
   });
 
@@ -363,7 +214,7 @@ describe('SidebarProvider provider refresh', () => {
 
     await (provider as unknown as ProviderRefreshAccess).initializeProviderFileSignature();
 
-    expect(providerFileSystem.stat).toHaveBeenCalledTimes(4);
+    expect(providerFileSystem.stat).toHaveBeenCalledTimes(3);
     expect(providerFileSystem.readFile).not.toHaveBeenCalled();
     await provider.dispose();
   });
@@ -380,8 +231,8 @@ describe('SidebarProvider provider refresh', () => {
 
     await (provider as unknown as ProviderRefreshAccess).initializeProviderFileSignature();
 
-    expect(providerFileSystem.stat).toHaveBeenCalledTimes(4);
-    expect(providerFileSystem.readFile).toHaveBeenCalledTimes(4);
+    expect(providerFileSystem.stat).toHaveBeenCalledTimes(3);
+    expect(providerFileSystem.readFile).toHaveBeenCalledTimes(3);
     await provider.dispose();
   });
 
@@ -426,12 +277,11 @@ describe('SidebarProvider provider refresh', () => {
     const { provider } = await createSidebarProviderInstance({ server });
     (provider as unknown as ProviderRefreshAccess).setProviderWatchActive(true);
 
-    expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(4);
+    expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(3);
     expect(vscodeMock.workspace.createFileSystemWatcher.mock.calls).toEqual([
       [expect.objectContaining({ pattern: 'config.json' })],
       [expect.objectContaining({ pattern: 'opencode.json' })],
       [expect.objectContaining({ pattern: 'opencode.jsonc' })],
-      [expect.objectContaining({ pattern: 'auth.json' })],
     ]);
 
     for (const result of vscodeMock.workspace.createFileSystemWatcher.mock.results.slice(0, 3)) {

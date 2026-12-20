@@ -4,7 +4,7 @@ Select model A in the picker. When OpenCode resolves a `primary` request for A, 
 
 ## Enable it in a test project
 
-Copy this directory to `plugins/primary-model-router` in a disposable v2 project. Add the following entry to that project's `opencode.jsonc`. No package install or build is needed. Keep the entry out of configs shared with v1; Varro does not load this example by default.
+Copy this directory to `plugins/primary-model-router` in a disposable v2 project. Add the following entry to that project's `opencode.jsonc`. No package install or build is needed. Varro does not load this example by default.
 
 ```jsonc
 {

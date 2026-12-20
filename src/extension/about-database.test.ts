@@ -27,21 +27,6 @@ async function fixture(versions: number[]) {
   database.exec('CREATE TABLE project (id TEXT PRIMARY KEY);');
   database.prepare('INSERT INTO project VALUES (?)').run('first-project');
   database.prepare('INSERT INTO project VALUES (?)').run('second-project');
-  if (versions.includes(1)) {
-    database.exec(
-      'CREATE TABLE session (id TEXT PRIMARY KEY, time_updated INTEGER, time_created INTEGER); CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT);'
-    );
-    database.prepare('INSERT INTO session VALUES (?, ?, ?)').run('same-session', 123, Date.now());
-    const insert = database.prepare('INSERT INTO message VALUES (?, ?, ?)');
-    for (const [id, role] of [
-      ['prompt-1', 'user'],
-      ['prompt-2', 'user'],
-      ['answer-1', 'assistant'],
-      ['answer-2', 'assistant'],
-    ]) {
-      insert.run(id!, 'same-session', JSON.stringify({ role }));
-    }
-  }
   if (versions.includes(2)) {
     database.exec(
       'CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_updated INTEGER, time_created INTEGER); CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, data TEXT);'
@@ -61,11 +46,15 @@ describe('About database details', () => {
   it('uses the oldest retained session timestamp and updates after that history is deleted', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(Date.UTC(2026, 9, 29, 12));
-    const f = await fixture([1, 2]);
-    f.database.prepare('UPDATE session SET time_created = ?').run(Date.UTC(2026, 0, 29, 12));
-    f.database.prepare('UPDATE session_v2 SET time_created = ?').run(Date.UTC(2026, 7, 29, 12));
+    const f = await fixture([2]);
+    f.database
+      .prepare('INSERT INTO session_v2 VALUES (?, ?, ?)')
+      .run('old', 123, Date.UTC(2026, 0, 29, 12));
+    f.database
+      .prepare("UPDATE session_v2 SET time_created = ? WHERE id <> 'old'")
+      .run(Date.UTC(2026, 7, 29, 12));
     expect((await f.reader.read()).age).toBe('9 months');
-    f.database.exec('DELETE FROM session');
+    f.database.exec("DELETE FROM session_v2 WHERE id='old'");
     f.reader.invalidate();
     expect((await f.reader.read()).age).toBe('2 months');
     f.database.exec('DELETE FROM session_v2');
@@ -94,14 +83,14 @@ describe('About database details', () => {
   });
 
   it('counts projects and sessions without reading or requiring message tables', async () => {
-    const f = await fixture([1, 2]);
-    f.database.exec('DROP TABLE message; DROP TABLE session_message;');
+    const f = await fixture([2]);
+    f.database.exec('DROP TABLE session_message;');
     const details = await f.reader.read();
     expect(details.projects).toBe('2');
-    expect(details.sessions).toBe('2');
+    expect(details.sessions).toBe('1');
   });
-  it.each([1, 2])('reads global V%i counts without modifying database content', async (version) => {
-    const f = await fixture([version]);
+  it('reads global V2 counts without modifying database content', async () => {
+    const f = await fixture([2]);
     const before = await readFile(f.path);
     const details = await f.reader.read();
     expect(details.location).toBe(f.path);
@@ -109,22 +98,13 @@ describe('About database details', () => {
     expect(details.sessions).toBe('1');
     expect(details.size).toBe('<0.1 MB');
     expect(details.age).toBe('<1 day');
-    expect(details.note).toContain('Stored V1 and V2 records');
+    expect(details.note).toContain('Stored OpenCode V2 records');
     expect(await readFile(f.path)).toEqual(before);
   });
 
-  it('includes dormant V1 and migrated V2 copies as separate stored records', async () => {
-    const f = await fixture([1, 2]);
-    const details = await f.reader.read();
-    expect(details.sessions).toBe('2');
-    expect(details.note).toContain('including copies');
-  });
-
   it('shows zero counts for an empty supported database', async () => {
-    const f = await fixture([1, 2]);
-    f.database.exec(
-      'DELETE FROM project; DELETE FROM session; DELETE FROM message; DELETE FROM session_v2; DELETE FROM session_message;'
-    );
+    const f = await fixture([2]);
+    f.database.exec('DELETE FROM project; DELETE FROM session_v2; DELETE FROM session_message;');
     const details = await f.reader.read();
     expect(details.projects).toBe('0');
     expect(details.sessions).toBe('0');
@@ -153,13 +133,13 @@ describe('About database details', () => {
     expect(details.note).toContain('Unsupported OpenCode database schema');
   });
 
-  it('handles unsupported schemas and ignores malformed legacy message data', async () => {
+  it('handles unsupported schemas and ignores malformed message data', async () => {
     const unsupported = await fixture([]);
     const missing = await unsupported.reader.read();
     expect(missing.projects).toBe('Unknown');
     expect(missing.note).toContain('Unsupported OpenCode database schema');
-    const malformed = await fixture([1]);
-    malformed.database.prepare('UPDATE message SET data = ?').run('malformed JSON');
+    const malformed = await fixture([2]);
+    malformed.database.prepare('UPDATE session_message SET data = ?').run('malformed JSON');
     const details = await malformed.reader.read();
     expect(details.projects).toBe('2');
     expect(details.sessions).toBe('1');
@@ -191,7 +171,7 @@ describe('About database details', () => {
   });
 
   it('invalidates the cache when OPENCODE_DB changes', async () => {
-    const first = await fixture([1]);
+    const first = await fixture([2]);
     expect((await first.reader.read()).sessions).toBe('1');
     const second = await fixture([2]);
     second.database

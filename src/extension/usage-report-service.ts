@@ -1,7 +1,6 @@
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns -- Usage endpoint payloads are decoded before aggregation. */
 /* oxlint-disable anti-slop/no-known-value-widening -- Query and aggregate values intentionally use their named service contracts. */
 import { Worker } from 'node:worker_threads';
-import { createHash } from 'node:crypto';
 import { lstat, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { extname, isAbsolute, join } from 'node:path';
@@ -15,105 +14,14 @@ import type { OpenCodeServer } from './server';
 import { getVarroStateReadDirectory } from './varro-state-paths';
 import { usageDatabasePaths } from './usage-database-paths';
 import { sessionTranscriptArchivePath } from './session-transcript-archive';
-import { acquireFileLock } from './file-lock';
-import { ORIGINAL_USAGE_TIMING_WORKER } from './usage-original-timing';
-import type { OriginalUsageTiming } from './usage-original-timing';
 
 export type UsageArchiveSession = {
   id: string;
   directory: string;
   updated: number;
-  version?: 1 | 2;
+  version?: 2;
   directories?: string[];
 };
-
-export type LegacyCleanupSession = UsageArchiveSession & {
-  version: 1;
-  parentID?: string;
-  title: string;
-  created: number;
-};
-
-export async function readLegacyCleanupSessions(
-  v2: UsageArchiveSession[]
-): Promise<LegacyCleanupSession[]> {
-  const result = await runLocalUsageWorker({ legacyInventory: v2 });
-  if (!Array.isArray(result)) throw new Error('Malformed legacy cleanup inventory.');
-  return result.map((value: unknown) => {
-    const row = asRecord(value);
-    const id = stringValue(row?.id),
-      directory = stringValue(row?.directory);
-    const updated = nonnegativeInteger(row?.updated),
-      created = nonnegativeInteger(row?.created);
-    if (
-      !id ||
-      !/^[a-zA-Z0-9_-]{1,256}$/.test(id) ||
-      !directory ||
-      !isAbsolute(directory) ||
-      updated === null ||
-      created === null ||
-      typeof row?.title !== 'string' ||
-      (row.parentID !== undefined && typeof row.parentID !== 'string')
-    )
-      throw new Error('Malformed legacy cleanup session.');
-    return {
-      id,
-      directory,
-      updated,
-      created,
-      title: row.title,
-      parentID: row.parentID,
-      version: 1,
-    };
-  });
-}
-
-/** Caller must hold the cleanup lock and the verified server's offline maintenance boundary. */
-export async function cleanupLegacySessionRecords(
-  sessions: LegacyCleanupSession[],
-  cutoff: number,
-  options: {
-    prepared: () => Promise<void>;
-    committing: () => void;
-    onProgress: (message: string) => void;
-    signal: AbortSignal;
-  }
-): Promise<number> {
-  const result = asRecord(
-    await runLocalUsageWorker(
-      { legacySessions: sessions, legacyCutoff: cutoff, start: null, windows: [] },
-      options.onProgress,
-      options.signal,
-      options
-    )
-  );
-  if (result?.deleted !== sessions.length)
-    throw new Error('Legacy deletion did not acknowledge every session.');
-  return sessions.length;
-}
-
-/** Explicit opt-in only. Reads live history; writes scalar provenance to the statistics sidecar. */
-export async function preserveOriginalUsageTiming(
-  sessions: UsageArchiveSession[],
-  onProgress?: (message: string) => void,
-  signal?: AbortSignal
-): Promise<{ sessions: number; messages: number }> {
-  signal?.throwIfAborted();
-  const release = await acquireFileLock(`${usageDatabasePaths().archivePath}.cleanup.lock`, signal);
-  try {
-    const result = asRecord(
-      await runLocalUsageWorker({ preserveTimings: sessions }, onProgress, signal)
-    );
-    const messages = nonnegativeInteger(result?.messages);
-    if (result?.sessions !== sessions.length || messages === null || messages === 0)
-      throw new Error(
-        'Could not verify preserved original usage timing. No history may be deleted.'
-      );
-    return { sessions: sessions.length, messages };
-  } finally {
-    await release();
-  }
-}
 
 /** The archive commits before the caller is allowed to delete any session. */
 export async function archiveSessionUsage(
@@ -232,16 +140,27 @@ export async function readAllTimeUsageCsv(
 }
 
 type OpenCodeRequest = Pick<OpenCodeServer, 'request'> &
-  Partial<Pick<OpenCodeServer, 'isAttachOnly' | 'apiVersion'>>;
+  Partial<Pick<OpenCodeServer, 'isAttachOnly'>>;
+
+/** Scalar provenance only. Never a usage snapshot or a replayable conversation. */
+type OriginalUsageTiming = {
+  session_id: string;
+  message_id: string;
+  source_session_id: string;
+  source_message_id: string;
+  time_created: number;
+  provider_id: string;
+  model_id: string;
+  time_completed: number;
+  provenance: 'v1-message';
+};
 
 type Session = {
+  originalTimings?: Map<string, OriginalUsageTiming>;
   id: string;
   directory: string;
-  updated: number | null;
   pauses?: SessionPauseBoundary[];
   identity?: string;
-  originalTimings?: Map<string, OriginalUsageTiming>;
-  timingRevision?: string;
   nativeTokens?: Tokens;
 };
 
@@ -285,14 +204,6 @@ type ReportWindow = {
   undated?: boolean;
 };
 
-type CachedSessionUsage = {
-  directory: string;
-  updated: number;
-  usage: Usage[];
-  pauseRevision: string;
-  timingRevision: string;
-};
-
 type SessionTreeNode = {
   session: Session;
   title: string;
@@ -319,9 +230,6 @@ const SESSION_PAGE_LIMIT = 1_000;
 const SESSION_CONCURRENCY = 8;
 const SESSION_HISTORY_MAX_BYTES = 256 * 1024 * 1024;
 const SESSION_USAGE_MAX_BYTES = 16 * 1024 * 1024;
-const SESSION_USAGE_CACHE_LIMIT = 500;
-const SESSION_USAGE_CACHE_ENTRY_LIMIT = 10_000;
-const SESSION_USAGE_CACHE_TOTAL_LIMIT = 50_000;
 const SESSION_FALLBACK_MAX_SESSIONS = 250;
 const SESSION_TREE_MAX_DEPTH = 64;
 const LOCAL_USAGE_WORKER_TIMEOUT_MS = 30_000;
@@ -344,8 +252,6 @@ const TOKEN_NUMBER_FORMAT = new Intl.NumberFormat('en-US', {
 });
 
 export class UsageReportService {
-  private readonly sessionUsageCache = new Map<string, CachedSessionUsage>();
-  private sessionUsageCacheEntries = 0;
   private reportOperation: { includeAllTime: boolean; promise: Promise<void> } | null = null;
   private readonly sessionReportOperations = new Map<string, Promise<void>>();
   private csvExportOperation: Promise<void> | null = null;
@@ -464,15 +370,13 @@ export class UsageReportService {
       ? null
       : await this.readLocalUsage?.(start, now, includeAllTime);
     if (local) {
-      this.sessionUsageCache.clear();
-      this.sessionUsageCacheEntries = 0;
       return 'aggregates' in local
         ? renderAggregatedReport(local.aggregates, local.sessionCount, warnings, now, columns)
         : renderReport(local.usage, local.sessionCount, warnings, now, includeAllTime, columns);
     }
 
     await this.ensureServerStarted();
-    const sessions = await this.listSessions(warnings, start);
+    const sessions = await this.listSessions(warnings);
     if (sessions.length > SESSION_FALLBACK_MAX_SESSIONS) {
       throw new Error(
         this.server.isAttachOnly
@@ -481,13 +385,6 @@ export class UsageReportService {
       );
     }
     await this.attachOriginalTimings(sessions);
-    const sessionIDs = new Set(sessions.map((session) => session.id));
-    for (const id of this.sessionUsageCache.keys()) {
-      if (sessionIDs.has(id)) continue;
-      this.sessionUsageCacheEntries -= this.sessionUsageCache.get(id)?.usage.length ?? 0;
-      this.sessionUsageCache.delete(id);
-    }
-
     const aggregates = createWindowAggregates(now, includeAllTime);
     await mapConcurrent(sessions, SESSION_CONCURRENCY, async (session) => {
       addUsageToWindowAggregates(aggregates, await this.readSessionUsage(session, warnings));
@@ -495,7 +392,7 @@ export class UsageReportService {
     return renderAggregatedReport(aggregates, sessions.length, warnings, now, columns);
   }
 
-  private async listSessions(warnings: string[], start?: number): Promise<Session[]> {
+  private async listSessions(warnings: string[]): Promise<Session[]> {
     const sessions = new Map<string, Session>();
     const cursors = new Set<string>();
     let cursor: string | undefined;
@@ -506,7 +403,6 @@ export class UsageReportService {
         limit: String(SESSION_PAGE_LIMIT),
       };
       // Native auxiliary usage does not advance the session's update time.
-      if (start !== undefined && this.server.apiVersion !== 2) query.start = String(start);
       if (cursor) query.cursor = cursor;
       const path = withQuery('/experimental/session', query);
       let response: unknown;
@@ -554,32 +450,11 @@ export class UsageReportService {
     return {
       id,
       directory,
-      updated: numberValue(asRecord(record?.time)?.updated),
-      nativeTokens: this.server.apiVersion === 2 ? nativeUsageTokens(record?.tokens) : undefined,
+      nativeTokens: nativeUsageTokens(record?.tokens),
       pauses: readSessionPauses(record?.metadata),
       identity:
         stringValue(asRecord(asRecord(record?.metadata)?.varroLegacyImport)?.sourceSessionID) ?? id,
     };
-  }
-
-  /** Never read this machine's sidecar for an external/unknown server connection. */
-  private async attachOriginalTimings(sessions: Session[]): Promise<void> {
-    if (!sessions.length || this.server.isAttachOnly !== false || this.server.apiVersion !== 2)
-      return;
-    const timings = await readOriginalUsageTimings(sessions.map((session) => session.id));
-    const bySession = new Map<string, OriginalUsageTiming[]>();
-    for (const timing of timings) {
-      const rows = bySession.get(timing.session_id) ?? [];
-      rows.push(timing);
-      bySession.set(timing.session_id, rows);
-    }
-    for (const session of sessions) {
-      const rows = bySession.get(session.id) ?? [];
-      session.originalTimings = new Map(rows.map((row) => [row.message_id, row]));
-      session.timingRevision = createHash('sha256')
-        .update(JSON.stringify([session.identity, rows]))
-        .digest('hex');
-    }
   }
 
   openSessionReport(sessionId: string, directory?: string): Promise<void> {
@@ -732,21 +607,23 @@ export class UsageReportService {
     return nodes;
   }
 
-  private async readSessionUsage(session: Session, warnings: string[]): Promise<Usage[]> {
-    const cached = this.sessionUsageCache.get(session.id);
-    if (
-      this.server.apiVersion !== 2 &&
-      session.updated !== null &&
-      cached?.updated === session.updated &&
-      cached.pauseRevision === JSON.stringify(session.pauses ?? []) &&
-      cached.timingRevision === (session.timingRevision ?? '') &&
-      cached.directory === session.directory
-    ) {
-      this.sessionUsageCache.delete(session.id);
-      this.sessionUsageCache.set(session.id, cached);
-      return cached.usage;
+  /** Never read this machine's sidecar for an external/unknown server connection. */
+  private async attachOriginalTimings(sessions: Session[]): Promise<void> {
+    if (!sessions.length || this.server.isAttachOnly !== false) return;
+    const timings = await readOriginalUsageTimings(sessions.map((session) => session.id));
+    const bySession = new Map<string, OriginalUsageTiming[]>();
+    for (const timing of timings) {
+      const rows = bySession.get(timing.session_id) ?? [];
+      rows.push(timing);
+      bySession.set(timing.session_id, rows);
     }
+    for (const session of sessions) {
+      const rows = bySession.get(session.id) ?? [];
+      session.originalTimings = new Map(rows.map((row) => [row.message_id, row]));
+    }
+  }
 
+  private async readSessionUsage(session: Session, warnings: string[]): Promise<Usage[]> {
     try {
       const path = scopedPath(
         `/session/${encodeURIComponent(session.id)}/message`,
@@ -756,7 +633,6 @@ export class UsageReportService {
         maxResponseBytes: SESSION_HISTORY_MAX_BYTES,
         maxProjectedResponseBytes: SESSION_USAGE_MAX_BYTES,
         stripMessageParts: true,
-        stripSummaryDiffs: true,
       });
       const messages = Array.isArray(response) ? response : asRecord(response)?.data;
       if (!Array.isArray(messages)) {
@@ -772,84 +648,51 @@ export class UsageReportService {
         messageIDs.add(entry.id);
         usage.push(entry.usage);
       }
-      if (this.server.apiVersion === 2) {
-        try {
-          const log = await this.server.request(
-            'GET',
-            scopedPath(
-              `/api/experimental/session/${encodeURIComponent(session.id)}/log?follow=false&after=0`,
-              session.directory
-            ),
-            undefined,
-            { maxResponseBytes: SESSION_USAGE_MAX_BYTES }
-          );
-          usage.push(...readAuxiliaryUsageLog(log, session.id));
-        } catch (error) {
-          warnings.push(
-            `Could not read auxiliary usage for session ${session.id}: ${errorMessage(error)}.`
-          );
-        }
-        if (session.nativeTokens) {
-          const remaining = { ...session.nativeTokens };
-          for (const entry of usage) {
-            for (const key of ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite'] as const)
-              remaining[key] -= entry.tokens[key];
-          }
-          for (const key of ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite'] as const)
-            remaining[key] = Math.max(0, remaining[key]);
-          remaining.total =
-            remaining.input +
-            remaining.output +
-            remaining.reasoning +
-            remaining.cacheRead +
-            remaining.cacheWrite;
-          if (remaining.total > 0)
-            usage.push({
-              providerID: 'unknown',
-              modelID: 'unknown',
-              source: 'unrecorded',
-              created: null,
-              promptID: null,
-              durationMs: null,
-              tokens: remaining,
-            });
-        }
+      try {
+        const log = await this.server.request(
+          'GET',
+          scopedPath(
+            `/api/experimental/session/${encodeURIComponent(session.id)}/log?follow=false&after=0`,
+            session.directory
+          ),
+          undefined,
+          { maxResponseBytes: SESSION_USAGE_MAX_BYTES }
+        );
+        usage.push(...readAuxiliaryUsageLog(log, session.id));
+      } catch (error) {
+        warnings.push(
+          `Could not read auxiliary usage for session ${session.id}: ${errorMessage(error)}.`
+        );
       }
-      if (session.updated !== null && this.server.apiVersion !== 2) {
-        this.cacheSessionUsage(session, usage);
+      if (session.nativeTokens) {
+        const remaining = { ...session.nativeTokens };
+        for (const entry of usage) {
+          for (const key of ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite'] as const)
+            remaining[key] -= entry.tokens[key];
+        }
+        for (const key of ['input', 'output', 'reasoning', 'cacheRead', 'cacheWrite'] as const)
+          remaining[key] = Math.max(0, remaining[key]);
+        remaining.total =
+          remaining.input +
+          remaining.output +
+          remaining.reasoning +
+          remaining.cacheRead +
+          remaining.cacheWrite;
+        if (remaining.total > 0)
+          usage.push({
+            providerID: 'unknown',
+            modelID: 'unknown',
+            source: 'unrecorded',
+            created: null,
+            promptID: null,
+            durationMs: null,
+            tokens: remaining,
+          });
       }
       return usage;
     } catch (error) {
       warnings.push(`Could not read messages for session ${session.id}: ${errorMessage(error)}.`);
       return [];
-    }
-  }
-
-  private cacheSessionUsage(session: Session, usage: Usage[]): void {
-    if (session.updated === null) return;
-    const previous = this.sessionUsageCache.get(session.id);
-    if (previous) {
-      this.sessionUsageCacheEntries -= previous.usage.length;
-      this.sessionUsageCache.delete(session.id);
-    }
-    if (usage.length > SESSION_USAGE_CACHE_ENTRY_LIMIT) return;
-    this.sessionUsageCache.set(session.id, {
-      directory: session.directory,
-      updated: session.updated,
-      pauseRevision: JSON.stringify(session.pauses ?? []),
-      timingRevision: session.timingRevision ?? '',
-      usage,
-    });
-    this.sessionUsageCacheEntries += usage.length;
-    while (
-      this.sessionUsageCache.size > SESSION_USAGE_CACHE_LIMIT ||
-      this.sessionUsageCacheEntries > SESSION_USAGE_CACHE_TOTAL_LIMIT
-    ) {
-      const oldestID = this.sessionUsageCache.keys().next().value;
-      if (oldestID === undefined) break;
-      const oldest = this.sessionUsageCache.get(oldestID);
-      this.sessionUsageCache.delete(oldestID);
-      this.sessionUsageCacheEntries -= oldest?.usage.length ?? 0;
     }
   }
 }
@@ -888,6 +731,19 @@ async function openAnonymousReportDocument(content: string): Promise<vscode.Uri>
   });
   await vscode.window.showTextDocument(document, { preview: false });
   return document.uri;
+}
+
+async function readLocalUsageDatabase(
+  start?: number,
+  now = Date.now(),
+  includeAllTime = false
+): Promise<LocalUsageSnapshot | null> {
+  const windows = createReportWindows(now, includeAllTime);
+  const result = await runLocalUsageWorker({ start: start ?? null, windows });
+  if (result === null) return null;
+  const snapshot = normalizeLocalUsageSnapshot(result, windows);
+  if (!snapshot) throw new Error('Local OpenCode usage query returned malformed data.');
+  return snapshot;
 }
 
 async function readOriginalUsageTimings(ids: string[]): Promise<OriginalUsageTiming[]> {
@@ -932,23 +788,7 @@ async function readOriginalUsageTimings(ids: string[]): Promise<OriginalUsageTim
   });
 }
 
-async function readLocalUsageDatabase(
-  start?: number,
-  now = Date.now(),
-  includeAllTime = false
-): Promise<LocalUsageSnapshot | null> {
-  const windows = createReportWindows(now, includeAllTime);
-  const result = await runLocalUsageWorker({ start: start ?? null, windows });
-  if (result === null) return null;
-  const snapshot = normalizeLocalUsageSnapshot(result, windows);
-  if (!snapshot) throw new Error('Local OpenCode usage query returned malformed data.');
-  return snapshot;
-}
-
 type UsageDatabaseTask =
-  | { legacyInventory: UsageArchiveSession[] }
-  | { legacySessions: LegacyCleanupSession[]; legacyCutoff: number; start: null; windows: [] }
-  | { preserveTimings: UsageArchiveSession[] }
   | { readTimings: string[] }
   | { cleanupAction: 'pending' }
   | { cleanupAction: 'artifacts'; sessionIDs: string[] }
@@ -960,8 +800,7 @@ type UsageDatabaseTask =
 async function runLocalUsageWorker(
   task: UsageDatabaseTask,
   onProgress?: (message: string, processed?: number) => void,
-  signal?: AbortSignal,
-  legacy?: { prepared: () => Promise<void>; committing: () => void }
+  signal?: AbortSignal
 ): Promise<unknown> {
   signal?.throwIfAborted();
   const annotationsDirectory = getVarroStateReadDirectory('opencode-v2');
@@ -989,13 +828,11 @@ async function runLocalUsageWorker(
     let timeout: ReturnType<typeof setTimeout> | undefined;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     let processed = 0;
-    let committing = false;
-    let preparing: Promise<void> | undefined;
     const csv = 'exportCsv' in task;
     const artifacts = 'cleanupAction' in task && task.cleanupAction === 'artifacts';
     const longScan = csv || artifacts || allTime;
     const cancel = () => {
-      if (!committing) finish(null, new Error('Local OpenCode usage operation cancelled.'));
+      finish(null, new Error('Local OpenCode usage operation cancelled.'));
     };
     const finish = (result: unknown, error?: Error) => {
       if (settled) return;
@@ -1006,8 +843,7 @@ async function runLocalUsageWorker(
       void worker
         .terminate()
         .catch(() => 0)
-        .then(async () => {
-          await preparing?.catch(() => {});
+        .then(() => {
           if (error) reject(error);
           else resolve(result);
         });
@@ -1019,18 +855,16 @@ async function runLocalUsageWorker(
           finish(
             null,
             new Error(
-              `${legacy ? 'Legacy cleanup preparation exceeded the 10-minute limit.' : csv ? 'Local OpenCode usage CSV made no row progress for 60 seconds.' : artifacts ? 'OpenCode artifact reference scan made no row progress for 60 seconds.' : allTime ? 'Local OpenCode all-time usage query made no row progress for 60 seconds.' : `Local OpenCode usage query timed out after ${LOCAL_USAGE_WORKER_TIMEOUT_MS / 1_000} seconds.`}${phase ? ` Last phase: ${phase}.` : ''}`
+              `${csv ? 'Local OpenCode usage CSV made no row progress for 60 seconds.' : artifacts ? 'OpenCode artifact reference scan made no row progress for 60 seconds.' : allTime ? 'Local OpenCode all-time usage query made no row progress for 60 seconds.' : `Local OpenCode usage query timed out after ${LOCAL_USAGE_WORKER_TIMEOUT_MS / 1_000} seconds.`}${phase ? ` Last phase: ${phase}.` : ''}`
             )
           ),
-        legacy
-          ? 10 * 60_000
-          : csv
-            ? LOCAL_USAGE_CSV_STALL_TIMEOUT_MS
-            : artifacts
-              ? LOCAL_ARTIFACT_SCAN_STALL_TIMEOUT_MS
-              : allTime
-                ? LOCAL_USAGE_REPORT_STALL_TIMEOUT_MS
-                : LOCAL_USAGE_WORKER_TIMEOUT_MS
+        csv
+          ? LOCAL_USAGE_CSV_STALL_TIMEOUT_MS
+          : artifacts
+            ? LOCAL_ARTIFACT_SCAN_STALL_TIMEOUT_MS
+            : allTime
+              ? LOCAL_USAGE_REPORT_STALL_TIMEOUT_MS
+              : LOCAL_USAGE_WORKER_TIMEOUT_MS
       );
     };
     armTimeout();
@@ -1058,22 +892,6 @@ async function runLocalUsageWorker(
         return;
       }
       const workerMessage = asRecord(value);
-      if (workerMessage?.legacyPrepared === true && legacy) {
-        preparing = legacy
-          .prepared()
-          .then(() => {
-            if (settled || signal?.aborted) return;
-            committing = true;
-            clearTimeout(timeout);
-            legacy.committing();
-            // oxlint-disable-next-line unicorn/require-post-message-target-origin -- Node worker_threads messages do not accept a browser targetOrigin.
-            worker.postMessage({ commit: true });
-          })
-          .catch((error: unknown) =>
-            finish(null, error instanceof Error ? error : new Error(String(error)))
-          );
-        return;
-      }
       const progress = stringValue(workerMessage?.progress);
       if (progress) {
         phase = progress;
@@ -1127,8 +945,95 @@ const { parentPort, workerData } = require('node:worker_threads');
 const progress = (message, processed) => {
   parentPort.postMessage({ progress: message, processed });
 };
-${ORIGINAL_USAGE_TIMING_WORKER}
+const USAGE_ARCHIVE_SCHEMA =
+  'CREATE TABLE IF NOT EXISTS usage_session (id TEXT PRIMARY KEY, identity TEXT NOT NULL UNIQUE, time_updated INTEGER NOT NULL, version INTEGER NOT NULL); ' +
+  'CREATE TABLE IF NOT EXISTS usage_message (id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES usage_session(id) ON DELETE CASCADE, data TEXT NOT NULL, PRIMARY KEY (session_id, id)); ' +
+  'CREATE INDEX IF NOT EXISTS usage_message_session_idx ON usage_message(session_id); ' +
+  'CREATE TABLE IF NOT EXISTS usage_auxiliary (id TEXT NOT NULL, session_id TEXT NOT NULL REFERENCES usage_session(id) ON DELETE CASCADE, data TEXT NOT NULL, PRIMARY KEY (session_id, id)); ' +
+  'CREATE TABLE IF NOT EXISTS usage_cleanup (id TEXT PRIMARY KEY, directory TEXT NOT NULL, time_updated INTEGER NOT NULL); ' +
+  'CREATE TABLE IF NOT EXISTS usage_cleanup_directory (session_id TEXT NOT NULL, directory TEXT NOT NULL, PRIMARY KEY(session_id,directory)); ' +
+  'CREATE TABLE IF NOT EXISTS usage_artifact (session_id TEXT NOT NULL, path TEXT NOT NULL, PRIMARY KEY (session_id, path));';
+const TIMING_COLUMNS = 'session_id,message_id,source_session_id,source_message_id,time_created,provider_id,model_id,time_completed,provenance';
+const validateUsageArchiveFile = () => {
+  const { lstatSync, statSync } = require('node:fs');
+  let target;
+  try { target = lstatSync(workerData.archivePath); }
+  catch (error) { if (error.code === 'ENOENT') return; throw error; }
+  if (!target.isFile() || target.isSymbolicLink() || target.nlink !== 1) throw new Error('Usage archive must be a regular file without links.');
+  const source = statSync(workerData.databasePath);
+  if (target.ino !== 0 && target.ino === source.ino && target.dev === source.dev) throw new Error('Usage archive must not refer to the live database.');
+};
+const checkTimingSchema = (database) => {
+  const version = database.prepare('PRAGMA user_version').get().user_version;
+  if (version !== 0 && version !== 1) throw new Error('Unsupported usage archive schema version: ' + version);
+  const hasTiming = !!database.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='usage_original_timing'").get();
+  if (hasTiming !== (version === 1)) throw new Error('Incomplete original usage timing schema. Restore the statistics archive before cleanup.');
+  if (hasTiming) {
+    const columns = database.prepare('PRAGMA table_info(usage_original_timing)').all();
+    if (columns.length !== 9 || TIMING_COLUMNS.split(',').some((name,index) => columns[index]?.name !== name || columns[index].pk !== (index < 2 ? index + 1 : 0)) ||
+      database.prepare('PRAGMA foreign_key_list(usage_original_timing)').all().length)
+      throw new Error('Unsupported original usage timing table layout.');
+  }
+  return hasTiming;
+};
+const initializeUsageArchive = (database) => {
+  checkTimingSchema(database);
+  database.exec(USAGE_ARCHIVE_SCHEMA);
+};
 
+const validTiming = (row) => row && row.provenance === 'v1-message' &&
+  row.source_message_id === row.message_id &&
+  ['session_id','message_id','source_session_id','source_message_id','provider_id','model_id'].every(key => typeof row[key] === 'string' && row[key].length > 0 && row[key].length <= 512) &&
+  Number.isSafeInteger(row.time_created) && row.time_created >= 0 && Number.isSafeInteger(row.time_completed) && row.time_completed >= row.time_created;
+class OriginalUsageTimingStore {
+  constructor(path) {
+    this.rows = new Map();
+    if (!existsSync(path)) return;
+    this.database = new DatabaseSync(path, { readOnly: true });
+    try {
+      this.database.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN;');
+      if (checkTimingSchema(this.database)) {
+        this.get = this.database.prepare('SELECT ' + TIMING_COLUMNS + ' FROM usage_original_timing WHERE session_id=? AND message_id=?');
+        this.list = this.database.prepare('SELECT ' + TIMING_COLUMNS + ' FROM usage_original_timing WHERE session_id=? ORDER BY message_id');
+      }
+    } catch (error) { this.close(); throw error; }
+  }
+  readSessions(ids) {
+    const rows = [];
+    let bytes = 0;
+    for (const id of new Set(ids)) {
+      if (!this.list) continue;
+      for (const row of this.list.iterate(id)) {
+        if (!validTiming(row)) throw new Error('Invalid preserved original usage timing.');
+        bytes += Buffer.byteLength(JSON.stringify(row));
+        if (bytes > 64 * 1024 * 1024) throw new Error('Original usage timing exceeds the 64 MB read limit.');
+        if (rows.length >= 100000) throw new Error('Original usage timing exceeds the 100,000-record read limit.');
+        rows.push(row);
+      }
+    }
+    return rows;
+  }
+  // Release the archive read transaction before its separate writer commits.
+  freeze(ids) {
+    for (const row of this.readSessions(ids)) this.rows.set(JSON.stringify([row.session_id,row.message_id]),row);
+    this.close();
+  }
+  completed(row) {
+    if (!this.get && !this.rows.size) return null;
+    const saved = this.get?.get(row.sessionID,row.messageID) ?? this.rows.get(JSON.stringify([row.sessionID,row.messageID]));
+    if (!saved) return null;
+    if (!validTiming(saved)) throw new Error('Invalid preserved original usage timing.');
+    return saved.source_session_id === row.identity && saved.time_created === row.timeCreated &&
+      saved.provider_id === (row.providerID ?? row.nestedProviderID) && saved.model_id === (row.modelID ?? row.nestedModelID)
+      ? saved.time_completed : null;
+  }
+  close() {
+    this.get = undefined;
+    this.list = undefined;
+    this.database?.close();
+    this.database = undefined;
+  }
+}
 const sessionPauses = new Map();
 const readPauseTime = (sessionID, messageID) => {
   if (!sessionPauses.has(sessionID)) {
@@ -1171,19 +1076,13 @@ const compactUsageRow = (row) => {
   // SQLite extracts the compact scalar tuple once. Large content/tool bodies
   // never cross the worker boundary or get parsed into JavaScript objects.
   const fields = JSON.parse(row.fields);
-  const original = row.originalTiming === null ? null : JSON.parse(row.originalTiming);
-  const originalCompleted = original && typeof fields[7] === 'number' && original[0] === 'assistant' &&
-    original[1] === fields[7] && original[2] === (fields[0] ?? fields[1]) &&
-    original[3] === (fields[2] ?? fields[3] ?? fields[4]) &&
-    typeof original[4] === 'number' && original[4] >= fields[7]
-      ? original[4] : null;
   return {
     sessionID: row.sessionID, messageID: row.messageID, version: row.version, identity: row.identity, parentID: row.parentID, usageSource: row.usageSource,
     providerID: fields[0], nestedProviderID: fields[1], modelID: fields[2],
     nestedModelID: fields[3] ?? fields[4], variant: fields[5] ?? fields[6],
     timeCreated: fields[7], timeCompleted: fields[8], total: fields[9], cost: fields[10],
     input: fields[11], output: fields[12], reasoning: fields[13],
-    cacheRead: fields[14], cacheWrite: fields[15], originalCompleted,
+    cacheRead: fields[14], cacheWrite: fields[15],
   };
 };
 
@@ -1206,7 +1105,10 @@ const cleanupJournal = () => {
     }
     const selectPaths = archive.prepare('SELECT path FROM usage_artifact WHERE session_id = ?');
     const groups = workerData.sessionIDs.map((id) => ({ id, paths: selectPaths.all(id).map((row) => row.path) }));
-    if (!existsSync(workerData.databasePath)) return groups;
+    if (!existsSync(workerData.databasePath)) throw new Error('Cannot verify retained sessions without the OpenCode database.');
+    // A journal entry alone does not prove that this version archived its owner.
+    const archived = archive.prepare('SELECT 1 FROM usage_session WHERE id = ? AND version = 2');
+    for (const group of groups) if (!archived.get(group.id)) group.paths = [];
     // Previously each artifact executed a fresh full-history instr() query.
     // Read each remaining row once, discarding matched names as soon as found.
     // Matching raw text rather than only structured references stays conservative.
@@ -1225,6 +1127,12 @@ const cleanupJournal = () => {
     try {
       database.exec('PRAGMA busy_timeout = 1000; BEGIN;');
       const tables = new Set(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name));
+      // Physical IDs can overlap across tables. Never recover files still owned by a stored session.
+      for (const table of ['session_v2', 'session']) {
+        if (!tables.has(table)) continue;
+        const retained = database.prepare('SELECT 1 FROM ' + table + ' WHERE id = ?');
+        for (const group of groups) if (retained.get(group.id)) group.paths = [];
+      }
       let scanned = 0;
       let reportedAt = Date.now();
       for (const table of ['message', 'part', 'session_message', 'session_part', 'session_inbox']) {
@@ -1255,25 +1163,8 @@ const cleanupJournal = () => {
   } finally { archive.close(); }
 };
 
-const legacyInventory = (database) => {
-  const tables = new Set(database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
-  if (!tables.has('session')) return [];
-  return database.prepare('SELECT id,directory,title,parent_id AS parentID,time_created AS created,time_updated AS updated FROM session ORDER BY time_updated,id').all().map(row => ({ ...row, parentID: row.parentID ?? undefined, version: 1 }));
-};
 (async () => { try {
-  if (workerData.legacyInventory) {
-    const database = new DatabaseSync(workerData.databasePath, { readOnly: true });
-    try {
-      database.exec('PRAGMA query_only=ON; PRAGMA busy_timeout=1000; BEGIN;');
-      const stored = database.prepare('SELECT id,directory,time_updated AS updated FROM session_v2').all();
-      const byID = new Map(stored.map(row => [row.id,row]));
-      if (stored.length !== workerData.legacyInventory.length || workerData.legacyInventory.some(expected => { const row = byID.get(expected.id); return !row || row.updated !== expected.updated || row.directory !== expected.directory; })) throw new Error('The local database does not match the connected V2 session inventory. Retry after current activity settles.');
-      parentPort.postMessage(legacyInventory(database));
-    } finally { database.close(); }
-  } else
-  if (workerData.preserveTimings) {
-    parentPort.postMessage(preserveUsageTimings(workerData.preserveTimings));
-  } else if (workerData.readTimings) {
+  if (workerData.readTimings) {
     const timing = new OriginalUsageTimingStore(workerData.archivePath);
     try { parentPort.postMessage(timing.readSessions(workerData.readTimings)); }
     finally { timing.close(); }
@@ -1283,16 +1174,8 @@ const legacyInventory = (database) => {
   if (!existsSync(workerData.databasePath) && !existsSync(workerData.archivePath)) {
     parentPort.postMessage(null);
   } else {
-    const legacyCleanup = workerData.legacySessions;
-    if (legacyCleanup) {
-      const { lstatSync } = require('node:fs');
-      for (const suffix of ['', '-wal', '-shm', '-journal']) {
-        try { const file = lstatSync(workerData.databasePath + suffix); if (!file.isFile() || file.isSymbolicLink() || file.nlink !== 1) throw new Error('Legacy cleanup requires regular database files without links.'); }
-        catch (error) { if (suffix && error.code === 'ENOENT') continue; throw error; }
-      }
-    }
     const database = existsSync(workerData.databasePath)
-      ? new DatabaseSync(workerData.databasePath, { readOnly: !legacyCleanup })
+      ? new DatabaseSync(workerData.databasePath, { readOnly: true })
       : new DatabaseSync(':memory:');
     let archive;
     let timing;
@@ -1303,37 +1186,17 @@ const legacyInventory = (database) => {
         // the live history or the persistent statistics archive.
         database.exec('PRAGMA temp_store=FILE; PRAGMA temp.cache_size=-8192;');
       }
-      if (existsSync(workerData.archivePath) && !workerData.archiveSessions && !legacyCleanup) {
+      if (existsSync(workerData.archivePath) && !workerData.archiveSessions) {
         database.prepare('ATTACH DATABASE ? AS stats').run(workerData.archivePath);
       }
-      if (legacyCleanup) {
-        database.exec('PRAGMA busy_timeout=1000; PRAGMA foreign_keys=ON; PRAGMA synchronous=FULL; BEGIN IMMEDIATE;');
-        const actual = legacyInventory(database);
-        const byID = new Map(actual.map(row => [row.id,row]));
-        const ids = new Set(legacyCleanup.map(row => row.id));
-        if (!ids.size || ids.size !== legacyCleanup.length || legacyCleanup.some(expected => {
-          const row = byID.get(expected.id);
-          return !row || row.updated !== expected.updated || row.directory !== expected.directory || row.parentID !== expected.parentID || row.updated >= workerData.legacyCutoff;
-        }) || actual.some(row => ids.has(row.parentID) && !ids.has(row.id))) throw new Error('Legacy sessions or their child membership changed. No V1 sessions were deleted.');
-        const tables = database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all();
-        if (database.prepare("SELECT 1 FROM sqlite_master WHERE type='trigger' AND tbl_name IN ('session','message','part','todo','session_share') LIMIT 1").get()) throw new Error('Unsupported legacy deletion triggers.');
-        for (const { name } of tables) for (const foreign of database.prepare('PRAGMA foreign_key_list(' + JSON.stringify(name) + ')').all()) {
-          if (['session','message','part'].includes(foreign.table) && !['session','message','part','todo','session_share'].includes(name)) throw new Error('Unsupported legacy foreign-key dependency in ' + name);
-          if (['session','message','part','todo','session_share'].includes(name) && ['session_v2','session_message','session_part'].includes(foreign.table)) throw new Error('Unsupported cross-version legacy foreign key.');
-        }
-        const dependents = database.prepare("SELECT id,time_updated AS updated,coalesce(json_extract(metadata,'$.varroLegacyImport.sourceSessionID'),id) AS identity FROM session_v2").all().filter(row => ids.has(row.identity));
-        for (let index = 0; index < dependents.length; index += 1000) preserveUsageTimings(dependents.slice(index,index + 1000), true);
-      } else database.exec('BEGIN');
+      database.exec('BEGIN');
       timing = new OriginalUsageTimingStore(workerData.archivePath);
       const tables = new Set(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map((row) => row.name));
       const sources = [];
-      if (tables.has('session') && tables.has('message')) {
-        sources.push("SELECT id, id AS identity, time_updated, 1 AS version, 0 AS archived FROM session");
-      }
       if (tables.has('session_v2') && tables.has('session_message')) {
         sources.push("SELECT id, coalesce(json_extract(metadata, '$.varroLegacyImport.sourceSessionID'), id) AS identity, time_updated, 2 AS version, 0 AS archived FROM session_v2");
       }
-      const archiveSessions = workerData.archiveSessions ?? legacyCleanup;
+      const archiveSessions = workerData.archiveSessions;
       if (archiveSessions && !sources.length) throw new Error('No supported OpenCode usage tables found.');
       let requestedSessions;
       if (archiveSessions) {
@@ -1344,7 +1207,6 @@ const legacyInventory = (database) => {
         database.exec('CREATE TEMP TABLE requested_usage_session (id TEXT PRIMARY KEY); CREATE TEMP TABLE requested_usage_identity (identity TEXT PRIMARY KEY);');
         const insertRequested = database.prepare('INSERT INTO requested_usage_session VALUES (?)');
         for (const session of archiveSessions) insertRequested.run(session.id);
-        if (tables.has('session') && tables.has('message')) database.exec('INSERT OR IGNORE INTO requested_usage_identity SELECT s.id FROM requested_usage_session r CROSS JOIN session s ON s.id = r.id');
         if (tables.has('session_v2') && tables.has('session_message')) database.exec("INSERT OR IGNORE INTO requested_usage_identity SELECT coalesce(json_extract(s.metadata, '$.varroLegacyImport.sourceSessionID'), s.id) FROM requested_usage_session r CROSS JOIN session_v2 s ON s.id = r.id");
         database.exec('CREATE TEMP TABLE live_usage_session AS SELECT * FROM (' + sources.join(' UNION ALL ') + ') WHERE identity IN (SELECT identity FROM requested_usage_identity)');
         const liveSnapshots = database.prepare('SELECT * FROM live_usage_session ORDER BY version DESC').all();
@@ -1382,11 +1244,11 @@ const legacyInventory = (database) => {
       const sessionCount = archiveSessions || workerData.exportCsv ? 0 : database.prepare(selected + 'SELECT count(*) AS count FROM selected').get(...parameters).count;
       if (archiveSessions) {
         const selectedSessions = database.prepare(selected + 'SELECT * FROM selected WHERE archived = 0').all(...parameters);
-        timing.freeze(selectedSessions.filter(session => session.version === 2).map(session => session.id));
+        timing.freeze(selectedSessions.map(session => session.id));
         // Reports bound JSON body size, but archiving must also retain usage from large tool/image messages.
         for (const session of selectedSessions) {
           progress('Validating usage for ' + session.id);
-          const table = session.version === 1 ? 'message' : 'session_message';
+          const table = 'session_message';
           if (database.prepare('SELECT 1 FROM ' + table + ' WHERE session_id = ? AND NOT json_valid(data) LIMIT 1').get(session.id)) {
             throw new Error('Cannot safely archive malformed history for ' + session.id);
           }
@@ -1410,7 +1272,7 @@ const legacyInventory = (database) => {
           archive.prepare('INSERT OR IGNORE INTO usage_artifact VALUES (?, ?)').run(session.id, join(directory, '.opencode', 'attachments', session.id));
           archive.prepare('INSERT OR IGNORE INTO usage_artifact VALUES (?, ?)').run(session.id, join(workerData.dataDirectory, 'storage', 'session_diff', session.id + '.json'));
           // Record only structured file references, never paths found in prose or source code.
-          for (const table of session.version === 1 ? ['message', 'part'] : ['session_message', 'session_part']) {
+          for (const table of ['session_message', 'session_part']) {
             if (!tables.has(table)) continue;
             for (const row of database.prepare('SELECT DISTINCT j.value AS path FROM ' + table + ' m, json_tree(m.data) j WHERE m.session_id = ? AND j.key IN (\'outputPath\', \'uri\', \'url\') AND j.type = \'text\'').iterate(session.id)) {
               let path = row.path;
@@ -1438,34 +1300,24 @@ const legacyInventory = (database) => {
       const messages = [];
       const bodyLimit = workerData.exportCsv ? '' : ' AND length(m.data) <= ?';
       // Keep selected sessions as the outer loop. Otherwise SQLite can scan and decode
-      // every message in both versions before checking whether its session was selected.
-      if (tables.has('session') && tables.has('message')) {
-        messages.push("SELECT m.id, s.identity, 1 AS version, m.session_id, m.data, NULL AS usageSource, NULL AS originalCompleted, " + (workerData.exportCsv ? 'NULL' : "json_extract(m.data, '$.parentID')") + " AS parentID FROM selected s CROSS JOIN message m ON s.id = m.session_id WHERE s.archived = 0 AND s.version = 1" + bodyLimit + " AND json_extract(m.data, '$.role') = 'assistant'");
-      }
+      // every message before checking whether its session was selected.
       if (tables.has('session_v2') && tables.has('session_message')) {
-        // Migration can replace completion times with the import time. Recover timing only
-        // from the same original message, without selecting its older token usage.
-        const originalCompleted = tables.has('message')
-          ? compact
-            ? "(SELECT CASE WHEN json_valid(original.data) THEN json_extract(original.data, '$.role', '$.time.created', '$.providerID', '$.modelID', '$.time.completed') END FROM message original WHERE original.id = m.id AND original.session_id = s.identity)"
-            : "(SELECT CASE WHEN json_valid(original.data) THEN CASE WHEN json_extract(original.data, '$.role') = 'assistant' AND json_extract(original.data, '$.time.created') = json_extract(m.data, '$.time.created') AND json_extract(original.data, '$.providerID') = coalesce(json_extract(m.data, '$.providerID'), json_extract(m.data, '$.model.providerID')) AND json_extract(original.data, '$.modelID') = coalesce(json_extract(m.data, '$.modelID'), json_extract(m.data, '$.model.id'), json_extract(m.data, '$.model.modelID')) AND json_type(original.data, '$.time.completed') IN ('integer', 'real') AND json_extract(original.data, '$.time.completed') >= json_extract(original.data, '$.time.created') THEN json_extract(original.data, '$.time.completed') END END FROM message original WHERE original.id = m.id AND original.session_id = s.identity)"
-          : 'NULL';
         const parentID = workerData.exportCsv ? 'NULL' : "coalesce(json_extract(m.data, '$.parentID'), (SELECT u.id FROM usage_prompt u WHERE u.session_id = m.session_id AND u.seq < m.seq ORDER BY u.seq DESC LIMIT 1))";
-        messages.push("SELECT m.id, s.identity, 2 AS version, m.session_id, m.data, NULL AS usageSource, " + originalCompleted + " AS originalCompleted, " + parentID + " AS parentID FROM selected s CROSS JOIN session_message m ON s.id = m.session_id WHERE s.archived = 0 AND s.version = 2 AND m.type = 'assistant'" + bodyLimit);
+        messages.push("SELECT m.id, s.identity, 2 AS version, m.session_id, m.data, NULL AS usageSource, " + parentID + " AS parentID FROM selected s CROSS JOIN session_message m ON s.id = m.session_id WHERE s.archived = 0 AND s.version = 2 AND m.type = 'assistant'" + bodyLimit);
       }
       if (hasArchive && !archiveSessions) {
-        messages.push("SELECT m.id, s.identity, 0 AS version, m.session_id, m.data, NULL AS usageSource, NULL AS originalCompleted, " + (workerData.exportCsv ? 'NULL' : "json_extract(m.data, '$.parentID')") + " AS parentID FROM selected s CROSS JOIN stats.usage_message m ON s.id = m.session_id WHERE s.archived = 1" + bodyLimit);
+        messages.push("SELECT m.id, s.identity, 0 AS version, m.session_id, m.data, NULL AS usageSource, " + (workerData.exportCsv ? 'NULL' : "json_extract(m.data, '$.parentID')") + " AS parentID FROM selected s CROSS JOIN stats.usage_message m ON s.id = m.session_id WHERE s.archived = 1" + bodyLimit);
       }
       if (tables.has('event')) {
         // Durable usage events have no model identity or assistant message. Read only
         // the selected session's own events, never a fork parent's or step usage again.
-        messages.push("SELECT e.id, s.identity, 2 AS version, e.aggregate_id AS session_id, json_set(e.data, '$.time', json_object('created', e.created)) AS data, CASE WHEN json_extract(e.data, '$.sessionID') = s.id THEN coalesce(json_extract(e.data, '$.source'),'invalid') ELSE 'invalid' END AS usageSource, NULL AS originalCompleted, NULL AS parentID FROM selected s CROSS JOIN event e ON s.id = e.aggregate_id WHERE s.archived = 0 AND s.version = 2 AND e.type = 'session.usage.recorded.1'" + (workerData.exportCsv ? '' : ' AND length(e.data) <= ?'));
+        messages.push("SELECT e.id, s.identity, 2 AS version, e.aggregate_id AS session_id, json_set(e.data, '$.time', json_object('created', e.created)) AS data, CASE WHEN json_extract(e.data, '$.sessionID') = s.id THEN coalesce(json_extract(e.data, '$.source'),'invalid') ELSE 'invalid' END AS usageSource, NULL AS parentID FROM selected s CROSS JOIN event e ON s.id = e.aggregate_id WHERE s.archived = 0 AND s.version = 2 AND e.type = 'session.usage.recorded.1'" + (workerData.exportCsv ? '' : ' AND length(e.data) <= ?'));
       }
       if (hasArchivedAuxiliary) {
-        messages.push("SELECT m.id, s.identity, 0 AS version, m.session_id, m.data, coalesce(json_extract(m.data, '$.source'),'invalid') AS usageSource, NULL AS originalCompleted, NULL AS parentID FROM selected s CROSS JOIN stats.usage_auxiliary m ON s.id = m.session_id WHERE s.archived = 1" + bodyLimit);
+        messages.push("SELECT m.id, s.identity, 0 AS version, m.session_id, m.data, coalesce(json_extract(m.data, '$.source'),'invalid') AS usageSource, NULL AS parentID FROM selected s CROSS JOIN stats.usage_auxiliary m ON s.id = m.session_id WHERE s.archived = 1" + bodyLimit);
       }
       const query = compact ? selected +
-        "SELECT m.session_id AS sessionID, m.id AS messageID, m.identity, m.version AS version, m.parentID, m.usageSource, m.originalCompleted AS originalTiming, json_extract(m.data, '$.providerID', '$.model.providerID', '$.modelID', '$.model.id', '$.model.modelID', '$.model.variant', '$.variant', '$.time.created', '$.time.completed', '$.tokens.total', '$.cost', '$.tokens.input', '$.tokens.output', '$.tokens.reasoning', '$.tokens.cache.read', '$.tokens.cache.write') AS fields FROM (" + messages.join(' UNION ALL ') + ') m LIMIT ?' : [
+        "SELECT m.session_id AS sessionID, m.id AS messageID, m.identity, m.version AS version, m.parentID, m.usageSource, json_extract(m.data, '$.providerID', '$.model.providerID', '$.modelID', '$.model.id', '$.model.modelID', '$.model.variant', '$.variant', '$.time.created', '$.time.completed', '$.tokens.total', '$.cost', '$.tokens.input', '$.tokens.output', '$.tokens.reasoning', '$.tokens.cache.read', '$.tokens.cache.write') AS fields FROM (" + messages.join(' UNION ALL ') + ') m LIMIT ?' : [
         selected,
         'SELECT m.session_id AS sessionID,',
         'm.id AS messageID, m.version AS version, m.identity,',
@@ -1477,7 +1329,6 @@ const legacyInventory = (database) => {
         'm.parentID AS parentID,',
         'm.usageSource,',
         "json_extract(m.data, '$.time.created') AS timeCreated,",
-        'm.originalCompleted AS originalCompleted,',
         "json_extract(m.data, '$.time.completed') AS timeCompleted,",
         "json_extract(m.data, '$.tokens.total') AS total,",
         "json_extract(m.data, '$.cost') AS cost,",
@@ -1561,10 +1412,7 @@ const legacyInventory = (database) => {
         }
         const pausedAt = !auxiliary && row.version === 2 && sessionID ? readPauseTime(sessionID, row.messageID) : undefined;
         const preserved = !auxiliary && row.version === 2 ? timing.completed(row) : null;
-        const original = numberValue(row.originalCompleted);
-        if (original !== null && preserved !== null && original !== preserved)
-          throw new Error('Conflicting original usage timing for ' + row.messageID);
-        const recordedCompleted = original ?? preserved ?? numberValue(row.timeCompleted);
+        const recordedCompleted = preserved ?? numberValue(row.timeCompleted);
         const timeCompleted = pausedAt !== undefined && timeCreated !== null
           ? Math.max(timeCreated, Math.min(recordedCompleted ?? pausedAt, pausedAt))
           : recordedCompleted;
@@ -1682,19 +1530,7 @@ const legacyInventory = (database) => {
       if (archive) {
         progress('Committing usage archive');
         archive.exec('COMMIT');
-        if (legacyCleanup) {
-          parentPort.postMessage({ legacyPrepared: true });
-          await new Promise((resolve,reject) => parentPort.once('message', message => message?.commit === true ? resolve() : reject(new Error('Legacy deletion was not approved.'))));
-          const tables = new Set(database.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(row => row.name));
-          for (const session of legacyCleanup) {
-            if (tables.has('part')) database.prepare('DELETE FROM part WHERE session_id=? OR message_id IN (SELECT id FROM message WHERE session_id=?)').run(session.id,session.id);
-            for (const table of ['message','todo','session_share']) if (tables.has(table)) database.prepare('DELETE FROM ' + table + ' WHERE session_id=?').run(session.id);
-            if (database.prepare('DELETE FROM session WHERE id=?').run(session.id).changes !== 1) throw new Error('Legacy deletion did not remove the expected session.');
-          }
-          for (const table of ['message','part','todo','session_share']) if (tables.has(table) && database.prepare('PRAGMA foreign_key_check(' + table + ')').all().length) throw new Error('Legacy foreign-key validation failed.');
-          database.exec('COMMIT');
-          parentPort.postMessage({ deleted: legacyCleanup.length });
-        } else parentPort.postMessage({ archived: archiveSessions.length });
+        parentPort.postMessage({ archived: archiveSessions.length });
       } else if (workerData.exportCsv) {
         progress('Formatting daily CSV');
         const csvCell = (value) => {
@@ -1869,7 +1705,7 @@ function readAuxiliaryUsageLog(value: unknown, sessionID: string): Usage[] {
       throw new Error('Malformed auxiliary usage record.');
     if (seen.has(id)) continue;
     seen.add(id);
-    if (seen.size > SESSION_USAGE_CACHE_TOTAL_LIMIT)
+    if (seen.size > 50_000)
       throw new Error('Auxiliary usage exceeds the per-session record limit.');
     usage.push({
       providerID: 'unknown',

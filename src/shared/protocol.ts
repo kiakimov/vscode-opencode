@@ -7,6 +7,7 @@ import type { NativePdfAttachment } from './native-pdf';
 import type { LearnedPromptCacheLifetimes } from './prompt-cache-lifetime';
 import type { ServerEventPropertiesByName, WorkspaceStatusEntry } from './opencode-types';
 import type { ExtensionConfigSnapshot, WebviewConfigUpdatePayload } from './provider-limit-config';
+import type { SessionGrouping, SessionListOptions } from './session-list-options';
 import type { RemoteImageMode } from './remote-images';
 import type { RalphConfig, RalphRun, RalphSelectedModel } from './ralph';
 import { asRecord, isNumber, isString } from './type-utils';
@@ -535,13 +536,6 @@ export type McpStatus = {
   error?: string;
 };
 
-export type LspStatus = {
-  id: string;
-  name: string;
-  root: string;
-  status: 'connected' | 'error';
-};
-
 /**
  * Why a startup failure happened, in a form the webview can branch on.
  *
@@ -612,13 +606,18 @@ export type QuotaContinuationUpdate =
   | QuotaContinuation
   | { sessionId: string; messageId: string; resetAt: null };
 
+/** The latest time a session was read, shared across Varro windows. */
+export type SessionReadMarker = { sessionId: string; seenAt: number };
+/** Upper bound for one batched read-marker message from a webview. */
+export const MAX_SESSION_READ_BATCH = 10_000;
+
 export type ServerStatus =
   | {
       state: 'starting';
       /** Another Varro window holds the launch claim. */
       waitingForWindow?: boolean;
     }
-  | { state: 'running'; url: string; apiVersion?: 1 | 2; eventStream?: 'healthy' | 'degraded' }
+  | { state: 'running'; url: string; eventStream?: 'healthy' | 'degraded' }
   | { state: 'stopped' }
   | { state: 'error'; message: string; detail?: ServerErrorDetail };
 
@@ -738,6 +737,7 @@ export type VarroSessionEndpointAction =
   | 'pin'
   | 'reorder-pin'
   | 'todo'
+  | 'working'
   | 'rename-if-untitled';
 
 export function buildVarroSessionEndpoint(
@@ -803,8 +803,6 @@ export const SERVER_EVENT_NAMES = [
   'question.v2.rejected',
   'todo.updated',
   'command.executed',
-  'lsp.client.diagnostics',
-  'lsp.updated',
   'vcs.branch.updated',
   'mcp.tools.changed',
   'mcp.browser.open.failed',
@@ -1014,6 +1012,8 @@ export type DesktopSessionPaneSide = 'left' | 'right';
 export type BusySendMode = 'queue' | 'steer';
 export type SessionHistoryScope = 'directory' | 'descendants' | 'project';
 
+export type ChatPlanDraft = { prompt: string; text?: string };
+
 export type WebviewRoute =
   | {
       type: 'session';
@@ -1021,11 +1021,13 @@ export type WebviewRoute =
       directory?: string;
       rootSessionId?: string;
       title?: string;
+      draftText?: string;
     }
-  | { type: 'new-session' };
+  | { type: 'new-session'; directory?: string };
 
 export type WebviewInstanceContext = {
   viewId: string;
+  singleChatTab?: boolean;
   surface: 'sidebar' | 'editor';
   initialRoute: WebviewRoute;
 };
@@ -1097,7 +1099,7 @@ export type QueuedMessageSnapshot = {
   queuedContext?: QueuedContextSnapshot;
 };
 
-export type SiblingWorkspaceAlertKind = 'attention' | 'completed' | 'error' | 'plan-ready';
+export type SiblingWorkspaceAlertKind = 'attention' | 'completed' | 'error';
 
 export type SiblingWorkspaceAlert = {
   name: string;
@@ -1118,6 +1120,7 @@ export type InitialWebviewState = {
   clipboardImages?: ClipboardImageSnapshot[];
   emptyStateLogoUri: string;
   remoteExtensionHost?: boolean;
+  sessionList?: SessionListOptions;
   showFileDiffs?: boolean;
   expandThinking?: boolean;
   groupActiveEdits?: boolean;
@@ -1149,6 +1152,7 @@ export type InitialWebviewState = {
   editorTabsOpen?: boolean;
   /** Root session ids currently visible in editor tabs. */
   editorSessionIds?: string[];
+  activeEditorSessionId?: string | null;
   /** Root session ids open in editor tabs, including hidden tabs. */
   openEditorSessionIds?: string[];
   siblingWorkspaceAlerts?: SiblingWorkspaceAlert[];
@@ -1160,6 +1164,7 @@ export type InitialWebviewState = {
   pinnedSessionIds?: string[];
   /** Sessions the user marked to come back to. */
   todoSessionIds?: string[];
+  workingSessionIds?: string[];
   queuedMessages?: QueuedMessageSnapshot[];
 };
 
@@ -1277,6 +1282,8 @@ export type ExtensionMessage =
     }
   | { type: 'pinned-sessions/sync'; payload: { sessionIds: string[] } }
   | { type: 'todo-sessions/sync'; payload: { sessionIds: string[] } }
+  | { type: 'working-sessions/sync'; payload: { sessionIds: string[] } }
+  | { type: 'pending-question-sessions/sync'; payload: { sessionIds: string[] } }
   | {
       type: 'permission-modes/sync';
       payload: { modes: Record<string, PermissionMode>; recoveringSessionIds?: string[] };
@@ -1304,7 +1311,17 @@ export type ExtensionMessage =
   | { type: 'model-preferences/sync'; payload: ModelPreferences }
   | {
       type: 'editor-tabs/state';
-      payload: { open: boolean; sessionIds: string[]; openSessionIds: string[] };
+      payload: {
+        open: boolean;
+        sessionIds: string[];
+        openSessionIds: string[];
+        activeSessionId?: string | null;
+        /** Titles shown in editor tabs, so the session list can update before its catalog does. */
+        sessionTitles?: Record<string, string>;
+        /** Unsent New Chat Editor drafts, in opening order. */
+        draftViewIds?: string[];
+        activeDraftViewId?: string;
+      };
     }
   | { type: 'sibling-workspace-alerts/update'; payload: SiblingWorkspaceAlert[] }
   /** Unfinished OpenCode V2 schedules in the view's folder; null hides the composer count. */
@@ -1316,7 +1333,10 @@ export type ExtensionMessage =
       type: 'recovery/interrupted-sessions';
       payload: { claimId: number; sessionIds: string[] };
     }
-  | { type: 'command/new-session'; payload?: { prefill: string } }
+  | {
+      type: 'command/new-session';
+      payload?: { prefill?: string; directory?: string; plan?: ChatPlanDraft };
+    }
   | { type: 'command/open-session'; payload: { sessionId: string; directory?: string } }
   | {
       type: 'session/transferred';
@@ -1331,6 +1351,7 @@ export type ExtensionMessage =
   | { type: 'command/open-skill-settings' }
   | { type: 'command/open-mcp-settings' }
   | { type: 'command/switch-session'; payload: { direction: 'previous' | 'next' } }
+  | { type: 'command/switch-agent'; payload: { direction: 'previous' | 'next' } }
   | { type: 'command/navigate-history'; payload: { direction: 'back' | 'forward' } }
   | { type: 'command/abort' }
   | { type: 'ralph/state'; payload: RalphStatePayload }
@@ -1375,8 +1396,9 @@ export type WebviewMessage =
     }
   | { type: 'session/seen'; payload: { sessionId: string } }
   | { type: 'session/open-transferred'; payload: { sessionId: string } }
-  | { type: 'session-read-state/update'; payload: { sessionId: string; seenAt: number } }
+  | { type: 'session-read-state/update'; payload: SessionReadMarker | SessionReadMarker[] }
   | { type: 'webview/focus'; payload: { focused: boolean } }
+  | { type: 'composer/agent-shortcut'; payload: { enabled: boolean } }
   | { type: 'permission/reveal'; payload: { permissionId: string } }
   | { type: 'providers/watch'; payload: { active: boolean } }
   | { type: 'providers/refresh' }
@@ -1392,13 +1414,15 @@ export type WebviewMessage =
         rootSessionId?: string;
         title?: string;
         model?: ChatModelSelection;
+        draftText?: string;
       };
     }
   | { type: 'session/open-in-sidebar'; payload: { sessionId: string; directory?: string } }
   | { type: 'session/open-in-opencode'; payload: { sessionId: string; directory?: string } }
-  | { type: 'session/import-v1'; payload: { sessionId: string; directory: string } }
-  | { type: 'chat/new-editor' }
+  | { type: 'chat/new-editor'; payload?: ChatPlanDraft }
   | { type: 'chat/new-window' }
+  | { type: 'chat/reveal-draft'; payload: { viewId: string } }
+  | { type: 'chat/close-draft'; payload: { viewId: string } }
   | { type: 'window-chat-theme/set-reversed'; payload: { reversed: boolean } }
   | { type: 'editor/route-changed'; payload: { route: WebviewRoute } }
   | {
@@ -1423,7 +1447,7 @@ export type WebviewMessage =
       payload: {
         sessionId: string;
         directory?: string;
-        kind: 'completed' | 'plan-ready';
+        kind: 'completed';
         unread: boolean;
         markerAt?: number;
       };
@@ -1510,7 +1534,7 @@ export type WebviewMessage =
         exact?: boolean;
       };
     }
-  | { type: 'vscode/open-external'; payload: { url: string } }
+  | { type: 'vscode/open-external'; payload: { url: string; fromChat?: true } }
   | {
       /**
        * Open arbitrary tool text (a command's full output, a long input value)
@@ -1531,6 +1555,7 @@ export type WebviewMessage =
       type: 'config/update';
       payload: WebviewConfigUpdatePayload;
     }
+  | { type: 'config/session-grouping'; payload: { grouping: SessionGrouping } }
   | { type: 'ready'; payload?: { documentId: number; instanceId?: string } }
   | {
       type: 'api/request';

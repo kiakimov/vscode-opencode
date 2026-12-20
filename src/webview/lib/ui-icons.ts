@@ -1,13 +1,10 @@
 import activityIcon from 'iconoir/icons/activity.svg';
 import archiveIcon from 'iconoir/icons/archive.svg';
 import gymIcon from 'iconoir/icons/gym.svg';
-import appNotificationIcon from 'iconoir/icons/app-notification.svg';
 import arrowLeftIcon from 'iconoir/icons/arrow-left.svg';
 import arrowUpIcon from 'iconoir/icons/arrow-up.svg';
 import attachmentIcon from 'iconoir/icons/attachment.svg';
 import bookIcon from 'iconoir/icons/book.svg';
-import brainIcon from 'iconoir/icons/brain.svg';
-import brainWarningIcon from 'iconoir/icons/brain-warning.svg';
 import cableTagIcon from 'iconoir/icons/cable-tag.svg';
 import calendarIcon from 'iconoir/icons/calendar.svg';
 import calendarCheckIcon from 'iconoir/icons/calendar-check.svg';
@@ -19,7 +16,6 @@ import checkCircleIcon from 'iconoir/icons/check-circle.svg';
 import checkSquareIcon from 'iconoir/icons/check-square.svg';
 import clockIcon from 'iconoir/icons/clock.svg';
 import clipboardCheckIcon from 'iconoir/icons/clipboard-check.svg';
-import codeBracketsSquareIcon from 'iconoir/icons/code-brackets-square.svg';
 import codeIcon from 'iconoir/icons/code.svg';
 import coinsIcon from 'iconoir/icons/coins.svg';
 import compressIcon from 'iconoir/icons/compress.svg';
@@ -27,7 +23,6 @@ import copyIcon from 'iconoir/icons/copy.svg';
 import dashboardDotsIcon from 'iconoir/icons/dashboard-dots.svg';
 import databaseBackupIcon from 'iconoir/icons/database-backup.svg';
 import databaseScriptPlusIcon from 'iconoir/icons/database-script-plus.svg';
-import downloadIcon from 'iconoir/icons/download.svg';
 import dollarCircleIcon from 'iconoir/icons/dollar-circle.svg';
 import dollarIcon from 'iconoir/icons/dollar.svg';
 import editPencilIcon from 'iconoir/icons/edit-pencil.svg';
@@ -50,7 +45,6 @@ import lightBulbIcon from 'iconoir/icons/light-bulb.svg';
 import listIcon from 'iconoir/icons/list.svg';
 import lockIcon from 'iconoir/icons/lock.svg';
 import mediaImageIcon from 'iconoir/icons/media-image.svg';
-import mediaVideoIcon from 'iconoir/icons/media-video.svg';
 import menuIcon from 'iconoir/icons/menu.svg';
 import messageTextIcon from 'iconoir/icons/message-text.svg';
 import microphoneIcon from 'iconoir/icons/microphone.svg';
@@ -68,12 +62,10 @@ import pinIcon from 'iconoir/icons/pin.svg';
 import plusIcon from 'iconoir/icons/plus.svg';
 import playIcon from 'iconoir/icons/play.svg';
 import playSolidIcon from 'iconoir/icons/play-solid.svg';
-import priorityHighIcon from 'iconoir/icons/priority-high.svg';
 import reportsIcon from 'iconoir/icons/reports.svg';
 import runningIcon from 'iconoir/icons/running.svg';
 import searchIcon from 'iconoir/icons/search.svg';
 import settingsIcon from 'iconoir/icons/settings.svg';
-import shareAndroidIcon from 'iconoir/icons/share-android.svg';
 import shareIosIcon from 'iconoir/icons/share-ios.svg';
 import sparksIcon from 'iconoir/icons/sparks.svg';
 import squareIcon from 'iconoir/icons/square.svg';
@@ -87,9 +79,7 @@ import triangleFlagIcon from 'iconoir/icons/triangle-flag.svg';
 import redoIcon from 'iconoir/icons/redo.svg';
 import undoIcon from 'iconoir/icons/undo.svg';
 import warningCircleIcon from 'iconoir/icons/warning-circle.svg';
-import warningCircleSolidIcon from 'iconoir/icons/warning-circle-solid.svg';
 import warningTriangleIcon from 'iconoir/icons/warning-triangle.svg';
-import warningTriangleSolidIcon from 'iconoir/icons/warning-triangle-solid.svg';
 import wifiIcon from 'iconoir/icons/wifi.svg';
 import wrenchIcon from 'iconoir/icons/wrench.svg';
 import alignJustifyIcon from 'iconoir/icons/align-justify.svg';
@@ -109,13 +99,10 @@ export {
   fingerprintCircleIcon,
   flashSolidIcon,
   archiveIcon,
-  appNotificationIcon,
   arrowLeftIcon,
   arrowUpIcon,
   attachmentIcon,
   bookIcon,
-  brainIcon,
-  brainWarningIcon,
   cableTagIcon,
   calendarIcon,
   calendarCheckIcon,
@@ -127,7 +114,6 @@ export {
   checkSquareIcon,
   clockIcon,
   clipboardCheckIcon,
-  codeBracketsSquareIcon,
   codeIcon,
   coinsIcon,
   compressIcon,
@@ -135,7 +121,6 @@ export {
   dashboardDotsIcon,
   databaseBackupIcon,
   databaseScriptPlusIcon,
-  downloadIcon,
   editPencilIcon,
   emptyPageIcon,
   expandIcon,
@@ -153,7 +138,6 @@ export {
   listIcon,
   lockIcon,
   mediaImageIcon,
-  mediaVideoIcon,
   menuIcon,
   messageTextIcon,
   microphoneIcon,
@@ -171,12 +155,10 @@ export {
   plusIcon,
   playIcon,
   playSolidIcon,
-  priorityHighIcon,
   reportsIcon,
   runningIcon,
   searchIcon,
   settingsIcon,
-  shareAndroidIcon,
   shareIosIcon,
   sparksIcon,
   squareIcon,
@@ -190,9 +172,7 @@ export {
   redoIcon,
   undoIcon,
   warningCircleIcon,
-  warningCircleSolidIcon,
   warningTriangleIcon,
-  warningTriangleSolidIcon,
   wifiIcon,
   wrenchIcon,
   xmarkIcon,

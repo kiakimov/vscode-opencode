@@ -905,8 +905,24 @@ test.describe('auto-scroll', () => {
       return element.getBoundingClientRect().top - container.getBoundingClientRect().top;
     });
     const metricsBefore = await getScrollMetrics(page, '.interactive-list');
-    await page.getByRole('button', { name: 'Allow always' }).click();
-    await page.getByRole('menuitem', { name: /Until server restart/ }).click();
+    // Replay acknowledgements from another editor in one burst, without scrolling to each button.
+    await page.evaluate(() => {
+      for (let i = 0; i < 8; i++) {
+        window.postMessage(
+          {
+            type: 'server/event',
+            payload: {
+              type: 'permission.replied',
+              properties: {
+                sessionID: 'session-permission-tool-collapse',
+                permissionID: `permission-collapse-${i}`,
+              },
+            },
+          },
+          '*'
+        );
+      }
+    });
 
     const samples = await list.evaluate(async (element) => {
       const result: Array<{ assistantTop: number | null; visibleToolCount: number }> = [];

@@ -32,7 +32,7 @@ async function prepare(page: Page, scenario = 'restored-session') {
       new MessageEvent('message', {
         data: {
           type: 'server/status',
-          payload: { state: 'running', url: 'mock://opencode', apiVersion: 2 },
+          payload: { state: 'running', url: 'mock://opencode' },
         } satisfies ExtensionMessage,
       })
     );

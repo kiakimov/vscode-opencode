@@ -41,6 +41,8 @@ import {
 } from '../../lib/ui-icons';
 import { ariaBoolean } from '../../lib/aria';
 import { startNewChatDraft } from '../../lib/new-chat-draft';
+import { postMessage } from '../../lib/bridge';
+import { readWebviewInstanceContext } from '../../lib/state-stored-values';
 import { isPlanHandedOff, recordPlanHandoff } from '../../lib/plan-handoff';
 import { requestPlanImplementationDraft } from '../../lib/plan-implementation-draft';
 import {
@@ -484,12 +486,22 @@ export function AssistantDialogSummaryForMessage(
         const sessionId = props.msg.info.sessionID;
         // One planning turn is its own plan; later turns revise it, so summarize those.
         const plan = await resolvePlanContent(sessionId, buildPlanDocumentContent(props.msg.parts));
+        const prompt = buildLinkedPlanImplementationPrompt(sessionId);
+        if (readWebviewInstanceContext()?.singleChatTab) {
+          if (
+            !postMessage({ type: 'chat/new-editor', payload: { prompt, text: plan || undefined } })
+          )
+            return;
+          skipPlanSession(sessionId);
+          recordPlanHandoff(props.msg.info.id);
+          return;
+        }
         skipPlanSession(sessionId);
         startNewChatDraft();
         recordPlanHandoff(props.msg.info.id);
         requestPlanImplementationDraft(
           null,
-          buildLinkedPlanImplementationPrompt(sessionId),
+          prompt,
           plan ? { name: `plan-${crypto.randomUUID().slice(0, 8)}.md`, text: plan } : undefined
         );
       }}

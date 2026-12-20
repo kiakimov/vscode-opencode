@@ -41,9 +41,9 @@ describe('API route policy', () => {
     expect(isAllowedApiRequest('POST', '/session/abc/prompt_async?directory=%2Frepo-a')).toBe(true);
     expect(isAllowedApiRequest('POST', '/session/abc/command')).toBe(true);
     expect(isAllowedApiRequest('POST', '/session/abc/fork')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/session/abc/share')).toBe(true);
-    expect(isAllowedApiRequest('DELETE', '/session/abc/share')).toBe(true);
-    expect(isAllowedApiRequest('DELETE', '/session/abc/share?directory=%2Frepo-a')).toBe(true);
+    // OpenCode V2 has no session sharing.
+    expect(isAllowedApiRequest('POST', '/session/abc/share')).toBe(false);
+    expect(isAllowedApiRequest('DELETE', '/session/abc/share')).toBe(false);
     expect(isAllowedApiRequest('GET', '/session/abc/diff?messageID=msg-1')).toBe(true);
     expect(isAllowedApiRequest('GET', '/session/abc/message')).toBe(true);
     expect(isAllowedApiRequest('GET', '/session/abc/message?limit=200')).toBe(true);
@@ -127,7 +127,7 @@ describe('API route policy', () => {
     expect(isAllowedApiRequest('DELETE', '/varro/session-trash')).toBe(true);
     expect(isAllowedApiRequest('POST', '/varro/plan/open')).toBe(true);
     expect(isAllowedApiRequest('GET', '/mcp')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/lsp')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/lsp')).toBe(false);
     expect(isAllowedApiRequest('POST', '/mcp/browser-bridge/connect')).toBe(true);
     expect(isAllowedApiRequest('POST', '/mcp/browser-bridge/disconnect')).toBe(true);
     expect(isAllowedApiRequest('POST', '/mcp/browser-bridge/auth/authenticate')).toBe(true);

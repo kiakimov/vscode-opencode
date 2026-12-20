@@ -80,7 +80,7 @@ describe('step files', () => {
     );
   }
 
-  it.each([1, 2] as const)('reads the v%s session tree from the API as a fallback', async (api) => {
+  it('reads the v2 session tree from the API as a fallback', async () => {
     // Subagents are listed by parent, whatever folder they run in.
     const request = createApiTree(
       {
@@ -88,21 +88,11 @@ describe('step files', () => {
         child: [{ id: 'grandchild', parentID: 'child', directory: '/elsewhere' }],
         helper: [{ id: 'nested-helper' }],
       },
-      (id) =>
-        api === 2
-          ? stepRecord(id, [`/repo/${id}.ts`])
-          : {
-              data: [
-                {
-                  info: { id: 'msg_1', role: 'assistant', time: { created: 1, completed: 9 } },
-                  parts: [{ type: 'patch', files: [`/repo/${id}.ts`] }],
-                },
-              ],
-            }
+      (id) => stepRecord(id, [`/repo/${id}.ts`])
     );
     const { proxy, callbacks } = createProxy({
       readLocalSessionStepRecords: vi.fn(async () => null),
-      server: callbackPart('server', { apiVersion: api, request }),
+      server: callbackPart('server', { request }),
     });
     vi.mocked(callbacks.hiddenSessions.isHidden).mockImplementation((id) => id === 'helper');
 
@@ -134,7 +124,7 @@ describe('step files', () => {
     });
     const { proxy, callbacks } = createProxy({
       readLocalSessionStepRecords: vi.fn(async () => null),
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
     });
 
     await proxy.handleRequest(makePayload(1, 'GET', path));
@@ -154,13 +144,13 @@ describe('step files', () => {
     });
   });
 
-  it('reports an oversized v1 history as unknown instead of edit-only', async () => {
+  it('reports an oversized native history as unknown instead of edit-only', async () => {
     const request = createApiTree({}, () => {
       throw new OpenCodeResponseTooLargeError(1);
     });
     const { proxy, callbacks } = createProxy({
       readLocalSessionStepRecords: vi.fn(async () => null),
-      server: callbackPart('server', { apiVersion: 1, request }),
+      server: callbackPart('server', { request }),
     });
 
     await proxy.handleRequest(makePayload(1, 'GET', path));
@@ -189,7 +179,7 @@ describe('step files', () => {
     }));
     const { proxy, callbacks } = createProxy({
       readLocalSessionStepRecords: vi.fn(async () => null),
-      server: callbackPart('server', { apiVersion: 2, isAttachOnly, request }),
+      server: callbackPart('server', { isAttachOnly, request }),
     });
 
     await proxy.handleRequest(makePayload(1, 'GET', path));
@@ -224,7 +214,7 @@ describe('step files', () => {
       );
       const { proxy, callbacks } = createProxy({
         readLocalSessionStepRecords: vi.fn(async () => null),
-        server: callbackPart('server', { apiVersion: 2, request }),
+        server: callbackPart('server', { request }),
       });
 
       const handled = proxy.handleRequest(makePayload(1, 'GET', path));
@@ -263,7 +253,7 @@ describe('follow-up usage', () => {
   it('reads the native summary for a session in the workspace', async () => {
     const request = vi.fn(async () => summary);
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
     });
 
     await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_child/followup-usage'));
@@ -280,7 +270,7 @@ describe('follow-up usage', () => {
   it('authorizes hidden and out-of-workspace sessions before reading history', async () => {
     const request = vi.fn<RestProxyCallbacks['server']['request']>(async () => summary);
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
     });
     vi.mocked(callbacks.hiddenSessions.isHidden).mockReturnValueOnce(true);
 
@@ -301,7 +291,7 @@ describe('follow-up usage', () => {
   it('reads in an explicitly requested open workspace directory', async () => {
     const request = vi.fn(async () => summary);
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
     });
 
     await proxy.handleRequest(
@@ -313,18 +303,6 @@ describe('follow-up usage', () => {
       directory: '/other',
       maxResponseBytes: 8 * 1024 * 1024,
       signal: expect.any(AbortSignal),
-    });
-  });
-
-  it('reports unsupported usage on API V1 without reading history', async () => {
-    const { proxy, callbacks } = createProxy();
-
-    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_child/followup-usage'));
-
-    expect(callbacks.server.request).not.toHaveBeenCalled();
-    expectApiResponse(callbacks, {
-      id: 1,
-      data: { supported: false, complete: false, intervals: [], pendingPromptIDs: [] },
     });
   });
 });
@@ -442,11 +420,11 @@ describe('RestProxy session-details', () => {
         {
           maxResponseBytes: 256 * 1024 * 1024,
           maxProjectedResponseBytes: 16 * 1024 * 1024,
-          stripSummaryDiffs: true,
           directory: '/repo',
         },
       ],
       ['GET', '/session?limit=1000000', undefined, { directory: '/repo' }],
+      ['GET', '/session/session-1', undefined, { directory: '/repo' }],
       ['GET', '/session/child-1/message', undefined, { directory: '/repo' }],
       ['GET', '/session/grandchild-1/message', undefined, { directory: '/repo' }],
     ]);
@@ -490,106 +468,103 @@ describe('RestProxy session-details', () => {
     expect(JSON.stringify(response)).not.toContain('OTHER_');
   });
 
-  it.each([1, 2] as const)(
-    'uses the local database summary without any v%s API requests',
-    async (apiVersion) => {
-      const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async () => []);
-      const readLocalSessionSummary = vi.fn(async () => ({
-        contextCharacters: { system: 40, user: 40, assistant: 40, tool: 40 },
-        messages: [
-          { info: { role: 'user', time: { created: 1_000 } }, parts: [] },
-          {
-            info: {
-              role: 'assistant',
-              providerID: 'openai',
-              modelID: 'gpt-5.6-sol',
-              time: { created: 2_000, completed: 4_000 },
-              tokens: {
-                total: 130,
-                input: 100,
-                output: 20,
-                reasoning: 0,
-                cache: { read: 10, write: 0 },
-              },
-            },
-            parts: [
-              {
-                type: 'tool',
-                tool: 'apply_patch',
-                state: {
-                  status: 'completed',
-                  input: {},
-                  output: '',
-                  metadata: {
-                    files: [{ relativePath: 'src/a.ts', additions: 4, deletions: 1 }],
-                  },
-                },
-              },
-            ],
-          },
-        ],
-        descendants: [
-          {
-            id: 'child-1',
+  it('uses the local database summary without any v2 API requests', async () => {
+    const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async () => []);
+    const readLocalSessionSummary = vi.fn(async () => ({
+      contextCharacters: { system: 40, user: 40, assistant: 40, tool: 40 },
+      messages: [
+        { info: { role: 'user', time: { created: 1_000 } }, parts: [] },
+        {
+          info: {
+            role: 'assistant',
+            providerID: 'openai',
+            modelID: 'gpt-5.6-sol',
+            time: { created: 2_000, completed: 4_000 },
             tokens: {
-              input: 40,
-              output: 5,
-              reasoning: 0,
-              cache: { read: 4, write: 0 },
-            },
-            messages: [],
-          },
-        ],
-      }));
-      const { proxy, callbacks } = createProxy({
-        readLocalSessionSummary,
-        server: callbackPart('server', { apiVersion, request: serverRequest }),
-      });
-
-      await proxy.handleRequest(makePayload(822, 'GET', '/varro/session/session-1/diff-summary'));
-
-      expect(readLocalSessionSummary).toHaveBeenCalledWith('session-1');
-      expect(serverRequest).not.toHaveBeenCalled();
-      expectApiResponse(callbacks, {
-        id: 822,
-        data: expect.objectContaining({
-          files: 1,
-          additions: 4,
-          deletions: 1,
-          tokens: 165,
-          model: { providerID: 'openai', modelID: 'gpt-5.6-sol' },
-          durationMs: 3_000,
-          activeStartedAt: null,
-          tokenBreakdown: {
-            session: {
               total: 130,
               input: 100,
               output: 20,
               reasoning: 0,
-              cacheRead: 10,
-              cacheWrite: 0,
+              cache: { read: 10, write: 0 },
             },
-            subagents: {
-              total: 49,
-              input: 40,
-              output: 5,
-              reasoning: 0,
-              cacheRead: 4,
-              cacheWrite: 0,
-            },
-            subagentCount: 1,
           },
-          nestedContextBreakdown: [
-            { key: 'system', tokens: 10, percent: 10 },
-            { key: 'user', tokens: 10, percent: 10 },
-            { key: 'assistant', tokens: 10, percent: 10 },
-            { key: 'tool', tokens: 10, percent: 10 },
-            { key: 'other', tokens: 60, percent: 60 },
+          parts: [
+            {
+              type: 'tool',
+              tool: 'apply_patch',
+              state: {
+                status: 'completed',
+                input: {},
+                output: '',
+                metadata: {
+                  files: [{ relativePath: 'src/a.ts', additions: 4, deletions: 1 }],
+                },
+              },
+            },
           ],
-        }),
-      });
-    }
-  );
+        },
+      ],
+      descendants: [
+        {
+          id: 'child-1',
+          tokens: {
+            input: 40,
+            output: 5,
+            reasoning: 0,
+            cache: { read: 4, write: 0 },
+          },
+          messages: [],
+        },
+      ],
+    }));
+    const { proxy, callbacks } = createProxy({
+      readLocalSessionSummary,
+      server: callbackPart('server', { request: serverRequest }),
+    });
+
+    await proxy.handleRequest(makePayload(822, 'GET', '/varro/session/session-1/diff-summary'));
+
+    expect(readLocalSessionSummary).toHaveBeenCalledWith('session-1');
+    expect(serverRequest).not.toHaveBeenCalled();
+    expectApiResponse(callbacks, {
+      id: 822,
+      data: expect.objectContaining({
+        files: 1,
+        additions: 4,
+        deletions: 1,
+        tokens: 165,
+        model: { providerID: 'openai', modelID: 'gpt-5.6-sol' },
+        durationMs: 3_000,
+        activeStartedAt: null,
+        tokenBreakdown: {
+          session: {
+            total: 130,
+            input: 100,
+            output: 20,
+            reasoning: 0,
+            cacheRead: 10,
+            cacheWrite: 0,
+          },
+          subagents: {
+            total: 49,
+            input: 40,
+            output: 5,
+            reasoning: 0,
+            cacheRead: 4,
+            cacheWrite: 0,
+          },
+          subagentCount: 1,
+        },
+        nestedContextBreakdown: [
+          { key: 'system', tokens: 10, percent: 10 },
+          { key: 'user', tokens: 10, percent: 10 },
+          { key: 'assistant', tokens: 10, percent: 10 },
+          { key: 'tool', tokens: 10, percent: 10 },
+          { key: 'other', tokens: 60, percent: 60 },
+        ],
+      }),
+    });
+  });
 
   it.each(['stored', 'malformed', 'fork', 'revert'])(
     'uses the real local v2 reader for %s parts and falls back only when required',
@@ -670,11 +645,9 @@ describe('RestProxy session-details', () => {
                 ]
               : []
         );
-        const localReader = vi.fn((sessionID: string) =>
-          readLocalSummary(sessionID, databasePath, 2)
-        );
+        const localReader = vi.fn((sessionID: string) => readLocalSummary(sessionID, databasePath));
         const { proxy, callbacks } = createProxy({
-          server: callbackPart('server', { apiVersion: 2, request: serverRequest }),
+          server: callbackPart('server', { request: serverRequest }),
           readLocalSessionSummary: localReader,
         });
 
@@ -713,7 +686,7 @@ describe('RestProxy session-details', () => {
       throw new Error('API should not be used for a local summary');
     });
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request: serverRequest }),
+      server: callbackPart('server', { request: serverRequest }),
       readLocalSessionSummary: vi.fn(async () => ({
         metadata: { varro: { pauses: [{ messageId: 'paused', pausedAt: 11_000 }] } },
         messages: [
@@ -743,7 +716,7 @@ describe('RestProxy session-details', () => {
       return [];
     });
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request: serverRequest }),
+      server: callbackPart('server', { request: serverRequest }),
       readLocalSessionSummary: vi.fn(async () => null),
     });
     await proxy.handleRequest(makePayload(828, 'GET', '/varro/session/session-1/diff-summary'));

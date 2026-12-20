@@ -6,13 +6,13 @@ This document covers source setup, packaging, and debugging for the Varro VS Cod
 
 - [Node.js](https://nodejs.org/) 22.22.2+ on Node 22, or Node 24.15.0+
 - [VS Code](https://code.visualstudio.com/) 1.107 or newer
-- [OpenCode v2 CLI](https://opencode.ai/v2/docs/) 2.0.6+ recommended, or v1 1.16.0+
+- [OpenCode V2 CLI](https://opencode.ai/v2/docs/) 2.0.6+
 
 ```sh
 npm install -g --allow-scripts=@opencode/cli @opencode/cli
 ```
 
-This npm command is for macOS, Linux, or WSL. On native Windows, use the standalone CLI from the v2 install page. For v1 development, use `npm install -g --allow-scripts=opencode-ai opencode-ai`. Both current packages install `opencode`; use separate installation directories and `varro.server.command` paths when testing both. See [choosing and updating OpenCode](usage.md#choose-and-update-opencode).
+This npm command is for macOS, Linux, or WSL. On native Windows, use the standalone CLI from the V2 install page. See [choosing and updating OpenCode](usage.md#choose-and-update-opencode).
 
 ## OpenCode source checkout
 
@@ -240,18 +240,18 @@ See [architecture.md](architecture.md) for a deeper component-by-component break
 
 `src/extension/server.ts` orchestrates the bridge to the local OpenCode HTTP server. Process, update, and port behavior lives in `open-code-process.ts`; REST and SSE transport lives in `open-code-transport.ts`; and `server-lifecycle.ts` coordinates lifecycle state.
 
-- Detects the API through v2 `/api/info` or `/api/status`, or v1 `/global/health`, before spawning anything
-- Starts `opencode serve --service --port <port>` for v2, or `opencode serve --port <port>` for v1, only when Varro first needs the server and auto-start is enabled
+- Detects the server through `/api/info` or `/api/status` before spawning anything
+- Starts `opencode serve --service --port <port>` only when Varro first needs the server and the server mode lets Varro start it
 - Scopes workspace-sensitive requests and filters deliberately unscoped responses
-- Opens an SSE connection to v2 `/api/event` or v1 `/global/event` and normalizes events for workspace-scoped endpoints
+- Opens an SSE connection to `/api/event` and normalizes events for workspace-scoped endpoints
 - Reconnects the event stream with backoff
 - Restarts the child process a limited number of times if it exits unexpectedly
 
 Important behavior:
 
-- The extension-host adapters normalize v1 and v2 into Varro's shared contracts. V2 uses authenticated requests and location-scoped APIs; the directory query/header behavior below describes the v1 transport. See [OpenCode v1 and v2 support](opencode-v2-support.md).
+- The extension-host adapter maps Varro's internal request paths onto V2 routes and normalizes V2 data into Varro's shared contracts. V2 uses authenticated requests and location-scoped APIs. The directory query/header behavior below describes Varro's internal request paths before the adapter maps them. See [OpenCode V2 support](opencode-v2-support.md).
 
-- Workspace-sensitive non-global requests carry both a `directory` query param and `x-opencode-directory` header. Global paths omit the `directory` query param; health and `/global/event` are explicitly unscoped, while generic global REST calls can still carry the directory header. Session status and most session-child routes are deliberately unscoped; Windows leaves additional session reads unscoped to avoid path casing and separator regressions. Aggregate session lists, statuses, permissions, and questions are filtered locally to the active workspace. Direct session-child routes remain ID-addressed and are normally reached through IDs from filtered session state.
+- Workspace-sensitive non-global requests carry both a `directory` query param and `x-opencode-directory` header. Global paths omit the `directory` query param; health checks and the event stream are explicitly unscoped, while generic global REST calls can still carry the directory header. Session status and most session-child routes are deliberately unscoped; Windows leaves additional session reads unscoped to avoid path casing and separator regressions. Aggregate session lists, statuses, permissions, and questions are filtered locally to the active workspace. Direct session-child routes remain ID-addressed and are normally reached through IDs from filtered session state.
 - If the spawned server reports that an automatically selected port is already in use, Varro retries a bounded number of times on another random port in the dynamic range (49152-65535). An explicit `varro.server.port` never changes after a collision.
 - If the SSE stream drops while REST is still available, Varro keeps the chat usable and reports the event stream as degraded.
 - A background maintenance loop checks the installed OpenCode CLI version, can suggest `opencode upgrade`, and can restart a Varro-managed server when the CLI is newer and no sessions are active.
@@ -404,7 +404,7 @@ While a session is running:
 - queued prompts can be reordered, paused, edited, removed, retried, or sent immediately as steering messages
 - queue snapshots are persisted through the extension host in workspace state; synchronous browser storage excludes image-bearing entries to avoid blocking on large data URLs
 
-The session UI also distinguishes running, attention-needed, failed, completed, and plan-ready states. On larger layouts, the session list can stay pinned beside the main chat pane.
+The session UI also distinguishes running, attention-needed, failed, and completed states. On larger layouts, the session list can stay pinned beside the main chat pane.
 
 Session message history is paged in 200-message windows. Opening a session loads the newest page; reaching the top prepends the next page while preserving the visible scroll anchor. See [Message List Virtualization](message-list-virtualization.md) for the identity and scroll invariants around this flow.
 
@@ -466,10 +466,10 @@ opencode serve --port 4096
 Then configure these VS Code settings as needed:
 
 - `varro.server.port` (set an integer from 1 through 65535 for a manually managed endpoint; leave it empty to select a port automatically)
-- `varro.server.autoStart`
+- `varro.server.mode` (set `"remote"` for a separately managed server)
 - `varro.server.command`
 
-Varro checks v2 `/api/info` or `/api/status`, or v1 `/global/health`, at `http://127.0.0.1:<port>` to verify the server.
+Varro checks `/api/info` or `/api/status` at `http://127.0.0.1:<port>` to verify the server.
 
 Automatic launches use random ports in the dynamic range with bounded collision retries. An explicit port never changes after a collision. The existing default lease remains the coordination key for automatic mode so legacy windows and rollback can discover its recorded actual port. See [server ownership](server-ownership.md) for migration and admission checks.
 
@@ -525,8 +525,8 @@ docs/
 | `npm run test:vscode-sandbox` | Run onboarding scenarios in disposable VS Code Extension Hosts |
 | `npm run test:coverage` | Run tests with coverage output |
 | `npm run test:compatibility` | Test the declared OpenCode compatibility range with Docker |
-| `npm run test:compatibility:adapters` | Install the declared v1 and v2 floor and tested CLI versions and run the adapter integration tests against them |
-| `npm run test:compatibility:ui` | Build, then run the real-editor v2 chat check against `VARRO_OPENCODE_TEST_BINARY` |
+| `npm run test:compatibility:adapters` | Install the declared V2 floor and tested CLI versions and run the adapter integration tests against them |
+| `npm run test:compatibility:ui` | Build, then run the real-editor V2 chat check against `VARRO_OPENCODE_TEST_BINARY` |
 | `npm run compatibility:discover` | Probe selected published OpenCode versions with Docker |
 | `npm run typecheck` | Check all TypeScript source, test, E2E, tooling, and `scripts/**/*.mjs` code |
 | `npm run typecheck:suggestions` | Fail on TypeScript editor suggestion diagnostics that `tsc` does not report |

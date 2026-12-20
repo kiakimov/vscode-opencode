@@ -30,7 +30,7 @@ describe('RestProxy providers', () => {
           : [],
     }));
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request }),
+      server: callbackPart('server', { request }),
     });
     await proxy.handleRequest(makePayload(80, 'GET', '/varro/startup-diagnostics'));
     expect(request).toHaveBeenCalledWith('GET', '/api/mcp', undefined, {

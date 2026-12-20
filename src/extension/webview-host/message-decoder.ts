@@ -12,14 +12,18 @@ import type { DroppedContentDirectory } from '../../shared/dropped-content-polic
 import { OPENCODE_TERMINAL_COMMANDS } from '../../shared/opencode-install';
 import { parseQuotaContinuation } from '../../shared/quota-continuation';
 import { fileFragmentKind } from '../../shared/file-reference';
-import { isPermissionMode, isSafePersistedSessionId } from '../../shared/protocol';
-import type {
-  ChatModelSelection,
-  PermissionMode,
-  PromptCacheHistorySample,
-  WebviewMessage,
+import {
+  isPermissionMode,
+  isSafePersistedSessionId,
+  MAX_SESSION_READ_BATCH,
+  type SessionReadMarker,
+  type ChatModelSelection,
+  type PermissionMode,
+  type PromptCacheHistorySample,
+  type WebviewMessage,
 } from '../../shared/protocol';
 import { MAX_RALPH_ITERATIONS } from '../../shared/ralph';
+import { isSessionGrouping } from '../../shared/session-list-options';
 import { asRecord, isString } from '../../shared/type-utils';
 import {
   parseModelPreferences,
@@ -119,10 +123,25 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
     case 'webview/reload':
     case 'vscode/show-output':
     case 'schedules/open':
-    case 'chat/new-editor':
     case 'chat/new-window':
     case 'promptCache/sync':
       return { type };
+
+    case 'chat/reveal-draft':
+    case 'chat/close-draft': {
+      const viewId = getBoundedString(asRecord(message?.payload)?.viewId, 128);
+      return viewId ? { type, payload: { viewId } } : null;
+    }
+
+    case 'chat/new-editor': {
+      if (message?.payload === undefined) return { type };
+      const draft = asRecord(message.payload);
+      const prompt = getBoundedString(draft?.prompt, MAX_OPEN_TEXT_LENGTH);
+      if (!prompt) return null;
+      if (draft?.text === undefined) return { type, payload: { prompt } };
+      const text = getBoundedString(draft.text, MAX_OPEN_TEXT_LENGTH);
+      return text ? { type, payload: { prompt, text } } : null;
+    }
 
     case 'vscode/open-folder': {
       if (message?.payload === undefined) return { type };
@@ -191,17 +210,25 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
     }
 
     case 'session-read-state/update': {
-      const payload = asRecord(message?.payload);
-      const sessionId = payload?.sessionId;
-      const seenAt = payload?.seenAt;
-      if (
-        !isSafePersistedSessionId(sessionId) ||
-        typeof seenAt !== 'number' ||
-        !Number.isFinite(seenAt) ||
-        seenAt < 0
-      )
-        return null;
-      return { type, payload: { sessionId, seenAt } };
+      const raw = message?.payload;
+      const batch = Array.isArray(raw);
+      const items: unknown[] = batch ? raw : [raw];
+      if (!items.length || items.length > MAX_SESSION_READ_BATCH) return null;
+      const markers: SessionReadMarker[] = [];
+      for (const item of items) {
+        const payload = asRecord(item);
+        const sessionId = payload?.sessionId;
+        const seenAt = payload?.seenAt;
+        if (
+          !isSafePersistedSessionId(sessionId) ||
+          typeof seenAt !== 'number' ||
+          !Number.isFinite(seenAt) ||
+          seenAt < 0
+        )
+          return null;
+        markers.push({ sessionId, seenAt });
+      }
+      return { type, payload: batch ? markers : markers[0]! };
     }
 
     case 'vscode/mermaid-preview': {
@@ -386,7 +413,7 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       const markerAt = payload?.markerAt;
       if (
         !isSafePersistedSessionId(sessionId) ||
-        (kind !== 'completed' && kind !== 'plan-ready') ||
+        kind !== 'completed' ||
         typeof unread !== 'boolean'
       ) {
         return null;
@@ -466,12 +493,15 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       }
       const model = parseChatModelSelection(payload?.model);
       if (payload?.model !== undefined && !model) return null;
+      const draftText = getBoundedString(payload?.draftText, MAX_OPEN_TEXT_LENGTH, true);
+      if (payload?.draftText !== undefined && draftText === null) return null;
       const parsedPayload: Extract<WebviewMessage, { type: 'session/open-in-editor' }>['payload'] =
         { sessionId };
       if (directory) parsedPayload.directory = directory;
       if (rootSessionId) parsedPayload.rootSessionId = rootSessionId;
       if (title) parsedPayload.title = title;
       if (model) parsedPayload.model = model;
+      if (draftText) parsedPayload.draftText = draftText;
       if (payload?.inWindow !== undefined) parsedPayload.inWindow = payload.inWindow;
       return { type, payload: parsedPayload };
     }
@@ -491,21 +521,20 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       return { type, payload: parsedPayload };
     }
 
-    case 'session/import-v1': {
-      const payload = asRecord(message?.payload);
-      const sessionId = getBoundedString(payload?.sessionId, 512);
-      const directory = getBoundedString(payload?.directory, MAX_PATH_LENGTH);
-      if (!sessionId || !/^[A-Za-z0-9_-]+$/.test(sessionId) || !directory) return null;
-      return { type, payload: { sessionId, directory } };
-    }
-
     case 'editor/route-changed': {
       const payload = asRecord(message?.payload);
       const route = asRecord(payload?.route);
-      if (route?.type === 'new-session')
-        return { type, payload: { route: { type: 'new-session' } } };
-      const sessionId = getBoundedString(route?.sessionId, 512);
       const directory = getBoundedString(route?.directory, MAX_PATH_LENGTH);
+      if (route?.type === 'new-session') {
+        if (route.directory !== undefined && !directory) return null;
+        return {
+          type,
+          payload: {
+            route: directory ? { type: 'new-session', directory } : { type: 'new-session' },
+          },
+        };
+      }
+      const sessionId = getBoundedString(route?.sessionId, 512);
       const rootSessionId = getBoundedString(route?.rootSessionId, 512);
       const title = getBoundedString(route?.title, 512);
       if (route?.type !== 'session' || !sessionId || !/^[A-Za-z0-9_-]+$/.test(sessionId)) {
@@ -624,6 +653,13 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       const payload = asRecord(message?.payload);
       return typeof payload?.focused === 'boolean'
         ? { type, payload: { focused: payload.focused } }
+        : null;
+    }
+
+    case 'composer/agent-shortcut': {
+      const payload = asRecord(message?.payload);
+      return typeof payload?.enabled === 'boolean'
+        ? { type, payload: { enabled: payload.enabled } }
         : null;
     }
 
@@ -888,7 +924,14 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
     case 'vscode/open-external': {
       const payload = asRecord(message?.payload);
       const url = getBoundedString(payload?.url, MAX_PATH_LENGTH);
-      return url && isAllowedExternalUrl(url) ? { type, payload: { url } } : null;
+      if (!url || !isAllowedExternalUrl(url)) return null;
+      if (payload?.fromChat === undefined) return { type, payload: { url } };
+      return payload.fromChat === true ? { type, payload: { url, fromChat: true } } : null;
+    }
+
+    case 'config/session-grouping': {
+      const grouping = asRecord(message?.payload)?.grouping;
+      return isSessionGrouping(grouping) ? { type, payload: { grouping } } : null;
     }
 
     case 'config/update': {

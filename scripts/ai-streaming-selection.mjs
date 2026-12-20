@@ -7,11 +7,13 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DatabaseSync } from 'node:sqlite';
 import { build } from 'esbuild';
-import { AiOpenCodeClient, aiServerHeaders } from './ai-opencode-client.mjs';
+import { AiOpenCodeClient } from './ai-opencode-client.mjs';
 
 import {
   buildReplayTimeline,
   importHistoricalPlayback,
+  prepareReplayHistory,
+  projectHistoricalMessage,
   readPlaybackCapture,
 } from './ai-session-playback.mjs';
 
@@ -222,25 +224,8 @@ export async function readActiveSessions(
       throw new Error(`Status server PID ${serverPid} does not hold source database`);
     try {
       const url = new URL(value);
-      const endpoint = new URL('/session/status', url);
-      endpoint.searchParams.set('directory', directory);
-      const response = client
-        ? null
-        : await fetch(endpoint, {
-            redirect: 'error',
-            headers: aiServerHeaders(),
-            signal: AbortSignal.timeout(5_000),
-          });
-      if (response && !response.ok && response.status !== 404)
-        throw new Error(`Session status HTTP ${response.status}`);
-      const statusClient =
-        client ??
-        (response?.status === 404 || response?.headers.get('content-type')?.includes('text/html')
-          ? new AiOpenCodeClient(url.origin, directory)
-          : null);
-      const status = statusClient
-        ? await statusClient.request('GET', '/session/status')
-        : await response.json();
+      const statusClient = client ?? new AiOpenCodeClient(url.origin, directory);
+      const status = await statusClient.request('GET', '/session/status');
       if (
         !status ||
         Array.isArray(status) ||
@@ -311,18 +296,18 @@ export async function prepareStreamingRun({
   let truncated;
   const source = new DatabaseSync(sourceDatabase, { readOnly: true });
   try {
-    source.exec('PRAGMA query_only = ON; BEGIN');
+    prepareReplayHistory(source);
     // Rank bounded session metadata first; response coverage is evaluated within that scope.
     const sessions = source
       .prepare(`
-      SELECT s.id, COUNT(m.id) AS messageCount FROM session s JOIN message m ON m.session_id = s.id
+      SELECT s.id, COUNT(m.id) AS messageCount FROM session_v2 s JOIN replay_message m ON m.session_id = s.id
       WHERE s.directory = ? COLLATE BINARY AND (? IS NULL OR s.id = ?)
       GROUP BY s.id ORDER BY messageCount DESC, s.id ASC LIMIT ?
     `)
       .all(directory, sourceSessionId ?? null, sourceSessionId ?? null, SCAN_LIMIT + 1);
     truncated = sessions.length > SCAN_LIMIT;
     scanned = Math.min(sessions.length, SCAN_LIMIT);
-    const responses = source.prepare(`SELECT * FROM message WHERE session_id = ?
+    const responses = source.prepare(`SELECT * FROM replay_message WHERE session_id = ?
       AND json_extract(data, '$.role') = 'assistant' ORDER BY time_created DESC, id DESC LIMIT 51`);
     const rows = sessions.slice(0, SCAN_LIMIT).flatMap((session) => {
       const messages = responses.all(session.id);
@@ -332,19 +317,19 @@ export async function prepareStreamingRun({
         .map((row) => ({ ...row, historyMessages: session.messageCount }));
     });
     const incomplete = source.prepare(`
-      SELECT 1 FROM message WHERE session_id = ?
+      SELECT 1 FROM replay_message WHERE session_id = ?
       AND json_extract(data, '$.role') = 'assistant'
       AND (json_type(data, '$.time.completed') IS NULL
         OR json_type(data, '$.time.completed') NOT IN ('integer', 'real')
         OR json_extract(data, '$.time.completed') <= 0) LIMIT 1
     `);
-    const parent = source.prepare('SELECT * FROM message WHERE id = ? AND session_id = ?');
+    const parent = source.prepare('SELECT * FROM replay_message WHERE id = ? AND session_id = ?');
     const partsQuery = source.prepare(
-      'SELECT data FROM part WHERE message_id = ? AND session_id = ? ORDER BY time_created, id'
+      'SELECT data FROM replay_part WHERE message_id = ? AND session_id = ? ORDER BY ordinal, id'
     );
     const baselineQuery = source.prepare(`
-      SELECT id, data, session_id FROM message WHERE session_id = ? AND time_created < ?
-      ORDER BY time_created DESC, id DESC LIMIT 120
+      SELECT id, data, session_id FROM replay_message WHERE session_id = ? AND seq < ?
+      ORDER BY seq DESC, id DESC LIMIT 120
     `);
     const complete = new Map();
     const foreignReferences = new Map();
@@ -381,12 +366,16 @@ export async function prepareStreamingRun({
         rejected.push({ ...ids, reason });
         continue;
       }
-      const baseline = baselineQuery.all(row.session_id, user.time_created);
+      const baseline = baselineQuery.all(row.session_id, user.seq);
       if ([row, user, ...baseline].some(hasForeignMessageReference)) {
         rejected.push({ ...ids, reason: 'foreign-session-reference' });
         continue;
       }
-      const parts = partsQuery.all(row.id, row.session_id).map((part) => JSON.parse(part.data));
+      const { parts } = projectHistoricalMessage(
+        row,
+        partsQuery.all(row.id, row.session_id),
+        directory
+      );
       const text = parts
         .filter((part) => part.type === 'text' && typeof part.text === 'string')
         .map((part) => part.text)

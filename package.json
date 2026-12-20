@@ -1,7 +1,7 @@
 {
   "name": "varro",
   "displayName": "Varro: OpenCode Workbench",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.",
   "categories": [
     "AI",
@@ -34,12 +34,12 @@
     "parallel sessions",
     "plan review"
   ],
-  "homepage": "https://github.com/koltyakov/varro#readme",
+  "homepage": "https://github.com/kiakimov/opencode-varro#readme",
   "bugs": {
-    "url": "https://github.com/koltyakov/varro/issues"
+    "url": "https://github.com/kiakimov/opencode-varro/issues"
   },
   "license": "MIT",
-  "repository": "https://github.com/koltyakov/varro",
+  "repository": "https://github.com/kiakimov/opencode-varro",
   "publisher": "koltyakov",
   "files": [
     "dist/extension/extension.js",
@@ -79,10 +79,8 @@
     "test": "node scripts/run-tests.mjs",
     "test:scripts": "node scripts/run-tests.mjs --scripts",
     "test:scripts:browser": "node --test scripts/browser/*.test.mjs",
-    "test:compatibility": "node scripts/opencode-compatibility/run.mjs --check-floor --report artifacts/opencode-compatibility.json --summary scripts/opencode-compatibility/verified.json",
     "test:compatibility:adapters": "node scripts/opencode-compatibility/run-adapters.mjs",
     "test:compatibility:ui": "npm run build && node scripts/opencode-compatibility/run-ui.mjs",
-    "compatibility:discover": "node scripts/opencode-compatibility/run.mjs --report artifacts/opencode-compatibility.json",
     "pretest:e2e": "playwright install chromium",
     "test:e2e": "node scripts/run-e2e.mjs",
     "pretest:e2e:raster": "playwright install chromium",
@@ -101,7 +99,6 @@
   },
   "dependencies": {
     "@imagemagick/magick-wasm": "0.0.47",
-    "@opencode-ai/sdk": "^1.19.6",
     "@opencode/client": "^2.5.1",
     "@solidjs/signals": "2.0.5",
     "@solidjs/web": "2.0.5",
@@ -142,9 +139,6 @@
     "@azure/identity": {
       "@azure/msal-node": "7.2.4"
     },
-    "@opencode-ai/sdk": {
-      "cross-spawn": "7.1.2"
-    },
     "@vscode/vsce": {
       "minimatch": "11.0.13"
     }
@@ -154,19 +148,19 @@
       "secondarySidebar": [
         {
           "id": "varro",
-          "title": "Varro",
+          "title": "OpenCode",
           "icon": "assets/workbench-icon.svg"
         }
       ],
       "activitybar": [
         {
           "id": "varro-primary",
-          "title": "Varro",
+          "title": "OpenCode",
           "icon": "assets/workbench-icon.svg"
         },
         {
           "id": "varro",
-          "title": "Varro",
+          "title": "OpenCode",
           "icon": "assets/workbench-icon.svg"
         }
       ]
@@ -177,7 +171,7 @@
           "icon": "assets/workbench-icon.svg",
           "type": "webview",
           "id": "varro.chat",
-          "name": "Varro"
+          "name": "OpenCode"
         }
       ]
     },
@@ -191,10 +185,19 @@
         "title": "Varro: New Session"
       },
       {
+        "command": "varro.chat.newSessionHere",
+        "title": "Varro: New Chat Here"
+      },
+      {
         "command": "varro.chat.newEditor",
         "title": "Varro: New Chat Editor",
         "shortTitle": "New Chat Editor",
         "icon": "$(add)"
+      },
+      {
+        "command": "varro.chat.renameEditorSession",
+        "title": "Varro: Rename Session",
+        "shortTitle": "Rename Session"
       },
       {
         "command": "varro.chat.newWindow",
@@ -275,6 +278,16 @@
         "command": "varro.chat.nextSession",
         "title": "Varro: Next Session",
         "enablement": "varro:canSwitchSessions"
+      },
+      {
+        "command": "varro.chat.nextAgent",
+        "title": "Varro: Next Agent",
+        "enablement": "varro:canSwitchAgents"
+      },
+      {
+        "command": "varro.chat.previousAgent",
+        "title": "Varro: Previous Agent",
+        "enablement": "varro:canSwitchAgents"
       },
       {
         "command": "varro.chat.navigateBack",
@@ -403,6 +416,11 @@
       ],
       "editor/title": [
         {
+          "command": "varro.chat.renameEditorSession",
+          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession",
+          "group": "1_varro"
+        },
+        {
           "command": "varro.chat.newEditor",
           "when": "activeWebviewPanelId == varro.editor",
           "group": "navigation@1"
@@ -414,6 +432,11 @@
         }
       ],
       "explorer/context": [
+        {
+          "command": "varro.chat.newSessionHere",
+          "when": "explorerResourceIsFolder && resourceScheme == file",
+          "group": "z_varro"
+        },
         {
           "command": "varro.chat.addToContext",
           "group": "z_varro"
@@ -495,6 +518,10 @@
       ],
       "commandPalette": [
         {
+          "command": "varro.chat.renameEditorSession",
+          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession"
+        },
+        {
           "command": "varro.chat.copyLinkText",
           "when": "false"
         },
@@ -541,6 +568,11 @@
       ]
     },
     "keybindings": [
+      {
+        "command": "varro.chat.nextAgent",
+        "key": "shift+tab",
+        "when": "varro:canSwitchAgents"
+      },
       {
         "command": "varro.chat.addSelectionToContext",
         "key": "ctrl+shift+k",
@@ -668,8 +700,43 @@
             "default": "right",
             "markdownDescription": "Which side of the Varro chat view shows the sessions pane on wide screens."
           },
-          "varro.chat.fontSize": {
+          "varro.chat.showSessionListNewMessage": {
             "order": 10,
+            "type": "boolean",
+            "default": true,
+            "description": "Show the entire new-message area, including its controls and status line, beneath the session list."
+          },
+          "varro.chat.sessionTicketPattern": {
+            "order": 11,
+            "type": "string",
+            "scope": "application",
+            "default": "\\b[A-Z][A-Z0-9]*-\\d+\\b",
+            "description": "Case-insensitive regular expression for a complete ticket ID. Use alternatives to match different ticket prefixes."
+          },
+          "varro.chat.sessionDefaultAction": {
+            "order": 12,
+            "type": "string",
+            "enum": ["editor", "sidebar"],
+            "enumItemLabels": ["Open in Editor", "Open in Sidebar"],
+            "default": "editor",
+            "description": "Where to open a chat when you click a session, press Enter in the session list, or click the new chat button."
+          },
+          "varro.chat.singleChatTab": {
+            "order": 13,
+            "type": "boolean",
+            "default": false,
+            "markdownDescription": "Open editor chats in one pinned tab. Switching sessions preserves each chat's state and updates the tab title. Closing the tab leaves **Active** unchanged.\n\n**Close all chat tabs before enabling or disabling this setting.** Changes take effect after the last chat tab closes."
+          },
+          "varro.chat.sessionGroupsPerPage": {
+            "order": 14,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 50,
+            "default": 10,
+            "description": "Number of date or ticket groups to show initially and to reveal with the more button."
+          },
+          "varro.chat.fontSize": {
+            "order": 15,
             "type": [
               "number",
               "null"
@@ -856,7 +923,7 @@
             "type": "boolean",
             "scope": "application",
             "default": false,
-            "markdownDescription": "Show system notifications for finished replies, plans ready for review, permission requests, questions, and background processes that may be stuck when their VS Code window is not focused. Set sounds in `#varro.notifications.sound#`. Not available in remote windows. Your OS must allow notifications from VS Code. On Linux, install `notify-send`."
+            "markdownDescription": "Show system notifications for finished replies, permission requests, questions, and background processes that may be stuck when their VS Code window is not focused. Set sounds in `#varro.notifications.sound#`. Not available in remote windows. Your OS must allow notifications from VS Code. On Linux, install `notify-send`."
           },
           "varro.notifications.sound": {
             "order": 2,
@@ -876,12 +943,7 @@
               },
               "completed": {
                 "type": "boolean",
-                "description": "Completed replies in non-plan conversations.",
-                "default": false
-              },
-              "planReady": {
-                "type": "boolean",
-                "description": "Plans ready for review.",
+                "description": "Completed replies, including plans.",
                 "default": false
               },
               "backgroundStuck": {
@@ -894,7 +956,6 @@
               "permission": false,
               "question": false,
               "completed": false,
-              "planReady": false,
               "backgroundStuck": false
             },
             "markdownDescription": "Events that play a sound when their VS Code window is not focused. Not available in remote windows. On Linux, install `paplay`, `aplay`, or `canberra-gtk-play`."
@@ -948,25 +1009,32 @@
             "order": 1,
             "type": "string",
             "default": "",
-            "description": "Path to the OpenCode CLI. Leave empty to find opencode2, then opencode. Set a path to use a specific version, such as OpenCode v1. Only user and remote settings apply."
+            "description": "Path to the OpenCode V2 CLI. Leave empty to find opencode2, then opencode. Only user and remote settings apply."
           },
           "varro.server.autoUpdate": {
             "order": 2,
             "type": "boolean",
             "default": true,
-            "description": "Keep the OpenCode CLI up to date. Updates stay on the installed major version, so v1 is never upgraded to v2. On Windows, v1 shows an update prompt instead."
+            "description": "Keep the OpenCode V2 CLI up to date in managed mode only."
           },
-          "varro.server.autoStart": {
+          "varro.server.mode": {
             "order": 3,
-            "type": "boolean",
-            "default": true,
-            "description": "Start the OpenCode server when Varro needs it. Turn off if you run the server yourself, for example in Docker or through a tunnel. Some CLI and server configuration actions are then unavailable."
+            "type": "string",
+            "scope": "machine",
+            "enum": ["local", "managed", "remote"],
+            "enumDescriptions": [
+              "Connect to the running local OpenCode V2 service without starting or stopping it.",
+              "Let Varro start and manage its own OpenCode V2 service.",
+              "Attach to an external server through a local port without local CLI or configuration access."
+            ],
+            "default": "local",
+            "description": "OpenCode server mode. Reload the window after changing it."
           },
           "varro.server.autoRestart": {
             "order": 4,
             "type": "boolean",
             "default": true,
-            "markdownDescription": "Restart the OpenCode server if it stops unexpectedly. Turn off to restart it yourself. Varro never starts a server while `#varro.server.autoStart#` is off."
+            "description": "Restart a managed OpenCode server if it stops unexpectedly."
           },
           "varro.server.warnAboutOutdatedServices": {
             "order": 5,
@@ -983,7 +1051,7 @@
             "minimum": 1,
             "maximum": 65535,
             "default": null,
-            "markdownDescription": "Port for the local OpenCode server, from 1 to 65535. Leave empty to let Varro choose one. Varro uses only this port when set. Reload the window after changing it."
+            "markdownDescription": "Managed service port (automatic by default) or forwarded remote port (default 4096). Local mode follows the service registration. Reload the window after changing it."
           }
         }
       },

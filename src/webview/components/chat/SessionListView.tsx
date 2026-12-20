@@ -13,10 +13,12 @@ import {
   mapArray,
 } from 'solid-js';
 import { storePath } from '@solidjs/signals';
+import { Portal } from '@solidjs/web';
+import { observePopupViewport, placeMenuAtPoint } from '../../lib/popup-position';
 import { createRecordSnapshots } from '../../lib/record-snapshots';
+import { sameKeys, sameValues } from '../message-list/history-segments';
 import {
   getModelDisplayName,
-  getSelectedAgentForSession,
   getSelectedModelForSession,
   getSessionTreeIds,
   getSessionTreeRootId,
@@ -29,9 +31,7 @@ import {
   isSessionCompletedResponseUnread,
   isSessionInterruptedResponseUnread,
   isSessionUnread,
-  getSessionPlanUpdatedAt,
-  isSkippedPlanSession,
-  markSessionSeen,
+  markSessionsSeen,
   setPersistentShowSessionPicker as setShowSessionPicker,
   setError,
   setState,
@@ -50,6 +50,7 @@ import {
   reloadSessions,
 } from '../../hooks/useOpenCode';
 import { normalizeSessionTitle } from '../../../shared/session-title';
+import type { SessionGrouping } from '../../../shared/session-list-options';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import type {
   RecycleBinEntry,
@@ -66,17 +67,22 @@ import {
   findStuckBackgroundReason,
 } from '../../lib/background-session-status';
 import { postMessage } from '../../lib/bridge';
+import { compileTicketPattern, groupSessionRows } from '../../lib/session-list-groups';
 import { setManualWorkspaceSelection } from '../../lib/app-state';
 import { requestWorkspaceSelection } from '../../lib/workspace-selection';
 import { ralphStore } from '../../lib/stores/ralph-store';
-import { isEmptySession, shouldHideEmptySessionFromList } from '../../lib/empty-session';
+import { shouldHideEmptySessionFromList } from '../../lib/empty-session';
 import { formatEditCount, formatVariantLabel } from '../../lib/format';
 import { formatDuration, formatRelativeAge, formatTurnCost } from '../../lib/message-metrics';
 import { getProviderIcon } from '../../lib/provider-icons';
-import { compareSessionsByActivity, compareSessionsForDisplay } from '../../lib/session-order';
+import {
+  sortSessionsByActivity,
+  sortSessionsForDisplay as sortWithPins,
+} from '../../lib/session-order';
 import {
   archiveIcon,
   clipboardCheckIcon,
+  calendarIcon,
   forwardMessageIcon,
   pasteClipboardIcon,
   squareIcon,
@@ -88,6 +94,7 @@ import {
   folderSettingsIcon,
   gitIcon,
   hourglassIcon,
+  listIcon,
   navArrowDownIcon,
   pinIcon,
   trashIcon,
@@ -100,7 +107,6 @@ import {
   createSessionActionsState,
   type SessionActionsState,
 } from './SessionActionsMenu';
-import { SharedSessionIcon } from './SharedSessionIcon';
 import { isNumber, isString, type UnknownRecord, isObject } from '../../lib/runtime-values';
 import { UiIcon } from '../UiIcon';
 import {
@@ -132,7 +138,6 @@ export const resetSessionDiffSummaryStateForTests = sessionDiffSummaries.resetFo
 type SessionGroups = {
   pinned: (typeof state.sessions)[number][];
   failed: (typeof state.sessions)[number][];
-  planReady: (typeof state.sessions)[number][];
   newlyCompleted: (typeof state.sessions)[number][];
   running: (typeof state.sessions)[number][];
   attention: (typeof state.sessions)[number][];
@@ -161,6 +166,12 @@ const SESSION_HISTORY_SCOPE_OPTIONS = [
     icon: gitIcon,
   },
 ] as const;
+
+const SESSION_GROUPING_OPTIONS = [
+  { grouping: 'none', label: 'Plain', icon: listIcon },
+  { grouping: 'day', label: 'By day', icon: calendarIcon },
+  { grouping: 'ticket', label: 'By ticket', icon: cableTagIcon },
+] as const satisfies readonly { grouping: SessionGrouping; label: string; icon: string }[];
 
 const PINNED_SESSION_DRAG_TYPE = 'application/x-varro-pinned-session';
 
@@ -286,22 +297,49 @@ function SessionHistoryScopePicker(props: {
         </Tooltip>
         <Show when={open()}>
           <div class="session-history-scope-menu" role="menu">
-            <For each={options()}>
-              {(option) => (
-                <Tooltip content={option.description} placement="left" delay={500}>
+            <div role="group" aria-label="History scope">
+              <For each={options()}>
+                {(option) => (
+                  <Tooltip content={option.description} placement="left" delay={500}>
+                    <button
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={ariaBoolean(scope() === option.scope)}
+                      class="session-history-scope-option"
+                      onClick={() => void selectScope(option.scope)}
+                    >
+                      <UiIcon source={option.icon} width={14} height={14} />
+                      <span>{option.label}</span>
+                    </button>
+                  </Tooltip>
+                )}
+              </For>
+            </div>
+            <div class="session-history-scope-divider" role="separator" />
+            <div role="group" aria-label="Session grouping">
+              <For each={SESSION_GROUPING_OPTIONS}>
+                {(option) => (
                   <button
                     type="button"
                     role="menuitemradio"
-                    aria-checked={ariaBoolean(scope() === option.scope)}
+                    aria-checked={ariaBoolean(state.sessionList.grouping === option.grouping)}
                     class="session-history-scope-option"
-                    onClick={() => void selectScope(option.scope)}
+                    onClick={() => {
+                      setOpen(false);
+                      if (state.sessionList.grouping !== option.grouping) {
+                        postMessage({
+                          type: 'config/session-grouping',
+                          payload: { grouping: option.grouping },
+                        });
+                      }
+                    }}
                   >
                     <UiIcon source={option.icon} width={14} height={14} />
                     <span>{option.label}</span>
                   </button>
-                </Tooltip>
-              )}
-            </For>
+                )}
+              </For>
+            </div>
           </div>
         </Show>
       </div>
@@ -318,9 +356,44 @@ export type SessionIndicatorSets = {
   pendingIds: Set<string>;
   failedIds: Set<string>;
   attentionIds: Set<string>;
-  planReadyIds: Set<string>;
   newlyCompletedIds: Set<string>;
 };
+
+/** Raw indicators for a list rendered without the chat, such as standalone tests and previews. */
+function createOwnRawSessionIndicators() {
+  const pendingBackgroundIds = createPendingBackgroundSessionIds(() => state.sessionStatus);
+  const indicatorSessions = createRecordSnapshots(() => state.sessions);
+  const indicatorReads = mapArray(
+    () => state.sessions,
+    (session) => createMemo(() => [session.id, readSessionIndicatorState(session.id)] as const),
+    { keyed: true }
+  );
+  const indicatorReadState = createMemo(() => new Map(indicatorReads().map((read) => read())));
+  return createMemo(
+    () =>
+      deriveSessionIndicators(indicatorSessions(), pendingBackgroundIds(), indicatorReadState()),
+    { equals: sameSessionIndicators }
+  );
+}
+
+/**
+ * Indicator derivations rebuild every set on each recompute. Equal contents must not notify,
+ * or unrelated status and marker changes re-sort and regroup the whole session list.
+ */
+export function sameSessionIndicators(left: SessionIndicatorSets, right: SessionIndicatorSets) {
+  return (
+    left === right ||
+    (sameValues(left.subagentCounts, right.subagentCounts) &&
+      sameKeys(left.permissionIds, right.permissionIds) &&
+      sameKeys(left.questionIds, right.questionIds) &&
+      sameKeys(left.runningIds, right.runningIds) &&
+      sameKeys(left.compactingIds, right.compactingIds) &&
+      sameKeys(left.pendingIds, right.pendingIds) &&
+      sameKeys(left.failedIds, right.failedIds) &&
+      sameKeys(left.attentionIds, right.attentionIds) &&
+      sameKeys(left.newlyCompletedIds, right.newlyCompletedIds))
+  );
+}
 
 const SESSION_STATUS_INDICATOR_SETTLE_DELAY_MS = 1200;
 
@@ -374,30 +447,30 @@ export function createStableSessionIndicators(
     settleTimers.clear();
   });
 
-  return createMemo(() => {
-    const indicators = getIndicators();
-    const stableRunningIds = new Set([...indicators.runningIds, ...lingeringRunningIds()]);
-    if (stableRunningIds.size === indicators.runningIds.size) return indicators;
+  return createMemo(
+    () => {
+      const indicators = getIndicators();
+      const stableRunningIds = new Set([...indicators.runningIds, ...lingeringRunningIds()]);
+      if (stableRunningIds.size === indicators.runningIds.size) return indicators;
 
-    const failedIds = new Set(indicators.failedIds);
-    const attentionIds = new Set(indicators.attentionIds);
-    const planReadyIds = new Set(indicators.planReadyIds);
-    const newlyCompletedIds = new Set(indicators.newlyCompletedIds);
-    for (const sessionId of stableRunningIds) {
-      failedIds.delete(sessionId);
-      attentionIds.delete(sessionId);
-      planReadyIds.delete(sessionId);
-      newlyCompletedIds.delete(sessionId);
-    }
-    return {
-      ...indicators,
-      runningIds: stableRunningIds,
-      failedIds,
-      attentionIds,
-      planReadyIds,
-      newlyCompletedIds,
-    };
-  });
+      const failedIds = new Set(indicators.failedIds);
+      const attentionIds = new Set(indicators.attentionIds);
+      const newlyCompletedIds = new Set(indicators.newlyCompletedIds);
+      for (const sessionId of stableRunningIds) {
+        failedIds.delete(sessionId);
+        attentionIds.delete(sessionId);
+        newlyCompletedIds.delete(sessionId);
+      }
+      return {
+        ...indicators,
+        runningIds: stableRunningIds,
+        failedIds,
+        attentionIds,
+        newlyCompletedIds,
+      };
+    },
+    { equals: sameSessionIndicators }
+  );
 }
 
 type SessionSummaryStats = {
@@ -445,13 +518,35 @@ function openSessionWithDisplayedModel(session: Session, diffSummary: SessionDif
   }
 }
 
+function sessionEditorRoot(sessionId: string, parentId?: string | null) {
+  const root = getSessionTreeRootId(sessionId);
+  if (root && root !== sessionId) return root;
+  return parentId ? getSessionTreeRootId(parentId) || parentId : sessionId;
+}
+
+function openSessionEditor(
+  session: Session,
+  diffSummary: SessionDiffSummary | null,
+  editorRootId: string
+) {
+  postMessage({
+    type: 'session/open-in-editor',
+    payload: {
+      sessionId: session.id,
+      directory: session.directory,
+      rootSessionId: editorRootId,
+      title: session.title,
+      model: getSessionDisplayModel(session, diffSummary) ?? undefined,
+    },
+  });
+}
+
 export type SessionStatusIndicatorKind =
   | 'failed'
   | 'attention'
   | 'running'
   | 'compacting'
   | 'pending'
-  | 'plan-ready'
   | 'completed';
 
 const SESSION_SHOW_MORE_AGE_MS = 24 * 60 * 60 * 1000;
@@ -504,6 +599,8 @@ type SessionListGroupedSection = 'recent' | 'archive' | 'recycle-bin';
 
 export function getSessionListFilterLabel(filter: SessionListFilter | null) {
   switch (filter) {
+    case 'active':
+      return 'Active';
     case 'running':
       return 'Running';
     case 'pending':
@@ -512,8 +609,6 @@ export function getSessionListFilterLabel(filter: SessionListFilter | null) {
       return 'Needs attention';
     case 'failed':
       return 'Failed';
-    case 'plan-ready':
-      return 'Plan ready';
     case 'completed':
       return 'Completed';
     default:
@@ -523,11 +618,10 @@ export function getSessionListFilterLabel(filter: SessionListFilter | null) {
 
 export function getPrimarySessionsForFilter(
   sessions: typeof state.sessions,
-  filter: SessionListFilter,
+  filter: Exclude<SessionListFilter, 'active'>,
   isRunning: (sessionId: string) => boolean,
   isNeedingAttention: (sessionId: string) => boolean,
   isFailed: (sessionId: string) => boolean,
-  isPlanReady: (session: (typeof state.sessions)[number]) => boolean,
   isCompleted: (session: (typeof state.sessions)[number]) => boolean,
   isPending: (sessionId: string) => boolean = () => false
 ) {
@@ -543,8 +637,6 @@ export function getPrimarySessionsForFilter(
         return isNeedingAttention(session.id);
       case 'failed':
         return isFailed(session.id);
-      case 'plan-ready':
-        return isPlanReady(session);
       case 'completed':
         return isCompleted(session);
     }
@@ -585,7 +677,7 @@ export function arrangeSubagentSessions(
   const guides = new Map<string, SessionTreeGuide[]>();
   if (view === 'flat') {
     return {
-      sessions: sessions.toSorted((a, b) => compareSessionsByActivity(a, b, now)),
+      sessions: sortSessionsByActivity(sessions, now),
       guides,
     };
   }
@@ -616,13 +708,11 @@ export function arrangeSubagentSessions(
     branchUpdated.set(session.id, updated);
     return updated;
   };
-  const branchActivity = (session: Session) => ({
-    time: { created: session.time.created, updated: getBranchUpdated(session, new Set()) },
-  });
   const sortSiblings = (siblings: Session[]) =>
-    siblings.toSorted((a, b) =>
-      compareSessionsByActivity(branchActivity(a), branchActivity(b), now)
-    );
+    sortSessionsByActivity(siblings, now, (session) => ({
+      created: session.time.created,
+      updated: getBranchUpdated(session, new Set()),
+    }));
 
   const ordered: Session[] = [];
   const visited = new Set<string>();
@@ -660,7 +750,6 @@ export function getSessionStatusIndicatorKind(input: {
   isRunning: boolean;
   isPending?: boolean;
   isCompacting?: boolean;
-  isPlanReady: boolean;
   isCompleted: boolean;
 }): SessionStatusIndicatorKind | null {
   if (input.isFailed) return 'failed';
@@ -668,7 +757,6 @@ export function getSessionStatusIndicatorKind(input: {
   if (input.isCompacting) return 'compacting';
   if (input.isPending) return 'pending';
   if (input.isRunning) return 'running';
-  if (input.isPlanReady) return 'plan-ready';
   if (input.isCompleted) return 'completed';
   return null;
 }
@@ -685,8 +773,6 @@ function getSessionStatusIndicatorClass(kind: SessionStatusIndicatorKind) {
       return 'is-compacting';
     case 'pending':
       return 'is-pending';
-    case 'plan-ready':
-      return 'is-plan-completed';
     case 'completed':
       return 'is-completed';
   }
@@ -707,8 +793,6 @@ function getSessionStatusIndicatorTitle(
       return 'Compacting';
     case 'pending':
       return 'Pending background task';
-    case 'plan-ready':
-      return 'Plan ready';
     case 'completed':
       return 'Completed';
   }
@@ -783,7 +867,6 @@ export function groupSessions(
   isRunning: (sessionId: string) => boolean,
   isNeedingAttention: (sessionId: string) => boolean,
   isFailed: (sessionId: string) => boolean,
-  isPlanReady: (session: (typeof state.sessions)[number]) => boolean,
   isNewlyCompleted: (session: (typeof state.sessions)[number]) => boolean,
   now: number,
   isPinned: (sessionId: string) => boolean = () => false,
@@ -797,10 +880,9 @@ export function groupSessions(
     else primaries.push(session);
   }
 
-  primaries.sort((left, right) => compareSessionsByActivity(left, right, now));
+  const orderedPrimaries = sortSessionsByActivity(primaries, now);
   const failed: SessionGroups['failed'] = [];
   const pinned: SessionGroups['pinned'] = [];
-  const planReady: SessionGroups['planReady'] = [];
   const attention: SessionGroups['attention'] = [];
   const running: SessionGroups['running'] = [];
   const newlyCompleted: SessionGroups['newlyCompleted'] = [];
@@ -808,34 +890,24 @@ export function groupSessions(
   const overflowOther: SessionGroups['overflowOther'] = [];
   const recentSessionCutoff = now - SESSION_SHOW_MORE_AGE_MS;
 
-  for (const [index, session] of primaries.entries()) {
+  for (const [index, session] of orderedPrimaries.entries()) {
     if (isPinned(session.id)) {
       pinned.push(session);
       continue;
     }
     switch (
-      getSessionPriorityRank(
-        session,
-        isRunning,
-        isNeedingAttention,
-        isFailed,
-        isPlanReady,
-        isNewlyCompleted
-      )
+      getSessionPriorityRank(session, isRunning, isNeedingAttention, isFailed, isNewlyCompleted)
     ) {
       case 0:
         failed.push(session);
         break;
       case 1:
-        planReady.push(session);
-        break;
-      case 2:
         attention.push(session);
         break;
-      case 3:
+      case 2:
         running.push(session);
         break;
-      case 4:
+      case 3:
         newlyCompleted.push(session);
         break;
       default:
@@ -846,12 +918,9 @@ export function groupSessions(
     }
   }
 
-  pinned.sort((left, right) => compareSessionsForDisplay(left, right, now, pinnedSessionIds));
-
   return {
-    pinned,
+    pinned: sortWithPins(pinned, now, pinnedSessionIds),
     failed,
-    planReady,
     newlyCompleted,
     running,
     attention,
@@ -865,7 +934,6 @@ export function getRecentSessions(groups: SessionGroups): typeof state.sessions 
   return [
     ...groups.pinned,
     ...groups.failed,
-    ...groups.planReady,
     ...groups.attention,
     ...groups.running,
     ...groups.newlyCompleted,
@@ -888,21 +956,17 @@ function getSessionPriorityRank(
   isRunning: (sessionId: string) => boolean,
   isNeedingAttention: (sessionId: string) => boolean,
   isFailed: (sessionId: string) => boolean,
-  isPlanReady: (session: (typeof state.sessions)[number]) => boolean,
   isNewlyCompleted: (session: (typeof state.sessions)[number]) => boolean
 ) {
   if (isFailed(session.id)) return 0;
-  if (isPlanReady(session)) return 1;
-  if (isNeedingAttention(session.id)) return 2;
-  if (isRunning(session.id)) return 3;
-  if (isNewlyCompleted(session)) return 4;
-  return 5;
+  if (isNeedingAttention(session.id)) return 1;
+  if (isRunning(session.id)) return 2;
+  if (isNewlyCompleted(session)) return 3;
+  return 4;
 }
 
 function sortSessionsForDisplay(sessions: typeof state.sessions, now: number) {
-  return sessions.toSorted((left, right) =>
-    compareSessionsForDisplay(left, right, now, state.pinnedSessionIds)
-  );
+  return sortWithPins(sessions, now, state.pinnedSessionIds);
 }
 
 async function reorderPinnedSession(sourceSessionId: string, targetSessionId: string) {
@@ -939,28 +1003,6 @@ async function reorderPinnedSession(sourceSessionId: string, targetSessionId: st
   }
 }
 
-export async function archiveSessionGroup(
-  sessions: typeof state.sessions,
-  label: string,
-  confirmArchive: (message: string) => boolean,
-  archiveSession: (sessionId: string) => Promise<void>
-) {
-  if (sessions.length === 0) return false;
-  if (
-    !confirmArchive(
-      `Archive ${sessions.length} session${sessions.length === 1 ? '' : 's'} in ${label}? This cannot be undone.`
-    )
-  ) {
-    return false;
-  }
-
-  for (const session of sessions) {
-    await archiveSession(session.id);
-  }
-
-  return true;
-}
-
 export function SessionListSectionHeader(props: {
   ref?: (el: HTMLDivElement) => void;
   title: string;
@@ -983,14 +1025,22 @@ export function SessionListSectionHeader(props: {
 
   return (
     <div ref={(el) => props.ref?.(el)} class="session-list-section-header">
-      <button type="button" class="session-list-section-toggle" onClick={props.onToggle}>
-        <span class="session-list-section-title">{props.title}</span>
-        <Show when={props.count > 0 || !props.incomplete}>
-          <span class="session-list-section-count">
-            {props.count}
-            {props.incomplete ? '+' : ''}
-          </span>
-        </Show>
+      <button
+        type="button"
+        class="session-list-section-toggle"
+        aria-expanded={ariaBoolean(props.expanded)}
+        onClick={props.onToggle}
+      >
+        <span class="chat-header-title-text">
+          <span class="session-list-section-title">{props.title}</span>
+          <Show when={props.count > 0 || !props.incomplete}>
+            {' '}
+            <span class="chat-header-title-count">
+              ({props.count}
+              {props.incomplete ? '+' : ''})
+            </span>
+          </Show>
+        </span>
       </button>
       <div class="session-list-section-actions">
         <Show when={props.onArchive !== undefined}>
@@ -1053,7 +1103,11 @@ export function SessionListSectionHeader(props: {
   );
 }
 
-function SessionListContinuation() {
+function SessionListContinuation(props: {
+  manual?: boolean;
+  hasLocalGroups?: boolean;
+  onMore?: () => void;
+}) {
   let sentinelRef: HTMLDivElement | undefined;
   let observer: IntersectionObserver | undefined;
   let requestInFlight = false;
@@ -1081,7 +1135,7 @@ function SessionListContinuation() {
   const observeSentinel = (element: HTMLDivElement) => {
     disconnectObserver();
     sentinelRef = element;
-    if (globalThis.IntersectionObserver === undefined) return;
+    if (props.manual || globalThis.IntersectionObserver === undefined) return;
     observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) void loadNextPage();
@@ -1103,11 +1157,23 @@ function SessionListContinuation() {
   onCleanup(disconnectObserver);
 
   return (
-    <Show when={state.sessionsHasMore || state.sessionsPaginationError}>
+    <Show when={props.hasLocalGroups || state.sessionsHasMore || state.sessionsPaginationError}>
       <div
         ref={observeSentinel}
-        class={`session-list-continuation ${state.sessionsLoadingMore || state.sessionsPaginationError ? 'visible' : ''}`}
+        class={`session-list-continuation ${props.manual || state.sessionsLoadingMore || state.sessionsPaginationError ? 'visible' : ''}`}
       >
+        <Show when={props.manual && !state.sessionsLoadingMore && !state.sessionsPaginationError}>
+          <Tooltip content="Show more sessions">
+            <button
+              type="button"
+              class="session-list-more"
+              aria-label="Show more sessions"
+              onClick={() => (props.onMore ? props.onMore() : void loadNextPage())}
+            >
+              <span aria-hidden="true">⋯</span>
+            </button>
+          </Tooltip>
+        </Show>
         <Show when={state.sessionsLoadingMore}>
           <span class="session-list-continuation-status" role="status">
             Loading…
@@ -1218,6 +1284,9 @@ export function SessionListView(props: {
   const ageNow = useMinuteClock(visible);
 
   const [focusedIndex, setFocusedIndex] = createSignal(-1);
+  const activeOnly = () => props.sessionFilter === 'active' && !props.subagentParentId;
+  const [requestedGroupLimit, setRequestedGroupLimit] = createSignal<number>();
+  const [expandedSessionGroup, setExpandedSessionGroup] = createSignal<string | null>();
   const [activeGroupedSection, setActiveGroupedSection] =
     createSignal<SessionListGroupedSection | null>(null);
   const [searchQuery, setSearchQuery] = createSignal('');
@@ -1335,6 +1404,10 @@ export function SessionListView(props: {
       setIsResolvingSubagents(true);
       void (async () => {
         let limit = SUBAGENT_SESSION_PAGE_SIZE;
+        // Pages smaller than the catalog already loaded would only report more and be refetched.
+        const loaded = untrack(() => state.sessions.length);
+        while (limit < loaded && limit < MAX_SUBAGENT_SESSION_LIMIT)
+          limit = Math.min(limit * 2, MAX_SUBAGENT_SESSION_LIMIT);
         while (true) {
           if (requestKey !== resolutionRequestKey) return;
           const page = await listCompleteSessionPage({ limit, signal: controller.signal });
@@ -1416,22 +1489,13 @@ export function SessionListView(props: {
     searchAbortController?.abort();
   });
 
-  const pendingBackgroundIds = createPendingBackgroundSessionIds(() =>
-    props.rawSessionIndicators ? {} : state.sessionStatus
+  // The chat passes indicators it already derived; standalone lists derive their own.
+  // Settling stays local so a remounted list does not inherit the chat's settle window.
+  const sessionIndicators = createStableSessionIndicators(
+    untrack(() => props.rawSessionIndicators) !== undefined
+      ? () => props.rawSessionIndicators!
+      : createOwnRawSessionIndicators()
   );
-  const indicatorSessions = createRecordSnapshots(() => state.sessions);
-  const indicatorReads = mapArray(
-    () => state.sessions,
-    (session) => createMemo(() => [session.id, readSessionIndicatorState(session.id)] as const),
-    { keyed: true }
-  );
-  const indicatorReadState = createMemo(() => new Map(indicatorReads().map((read) => read())));
-  const rawSessionIndicators = createMemo(
-    () =>
-      props.rawSessionIndicators ??
-      deriveSessionIndicators(indicatorSessions(), pendingBackgroundIds(), indicatorReadState())
-  );
-  const sessionIndicators = createStableSessionIndicators(rawSessionIndicators);
   const queuedMessageCounts = createMemo(() => {
     const counts = new Map<string, number>();
     for (const item of state.queuedMessages) {
@@ -1463,8 +1527,11 @@ export function SessionListView(props: {
       isRunning: (sessionId) => sessionIndicators().runningIds.has(sessionId),
       needsAttention: (sessionId) => sessionIndicators().attentionIds.has(sessionId),
       isFailed: (sessionId) => sessionIndicators().failedIds.has(sessionId),
-      isPlanReady: (item) => sessionIndicators().planReadyIds.has(item.id),
-      preserve: Boolean(session.transfer) || ralphStore.isRalphSession(session.id),
+      // A just-submitted editor draft keeps its row while OpenCode records the first prompt.
+      preserve:
+        Boolean(session.transfer) ||
+        state.openEditorSessionIds.includes(session.id) ||
+        ralphStore.isRalphSession(session.id),
       statusType: state.sessionStatus[session.id]?.type,
     });
   };
@@ -1496,7 +1563,6 @@ export function SessionListView(props: {
       (sessionId) => sessionIndicators().runningIds.has(sessionId),
       (sessionId) => sessionIndicators().attentionIds.has(sessionId),
       (sessionId) => sessionIndicators().failedIds.has(sessionId),
-      (session) => sessionIndicators().planReadyIds.has(session.id),
       (session) => sessionIndicators().newlyCompletedIds.has(session.id),
       ageNow(),
       (sessionId) => state.pinnedSessionIds.includes(sessionId),
@@ -1559,34 +1625,36 @@ export function SessionListView(props: {
           )
       );
   });
-  const filteredSessions = createMemo(() =>
-    props.sessionFilter
+  const filteredSessions = createMemo(() => {
+    const filter = props.sessionFilter;
+    if (filter === 'active') {
+      const ids = new Set(state.workingSessionIds);
+      return visibleSessionsForList().filter(
+        (session) => ids.has(session.id) && isPrimarySession(session)
+      );
+    }
+    return filter
       ? getPrimarySessionsForFilter(
           recentSessions(),
-          props.sessionFilter,
+          filter,
           (sessionId) => sessionIndicators().runningIds.has(sessionId),
           (sessionId) => sessionIndicators().attentionIds.has(sessionId),
           (sessionId) => sessionIndicators().failedIds.has(sessionId),
-          (session) => sessionIndicators().planReadyIds.has(session.id),
           (session) => sessionIndicators().newlyCompletedIds.has(session.id),
           (sessionId) => sessionIndicators().pendingIds.has(sessionId)
         )
-      : []
-  );
+      : [];
+  });
   createEffect(
     () => {
       const filter = props.sessionFilter;
+      if (filter === 'active') return [];
       const unreadSessions = props.subagentParentId
         ? []
         : filteredSessions().filter((session) => {
             switch (filter) {
               case 'completed':
                 return isSessionCompletedResponseUnread(session.id);
-              case 'plan-ready':
-                return isSessionUnread(
-                  session.id,
-                  getSessionPlanUpdatedAt(session.id, session.time.updated)
-                );
               case 'failed':
                 return isSessionFailureUnread(session.id);
               default:
@@ -1599,19 +1667,15 @@ export function SessionListView(props: {
       props.onMarkAllReadChange?.(
         unreadSessions.length >= 2
           ? () => {
-              (() => {
-                for (const session of unreadSessions) {
-                  markSessionSeen(
-                    session.id,
-                    Math.max(
-                      Date.now(),
-                      session.time.updated,
-                      state.completedSessionResponses[session.id] ?? 0,
-                      getSessionTreeFailedUpdated(session.id) ?? getSessionTreeUpdated(session.id)
-                    )
-                  );
-                }
-              })();
+              const now = Date.now();
+              markSessionsSeen(unreadSessions, (session) =>
+                Math.max(
+                  now,
+                  session.time.updated,
+                  state.completedSessionResponses[session.id] ?? 0,
+                  getSessionTreeFailedUpdated(session.id) ?? getSessionTreeUpdated(session.id)
+                )
+              );
             }
           : null
       );
@@ -1642,6 +1706,73 @@ export function SessionListView(props: {
   const isDefaultGroupedView = createMemo(
     () => !props.sessionFilter && !props.subagentParentId && !trimmedSearchQuery()
   );
+  const ticketPattern = createMemo(() => compileTicketPattern(state.sessionList.ticketPattern));
+  const invalidTicketPattern = () => state.sessionList.grouping === 'ticket' && !ticketPattern();
+  const groupingEnabled = () =>
+    !props.sessionFilter &&
+    !props.subagentParentId &&
+    !trimmedSearchQuery() &&
+    state.sessionList.grouping !== 'none' &&
+    !invalidTicketPattern();
+  const sessionGroups = createMemo(() => {
+    const grouping = state.sessionList.grouping;
+    if (!groupingEnabled() || grouping === 'none') return [];
+    return groupSessionRows(
+      visibleSessionsForList().filter(isPrimarySession),
+      grouping,
+      ticketPattern(),
+      ageNow()
+    );
+  });
+  const groupLimit = () => requestedGroupLimit() ?? state.sessionList.groupsPerPage;
+  const shownGroups = createMemo(() => sessionGroups().slice(0, groupLimit()));
+  const shownGroupsById = createMemo(
+    () => new Map(shownGroups().map((group) => [group.id, group]))
+  );
+  const openGroup = createMemo(() => {
+    const groups = shownGroups();
+    const expanded = expandedSessionGroup();
+    if (expanded === null) return undefined;
+    return (expanded === undefined ? undefined : shownGroupsById().get(expanded)) ?? groups[0];
+  });
+  // The catalog pages by sessions, not dates. A busy day can occupy several pages.
+  // Bound prefetch per batch so sparse history cannot scan the whole server on opening.
+  let groupPrefetches = 0;
+  createEffect(
+    () =>
+      [
+        sessionHistoryDirectory(),
+        sessionHistoryScope(),
+        state.sessionList.grouping,
+        state.sessionList.groupsPerPage,
+        props.sessionFilter,
+      ] as const,
+    () => {
+      groupPrefetches = 0;
+      setRequestedGroupLimit(undefined);
+      setExpandedSessionGroup(undefined);
+      setFocusedIndex(-1);
+    }
+  );
+  createEffect(
+    () =>
+      groupingEnabled() &&
+      state.sessionsHasMore &&
+      !state.sessionsLoadingMore &&
+      !state.sessionsPaginationError &&
+      sessionGroups().length < groupLimit(),
+    (needsGroups) => {
+      if (!needsGroups || groupPrefetches >= 4) return;
+      groupPrefetches += 1;
+      void loadMoreSessions();
+    }
+  );
+  const showMoreGroups = () => {
+    groupPrefetches = 0;
+    const nextLimit = shownGroups().length + state.sessionList.groupsPerPage;
+    setRequestedGroupLimit(nextLimit);
+    if (state.sessionsHasMore && sessionGroups().length < nextLimit) void loadMoreSessions();
+  };
   const hasSecondaryGroupedSection = createMemo(
     () =>
       isDefaultGroupedView() && availableGroupedSections().some((section) => section !== 'recent')
@@ -1649,6 +1780,7 @@ export function SessionListView(props: {
   const shouldPreloadArchive = createMemo(
     () =>
       isDefaultGroupedView() &&
+      !groupingEnabled() &&
       overflowOtherSessions().length < SESSION_ARCHIVE_PRELOAD_TARGET &&
       state.sessionsHasMore &&
       !state.sessionsLoadingMore &&
@@ -1664,6 +1796,7 @@ export function SessionListView(props: {
   });
   const baseVisibleSessions = createMemo(() => {
     if (props.subagentParentId || props.sessionFilter) return directSessions();
+    if (groupingEnabled()) return openGroup()?.sessions ?? [];
 
     switch (expandedGroupedSection()) {
       case 'recent':
@@ -1809,7 +1942,7 @@ export function SessionListView(props: {
   createEffect(
     () => {
       const sessionId = sessionActions.sessionId();
-      return sessionId && !state.sessions.some((session) => session.id === sessionId);
+      return sessionId && !visibleSessions().some((session) => session.id === sessionId);
     },
     (missing) => {
       if (missing) sessionActions.close();
@@ -1888,7 +2021,8 @@ export function SessionListView(props: {
             <SessionListItem
               observe={observe}
               session={session()}
-              summaryUpdated={sessionDiffSummaries.getRevision(sessionId)}
+              subagentParentId={props.subagentParentId}
+              summaryUpdated={sessionDiffSummaries.getRevision(sessionId, session())}
               diffSummary={diffSummary()?.stats ?? null}
               isSummaryLoading={
                 diffSummary()?.status === 'loading' && diffSummary()?.stats === null
@@ -1925,7 +2059,6 @@ export function SessionListView(props: {
               isFailed={sessionIndicators().failedIds.has(sessionId)}
               needsAttention={sessionIndicators().attentionIds.has(sessionId)}
               isNewlyCompleted={sessionIndicators().newlyCompletedIds.has(sessionId)}
-              isCompletedPlanSession={sessionIndicators().planReadyIds.has(sessionId)}
               isPinned={state.pinnedSessionIds.includes(sessionId)}
               canReorderPinned={canReorderPinned()}
               isDraggingPinned={draggedPinnedSessionId() === sessionId}
@@ -2018,8 +2151,15 @@ export function SessionListView(props: {
   const renderScrollableContent = () => (
     <div class="session-list-scroll">
       {renderSessionItems(visibleSessions)}
-      <Show when={!trimmedSearchQuery() && !props.subagentParentId && !props.sessionFilter}>
-        <SessionListContinuation />
+      <Show
+        when={
+          !trimmedSearchQuery() &&
+          !props.subagentParentId &&
+          (!props.sessionFilter ||
+            (activeOnly() && state.workingSessionIds.length > filteredSessions().length))
+        }
+      >
+        <SessionListContinuation manual={activeOnly()} />
       </Show>
     </div>
   );
@@ -2101,6 +2241,41 @@ export function SessionListView(props: {
     </div>
   );
 
+  const renderCustomGroups = () => (
+    <div class="session-list-sections session-list-custom-groups">
+      <For each={shownGroups().map((group) => group.id)}>
+        {(id) => {
+          const group = () => shownGroupsById().get(id);
+          const expanded = () => openGroup()?.id === id;
+          return (
+            <div class={`session-list-section ${expanded() ? 'expanded' : ''}`}>
+              <SessionListSectionHeader
+                title={group()?.title ?? ''}
+                count={group()?.sessions.length ?? 0}
+                expanded={expanded()}
+                onToggle={() => {
+                  setFocusedIndex(-1);
+                  setExpandedSessionGroup(expanded() ? null : id);
+                }}
+              />
+              <Show when={expanded()}>
+                <div class="session-list-scroll session-list-section-scroll">
+                  {renderSessionItems(() => group()?.sessions ?? [])}
+                </div>
+              </Show>
+            </div>
+          );
+        }}
+      </For>
+      <SessionListContinuation
+        manual
+        hasLocalGroups={shownGroups().length < sessionGroups().length}
+        onMore={showMoreGroups}
+      />
+      <Show when={recycleBinEntries().length > 0}>{renderGroupedSection('recycle-bin')}</Show>
+    </div>
+  );
+
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
       e.preventDefault();
@@ -2141,10 +2316,23 @@ export function SessionListView(props: {
     }
 
     if (e.key === 'Enter') {
+      if (e.target instanceof Element && e.target.closest('button:not(.session-item-main)')) return;
       e.preventDefault();
       const idx = focusedIndex();
       if (idx >= 0 && idx < sessions.length) {
         const session = sessions[idx]!;
+        const editorRootId = sessionEditorRoot(session.id, props.subagentParentId);
+        if (
+          state.sessionList.defaultAction === 'editor' ||
+          state.openEditorSessionIds.includes(editorRootId)
+        ) {
+          openSessionEditor(
+            session,
+            sessionDiffSummaryCache()[session.id]?.stats ?? null,
+            editorRootId
+          );
+          return;
+        }
         openSessionWithDisplayedModel(
           session,
           sessionDiffSummaryCache()[session.id]?.stats ?? null
@@ -2193,6 +2381,7 @@ export function SessionListView(props: {
     if (props.subagentParentId) return 'No sub-agent sessions';
     if (trimmedSearchQuery() && isSearchingAllSessions()) return 'Searching sessions…';
     if (trimmedSearchQuery()) return 'No matching sessions';
+    if (activeOnly()) return 'No active sessions';
     const label = getSessionListFilterLabel(props.sessionFilter ?? null);
     return label ? `No ${label.toLowerCase()} sessions` : 'No sessions yet';
   };
@@ -2213,10 +2402,19 @@ export function SessionListView(props: {
   const hasVisibleContent = createMemo(() => {
     if (trimmedSearchQuery()) return visibleSessions().length > 0;
     if (props.subagentParentId) return subagentSessions().length > 0;
+    if (activeOnly())
+      return (
+        filteredSessions().length > 0 ||
+        (state.sessionsHasMore && state.workingSessionIds.length > 0)
+      );
     if (props.sessionFilter) return filteredSessions().length > 0;
     if (state.sessionsHasMore) return true;
     return visibleSessionsForList().length > 0 || recycleBinEntries().length > 0;
   });
+  // An unsent draft is an active chat, so the Active filter lists it too.
+  const showEditorDrafts = () =>
+    (isDefaultGroupedView() || (activeOnly() && !trimmedSearchQuery())) &&
+    state.editorDraftViewIds.length > 0;
 
   return (
     <div
@@ -2292,13 +2490,45 @@ export function SessionListView(props: {
           </Show>
         </div>
       </Show>
+      <Show when={!props.sessionFilter && !props.subagentParentId && invalidTicketPattern()}>
+        <span class="session-list-grouping-hint" role="status">
+          Invalid ticket pattern. Showing the default list.
+        </span>
+      </Show>
       <div class="session-list-content">
+        <Show when={showEditorDrafts()}>
+          <div
+            class="session-list-drafts"
+            role="group"
+            aria-label="Open drafts"
+            onKeyDown={(event) => {
+              // Session-list arrows and Enter address saved sessions, not these buttons.
+              if (event.key === 'Enter' || event.key === 'ArrowDown' || event.key === 'ArrowUp')
+                event.stopPropagation();
+            }}
+          >
+            <For each={state.editorDraftViewIds}>
+              {(viewId, index) => (
+                <EditorDraftRow
+                  viewId={viewId}
+                  index={index()}
+                  count={state.editorDraftViewIds.length}
+                  onFocus={() => setFocusedIndex(-1)}
+                />
+              )}
+            </For>
+          </div>
+        </Show>
         <Show
           when={hasVisibleContent()}
           fallback={
             <Show
               when={loadErrorMessage()}
-              fallback={<div class="session-empty">{emptyMessage()}</div>}
+              fallback={
+                <Show when={!showEditorDrafts()}>
+                  <div class="session-empty">{emptyMessage()}</div>
+                </Show>
+              }
             >
               {(message) => (
                 <div class="session-empty session-load-error" role="alert">
@@ -2316,8 +2546,15 @@ export function SessionListView(props: {
             </Show>
           }
         >
-          <Show when={isDefaultGroupedView()} fallback={renderScrollableContent()}>
-            {renderGroupedSections()}
+          <Show
+            when={groupingEnabled()}
+            fallback={
+              <Show when={isDefaultGroupedView()} fallback={renderScrollableContent()}>
+                {renderGroupedSections()}
+              </Show>
+            }
+          >
+            {renderCustomGroups()}
           </Show>
         </Show>
       </div>
@@ -2462,6 +2699,7 @@ function RecycleBinListItem(props: {
 function SessionListItem(props: {
   observe: (element: HTMLElement) => void;
   session: (typeof state.sessions)[number];
+  subagentParentId?: string | null;
   summaryUpdated: number;
   diffSummary: SessionDiffSummary | null;
   isSummaryLoading: boolean;
@@ -2486,7 +2724,6 @@ function SessionListItem(props: {
   isFailed: boolean;
   needsAttention: boolean;
   isNewlyCompleted: boolean;
-  isCompletedPlanSession: boolean;
   isPinned: boolean;
   canReorderPinned: boolean;
   isDraggingPinned: boolean;
@@ -2513,18 +2750,15 @@ function SessionListItem(props: {
   const [shouldLoadSummary, setShouldLoadSummary] = createSignal(false);
   const isFocused = () => props.focusedIndex() === props.itemIndex();
   const isActive = () => !!props.embedded && state.activeSessionId === props.session.id;
+  const isActiveEditor = () => state.activeEditorSessionId === props.session.id;
+  const isHighlighted = () =>
+    state.activeEditorSessionId ? isActiveEditor() : !state.activeEditorDraftViewId && isActive();
   const showActions = () => props.actions.sessionId() === props.session.id;
   const status = () => state.sessionStatus[props.session.id];
   const backgroundServices = createMemo(() => {
     return sessionStore.getBackgroundServiceCount(props.session.id);
   });
-  const hasUnreadCompletion = () =>
-    props.isNewlyCompleted ||
-    (props.isCompletedPlanSession &&
-      isSessionUnread(
-        props.session.id,
-        getSessionPlanUpdatedAt(props.session.id, props.session.time.updated)
-      ));
+  const hasUnreadCompletion = () => props.isNewlyCompleted;
   const hasUnreadFailure = () => props.isFailed && isSessionFailureUnread(props.session.id);
   const hasPendingInput = () =>
     props.hasPermissionRequest || props.hasQuestionRequest || props.needsAttention;
@@ -2532,9 +2766,6 @@ function SessionListItem(props: {
     `${props.queuedMessageCount} queued message${props.queuedMessageCount === 1 ? '' : 's'}`;
   const queuedMessageDescriptionId = createUniqueId();
   const hasSubagents = () => !!props.onOpenSubagents && props.subagentCount > 0;
-  const showsPlanModeTag = () =>
-    getSelectedAgentForSession(props.session.id) === 'plan' &&
-    (props.isRunning || props.needsAttention || props.isCompletedPlanSession);
   const subagentLabel = () =>
     `Show ${props.subagentCount} sub-agent session${props.subagentCount === 1 ? '' : 's'}`;
   const ralphSummary = () => {
@@ -2593,7 +2824,6 @@ function SessionListItem(props: {
       isRunning: props.isRunning,
       isCompacting: props.isCompacting,
       isPending: props.isPending,
-      isPlanReady: props.isCompletedPlanSession && hasUnreadCompletion(),
       isCompleted: hasUnreadCompletion(),
     });
   const isTodo = () => state.todoSessionIds.includes(props.session.id);
@@ -2625,20 +2855,10 @@ function SessionListItem(props: {
       actionsMenuRef?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
     );
   };
-  const openSession = (openInEditor = false) => {
-    const sessionRootId = getSessionTreeRootId(props.session.id) || props.session.id;
+  const openSession = (openInEditor = state.sessionList.defaultAction === 'editor') => {
+    const sessionRootId = sessionEditorRoot(props.session.id, props.subagentParentId);
     if (openInEditor || state.openEditorSessionIds.includes(sessionRootId)) {
-      const model = getSessionDisplayModel(props.session, props.diffSummary);
-      postMessage({
-        type: 'session/open-in-editor',
-        payload: {
-          sessionId: props.session.id,
-          directory: props.session.directory,
-          rootSessionId: sessionRootId,
-          title: props.session.title,
-          model: model ?? undefined,
-        },
-      });
+      openSessionEditor(props.session, props.diffSummary, sessionRootId);
       return;
     }
     if (isActive()) {
@@ -2659,7 +2879,7 @@ function SessionListItem(props: {
     if (!(target instanceof Element)) return;
     const interactive = target.closest('button, a, input, textarea, select');
     if (interactive && !interactive.classList.contains('session-item-main')) return;
-    openSession(event.altKey);
+    openSession(event.altKey || undefined);
   };
   const handleRowPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || props.actions.sessionId()) return;
@@ -2678,7 +2898,7 @@ function SessionListItem(props: {
     if (event.pointerType === 'mouse') {
       event.preventDefault();
       openedPointerId = event.pointerId;
-      openSession(event.altKey);
+      openSession(event.altKey || undefined);
     }
   };
   const handleRowPointerUp = (event: PointerEvent) => {
@@ -2720,6 +2940,7 @@ function SessionListItem(props: {
             sessionId: props.session.id,
             directory: props.session.directory,
             updated: props.summaryUpdated,
+            session: props.session,
           }
         : null,
     (request) => {
@@ -2729,10 +2950,7 @@ function SessionListItem(props: {
 
   createEffect(
     () =>
-      shouldLoadSummary() &&
-      !props.session.parentID &&
-      state.serverStatus.state === 'running' &&
-      state.serverStatus.apiVersion === 2
+      shouldLoadSummary() && !props.session.parentID && state.serverStatus.state === 'running'
         ? { sessionId: props.session.id, directory: props.session.directory }
         : null,
     (request) => {
@@ -2798,7 +3016,7 @@ function SessionListItem(props: {
         rowRef = element;
         props.observe(element);
       }}
-      class={`session-item ${isActive() ? 'active' : ''} ${props.isPinned ? 'is-pinned' : ''} ${props.isDraggingPinned ? 'is-dragging-pinned' : ''} ${props.isDragOverPinned ? 'is-drag-over-pinned' : ''} ${props.startsUnpinnedGroup ? 'starts-unpinned-group' : ''} ${showActions() ? 'is-context-selected' : ''} ${props.actions.sessionId() && !showActions() ? 'is-context-obscured' : ''} ${isFocused() ? 'keyboard-focus' : ''} ${modelDetails() ? 'has-model-details' : ''}`}
+      class={`session-item ${isHighlighted() ? 'active' : ''} ${isActiveEditor() ? 'is-active-editor' : ''} ${props.isPinned ? 'is-pinned' : ''} ${props.isDraggingPinned ? 'is-dragging-pinned' : ''} ${props.isDragOverPinned ? 'is-drag-over-pinned' : ''} ${props.startsUnpinnedGroup ? 'starts-unpinned-group' : ''} ${showActions() ? 'is-context-selected' : ''} ${props.actions.sessionId() && !showActions() ? 'is-context-obscured' : ''} ${isFocused() ? 'keyboard-focus' : ''} ${modelDetails() ? 'has-model-details' : ''}`}
       data-session-id={props.session.id}
       data-tree-depth={props.treeGuides.length > 0 ? props.treeGuides.length : undefined}
       inert={props.actions.sessionId() ? true : undefined}
@@ -2901,7 +3119,7 @@ function SessionListItem(props: {
         }}
         type="button"
         class="session-item-main"
-        aria-current={isActive() ? 'page' : undefined}
+        aria-current={isHighlighted() ? 'page' : undefined}
         aria-describedby={props.queuedMessageCount > 0 ? queuedMessageDescriptionId : undefined}
         onFocus={() => {
           if (!props.actions.sessionId()) props.setFocusedIndex(props.itemIndex());
@@ -2927,15 +3145,6 @@ function SessionListItem(props: {
                 aria-label="Pinned session"
               >
                 <UiIcon source={pinIcon} class="session-item-pinned-icon" width={12} height={12} />
-              </span>
-            </Show>
-            <Show when={props.session.share?.url}>
-              <span
-                class="session-item-shared-marker"
-                title="Session is shared"
-                aria-label="Session is shared"
-              >
-                <SharedSessionIcon />
               </span>
             </Show>
             <Show when={modelDetails()}>
@@ -3046,11 +3255,6 @@ function SessionListItem(props: {
             Ralph
           </span>
         </Show>
-        <Show when={showsPlanModeTag()}>
-          <span class="session-item-plan-tag" title="Plan mode" aria-label="Plan mode">
-            Plan
-          </span>
-        </Show>
         <Show when={goalStatus()}>
           {(goal) => (
             <span
@@ -3130,6 +3334,7 @@ function SessionListItem(props: {
           session={props.session}
           state={props.actions}
           isPinned={props.isPinned}
+          editorRootSessionId={sessionEditorRoot(props.session.id, props.subagentParentId)}
           showOpenInSidebar
           showOpenAsEditor
           inputIdPrefix="session-rename"
@@ -3159,7 +3364,6 @@ function rootSessionId(sessionId: string) {
 
 function readSessionIndicatorState(sessionId: string) {
   return {
-    selectedAgent: getSelectedAgentForSession(sessionId),
     completedUnread: isSessionCompletedResponseUnread(sessionId),
     interruptedUnread: isSessionInterruptedResponseUnread(sessionId),
   };
@@ -3186,9 +3390,12 @@ export function deriveSessionIndicators(
     permissionIds.add(rootSessionId(permission.sessionID));
   }
   const questionIds = new Set<string>();
-  for (const question of state.questions) {
-    questionIds.add(question.sessionID);
-    questionIds.add(rootSessionId(question.sessionID));
+  for (const sessionId of [
+    ...state.pendingQuestionSessionIds,
+    ...state.questions.map((question) => question.sessionID),
+  ]) {
+    questionIds.add(sessionId);
+    questionIds.add(rootSessionId(sessionId));
   }
   const questionResponsePendingIds = new Set<string>();
   for (const sessionId of state.questionResponsePendingSessionIds) {
@@ -3201,7 +3408,6 @@ export function deriveSessionIndicators(
   const activelyRunningIds = new Set<string>();
   const failedIds = new Set<string>();
   const attentionIds = new Set<string>();
-  const planReadyIds = new Set<string>();
   const newlyCompletedIds = new Set<string>();
   const descendantSubagentCountBySession = new Map<string, number>();
   const isManuallyStoppedRalphManager = (sessionId: string) =>
@@ -3302,31 +3508,15 @@ export function deriveSessionIndicators(
       continue;
     }
     if (editorSessionIds.has(displaySessionId)) continue;
-    const selectedAgent = sessionReadState
-      ? sessionReadState.selectedAgent
-      : getSelectedAgentForSession(sessionId);
-    if (selectedAgent === 'plan') {
-      // An empty session cannot contain a plan; the plan agent may have been
-      // registered for it merely by selecting the session in the list.
-      if (
-        !isEmptySession(session) &&
-        !isSkippedPlanSession(sessionId, getSessionPlanUpdatedAt(sessionId, session.time.updated))
-      ) {
-        planReadyIds.add(sessionId);
-      }
-      continue;
-    }
+    // Plan replies are ordinary completed replies.
     if (!(sessionReadState?.completedUnread ?? isSessionCompletedResponseUnread(sessionId))) {
       continue;
     }
     newlyCompletedIds.add(sessionId);
   }
 
-  for (const failedId of failedIds) planReadyIds.delete(failedId);
-  for (const id of compactingIds) {
-    planReadyIds.delete(id);
-    newlyCompletedIds.delete(id);
-  }
+  for (const id of failedIds) newlyCompletedIds.delete(id);
+  for (const id of compactingIds) newlyCompletedIds.delete(id);
   for (const id of pendingIds) {
     if (activelyRunningIds.has(id) || failedIds.has(id) || attentionIds.has(id))
       pendingIds.delete(id);
@@ -3388,7 +3578,6 @@ export function deriveSessionIndicators(
     pendingIds,
     failedIds,
     attentionIds,
-    planReadyIds,
     newlyCompletedIds,
   };
 }
@@ -3415,4 +3604,106 @@ export function isRunningSession(sessionId: string, compacting = isSessionCompac
 
 export function isPrimarySession(session: (typeof state.sessions)[number]) {
   return !session.parentID;
+}
+
+/** A New Chat Editor draft. Closing it discards the unsent chat, which has no history. */
+function EditorDraftRow(props: {
+  viewId: string;
+  index: number;
+  /** Open drafts; a number tells drafts apart only when there are several. */
+  count: number;
+  onFocus: () => void;
+}) {
+  const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
+  const active = () => state.activeEditorDraftViewId === props.viewId;
+  let menuRef: HTMLDivElement | undefined;
+  let rowRef: HTMLButtonElement | undefined;
+
+  createEffect(menuAt, (at) => {
+    if (!at) return;
+    // Keep Escape inside the menu instead of leaving the session list.
+    menuRef?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
+    const closeIfOutside = (event: Event) => {
+      if (event.target instanceof Node && menuRef?.contains(event.target)) return;
+      setMenuAt(null);
+    };
+    window.addEventListener('pointerdown', closeIfOutside, true);
+    window.addEventListener('contextmenu', closeIfOutside, true);
+    // Keep the menu inside the window, as session menus do near the edges.
+    const menu = menuRef;
+    const stopPositioning = menu
+      ? observePopupViewport(menu, () => placeMenuAtPoint(menu, at))
+      : undefined;
+    return () => {
+      stopPositioning?.();
+      window.removeEventListener('pointerdown', closeIfOutside, true);
+      window.removeEventListener('contextmenu', closeIfOutside, true);
+    };
+  });
+
+  return (
+    <>
+      <button
+        ref={(element) => {
+          rowRef = element;
+        }}
+        type="button"
+        class={['session-item', { 'is-active-editor': active() }]}
+        aria-current={active() ? 'page' : undefined}
+        onFocus={() => props.onFocus()}
+        onClick={() =>
+          postMessage({ type: 'chat/reveal-draft', payload: { viewId: props.viewId } })
+        }
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setMenuAt({ x: event.clientX, y: event.clientY });
+        }}
+      >
+        {/* Mirror a session row's status column and title stack so the titles line up. */}
+        <span class="session-item-leading" aria-hidden="true" />
+        <span class="session-item-main">
+          <span class="session-item-content">
+            <span class="session-item-title">
+              <span class="session-item-title-text">
+                {props.count > 1 ? `New session ${props.index + 1}` : 'New session'}
+              </span>
+            </span>
+          </span>
+        </span>
+      </button>
+      <Show when={menuAt()}>
+        {(at) => (
+          <Portal>
+            <div
+              ref={(element) => {
+                menuRef = element;
+              }}
+              class="session-item-actions-menu"
+              role="menu"
+              aria-label="Draft actions"
+              style={{ left: `${at().x}px`, top: `${at().y}px` }}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape') return;
+                event.preventDefault();
+                event.stopPropagation();
+                setMenuAt(null);
+                rowRef?.focus();
+              }}
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMenuAt(null);
+                  postMessage({ type: 'chat/close-draft', payload: { viewId: props.viewId } });
+                }}
+              >
+                Close session
+              </button>
+            </div>
+          </Portal>
+        )}
+      </Show>
+    </>
+  );
 }

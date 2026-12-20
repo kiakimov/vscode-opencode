@@ -175,6 +175,22 @@ export function registerCommands(
       await revealSidebar();
     }),
 
+    vscode.commands.registerCommand('varro.chat.newSessionHere', async (uri?: vscode.Uri) => {
+      if (!(uri instanceof vscode.Uri)) {
+        void vscode.window.showErrorMessage(
+          'Varro: Right-click a folder in Explorer to start a chat there.'
+        );
+        return;
+      }
+      try {
+        await sidebar.openNewChatHere(uri);
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `Varro: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    }),
+
     vscode.commands.registerCommand('varro.chat.openSession', async (args: unknown) => {
       const { sessionId, directory } = asRecord(args) ?? {};
       if (!isSafePersistedSessionId(sessionId) || !sessionId.trim() || /\p{Cc}/u.test(sessionId)) {
@@ -194,6 +210,16 @@ export function registerCommands(
 
     vscode.commands.registerCommand('varro.chat.newEditor', async () => {
       await sidebar.openNewEditor();
+    }),
+
+    vscode.commands.registerCommand('varro.chat.renameEditorSession', async () => {
+      try {
+        await sidebar.renameActiveEditorSession();
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `Varro could not rename the session: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
     }),
 
     vscode.commands.registerCommand('varro.chat.newWindow', async () => {
@@ -247,7 +273,7 @@ export function registerCommands(
     }),
 
     vscode.commands.registerCommand('varro.chat.openOpenCodeConfig', async () => {
-      if (server.isAttachOnly) {
+      if (server.isAttachOnly && !server.hasSharedLocalAccess) {
         await vscode.window.showInformationMessage(
           'Open the OpenCode configuration on the server host. This connection is managed elsewhere.'
         );
@@ -308,6 +334,11 @@ export function registerCommands(
       sidebar.postCommand('abort');
       await revealSidebar();
     }),
+
+    vscode.commands.registerCommand('varro.chat.nextAgent', () => sidebar.switchAgent('next')),
+    vscode.commands.registerCommand('varro.chat.previousAgent', () =>
+      sidebar.switchAgent('previous')
+    ),
 
     vscode.commands.registerCommand('varro.chat.previousSession', async () => {
       sidebar.switchSession('previous');
@@ -517,7 +548,7 @@ export function registerCommands(
     }),
 
     vscode.commands.registerCommand('varro.openGitHub', async () => {
-      await vscode.env.openExternal(vscode.Uri.parse('https://github.com/koltyakov/varro'));
+      await vscode.env.openExternal(vscode.Uri.parse('https://github.com/kiakimov/opencode-varro'));
     }),
 
     vscode.commands.registerCommand('varro.chat.copyLinkText', async (linkContext: unknown) => {
@@ -603,7 +634,7 @@ export function registerCommands(
 
     vscode.commands.registerCommand('varro.agents.openGlobal', async () => {
       try {
-        if (server.isAttachOnly) {
+        if (server.isAttachOnly && !server.hasSharedLocalAccess) {
           await vscode.window.showInformationMessage(
             'Editing global AGENTS.md is not supported in attach-only mode. Edit it in the OpenCode configuration directory on the server host or inside the container.'
           );
@@ -838,7 +869,7 @@ function describeOpenCodeUpdate(
 ): OpenCodeUpdateNotice | null {
   const cliVersion = serverInfo.cliVersion ? extractVersion(serverInfo.cliVersion) : null;
   if (!cliVersion) return null;
-  const apiVersion = cliVersion.startsWith('2.') ? 2 : 1;
+  if (openCodeApiVersion(cliVersion) !== 2) return null;
   const managed = isVarroManagedServer(serverInfo);
   const serverVersion =
     serverInfo.health.healthy && serverInfo.health.version
@@ -848,7 +879,7 @@ function describeOpenCodeUpdate(
   if (
     managed &&
     serverVersion &&
-    openCodeApiVersion(serverVersion) === apiVersion &&
+    openCodeApiVersion(serverVersion) === 2 &&
     compareVersions(cliVersion, serverVersion) > 0
   ) {
     return {
@@ -857,19 +888,14 @@ function describeOpenCodeUpdate(
       note: 'Varro restarts the server on it when no sessions are active.',
     };
   }
-  const maximumTestedVersion = readMaximumTestedOpenCodeVersion(undefined, apiVersion);
+  const maximumTestedVersion = readMaximumTestedOpenCodeVersion();
   if (compareVersions(cliVersion, maximumTestedVersion) >= 0) return null;
-  const command = getUpgradeCommand(
-    serverInfo.installMethod,
-    process.platform,
-    apiVersion === 2 ? '@opencode/cli' : 'opencode-ai'
-  );
+  const command = getUpgradeCommand(serverInfo.installMethod, process.platform);
   const notice: OpenCodeUpdateNotice = {
     title: 'OpenCode update available',
     headline: `OpenCode ${maximumTestedVersion} is available.`,
   };
-  // Mirrors background maintenance: only managed servers update, and Windows v1 asks first.
-  if (managed && autoUpdate && (process.platform !== 'win32' || apiVersion === 2)) {
+  if (managed && autoUpdate) {
     notice.note =
       'Varro installs it automatically and restarts the server when no sessions are active.';
   }
@@ -952,7 +978,7 @@ function renderAboutMarkdown(
     '| :--- | :--- | :--- |',
     `| ${markdownCode(version)} | ${markdownCode(installedVersion || 'unavailable')} | **${serverInfo.health.healthy ? 'Healthy' : 'Needs attention'}** |`,
     '',
-    '[GitHub](https://github.com/koltyakov/varro) / [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=koltyakov.varro) / [Open VSX Registry](https://open-vsx.org/extension/koltyakov/varro)',
+    '[GitHub](https://github.com/kiakimov/opencode-varro) / [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=koltyakov.varro) / [Open VSX Registry](https://open-vsx.org/extension/koltyakov/varro)',
     '',
     '---',
     '',

@@ -83,7 +83,6 @@ const waitFor = <T>(callback: () => T | Promise<T>) => vi.waitFor(callback, { in
 
 function setup(status: 'active' | 'paused' = 'active') {
   const server: SchedulesServer = {
-    apiVersion: 2,
     status: { state: 'running', url: 'http://127.0.0.1:4096' } satisfies ServerStatus,
     request: vi.fn(async (method: string) =>
       method === 'GET'

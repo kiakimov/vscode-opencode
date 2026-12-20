@@ -70,7 +70,7 @@ export interface RestProxyCallbacks {
     info: Record<string, unknown>,
     parts: Record<string, unknown>[]
   ): Record<string, unknown>[];
-  server: Pick<OpenCodeServer, 'apiVersion' | 'getWorkspaceCwd' | 'request'> &
+  server: Pick<OpenCodeServer, 'getWorkspaceCwd' | 'request'> &
     Partial<Pick<OpenCodeServer, 'isAttachOnly' | 'url'>>;
   contextProvider: Pick<
     ContextProvider,
@@ -81,16 +81,27 @@ export interface RestProxyCallbacks {
     | 'validateCitationPaths'
     | 'resolveCitationSymbols'
   > &
-    Partial<Pick<ContextProvider, 'findTerminalText'>>;
+    Partial<
+      Pick<
+        ContextProvider,
+        | 'findTerminalText'
+        | 'getSessionCatalogFolders'
+        | 'getSessionFolders'
+        | 'markSessionFolderUsed'
+        | 'validateSessionFolder'
+      >
+    >;
   providerLimitService: Pick<ProviderLimitService, 'get'>;
   sessionState: Pick<
     SessionStateManager,
     | 'handleServerEvent'
+    | 'rememberSessionPage'
     | 'getSessionWorkspaceMatch'
     | 'isSessionInWorkspace'
     | 'workspaceScopeFor'
     | 'sessionLineageFor'
     | 'pending'
+    | 'confirmQuestionResponse'
     | 'markSessionBusy'
     | 'beginPendingAttentionReconciliation'
     | 'finishPendingAttentionReconciliation'
@@ -114,6 +125,7 @@ export interface RestProxyCallbacks {
   >;
   pinnedSessions: Pick<PinnedSessionManager, 'reorder' | 'setPinned'>;
   todoSessions: Pick<TodoSessionManager, 'setTodo'>;
+  workingSessions: Pick<PinnedSessionManager, 'setPinned'>;
   hiddenSessions: Pick<
     HiddenSessionManager,
     | 'filterVisibleSessionRequests'
@@ -159,6 +171,7 @@ export interface RestProxyCallbacks {
   refreshOpenCodeGlobalConfig?(): Promise<void>;
   cleanupExpiredRecycleBin(): Promise<void>;
   removeSessionImages(sessionIds: Iterable<string>): Promise<void>;
+  closeSessionEditors?(sessionIds: readonly string[]): void;
   rememberServerMemoryPermissions(
     rules: readonly OpenCodeServerMemoryPermission[]
   ): void | Promise<void>;

@@ -64,15 +64,23 @@ export function reconcileLoadedAgents(args: {
   selectedAgent: string | null;
   sessionSelectedAgent: string | null;
   persistedSelectedAgent: string | null;
+  previousAgents?: Agent[];
+  draftAgentChosenManually?: boolean;
 }) {
   const visibleAgents = args.loadedAgents.filter((agent) => !agent.hidden);
   const primaryAgents = visibleAgents.filter((agent) => agent.mode !== 'subagent');
   let nextSelectedAgent: AgentSelectionUpdate | null = null;
 
   if (!args.activeSessionId) {
+    const configured = primaryAgents.find((agent) => agent.configuredDefault)?.name;
+    const followsDefault = args.draftAgentChosenManually === false;
+    const defaultAgent = getNewChatDefaultAgent(primaryAgents, args.persistedSelectedAgent);
     const fallback = [
-      args.selectedAgent,
-      getDefaultPrimaryAgentName(primaryAgents, args.persistedSelectedAgent),
+      followsDefault &&
+      (configured || args.previousAgents?.some((agent) => agent.configuredDefault))
+        ? defaultAgent
+        : args.selectedAgent,
+      defaultAgent,
     ].find(
       (candidate): candidate is string =>
         !!candidate && primaryAgents.some((agent) => agent.name === candidate)
@@ -115,6 +123,13 @@ export function reconcileLoadedAgents(args: {
   }
 
   return { visibleAgents, primaryAgents, nextSelectedAgent };
+}
+
+export function getNewChatDefaultAgent(agents: Agent[], rememberedAgent?: string | null) {
+  const configured = agents.find(
+    (agent) => agent.configuredDefault && !agent.hidden && agent.mode !== 'subagent'
+  );
+  return getDefaultPrimaryAgentName(agents, configured?.name ?? rememberedAgent);
 }
 
 export function reconcileLoadedProviders(args: {

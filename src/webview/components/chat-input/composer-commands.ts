@@ -139,7 +139,6 @@ export function createComposerCommands(deps: CommandsOptions) {
     return (
       !!composerSessionId() &&
       state.serverStatus.state === 'running' &&
-      state.serverStatus.apiVersion === 2 &&
       command?.name === 'pause' &&
       !command.args
     );

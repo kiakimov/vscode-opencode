@@ -1,4 +1,5 @@
 import { Show, createEffect, createMemo, createSignal, onCleanup } from 'solid-js';
+import { Portal } from '@solidjs/web';
 import { ariaBoolean } from '../lib/aria';
 import {
   getProviderErrorDetailRows,
@@ -9,7 +10,7 @@ import {
 } from '../../shared/error-classification';
 import { normalizeSessionTitle } from '../../shared/session-title';
 import { getQuotaLimitLabel, isExhaustedQuotaMessage } from '../../shared/quota-continuation';
-import { retryMessage } from '../hooks/useOpenCode';
+import { forkSession, retryMessage, undoSession } from '../hooks/useOpenCode';
 import {
   getAssistantActivityPartKey,
   isAssistantActiveInlineToolPart,
@@ -85,6 +86,8 @@ import { isPlanImplementationMessage } from './message-list/plan-actions';
 import { getPresentationPartKey } from './message-list/streaming-presentation';
 import type { StreamingPresentation } from './message-list/streaming-presentation';
 import type { AssistantRetryState } from './message-list/assistant-retry';
+import { ActionsMenu } from './message-list/FollowupActionsMenu';
+import { getNewChatDraftGeneration } from '../lib/new-chat-draft';
 
 export {
   getAssistantContainerVariant,
@@ -608,15 +611,43 @@ export function Message(props: {
     (props.steering ||
       (props.info.role === 'user' &&
         (props.info.delivery === 'steer' || props.info.pendingDelivery === 'steer')));
-  const canEditUserMessage = () =>
+  const canActOnUserMessage = () =>
     isUser() &&
     !isSteeringMessage() &&
     !isCompactUserAction() &&
     hasUserContent() &&
     props.info.sessionID === state.activeSessionId &&
-    !isManagedSubagentSession() &&
+    !isManagedSubagentSession();
+  const canEditUserMessage = () =>
+    canActOnUserMessage() &&
     !isActiveSessionWorking() &&
     hasUserMessageEditableContent(normalizedParts());
+  const canOpenUserActions = () => canActOnUserMessage() && !editingMessageId();
+  const [userActions, setUserActions] = createSignal<{ x: number; y: number }>();
+  const [forking, setForking] = createSignal(false);
+  const forkPrompt = async () => {
+    if (!canOpenUserActions() || forking()) return;
+    const { id, sessionID } = props.info;
+    const draftText = getUserMessageEditText(normalizedParts());
+    const directory = state.sessions.find((session) => session.id === sessionID)?.directory;
+    const generation = getNewChatDraftGeneration();
+    setForking(true);
+    try {
+      const sessionId = await forkSession(sessionID, id, { select: false });
+      if (
+        sessionId &&
+        state.activeSessionId === sessionID &&
+        getNewChatDraftGeneration() === generation
+      ) {
+        postMessage({
+          type: 'session/open-in-editor',
+          payload: { sessionId, directory, draftText },
+        });
+      }
+    } finally {
+      setForking(false);
+    }
+  };
   const [editContentLoading, setEditContentLoading] = createSignal(false);
   const [editContentError, setEditContentError] = createSignal('');
   let editContentController: AbortController | undefined;
@@ -745,9 +776,70 @@ export function Message(props: {
                   : assistantContainerClass()
               } ${isSubagent() ? 'chat-turn-subagent' : ''} ${canEditUserMessage() && !isEditingUserMessage() ? 'user-message-card-editable' : ''}`}
               onClick={handleUserCardClick}
+              onContextMenu={(event) => {
+                if (
+                  !canOpenUserActions() ||
+                  (event.target instanceof Element && event.target.closest('a, button'))
+                )
+                  return;
+                event.preventDefault();
+                setUserActions({ x: event.clientX, y: event.clientY });
+              }}
               onMouseEnter={() => notifyUserMessageHoverChange(true)}
               onMouseLeave={() => notifyUserMessageHoverChange(false)}
             >
+              <Show when={canOpenUserActions()}>
+                <button
+                  type="button"
+                  class="user-message-actions-trigger"
+                  aria-label="Message actions"
+                  aria-haspopup="menu"
+                  aria-expanded={ariaBoolean(!!userActions())}
+                  onClick={(event) => {
+                    const rect = event.currentTarget.getBoundingClientRect();
+                    setUserActions(userActions() ? undefined : { x: rect.left, y: rect.bottom });
+                  }}
+                />
+                <Show when={userActions()} keyed>
+                  {(position) => (
+                    <Portal>
+                      <ActionsMenu
+                        {...position}
+                        label="Message actions"
+                        onClose={() => setUserActions(undefined)}
+                        items={[
+                          {
+                            label: 'Fork from here',
+                            onSelect: () => {
+                              setUserActions(undefined);
+                              void forkPrompt();
+                            },
+                          },
+                          {
+                            label: 'Undo to here',
+                            get disabled() {
+                              return isActiveSessionWorking();
+                            },
+                            get title() {
+                              return isActiveSessionWorking()
+                                ? 'Wait for the agent to finish before undoing'
+                                : undefined;
+                            },
+                            onSelect: () => {
+                              setUserActions(undefined);
+                              if (canOpenUserActions() && !isActiveSessionWorking())
+                                void undoSession({
+                                  sessionId: props.info.sessionID,
+                                  messageId: props.info.id,
+                                });
+                            },
+                          },
+                        ]}
+                      />
+                    </Portal>
+                  )}
+                </Show>
+              </Show>
               <Show when={!hasImageTextBubble() ? visiblePromptNumber() : undefined}>
                 {(promptNumber) => (
                   <span class="prompt-number-badge" aria-hidden="true">

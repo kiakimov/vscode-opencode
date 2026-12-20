@@ -60,8 +60,8 @@ function providerHeaderBadges(providerID: string | undefined) {
         getProviderLimitWindowRemainingPercent(window) != null
     )
     .map((window) => ({
-      prefix: formatProviderLimitCompactPrefix(limit, window).toLowerCase(),
-      value: formatProviderLimitCompact(limit, window),
+      prefix: formatProviderLimitCompactPrefix(window).toLowerCase(),
+      value: formatProviderLimitCompact(window),
     }));
   const preferred = badges.filter((badge) => ['5h', 'w', 'm'].includes(badge.prefix));
   const visible = preferred.length > 0 ? preferred : badges.slice(0, 1);

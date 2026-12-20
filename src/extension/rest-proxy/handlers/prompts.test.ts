@@ -25,6 +25,34 @@ import { QueuedMessageStore } from '../../queued-message-store';
 import type { Persistence } from '../../../shared/persistence';
 import { asRecord, isString } from '../../../shared/type-utils';
 describe('RestProxy prompts', () => {
+  it('creates in the exact Explorer folder and rejects it if the folder disappears', async () => {
+    const directory = '/repo/nested';
+    const requestPath = '/session?directory=%2Frepo%2Fnested';
+    const validateSessionFolder = vi.fn<() => Promise<string>>().mockResolvedValue(directory);
+    const { proxy, callbacks } = createProxy({
+      contextProvider: callbackPart('contextProvider', {
+        getOpenWorkspaceRoot: (path) => (path === directory || path === '/repo' ? path : null),
+        getSessionFolders: () => [directory],
+        validateSessionFolder,
+      }),
+    });
+    vi.mocked(callbacks.server.request).mockResolvedValue({ id: 'nested-chat', directory });
+    await proxy.handleRequest(makePayload(1, 'POST', requestPath, {}));
+    expect(callbacks.server.request).toHaveBeenCalledWith(
+      'POST',
+      requestPath,
+      {},
+      expect.anything()
+    );
+    expectApiResponse(callbacks, { id: 1, data: { id: 'nested-chat', directory } });
+
+    vi.mocked(callbacks.server.request).mockClear();
+    validateSessionFolder.mockRejectedValue(new Error('Folder does not exist'));
+    await proxy.handleRequest(makePayload(2, 'POST', requestPath, {}));
+    expect(callbacks.server.request).not.toHaveBeenCalled();
+    expectApiResponse(callbacks, { id: 2, error: 'Folder does not exist' });
+  });
+
   it('persists workspace scope in OpenCode session metadata', async () => {
     const { proxy, callbacks } = createProxy();
     const metadata = {
@@ -53,7 +81,7 @@ describe('RestProxy prompts', () => {
 
   it('injects different system context for workspace and folder sessions', async () => {
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2 }),
+      server: callbackPart('server', {}),
       contextProvider: callbackPart('contextProvider', {
         context: workspaceContext({
           workspacePath: '/repo-a',
@@ -258,89 +286,79 @@ describe('RestProxy prompts', () => {
     }
   });
 
-  it.each([1, 2] as const)(
-    'scopes no-project creation, prompts, and history to scratch on API v%s',
-    async (apiVersion) => {
-      const scratch = '/varro/scratch';
-      const { proxy, callbacks } = createProxy({
-        server: callbackPart('server', { apiVersion }),
-      });
-      callbacks.contextProvider.context.workspacePath = scratch;
-      callbacks.contextProvider.context.workspaceDirectory = scratch;
-      callbacks.contextProvider.context.workspaceFolders = [];
-      vi.mocked(callbacks.server.getWorkspaceCwd).mockReturnValue(scratch);
-      vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
-        path === scratch ? scratch : null
-      );
-      const session = {
-        id: 'scratch-session',
-        directory: scratch,
-        title: 'Notes',
-        time: { created: 1, updated: 2 },
-      };
-      vi.mocked(callbacks.server.request).mockResolvedValueOnce(session);
+  it('scopes no-project creation, prompts, and history to scratch on API v2', async () => {
+    const scratch = '/varro/scratch';
+    const { proxy, callbacks } = createProxy({
+      server: callbackPart('server', {}),
+    });
+    callbacks.contextProvider.context.workspacePath = scratch;
+    callbacks.contextProvider.context.workspaceDirectory = scratch;
+    callbacks.contextProvider.context.workspaceFolders = [];
+    vi.mocked(callbacks.server.getWorkspaceCwd).mockReturnValue(scratch);
+    vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      path === scratch ? scratch : null
+    );
+    const session = {
+      id: 'scratch-session',
+      directory: scratch,
+      title: 'Notes',
+      time: { created: 1, updated: 2 },
+    };
+    vi.mocked(callbacks.server.request).mockResolvedValueOnce(session);
 
-      await proxy.handleRequest(
-        makePayload(1, 'POST', '/session?directory=%2Fvarro%2Fscratch', {})
+    await proxy.handleRequest(makePayload(1, 'POST', '/session?directory=%2Fvarro%2Fscratch', {}));
+    expect(callbacks.server.request).toHaveBeenLastCalledWith(
+      'POST',
+      '/session?directory=%2Fvarro%2Fscratch',
+      {},
+      withSignal({ directory: scratch })
+    );
+    vi.mocked(callbacks.server.request).mockClear();
+    await proxy.handleRequest(
+      makePayload(2, 'POST', '/session/scratch-session/prompt_async?directory=%2Fvarro%2Fscratch', {
+        system: 'Keep this instruction',
+        agent: 'build',
+        parts: [{ type: 'text', text: 'Write notes' }],
+      })
+    );
+    const body = vi.mocked(callbacks.server.request).mock.calls[0]?.[2];
+    for (const instruction of [
+      'Keep this instruction',
+      'No project or workspace folder is open in VS Code.',
+      'general-purpose Varro scratch folder, not a project root',
+      'Do not assume any repository or project is in scope',
+      'subject to tool permissions',
+      'do not retry the denied action',
+      'The selected agent for this turn is "build".',
+    ]) {
+      expect(body).toEqual(
+        expect.objectContaining({ system: expect.stringContaining(instruction) })
       );
-      expect(callbacks.server.request).toHaveBeenLastCalledWith(
-        'POST',
-        '/session?directory=%2Fvarro%2Fscratch',
-        {},
-        withSignal({ directory: scratch })
-      );
-      vi.mocked(callbacks.server.request).mockClear();
-      await proxy.handleRequest(
-        makePayload(
-          2,
-          'POST',
-          '/session/scratch-session/prompt_async?directory=%2Fvarro%2Fscratch',
-          {
-            system: 'Keep this instruction',
-            agent: 'build',
-            parts: [{ type: 'text', text: 'Write notes' }],
-          }
-        )
-      );
-      const body = vi.mocked(callbacks.server.request).mock.calls[0]?.[2];
-      for (const instruction of [
-        'Keep this instruction',
-        'No project or workspace folder is open in VS Code.',
-        'general-purpose Varro scratch folder, not a project root',
-        'Do not assume any repository or project is in scope',
-        'subject to tool permissions',
-        'do not retry the denied action',
-        'The selected agent for this turn is "build".',
-      ]) {
-        expect(body).toEqual(
-          expect.objectContaining({ system: expect.stringContaining(instruction) })
-        );
-      }
-      expect(body).not.toEqual(
-        expect.objectContaining({ system: expect.stringContaining('multi-root workspace') })
-      );
-
-      vi.mocked(callbacks.server.request).mockResolvedValue([
-        session,
-        { ...session, id: 'project-session', directory: '/repo' },
-      ]);
-      await proxy.handleRequest(makePayload(3, 'GET', '/session'));
-      expectLastApiResponse(callbacks, {
-        id: 3,
-        error: 'OpenCode returned a session outside workspace root /varro/scratch',
-      });
-      vi.mocked(callbacks.server.request).mockResolvedValue([session]);
-      await proxy.handleRequest(makePayload(5, 'GET', '/session'));
-      expectLastApiResponse(callbacks, { id: 5, data: [session] });
-      vi.mocked(callbacks.server.request).mockClear();
-      await proxy.handleRequest(makePayload(4, 'POST', '/session?directory=%2Frepo', {}));
-      expect(callbacks.server.request).not.toHaveBeenCalled();
-      expectLastApiResponse(callbacks, {
-        id: 4,
-        error: 'Workspace directory is not an open workspace folder',
-      });
     }
-  );
+    expect(body).not.toEqual(
+      expect.objectContaining({ system: expect.stringContaining('multi-root workspace') })
+    );
+
+    vi.mocked(callbacks.server.request).mockResolvedValue([
+      session,
+      { ...session, id: 'project-session', directory: '/repo' },
+    ]);
+    await proxy.handleRequest(makePayload(3, 'GET', '/session'));
+    expectLastApiResponse(callbacks, {
+      id: 3,
+      error: 'OpenCode returned a session outside workspace root /varro/scratch',
+    });
+    vi.mocked(callbacks.server.request).mockResolvedValue([session]);
+    await proxy.handleRequest(makePayload(5, 'GET', '/session'));
+    expectLastApiResponse(callbacks, { id: 5, data: [session] });
+    vi.mocked(callbacks.server.request).mockClear();
+    await proxy.handleRequest(makePayload(4, 'POST', '/session?directory=%2Frepo', {}));
+    expect(callbacks.server.request).not.toHaveBeenCalled();
+    expectLastApiResponse(callbacks, {
+      id: 4,
+      error: 'Workspace directory is not an open workspace folder',
+    });
+  });
 
   it('persists inherited workspace metadata when OpenCode omits it from a fork', async () => {
     const { proxy, callbacks } = createProxy();
@@ -480,7 +498,7 @@ describe('RestProxy prompts', () => {
       return Promise.resolve({ ok: true });
     });
     const { proxy, callbacks } = createProxy({
-      server: callbackPart('server', { apiVersion: 2, request: serverRequest }),
+      server: callbackPart('server', { request: serverRequest }),
     });
 
     await proxy.handleRequest({
@@ -495,121 +513,6 @@ describe('RestProxy prompts', () => {
     expect(callbacks.sessionState.markSessionBusy).not.toHaveBeenCalled();
     expect(callbacks.confirmPromptAdmission).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 309, data: { skipped: true } });
-  });
-
-  it('revalidates interrupted recovery immediately before prompt admission', async () => {
-    const order: string[] = [];
-    const serverRequest = vi.fn((method: string, path: string) => {
-      order.push(path);
-      if (method === 'GET' && path === '/session/status') {
-        return Promise.resolve({ 'session-1': { type: 'idle' } });
-      }
-      if (method === 'GET' && (path === '/permission' || path === '/question')) {
-        return Promise.resolve([]);
-      }
-      return Promise.resolve({ ok: true });
-    });
-    const markSessionBusy = vi.fn(() => {
-      order.push('markBusy');
-    });
-    const { proxy, callbacks } = createProxy({
-      server: serverWith(serverRequest),
-      sessionState: callbackPart('sessionState', { markSessionBusy: markSessionBusy as never }),
-    });
-
-    await proxy.handleRequest({
-      ...makePayload(310, 'POST', '/session/session-1/prompt_async?directory=%2Frepo', {
-        messageID: 'msg_recovery',
-        parts: [],
-      }),
-      interruptedRecovery: true,
-    });
-
-    expect(serverRequest.mock.calls.slice(0, 3)).toEqual([
-      ['GET', '/session/status', undefined, withSignal({ directory: '/repo' })],
-      ['GET', '/permission', undefined, withSignal({ directory: '/repo' })],
-      ['GET', '/question', undefined, withSignal({ directory: '/repo' })],
-    ]);
-    expect(order).toEqual([
-      '/session/status',
-      '/permission',
-      '/question',
-      'markBusy',
-      '/session/session-1/prompt_async?directory=%2Frepo',
-    ]);
-    expectApiResponse(callbacks, { id: 310, data: { ok: true } });
-  });
-
-  it.each([
-    [
-      'busy status',
-      { statuses: { 'session-1': { type: 'busy' } }, permissions: [], questions: [] },
-    ],
-    [
-      'pending permission',
-      {
-        statuses: { 'session-1': { type: 'idle' } },
-        permissions: [{ id: 'permission-1', sessionID: 'session-1' }],
-        questions: [],
-      },
-    ],
-    [
-      'pending question',
-      {
-        statuses: { 'session-1': { type: 'idle' } },
-        permissions: [],
-        questions: [{ id: 'question-1', sessionID: 'session-1' }],
-      },
-    ],
-  ])('skips interrupted recovery after detecting %s', async (_label, state) => {
-    const serverRequest = vi.fn((method: string, path: string) => {
-      if (method !== 'GET') return Promise.resolve({ ok: true });
-      if (path === '/session/status') return Promise.resolve(state.statuses);
-      if (path === '/permission') return Promise.resolve(state.permissions);
-      if (path === '/question') return Promise.resolve(state.questions);
-      throw new Error(`Unexpected request ${method} ${path}`);
-    });
-    const markSessionBusy = vi.fn();
-    const { proxy, callbacks } = createProxy({
-      server: serverWith(serverRequest),
-      sessionState: callbackPart('sessionState', { markSessionBusy }),
-    });
-
-    await proxy.handleRequest({
-      ...makePayload(311, 'POST', '/session/session-1/prompt_async', {
-        messageID: 'msg_recovery',
-        parts: [],
-      }),
-      interruptedRecovery: true,
-    });
-
-    expect(markSessionBusy).not.toHaveBeenCalled();
-    expect(serverRequest).toHaveBeenCalledTimes(3);
-    expectApiResponse(callbacks, { id: 311, data: { skipped: true } });
-  });
-
-  it('fails closed when interrupted recovery state is malformed', async () => {
-    const serverRequest = vi.fn((method: string, path: string) => {
-      if (method !== 'GET') return Promise.resolve({ ok: true });
-      if (path === '/session/status') return Promise.resolve([]);
-      return Promise.resolve([]);
-    });
-    const markSessionBusy = vi.fn();
-    const { proxy, callbacks } = createProxy({
-      server: serverWith(serverRequest),
-      sessionState: callbackPart('sessionState', { markSessionBusy }),
-    });
-
-    await proxy.handleRequest({
-      ...makePayload(312, 'POST', '/session/session-1/prompt_async', { parts: [] }),
-      interruptedRecovery: true,
-    });
-
-    expect(markSessionBusy).not.toHaveBeenCalled();
-    expectApiResponse(callbacks, {
-      id: 312,
-      error: 'Cannot safely resume interrupted session: malformed server state',
-    });
   });
 
   it('authorizes a queued history check for its open session workspace', async () => {
@@ -1089,7 +992,7 @@ describe('RestProxy prompts', () => {
     expect(markSessionBusy).not.toHaveBeenCalled();
   });
 
-  it('reads and updates native v2 permission rules without adding a shadowed v1 key', async () => {
+  it('reads and updates native v2 permission rules without adding a shadowed singular key', async () => {
     const configFile = serveWritableProjectConfig(
       JSON.stringify({
         permissions: [{ action: 'shell', resource: '*', effect: 'ask' }],
@@ -1161,7 +1064,7 @@ describe('RestProxy prompts', () => {
         }
       );
       const { proxy, callbacks } = createProxy({
-        server: callbackPart('server', { apiVersion: 2 }),
+        server: callbackPart('server', {}),
       });
       await proxy.handleRequest(makePayload(403, 'GET', '/varro/opencode-config'));
       expect(callbacks.postApiResponse).toHaveBeenLastCalledWith(
@@ -1209,7 +1112,7 @@ describe('RestProxy prompts', () => {
         },
       })
     );
-    const { proxy } = createProxy({ server: callbackPart('server', { apiVersion: 2 }) });
+    const { proxy } = createProxy({ server: callbackPart('server', {}) });
     await proxy.handleRequest(
       makePayload(405, 'POST', '/varro/opencode-config/model-routing', {
         target: 'agent',
@@ -1237,47 +1140,36 @@ describe('RestProxy prompts', () => {
 
   it.each([
     {
-      version: 1,
-      config: { small_model: 'p/small', agents: { title: { model: 'p/title' } } },
-      old: 'small',
-      assigned: { small_model: 'p/new', agents: { title: { model: 'p/title' } } },
-      cleared: { agents: { title: { model: 'p/title' } } },
-    },
-    {
-      version: 2,
       config: { small_model: 'p/small', agents: { title: { model: 'p/title' } } },
       old: 'title',
       assigned: { small_model: 'p/small', agents: { title: { model: 'p/new' } } },
       cleared: { small_model: 'p/small', agents: { title: {} } },
     },
     {
-      version: 2,
       config: { small_model: 'p/small' },
       old: 'small',
       assigned: { small_model: 'p/new' },
       cleared: {},
     },
     {
-      version: 2,
       config: { agent: { title: { model: 'p/title', prompt: 'Keep' } } },
       old: 'title',
       assigned: { agent: { title: { model: 'p/new', prompt: 'Keep' } } },
       cleared: { agent: { title: { prompt: 'Keep' } } },
     },
     {
-      version: 2,
       config: {},
       old: null,
       assigned: { agents: { title: { model: 'p/new' } } },
       cleared: {},
     },
   ] as const)(
-    'reads, assigns, and clears the model on V$version with $config',
-    async ({ version, config, old, assigned, cleared }) => {
+    'reads, assigns, and clears the model with $config',
+    async ({ config, old, assigned, cleared }) => {
       const schema = { $schema: 'https://opencode.ai/config.json' };
       const configFile = serveWritableProjectConfig(JSON.stringify({ ...schema, ...config }));
       const { proxy, callbacks } = createProxy({
-        server: callbackPart('server', { apiVersion: version }),
+        server: callbackPart('server', {}),
       });
       await proxy.handleRequest(makePayload(405, 'GET', '/varro/opencode-config'));
       expectLastApiResponse(callbacks, {
@@ -1330,7 +1222,7 @@ describe('RestProxy prompts', () => {
     async ({ target, config, expected }) => {
       const configFile = serveWritableProjectConfig(JSON.stringify(config));
       const { proxy, callbacks } = createProxy({
-        server: callbackPart('server', { apiVersion: 2 }),
+        server: callbackPart('server', {}),
       });
       await proxy.handleRequest(
         makePayload(407, 'POST', '/varro/opencode-config/model-routing', {
@@ -1397,8 +1289,10 @@ describe('RestProxy prompts', () => {
 
     expect(JSON.parse(raw)).toEqual({
       $schema: 'https://opencode.ai/config.json',
-      small_model: 'openai/gpt-5-mini',
-      agent: { review: { model: 'anthropic/claude-sonnet-4' } },
+      agents: {
+        review: { model: 'anthropic/claude-sonnet-4' },
+        title: { model: 'openai/gpt-5-mini' },
+      },
     });
     expect(mocks.vscode.workspace.fs.writeFile).toHaveBeenCalledTimes(2);
     expect(first.callbacks.postApiResponse).toHaveBeenCalledWith(

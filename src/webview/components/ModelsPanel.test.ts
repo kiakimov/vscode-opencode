@@ -2123,10 +2123,8 @@ describe('ModelsPanel', () => {
     expect(notice?.textContent).toContain('when 1 running agent finishes.');
   });
 
-  it('labels old and new queued small-model assignments in the model list', async () => {
-    applyState(
-      storePath('serverStatus', { state: 'running', url: 'mock://opencode', apiVersion: 1 })
-    );
+  it('labels old and new queued title assignments in the model list', async () => {
+    applyState(storePath('serverStatus', { state: 'running', url: 'mock://opencode' }));
     applyState(storePath('sessions', [session('session-1')]));
     applyState(storePath('sessionStatus', { 'session-1': { type: 'busy' } }));
     clientMocks.saveModelRouting.mockImplementation(async () => {
@@ -2150,27 +2148,29 @@ describe('ModelsPanel', () => {
     flushSolid();
     const assignButton = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.models-context-menu-item')
-    ).find((item) => item.textContent === 'Use as small model');
-    expect(findButton(document, 'Use for session titles')).toBeUndefined();
+    ).find((item) => item.textContent === 'Use for session titles');
+    expect(findButton(document, 'Use as small model')).toBeUndefined();
     click(assignButton);
     await Promise.resolve();
     flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    expect(container?.querySelector('[aria-label="Small model (old)"]')?.textContent).toBe(
-      'smallold'
+    expect(container?.querySelector('[aria-label="Agent model: title (old)"]')?.textContent).toBe(
+      'titleold'
     );
-    expect(container?.querySelector('[aria-label="Small model (new)"]')?.textContent).toBe(
-      'smallnew'
+    expect(container?.querySelector('[aria-label="Agent model: title (new)"]')?.textContent).toBe(
+      'titlenew'
     );
     expect(container?.querySelector('.models-provider-refresh-notice')?.textContent).toContain(
       'Old and new assignments are labeled in the model list.'
     );
 
     applyState(storePath('providerRefreshPending', false));
-    expect(container?.querySelector('[aria-label="Small model (old)"]')).toBeNull();
-    expect(container?.querySelector('[aria-label="Small model"]')?.textContent).toBe('small');
+    expect(container?.querySelector('[aria-label="Agent model: title (old)"]')).toBeNull();
+    expect(container?.querySelector('[aria-label="Agent model: title"]')?.textContent).toBe(
+      'title'
+    );
   });
 
   it('labels old and new queued agent assignments in the model list', async () => {
@@ -2219,9 +2219,7 @@ describe('ModelsPanel', () => {
   });
 
   it('shows one title assignment when V2 replaces a legacy small model', async () => {
-    applyState(
-      storePath('serverStatus', { state: 'running', url: 'mock://opencode', apiVersion: 2 })
-    );
+    applyState(storePath('serverStatus', { state: 'running', url: 'mock://opencode' }));
     const next = { providerID: 'openai', modelID: 'gpt-5' };
     clientMocks.saveModelRouting.mockImplementation(async () => {
       setState(storePath('providerRefreshPending', true));
@@ -2252,9 +2250,7 @@ describe('ModelsPanel', () => {
   });
 
   it('strikes through a queued assignment removal instead of labeling it old', async () => {
-    applyState(
-      storePath('serverStatus', { state: 'running', url: 'mock://opencode', apiVersion: 1 })
-    );
+    applyState(storePath('serverStatus', { state: 'running', url: 'mock://opencode' }));
     applyState(storePath('sessions', [session('session-1')]));
     applyState(storePath('sessionStatus', { 'session-1': { type: 'busy' } }));
     clientMocks.saveModelRouting.mockImplementation(async () => {
@@ -2278,17 +2274,19 @@ describe('ModelsPanel', () => {
     flushSolid();
     const removeButton = Array.from(
       document.querySelectorAll<HTMLButtonElement>('.models-context-menu-item')
-    ).find((item) => item.textContent === "Don't use as small model");
+    ).find((item) => item.textContent === "Don't use for session titles");
     click(removeButton);
     await Promise.resolve();
     flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    const removedTag = container?.querySelector('[aria-label="Small model (will be removed)"]');
-    expect(removedTag?.textContent).toBe('small');
+    const removedTag = container?.querySelector(
+      '[aria-label="Agent model: title (will be removed)"]'
+    );
+    expect(removedTag?.textContent).toBe('title');
     expect(removedTag?.classList.contains('models-route-tag-removed')).toBe(true);
-    expect(container?.querySelector('[aria-label="Small model (old)"]')).toBeNull();
+    expect(container?.querySelector('[aria-label="Agent model: title (old)"]')).toBeNull();
   });
 
   it('renders an inline release date for desktop layouts', async () => {
@@ -2497,7 +2495,7 @@ describe('ModelsPanel', () => {
     const labels = tags.map((tag) => tag.getAttribute('aria-label'));
     expect(labels).toEqual(
       expect.arrayContaining([
-        'Small model',
+        'Agent model: title',
         'Agent model: build',
         'Commit message model',
         'Auto-approve model',
@@ -2506,11 +2504,11 @@ describe('ModelsPanel', () => {
     expect(tags.every((tag) => tag.getAttribute('aria-label'))).toBe(true);
     expect(tags.every((tag) => !tag.hasAttribute('title'))).toBe(true);
     expect(tags.map((tag) => tag.textContent)).toEqual(
-      expect.arrayContaining(['small', 'commit', 'approve', 'build'])
+      expect.arrayContaining(['title', 'commit', 'approve', 'build'])
     );
     expect(tags.map((tag) => tag.className)).toEqual(
       expect.arrayContaining([
-        expect.stringContaining('models-route-tag-small'),
+        expect.stringContaining('models-route-tag-title'),
         expect.stringContaining('models-route-tag-commit'),
         expect.stringContaining('models-route-tag-approve'),
         expect.stringContaining('models-route-tag-agent'),
@@ -2579,7 +2577,7 @@ describe('ModelsPanel', () => {
     await Promise.resolve();
     flushSolid();
 
-    expect(container?.querySelector('[aria-label="Small model"]')).toBeTruthy();
+    expect(container?.querySelector('[aria-label="Agent model: title"]')).toBeTruthy();
     expect(container?.querySelector('[aria-label="Agent model: review"]')).toBeTruthy();
   });
 
@@ -2606,7 +2604,7 @@ describe('ModelsPanel', () => {
 
     const menuItems = Array.from(document.querySelectorAll('.models-context-menu-item'));
     expect(menuItems.map((item) => item.querySelector('strong')?.textContent)).toEqual(
-      expect.arrayContaining(['small', 'commit messages', 'auto-approve', 'review'])
+      expect.arrayContaining(['session titles', 'commit messages', 'auto-approve', 'review'])
     );
     expect(menuItems.some((item) => item.textContent?.includes('Use for build agent'))).toBe(false);
     expect(menuItems.some((item) => item.textContent?.includes('Use for review agent'))).toBe(true);
@@ -2617,7 +2615,7 @@ describe('ModelsPanel', () => {
 
     // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
     const button = menuItems.find((item) =>
-      item.textContent?.includes('Use as small model')
+      item.textContent?.includes('Use for session titles')
     ) as HTMLButtonElement;
     expect(button).toBeTruthy();
     button.click();
@@ -2684,7 +2682,7 @@ describe('ModelsPanel', () => {
     await Promise.resolve();
     flushSolid();
     expect(container?.querySelector('[aria-label="Agent model: vision"]')).not.toBeNull();
-    expect(container?.querySelector('[aria-label="Small model"]')).not.toBeNull();
+    expect(container?.querySelector('[aria-label="Agent model: title"]')).not.toBeNull();
     expect(clientMocks.openCodeConfig).toHaveBeenCalledTimes(2);
   });
 
@@ -2869,9 +2867,7 @@ describe('ModelsPanel', () => {
       agentModels: route ? { review: route } : {},
     };
     clientMocks.openCodeConfig.mockResolvedValue(savedRouting);
-    applyState(
-      storePath('serverStatus', { state: 'running', url: 'mock://opencode', apiVersion: 2 })
-    );
+    applyState(storePath('serverStatus', { state: 'running', url: 'mock://opencode' }));
     let resolveSave!: (value: typeof savedRouting) => void;
     clientMocks.saveModelRouting.mockImplementation(
       () => new Promise<typeof savedRouting>((resolve) => (resolveSave = resolve))
@@ -3135,14 +3131,14 @@ describe('ModelsPanel', () => {
     );
     expect(menuItems.map((item) => item.textContent)).toEqual(
       expect.arrayContaining([
-        "Don't use as small model",
+        "Don't use for session titles",
         "Don't use for commit messages",
         "Don't use for auto-approve",
         "Don't use for review agent",
       ])
     );
 
-    menuItems.find((item) => item.textContent === "Don't use as small model")?.click();
+    menuItems.find((item) => item.textContent === "Don't use for session titles")?.click();
     flushSolid();
     await Promise.resolve();
     flushSolid();
@@ -3186,7 +3182,7 @@ describe('ModelsPanel', () => {
   });
 
   it.each([
-    ['smallModel', 'Small model'],
+    ['smallModel', 'Agent model: title'],
     ['commitMessageModel', 'Commit message model'],
     ['autoApproveModel', 'Auto-approve model'],
     ['promptCompletionModel', 'Prompt completion model'],
@@ -3256,7 +3252,7 @@ describe('ModelsPanel', () => {
 
     expect(state.hiddenProviders).toEqual(['openai']);
     expect(container?.querySelector('.models-chevron')?.classList.contains('expanded')).toBe(true);
-    expect(container?.querySelector('[aria-label="Small model"]')).not.toBeNull();
+    expect(container?.querySelector('[aria-label="Agent model: title"]')).not.toBeNull();
   });
 
   it('keeps a hidden provider expanded and hidden when a model is enabled', async () => {

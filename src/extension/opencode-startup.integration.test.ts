@@ -45,8 +45,7 @@ function isolateStartupEnvironment() {
     )
       vi.stubEnv(key, undefined);
   }
-  // V1 installs @opencode-ai/plugin on its server thread. These fixtures need
-  // neither a registry download nor the runner's npm cache and user config.
+  // Keep the server independent of registry downloads and the runner's user config.
   vi.stubEnv('npm_config_offline', 'true');
 }
 
@@ -117,7 +116,7 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
         await mkdir(early);
         await mkdir(later);
         const wrapper = join(early, 'opencode2');
-        await writeFile(wrapper, '#!/bin/sh\nprintf "1.18.34\\n"\n');
+        await writeFile(wrapper, '#!/bin/sh\nprintf "3.0.0\\n"\n');
         await chmod(wrapper, 0o755);
         discoveredCommand = join(later, 'opencode2');
         await symlink(binary, discoveredCommand);
@@ -238,35 +237,33 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
           unownedListener = initialListeners[0];
         }
         expect(lease?.password).toBeTruthy();
-        const anonymous = await fetch(
-          `${url}${info.health.version?.startsWith('2.') ? '/api/session?limit=1' : '/session'}`
-        );
+        const anonymous = await fetch(`${url}/api/session?limit=1`);
         expect(anonymous.status).toBe(401);
         await anonymous.body?.cancel();
-        if (info.health.version?.startsWith('2.')) {
-          const serviceStateHome = join(getVarroStateDirectory('servers'), 'opencode-service');
-          const registrationPath = join(serviceStateHome, 'opencode/service.json');
-          const registration = await readFile(registrationPath, 'utf8');
-          expect(asRecord(JSON.parse(registration))?.url).toBe(url);
-          await expect(readFile(join(root, 'state/opencode/service.json'))).rejects.toMatchObject({
-            code: 'ENOENT',
-          });
-          const cli = spawnSync(binary, ['api', 'get', '/api/session?limit=1'], {
-            cwd: editor.directory,
-            env: { ...process.env, XDG_STATE_HOME: serviceStateHome },
-            encoding: 'utf8',
-            timeout: 10000,
-          });
-          expect(cli.status, cli.stderr).toBe(0);
-          expect(await readFile(registrationPath, 'utf8')).toBe(registration);
-          expect(lease?.password).toBeTruthy();
-          const output = JSON.stringify([
-            logs.info.mock.calls,
-            logs.warn.mock.calls,
-            logs.error.mock.calls,
-          ]);
-          expect(output).not.toContain(String(lease?.password));
-        }
+
+        const serviceStateHome = join(getVarroStateDirectory('servers'), 'opencode-service');
+        const registrationPath = join(serviceStateHome, 'opencode/service.json');
+        const registration = await readFile(registrationPath, 'utf8');
+        expect(asRecord(JSON.parse(registration))?.url).toBe(url);
+        await expect(readFile(join(root, 'state/opencode/service.json'))).rejects.toMatchObject({
+          code: 'ENOENT',
+        });
+        const cli = spawnSync(binary, ['api', 'get', '/api/session?limit=1'], {
+          cwd: editor.directory,
+          env: { ...process.env, XDG_STATE_HOME: serviceStateHome },
+          encoding: 'utf8',
+          timeout: 10000,
+        });
+        expect(cli.status, cli.stderr).toBe(0);
+        expect(await readFile(registrationPath, 'utf8')).toBe(registration);
+        expect(lease?.password).toBeTruthy();
+        const output = JSON.stringify([
+          logs.info.mock.calls,
+          logs.warn.mock.calls,
+          logs.error.mock.calls,
+        ]);
+        expect(output).not.toContain(String(lease?.password));
+
         if (mode === 'desktop-service') {
           phase = 'Desktop background service startup';
           desktopStarted = true;
@@ -297,6 +294,43 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
           expect(await findListeningPids(address.port)).toEqual(initialListeners);
           expect((await server.readServerInfo()).health.healthy).toBe(true);
           expect(await readFile(recordPath, 'utf8')).toBe(initialRecord);
+          const desktopUrl = `http://127.0.0.1:${desktopAddress.port}`;
+          expect(desktopInfo?.url).toBe(desktopUrl);
+          vi.stubEnv('VARRO_TEST_SERVER_URL', desktopUrl);
+          const local = new OpenCodeServer(
+            4096,
+            false,
+            binary,
+            false,
+            undefined,
+            undefined,
+            'local'
+          );
+          try {
+            expect(await local.start()).toBe(desktopInfo?.url);
+            expect(local.hasSharedLocalAccess).toBe(true);
+            expect(local.isAttachOnly).toBe(true);
+            expect((await local.localTerminalConnection()).url).toBe(desktopInfo?.url);
+            await expect(local.restart()).rejects.toThrow('Restart is not supported');
+          } finally {
+            await local.dispose();
+            vi.stubEnv('VARRO_TEST_SERVER_URL', url);
+          }
+          expect(await findListeningPids(desktopAddress.port)).toEqual([desktopInfo?.pid]);
+          if (!isString(desktopInfo?.password)) throw new Error('No fixture service credential');
+          vi.stubEnv('VARRO_TEST_SERVER_URL', desktopUrl);
+          vi.stubEnv('OPENCODE_SERVER_PASSWORD', desktopInfo.password);
+          const remote = new OpenCodeServer(desktopAddress.port, false, binary);
+          try {
+            expect(await remote.start()).toBe(desktopUrl);
+            expect(remote.hasSharedLocalAccess).toBe(false);
+            expect(remote.isAttachOnly).toBe(true);
+          } finally {
+            await remote.dispose();
+            vi.stubEnv('OPENCODE_SERVER_PASSWORD', undefined);
+            vi.stubEnv('VARRO_TEST_SERVER_URL', url);
+          }
+          expect(await findListeningPids(desktopAddress.port)).toEqual([desktopInfo.pid]);
           await writeFile(
             join(root, 'desktop-service-result.json'),
             JSON.stringify(
@@ -313,7 +347,15 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
             )
           );
         }
-        attached = new OpenCodeServer(address.port, false, binary, false, leasePath);
+        attached = new OpenCodeServer(
+          address.port,
+          false,
+          binary,
+          false,
+          leasePath,
+          undefined,
+          'managed'
+        );
         phase = 'second-window attachment';
         expect(await attached.start()).toBe(url);
         const attachedInfo = await attached.readServerInfo();
@@ -353,12 +395,7 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
             process.kill(lease.pid, 'SIGKILL');
             if (launched.pid !== lease.pid) launched.kill('SIGKILL');
             await exited;
-            const route =
-              info.health.version === '2.0.5'
-                ? '/api/status'
-                : info.health.version?.startsWith('2.')
-                  ? '/api/info'
-                  : '/global/health';
+            const route = info.health.version === '2.0.5' ? '/api/status' : '/api/info';
             const stopDeadline = Date.now() + 10000;
             let stopped = false;
             while (!stopped && Date.now() < stopDeadline) {
@@ -375,21 +412,12 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
             expect(stopped).toBe(true);
             await writeFile(leasePath, JSON.stringify(lease), { mode: 0o600 });
             await writeFile(`${leasePath}.managed`, JSON.stringify(lease), { mode: 0o600 });
-            replacement = spawn(
-              binary,
-              [
-                'serve',
-                ...(info.health.version?.startsWith('2.') ? ['--service'] : []),
-                '--port',
-                String(address.port),
-              ],
-              {
-                cwd: editor.directory,
-                env: { ...process.env, OPENCODE_SERVER_PASSWORD: String(lease?.password) },
-                stdio: 'ignore',
-                detached: process.platform !== 'win32',
-              }
-            );
+            replacement = spawn(binary, ['serve', '--service', '--port', String(address.port)], {
+              cwd: editor.directory,
+              env: { ...process.env, OPENCODE_SERVER_PASSWORD: String(lease?.password) },
+              stdio: 'ignore',
+              detached: process.platform !== 'win32',
+            });
             replacementTree = new IsolatedProcessTree(replacement);
             const deadline = Date.now() + 10000;
             let ready = false;
@@ -425,9 +453,7 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
               true,
               binary,
               false,
-              info.health.version?.startsWith('2.')
-                ? join(root, 'varro-opencode-server-4096.json')
-                : leasePath
+              join(root, 'varro-opencode-server-4096.json')
             );
             expect(await attached.start()).toBe(url);
             const reconnected = await attached.readServerInfo();
@@ -595,31 +621,39 @@ describe.skipIf(!process.env.VARRO_OPENCODE_TEST_BINARY)('released managed start
           }
           return;
         }
-        if (info.health.version?.startsWith('2.')) {
-          await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
-          const otherAddress = listener.address();
-          if (!otherAddress || isString(otherAddress)) throw new Error('No second fixture port');
-          await new Promise<void>((done) => listener.close(() => done()));
-          attached = new OpenCodeServer(
-            'auto',
-            true,
-            binary,
-            false,
-            join(root, 'varro-opencode-server-4096.json')
-          );
-          expect(await attached.start()).toBe(url);
-          const sharedInfo = await attached.readServerInfo();
-          expect(sharedInfo.managedProcess).toBe(false);
-          expect(sharedInfo.ownership).toBe('other-host');
-          expect(attached.isAttachOnly).toBe(false);
-          expect(asRecord(JSON.parse(await readFile(leasePath, 'utf8')))?.host).toBe(lease?.host);
-          await attached.dispose();
-          attached = undefined;
-        }
+
+        await new Promise<void>((done) => listener.listen(0, '127.0.0.1', done));
+        const otherAddress = listener.address();
+        if (!otherAddress || isString(otherAddress)) throw new Error('No second fixture port');
+        await new Promise<void>((done) => listener.close(() => done()));
+        attached = new OpenCodeServer(
+          'auto',
+          true,
+          binary,
+          false,
+          join(root, 'varro-opencode-server-4096.json')
+        );
+        expect(await attached.start()).toBe(url);
+        const sharedInfo = await attached.readServerInfo();
+        expect(sharedInfo.managedProcess).toBe(false);
+        expect(sharedInfo.ownership).toBe('other-host');
+        expect(attached.isAttachOnly).toBe(false);
+        expect(asRecord(JSON.parse(await readFile(leasePath, 'utf8')))?.host).toBe(lease?.host);
+        await attached.dispose();
+        attached = undefined;
+
         await server.disconnect();
         phase = 'inherited attachment';
         const inheritedLease = await readFile(leasePath, 'utf8');
-        attached = new OpenCodeServer('auto', false, binary, false, leasePath);
+        attached = new OpenCodeServer(
+          'auto',
+          false,
+          binary,
+          false,
+          leasePath,
+          undefined,
+          'managed'
+        );
         expect(await attached.start()).toBe(url);
         expect(await readFile(leasePath, 'utf8')).toBe(inheritedLease);
         expect((await attached.readServerInfo()).health.healthy).toBe(true);

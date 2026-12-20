@@ -323,16 +323,28 @@ describe('SidebarProviderBridge', () => {
     await expect(bridge.renderHtml(initialState)).resolves.toBe('<html>first</html>');
     await expect(bridge.renderHtml(nextState)).resolves.toBe('<html>second</html>');
 
-    expect(mocks.renderWebviewHtml).toHaveBeenNthCalledWith(1, 'csp-source', initialState, {
-      scriptUri: 'webview:/extension/dist/webview/webview.mjs',
-      cssUri: 'webview:/extension/dist/webview/webview.css',
-      version: '0123456789abcdef',
-    });
-    expect(mocks.renderWebviewHtml).toHaveBeenNthCalledWith(2, 'csp-source', nextState, {
-      scriptUri: 'webview:/extension/dist/webview/webview.mjs',
-      cssUri: 'webview:/extension/dist/webview/webview.css',
-      version: '0123456789abcdef',
-    });
+    expect(mocks.renderWebviewHtml).toHaveBeenNthCalledWith(
+      1,
+      'csp-source',
+      initialState,
+      {
+        scriptUri: 'webview:/extension/dist/webview/webview.mjs',
+        cssUri: 'webview:/extension/dist/webview/webview.css',
+        version: '0123456789abcdef',
+      },
+      undefined
+    );
+    expect(mocks.renderWebviewHtml).toHaveBeenNthCalledWith(
+      2,
+      'csp-source',
+      nextState,
+      {
+        scriptUri: 'webview:/extension/dist/webview/webview.mjs',
+        cssUri: 'webview:/extension/dist/webview/webview.css',
+        version: '0123456789abcdef',
+      },
+      undefined
+    );
     expect(view.webview.asWebviewUri).toHaveBeenCalledTimes(4);
     expect(mocks.joinPath).toHaveBeenCalledWith(extensionUri, 'dist', 'webview');
   });
@@ -370,7 +382,8 @@ describe('SidebarProviderBridge', () => {
         cssUri: 'webview:/extension/dist/webview/webview.css',
         version: '0123456789abcdef',
         modulePreloadUris: ['webview:/extension/dist/webview/chunks/shared-abc.js'],
-      }
+      },
+      undefined
     );
   });
 
@@ -386,7 +399,8 @@ describe('SidebarProviderBridge', () => {
       expect(mocks.renderWebviewHtml).toHaveBeenCalledWith(
         expect.anything(),
         expect.anything(),
-        expect.not.objectContaining({ modulePreloadUris: expect.anything() })
+        expect.not.objectContaining({ modulePreloadUris: expect.anything() }),
+        undefined
       );
     }
   );

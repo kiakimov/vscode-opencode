@@ -45,6 +45,25 @@ describe('RestProxy sessions', () => {
     expectApiResponse(callbacks, { id: 11, error: 'Invalid todo request' });
   });
 
+  it('closes a working session without deleting it or starting OpenCode', async () => {
+    const closeSessionEditors = vi.fn();
+    const { proxy, callbacks } = createProxy({ closeSessionEditors });
+    await proxy.handleRequest(
+      makePayload(12, 'POST', '/varro/session/session-1/working', { active: false })
+    );
+    expect(callbacks.workingSessions.setPinned).toHaveBeenCalledWith('session-1', false);
+    expect(closeSessionEditors).toHaveBeenCalledExactlyOnceWith(['session-1']);
+    expect(callbacks.ensureServerStarted).not.toHaveBeenCalled();
+    expectApiResponse(callbacks, { id: 12, data: [] });
+
+    await proxy.handleRequest(
+      makePayload(13, 'POST', '/varro/session/session-1/working', { active: 'yes' })
+    );
+    expect(callbacks.workingSessions.setPinned).toHaveBeenCalledTimes(1);
+    expectApiResponse(callbacks, { id: 13, error: 'Invalid working session request' });
+    expect(closeSessionEditors).toHaveBeenCalledOnce();
+  });
+
   it('reorders pinned sessions without starting OpenCode', async () => {
     const reorder = vi.fn(() => Promise.resolve(['session-2', 'session-1']));
     const { proxy, callbacks } = createProxy({
@@ -341,10 +360,12 @@ describe('RestProxy sessions', () => {
 
   it('routes soft delete (DELETE /session/:id) to moveToTrash', async () => {
     const entry = { sessions: [{ id: 's1' }] };
+    const closeSessionEditors = vi.fn();
     const serverRequest = vi.fn((_method: string, path: string) =>
       Promise.resolve(path === '/session/status' ? {} : [])
     );
     const { proxy, callbacks } = createProxy({
+      closeSessionEditors,
       server: serverWith(serverRequest),
       sessionTrash: callbackPart('sessionTrash', {
         moveToTrash: vi.fn(() => Promise.resolve(entry)) as never,
@@ -355,6 +376,7 @@ describe('RestProxy sessions', () => {
       directory: '/repo',
     });
     expect(callbacks.sessionTrash.moveToTrash).toHaveBeenCalledWith('some-id', []);
+    expect(closeSessionEditors).toHaveBeenCalledExactlyOnceWith(['s1']);
     expect(callbacks.removeSessionImages).toHaveBeenCalledWith(['s1']);
     expect(callbacks.sessionState.removeSessions).toHaveBeenCalledWith(['s1']);
     expectApiResponse(callbacks, { id: 11, data: true });

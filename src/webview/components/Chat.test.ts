@@ -6,38 +6,32 @@ import type { AssistantMessage, MessageEntry, Session } from '../types';
 import type { WebviewMessage } from '../../shared/protocol';
 import * as openCodeModule from '../hooks/useOpenCode';
 import {
-  archiveSessionGroup,
   Chat,
   getAttentionSessions,
   getAutoOpenSessionIdForFilter,
-  getArchiveSessionGroupConfirmationMessage,
-  deriveSessionIndicators,
   getHeaderAttentionCount,
-  getHeaderCompletedCount,
-  getHeaderFailedCount,
-  getHeaderPlanReadyCount,
-  getHeaderRunningCount,
+  getHeaderSessionCounts,
+} from './Chat';
+import {
+  deriveSessionIndicators,
   getDiffSummaryStats,
-  getOtherSessions,
   getPrimarySessionsForFilter,
   getSessionListFilterLabel,
   getSessionSummaryStats,
   getSubagentSessionsForParent,
   groupSessions,
-  isEmptySession,
   isFailedSession,
   isRunningSession,
   SessionListSectionHeader,
-  shouldAutoDeleteEmptySession,
   shouldShowSessionHeaderBadge,
-} from './Chat';
+} from './chat/SessionListView';
+import { isEmptySession } from '../lib/empty-session';
 import { client } from '../lib/client';
 import { warningCircleIcon } from '../lib/ui-icons';
 import { toCssUrl } from './UiIcon';
 import { openBackgroundProcessView } from '../lib/background-process-view';
 import { openSubagentSessionsView, subagentSessionsRequest } from '../lib/subagent-sessions-view';
 import { openSideQuestion, sideQuestionView } from './chat/side-question';
-import { EMPTY_SESSION_PRUNE_GRACE_MS } from '../lib/empty-session';
 import {
   requestOpenAttentionSessions,
   requestOpenCompletedSessions,
@@ -206,16 +200,6 @@ function spyOnDeleteImmediately() {
   return vi.spyOn(openCodeModule, 'deleteSessionImmediately').mockResolvedValue(undefined);
 }
 
-function emptySessionIndicators() {
-  return {
-    runningIds: new Set<string>(),
-    attentionIds: new Set<string>(),
-    failedIds: new Set<string>(),
-    planReadyIds: new Set<string>(),
-    newlyCompletedIds: new Set<string>(),
-  };
-}
-
 function startRalphRun(managerSessionId: string, planDocPath: string) {
   ralphStore.startRun({
     managerSessionId,
@@ -291,9 +275,13 @@ function unreadStateUpdates(sent: readonly WebviewMessage[]) {
   return sent.filter((message) => message.type === 'session-unread-state/update');
 }
 
+function readStateUpdates(sent: readonly WebviewMessage[]) {
+  return sent.filter((message) => message.type === 'session-read-state/update');
+}
+
 function unreadStateUpdate(
   sessionId: string,
-  kind: 'completed' | 'plan-ready',
+  kind: 'completed',
   markerAt: number,
   unread: boolean
 ) {
@@ -301,6 +289,64 @@ function unreadStateUpdate(
     type: 'session-unread-state/update',
     payload: { sessionId, directory: '/repo', kind, markerAt, unread },
   };
+}
+
+type HeaderSessions = Parameters<typeof getHeaderSessionCounts>[0];
+type HeaderSession = HeaderSessions[number];
+const never = () => false;
+
+/** The header failed count from the production counter, with only the failed predicate set. */
+function getHeaderFailedCount(
+  sessions: HeaderSessions,
+  isFailed: (sessionId: string) => boolean,
+  activeSessionId: string | null,
+  isSessionPickerOpen: boolean
+) {
+  return getHeaderSessionCounts(
+    sessions,
+    activeSessionId,
+    isSessionPickerOpen,
+    never,
+    never,
+    isFailed,
+    never
+  ).failed;
+}
+
+/** The header running count from the production counter, with only the running predicate set. */
+function getHeaderRunningCount(
+  sessions: HeaderSessions,
+  isRunning: (sessionId: string) => boolean,
+  activeSessionId: string | null,
+  isSessionPickerOpen: boolean
+) {
+  return getHeaderSessionCounts(
+    sessions,
+    activeSessionId,
+    isSessionPickerOpen,
+    isRunning,
+    never,
+    never,
+    never
+  ).running;
+}
+
+/** The header completed count from the production counter, with only the completed predicate set. */
+function getHeaderCompletedCount(
+  sessions: HeaderSessions,
+  isCompleted: (session: HeaderSession) => boolean,
+  activeSessionId: string | null,
+  isSessionPickerOpen: boolean
+) {
+  return getHeaderSessionCounts(
+    sessions,
+    activeSessionId,
+    isSessionPickerOpen,
+    never,
+    never,
+    never,
+    isCompleted
+  ).completed;
 }
 
 beforeEach(() => {
@@ -360,6 +406,7 @@ afterEach(() => {
   applyState(storePath('failedSessionUpdatedAt', {}));
   applyState(storePath('recycleBinEntries', []));
   applyState(storePath('questions', []));
+  applyState(storePath('pendingQuestionSessionIds', []));
   applyState(storePath('questionResponsePendingSessionIds', []));
   applyState(storePath('permissions', []));
   clearStateRecord('lastSeenSessions');
@@ -621,12 +668,10 @@ describe('groupSessions', () => {
       (sessionId) => sessionId === 'attention-primary',
       () => false,
       () => false,
-      () => false,
       now
     );
 
     expect(groups.failed).toEqual([]);
-    expect(groups.planReady).toEqual([]);
     expect(groups.newlyCompleted).toEqual([]);
     expect(groups.running.map((item) => item.id)).toEqual(['running-primary']);
     expect(groups.attention.map((item) => item.id)).toEqual(['attention-primary']);
@@ -646,7 +691,6 @@ describe('groupSessions', () => {
 
     const groups = groupSessions(
       sessions,
-      () => false,
       () => false,
       () => false,
       () => false,
@@ -681,19 +725,19 @@ describe('groupSessions', () => {
       (sessionId) => sessionId === 'running-newer',
       (sessionId) => sessionId === 'attention-older' || sessionId === 'attention-newer',
       (sessionId) => sessionId === 'failed-older' || sessionId === 'failed-newer',
-      (item) => item.id === 'plan-ready-newer' || item.id === 'plan-ready-older',
       () => false,
       now
     );
 
     expect(groups.failed.map((item) => item.id)).toEqual(['failed-older', 'failed-newer']);
-    expect(groups.planReady.map((item) => item.id)).toEqual([
-      'plan-ready-newer',
-      'plan-ready-older',
-    ]);
     expect(groups.attention.map((item) => item.id)).toEqual(['attention-older', 'attention-newer']);
     expect(groups.running.map((item) => item.id)).toEqual(['running-newer']);
-    expect(groups.surfacedOther.map((item) => item.id)).toEqual(['other-newest', 'other-older']);
+    expect(groups.surfacedOther.map((item) => item.id)).toEqual([
+      'other-newest',
+      'plan-ready-newer',
+      'plan-ready-older',
+      'other-older',
+    ]);
     expect(groups.overflowOther).toEqual([]);
   });
 
@@ -712,7 +756,6 @@ describe('groupSessions', () => {
       (sessionId) => sessionId === 'attention-newer' || sessionId === 'attention-older',
       (sessionId) => sessionId === 'failed-newer' || sessionId === 'failed-older',
       () => false,
-      () => false,
       now
     );
 
@@ -729,7 +772,6 @@ describe('groupSessions', () => {
 
     const groups = groupSessions(
       sessions,
-      () => false,
       () => false,
       () => false,
       () => false,
@@ -753,7 +795,6 @@ describe('groupSessions', () => {
       () => false,
       () => false,
       () => false,
-      () => false,
       now
     );
 
@@ -771,7 +812,6 @@ describe('groupSessions', () => {
       () => false,
       () => false,
       () => false,
-      () => false,
       now
     );
 
@@ -780,43 +820,12 @@ describe('groupSessions', () => {
   });
 });
 
-describe('empty session pruning', () => {
+describe('empty session visibility', () => {
   it('identifies sessions whose metadata was never updated after creation', () => {
     expect(isEmptySession(session('empty', 100, { time: { created: 100, updated: 100 } }))).toBe(
       true
     );
     expect(isEmptySession(session('non-empty', 200))).toBe(false);
-  });
-
-  it('auto-deletes only inactive empty sessions without meaningful status', () => {
-    const now = Date.now();
-    const empty = session('empty', now - EMPTY_SESSION_PRUNE_GRACE_MS - 100, {
-      title: 'New Chat',
-      time: {
-        created: now - EMPTY_SESSION_PRUNE_GRACE_MS - 100,
-        updated: now - EMPTY_SESSION_PRUNE_GRACE_MS - 100,
-      },
-    });
-    const indicators = emptySessionIndicators();
-
-    expect(shouldAutoDeleteEmptySession(empty, null, indicators)).toBe(true);
-    expect(shouldAutoDeleteEmptySession(empty, 'empty', indicators)).toBe(false);
-    expect(
-      shouldAutoDeleteEmptySession(empty, null, {
-        ...indicators,
-        runningIds: new Set(['empty']),
-      })
-    ).toBe(false);
-  });
-
-  it('does not auto-delete a freshly created empty session during the grace window', () => {
-    const now = Date.now();
-    const fresh = session('fresh', now, {
-      time: { created: now, updated: now },
-    });
-    const indicators = emptySessionIndicators();
-
-    expect(shouldAutoDeleteEmptySession(fresh, null, indicators)).toBe(false);
   });
 
   it('hides a freshly created empty session from the list without deleting it', async () => {
@@ -841,10 +850,10 @@ describe('empty session pruning', () => {
     expect(deleteImmediatelySpy).not.toHaveBeenCalled();
   });
 
-  it('hides inactive empty sessions from the list and deletes them', async () => {
+  it('hides stale blank metadata without deleting a chat owned by another tab', async () => {
     const deleteImmediatelySpy = spyOnDeleteImmediately();
 
-    const staleTime = Date.now() - EMPTY_SESSION_PRUNE_GRACE_MS - 100;
+    const staleTime = Date.now() - 60_000;
 
     applyState(
       storePath('sessions', [
@@ -865,35 +874,41 @@ describe('empty session pruning', () => {
 
     const titles = trimmedTexts('.session-item-title');
     expect(titles).not.toContain('New Chat');
-    expect(deleteImmediatelySpy).toHaveBeenCalledWith('empty');
+    expect(deleteImmediatelySpy).not.toHaveBeenCalled();
   });
 
-  it('does not delete a newly created empty session that becomes active before the prune timer runs', async () => {
+  it('keeps an inactive chat added by a catalog refresh that removes a capture session', async () => {
     const deleteImmediatelySpy = spyOnDeleteImmediately();
 
     const now = Date.now();
-
-    applyState(storePath('sessions', [untouchedSession('new-session', now, 'New session')]));
-    applyState(storePath('activeSessionId', null));
+    const active = session('active', now);
+    applyState(
+      storePath('sessions', [active, session('capture', now, { title: 'opencode-mem-capture' })])
+    );
+    applyState(storePath('activeSessionId', active.id));
     openSessionPicker();
 
     renderChat();
     await Promise.resolve();
     flushSolid();
 
-    applyState(storePath('activeSessionId', 'new-session'));
+    const chat = untouchedSession('inactive', now - 60_000, 'New Chat');
+    applyState(storePath('sessions', [active, chat]));
+    flushSolid();
     vi.runOnlyPendingTimers();
     flushSolid();
     await Promise.resolve();
     flushSolid();
 
+    expect(state.activeSessionId).toBe(active.id);
+    expect(state.sessions.map((item) => item.id)).toContain(chat.id);
     expect(deleteImmediatelySpy).not.toHaveBeenCalled();
   });
 
   it('hides an active empty session from the list without auto-deleting it', async () => {
     const deleteImmediatelySpy = spyOnDeleteImmediately();
 
-    const staleTime = Date.now() - EMPTY_SESSION_PRUNE_GRACE_MS - 100;
+    const staleTime = Date.now() - 60_000;
 
     applyState(storePath('sessions', [untouchedSession('new-session', staleTime, 'New session')]));
     applyState(storePath('activeSessionId', 'new-session'));
@@ -915,7 +930,7 @@ describe('empty session pruning', () => {
   it('keeps a Ralph manager session visible and skips auto-delete when it is otherwise empty', async () => {
     const deleteImmediatelySpy = spyOnDeleteImmediately();
 
-    const staleTime = Date.now() - EMPTY_SESSION_PRUNE_GRACE_MS - 100;
+    const staleTime = Date.now() - 60_000;
 
     applyState(
       storePath('sessions', [
@@ -967,7 +982,6 @@ describe('getSessionListFilterLabel', () => {
     expect(getSessionListFilterLabel('pending')).toBe('Pending');
     expect(getSessionListFilterLabel('attention')).toBe('Needs attention');
     expect(getSessionListFilterLabel('failed')).toBe('Failed');
-    expect(getSessionListFilterLabel('plan-ready')).toBe('Plan ready');
     expect(getSessionListFilterLabel('completed')).toBe('Completed');
     expect(getSessionListFilterLabel(null)).toBeNull();
   });
@@ -989,7 +1003,6 @@ describe('getPrimarySessionsForFilter', () => {
         () => false,
         () => false,
         () => false,
-        () => false,
         isPending
       ).map((item) => item.id)
     ).toEqual(['waiting']);
@@ -998,7 +1011,6 @@ describe('getPrimarySessionsForFilter', () => {
         sessions,
         'running',
         () => true,
-        () => false,
         () => false,
         () => false,
         () => false,
@@ -1022,7 +1034,6 @@ describe('getPrimarySessionsForFilter', () => {
         (sessionId) => sessionId === 'running-primary' || sessionId === 'running-subagent',
         () => false,
         () => false,
-        () => false,
         () => false
       ).map((item) => item.id)
     ).toEqual(['running-primary']);
@@ -1033,7 +1044,6 @@ describe('getPrimarySessionsForFilter', () => {
         'attention',
         () => false,
         (sessionId) => sessionId === 'attention-primary',
-        () => false,
         () => false,
         () => false
       ).map((item) => item.id)
@@ -1046,28 +1056,14 @@ describe('getPrimarySessionsForFilter', () => {
         () => false,
         () => false,
         (sessionId) => sessionId === 'failed-primary',
-        () => false,
         () => false
       ).map((item) => item.id)
     ).toEqual(['failed-primary']);
 
     expect(
       getPrimarySessionsForFilter(
-        sessions,
-        'plan-ready',
-        () => false,
-        () => false,
-        () => false,
-        (item) => item.id === 'plan-ready-primary',
-        () => false
-      ).map((item) => item.id)
-    ).toEqual(['plan-ready-primary']);
-
-    expect(
-      getPrimarySessionsForFilter(
         [...sessions, session('completed-primary', 250)],
         'completed',
-        () => false,
         () => false,
         () => false,
         () => false,
@@ -1083,7 +1079,6 @@ describe('getPrimarySessionsForFilter', () => {
         'running',
         (sessionId) => sessionId === 'running-primary' || sessionId === 'running-subagent',
         (sessionId) => sessionId === 'attention-primary',
-        () => false,
         () => false,
         () => false
       ).map((item) => item.id)
@@ -1110,7 +1105,6 @@ describe('getAutoOpenSessionIdForFilter', () => {
         (sessionId) => sessionId === 'running-target' || sessionId === 'running-other',
         (sessionId) => sessionId === 'attention-target',
         () => false,
-        () => false,
         () => false
       )
     ).toBe('attention-target');
@@ -1125,7 +1119,6 @@ describe('getAutoOpenSessionIdForFilter', () => {
         true,
         (sessionId) => sessionId === 'running-target' || sessionId === 'running-other',
         (sessionId) => sessionId === 'attention-target',
-        () => false,
         () => false,
         () => false
       )
@@ -1143,7 +1136,6 @@ describe('getAutoOpenSessionIdForFilter', () => {
           sessionId === 'running-target' ||
           sessionId === 'running-other' ||
           sessionId === 'running-subagent',
-        () => false,
         () => false,
         () => false,
         () => false
@@ -1194,81 +1186,13 @@ describe('shouldShowSessionHeaderBadge', () => {
     expect(shouldShowSessionHeaderBadge('running', 'running')).toBe(false);
     expect(shouldShowSessionHeaderBadge('attention', 'attention')).toBe(false);
     expect(shouldShowSessionHeaderBadge('failed', 'failed')).toBe(false);
-    expect(shouldShowSessionHeaderBadge('plan-ready', 'plan-ready')).toBe(false);
     expect(shouldShowSessionHeaderBadge('completed', 'completed')).toBe(false);
   });
 
   it('keeps other badges visible', () => {
     expect(shouldShowSessionHeaderBadge('failed', 'running')).toBe(true);
-    expect(shouldShowSessionHeaderBadge(null, 'plan-ready')).toBe(true);
+    expect(shouldShowSessionHeaderBadge(null, 'completed')).toBe(true);
     expect(shouldShowSessionHeaderBadge('completed', 'running')).toBe(true);
-  });
-});
-
-describe('getOtherSessions', () => {
-  it('preserves session order and keeps non-attention sessions available', () => {
-    const sessions = [
-      session('attention-primary', 500),
-      session('running-primary', 400),
-      session('completed-primary', 300),
-      session('completed-subagent', 200, { parentID: 'parent-1' }),
-    ];
-
-    expect(
-      getOtherSessions(sessions, (sessionId) => sessionId === 'attention-primary').map(
-        (item) => item.id
-      )
-    ).toEqual(['running-primary', 'completed-primary', 'completed-subagent']);
-  });
-});
-
-describe('archiveSessionGroup', () => {
-  it('skips confirmation when the group is empty', async () => {
-    const confirmArchive = vi.fn(() => true);
-    const archiveSession = vi.fn(async () => undefined);
-
-    await expect(
-      archiveSessionGroup([], 'Sub-Agents', confirmArchive, archiveSession)
-    ).resolves.toBe(false);
-    flushSolid();
-
-    expect(confirmArchive).not.toHaveBeenCalled();
-    expect(archiveSession).not.toHaveBeenCalled();
-  });
-
-  it('asks for confirmation before archiving the group', async () => {
-    const sessions = [
-      session('subagent-1', 500, { parentID: 'parent-1' }),
-      session('subagent-2', 400, { parentID: 'parent-2' }),
-    ];
-    const confirmArchive = vi.fn(() => true);
-    const archiveSession = vi.fn(async () => undefined);
-
-    await expect(
-      archiveSessionGroup(sessions, 'Sub-Agents', confirmArchive, archiveSession)
-    ).resolves.toBe(true);
-    flushSolid();
-
-    expect(confirmArchive).toHaveBeenCalledWith(
-      getArchiveSessionGroupConfirmationMessage('Sub-Agents', 2)
-    );
-    expect(archiveSession.mock.calls).toEqual([['subagent-1'], ['subagent-2']]);
-  });
-
-  it('does not archive when confirmation is declined', async () => {
-    const sessions = [session('subagent-1', 500, { parentID: 'parent-1' })];
-    const confirmArchive = vi.fn(() => false);
-    const archiveSession = vi.fn(async () => undefined);
-
-    await expect(
-      archiveSessionGroup(sessions, 'Sub-Agents', confirmArchive, archiveSession)
-    ).resolves.toBe(false);
-    flushSolid();
-
-    expect(confirmArchive).toHaveBeenCalledWith(
-      getArchiveSessionGroupConfirmationMessage('Sub-Agents', 1)
-    );
-    expect(archiveSession).not.toHaveBeenCalled();
   });
 });
 
@@ -1574,7 +1498,12 @@ describe('header status badges', () => {
     );
     applyState(storePath('failedSessionIds', ['old-failed']));
     applyState(storePath('sessionSelectedAgents', { 'old-plan': 'plan' }));
-    applyState(storePath('completedSessionResponses', { 'old-completed': oldUpdatedAt }));
+    applyState(
+      storePath('completedSessionResponses', {
+        'old-completed': oldUpdatedAt,
+        'old-plan': oldUpdatedAt,
+      })
+    );
     applyState(
       storePath('recycleBinEntries', [
         {
@@ -1595,7 +1524,7 @@ describe('header status badges', () => {
       HTMLButtonElement
     );
     expect(container?.querySelector('.chat-header-failed-badge')).toBeInstanceOf(HTMLButtonElement);
-    expect(container?.querySelector('.chat-header-plan-badge')).toBeInstanceOf(HTMLButtonElement);
+    expect(container?.querySelector('.chat-header-plan-badge')).toBeNull();
     expect(container?.querySelector('.chat-header-completed-badge')).toBeInstanceOf(
       HTMLButtonElement
     );
@@ -1782,7 +1711,6 @@ describe('header status badges', () => {
     expect(container?.querySelector('.chat-header-running-count')?.textContent).toBe('2');
     expect(container?.querySelector('.chat-header-failed-badge')?.textContent).toBe('');
     expect(container?.querySelector('.chat-header-attention-badge')?.textContent).toBe('');
-    expect(container?.querySelector('.chat-header-plan-badge')?.textContent).toBe('');
     expect(container?.querySelector('.chat-header-completed-badge')?.textContent).toBe('');
   });
 
@@ -2198,7 +2126,7 @@ describe('header status badges', () => {
     );
   });
 
-  it('shows a background plan completion in the narrow header without a metadata update', async () => {
+  it('shows a background plan completion as an ordinary completed reply', async () => {
     const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     const now = Date.now();
     applyState(storePath('sessions', [session('active', now), session('plan-1', now - 1000)]));
@@ -2214,18 +2142,18 @@ describe('header status badges', () => {
     setShowSessionPicker(false);
     flushSolid();
     const header = container?.querySelector('.interactive-session > .chat-header');
-    expect(header?.querySelector('.chat-header-plan-badge')).toBeNull();
+    expect(header?.querySelector('.chat-header-completed-badge')).toBeNull();
 
     vi.advanceTimersByTime(100);
     flushSolid();
     sessionStore.setSessionStatusEntry('plan-1', { type: 'idle' });
+    applyState(storePath('completedSessionResponses', 'plan-1', now + 1));
     flushSolid();
     vi.advanceTimersByTime(1200);
     flushSolid();
 
-    expect(state.sessions.find((entry) => entry.id === 'plan-1')?.time.updated).toBe(now - 1000);
-
-    const badge = header?.querySelector<HTMLButtonElement>('.chat-header-plan-badge');
+    expect(header?.querySelector('.chat-header-plan-badge')).toBeNull();
+    const badge = header?.querySelector<HTMLButtonElement>('.chat-header-completed-badge');
     expect(badge).toBeInstanceOf(HTMLButtonElement);
     badge?.click();
     flushSolid();
@@ -2235,21 +2163,12 @@ describe('header status badges', () => {
 
     openSessionPicker();
     expect(
-      container?.querySelector(
-        '[data-session-id="plan-1"] .session-item-indicator.is-plan-completed'
-      )
+      container?.querySelector('[data-session-id="plan-1"] .session-item-indicator.is-completed')
     ).not.toBeNull();
     sessionStore.markSessionSeen('plan-1');
     flushSolid();
-    setShowSessionPicker(false);
-    flushSolid();
     expect(
-      container?.querySelector('.interactive-session > .chat-header .chat-header-plan-badge')
-    ).toBeNull();
-    expect(
-      container?.querySelector(
-        '[data-session-id="plan-1"] .session-item-indicator.is-plan-completed'
-      )
+      container?.querySelector('[data-session-id="plan-1"] .session-item-indicator.is-completed')
     ).toBeNull();
   });
 
@@ -2307,37 +2226,35 @@ describe('header status badges', () => {
     });
   });
 
-  it('publishes plan attention only while the plan is unread', () => {
+  it('publishes plan replies with ordinary unread state', () => {
     captureRepoBridgeMessages((sent) => {
       applyState(storePath('sessions', [session('plan-read', 500), session('plan-unread', 400)]));
       applyState(
         storePath('sessionSelectedAgents', { 'plan-read': 'plan', 'plan-unread': 'plan' })
       );
+      applyState(storePath('completedSessionResponses', { 'plan-read': 500, 'plan-unread': 400 }));
       applyState(storePath('lastSeenSessions', { 'plan-read': 500, 'plan-unread': 0 }));
 
       renderChat();
 
       expect(unreadStateUpdates(sent)).toEqual([
-        unreadStateUpdate('plan-read', 'plan-ready', 500, false),
-        unreadStateUpdate('plan-unread', 'plan-ready', 400, true),
+        unreadStateUpdate('plan-unread', 'completed', 400, true),
+      ]);
+      expect(readStateUpdates(sent)).toEqual([
+        { type: 'session-read-state/update', payload: { sessionId: 'plan-read', seenAt: 500 } },
       ]);
 
-      applyState(storePath('sessions', [session('plan-read', 501), session('plan-unread', 400)]));
-
-      expect(unreadStateUpdates(sent).at(-1)).toEqual(
-        unreadStateUpdate('plan-read', 'plan-ready', 501, true)
-      );
-
-      applyState(storePath('lastSeenSessions', 'plan-read', 501));
       applyState(storePath('completedSessionResponses', 'plan-read', 600));
       expect(unreadStateUpdates(sent).at(-1)).toEqual(
-        unreadStateUpdate('plan-read', 'plan-ready', 600, true)
+        unreadStateUpdate('plan-read', 'completed', 600, true)
       );
       sessionStore.markSessionSeen('plan-read', 600);
       flushSolid();
-      expect(unreadStateUpdates(sent).at(-1)).toEqual(
-        unreadStateUpdate('plan-read', 'plan-ready', 600, false)
-      );
+      // Explicit reads reach the host through session-read-state/update.
+      expect(sent.at(-1)).toEqual({
+        type: 'session-read-state/update',
+        payload: { sessionId: 'plan-read', seenAt: 600 },
+      });
     });
   });
 
@@ -2355,8 +2272,9 @@ describe('header status badges', () => {
 
       applyState(storePath('lastSeenSessions', 'session-1', 500));
 
-      expect(unreadStateUpdates(sent)).toEqual([
-        unreadStateUpdate('session-1', 'completed', 500, false),
+      expect(unreadStateUpdates(sent)).toEqual([]);
+      expect(readStateUpdates(sent)).toEqual([
+        { type: 'session-read-state/update', payload: { sessionId: 'session-1', seenAt: 500 } },
       ]);
     });
   });
@@ -2368,9 +2286,30 @@ describe('header status badges', () => {
 
       renderChat();
 
-      expect(unreadStateUpdates(sent)).toEqual([
-        unreadStateUpdate('session-1', 'completed', 500, false),
+      expect(unreadStateUpdates(sent)).toEqual([]);
+      expect(readStateUpdates(sent)).toEqual([
+        { type: 'session-read-state/update', payload: { sessionId: 'session-1', seenAt: 500 } },
       ]);
+    });
+  });
+
+  it('publishes many restored read markers in one host message', () => {
+    captureRepoBridgeMessages((sent) => {
+      const ids = Array.from({ length: 300 }, (_, index) => `session-${index}`);
+      applyState(
+        storePath(
+          'sessions',
+          ids.map((id, index) => session(id, 1_000 - index))
+        )
+      );
+      applyState(storePath('lastSeenSessions', Object.fromEntries(ids.map((id) => [id, 5_000]))));
+
+      renderChat();
+
+      expect(unreadStateUpdates(sent)).toEqual([]);
+      const reads = readStateUpdates(sent);
+      expect(reads).toHaveLength(1);
+      expect(reads[0]?.payload).toHaveLength(300);
     });
   });
 
@@ -2403,12 +2342,13 @@ describe('header status badges', () => {
     captureRepoBridgeMessages((sent) => {
       applyState(storePath('sessions', [session('plan-1', 500)]));
       applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
+      applyState(storePath('completedSessionResponses', { 'plan-1': 500 }));
       applyState(storePath('lastSeenSessions', { 'plan-1': 0 }));
 
       renderChat();
 
       expect(unreadStateUpdates(sent)).toEqual([
-        unreadStateUpdate('plan-1', 'plan-ready', 500, true),
+        unreadStateUpdate('plan-1', 'completed', 500, true),
       ]);
       sent.length = 0;
 
@@ -2427,19 +2367,20 @@ describe('header status badges', () => {
 
       expect(unreadStateUpdates(sent)).toEqual([]);
 
-      // A real update after the turn publishes exactly once.
-      applyState(storePath('sessions', [session('plan-1', 600)]));
+      // A real completion after the turn publishes exactly once.
+      applyState(storePath('completedSessionResponses', 'plan-1', 600));
 
       expect(unreadStateUpdates(sent)).toEqual([
-        unreadStateUpdate('plan-1', 'plan-ready', 600, true),
+        unreadStateUpdate('plan-1', 'completed', 600, true),
       ]);
     });
   });
 
-  it('does not publish plan attention between a question answer and continuation', () => {
+  it('does not publish completion between a question answer and continuation', () => {
     captureRepoBridgeMessages((sent) => {
       applyState(storePath('sessions', [session('plan-1', 500)]));
       applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
+      applyState(storePath('completedSessionResponses', { 'plan-1': 500 }));
       applyState(storePath('lastSeenSessions', { 'plan-1': 0 }));
       applyState(
         storePath('questions', [{ id: 'question-1', sessionID: 'plan-1', questions: [] }])
@@ -2461,13 +2402,14 @@ describe('header status badges', () => {
       flushSolid();
       const completedAt = Date.now();
       sessionStore.setSessionStatusEntry('plan-1', { type: 'idle' });
+      applyState(storePath('completedSessionResponses', 'plan-1', completedAt));
       flushSolid();
       vi.advanceTimersByTime(1_200);
       flushSolid();
 
       expect(state.questionResponsePendingSessionIds).toEqual([]);
       expect(unreadStateUpdates(sent)).toEqual([
-        unreadStateUpdate('plan-1', 'plan-ready', completedAt, true),
+        unreadStateUpdate('plan-1', 'completed', completedAt, true),
       ]);
     });
   });
@@ -3143,9 +3085,7 @@ describe('header status badges', () => {
     expect(sidebarHeader?.querySelector('.chat-header-attention-badge')).toBeInstanceOf(
       HTMLButtonElement
     );
-    expect(sidebarHeader?.querySelector('.chat-header-plan-badge')).toBeInstanceOf(
-      HTMLButtonElement
-    );
+    expect(sidebarHeader?.querySelector('.chat-header-plan-badge')).toBeNull();
     expect(sidebarHeader?.querySelector('.chat-header-completed-badge')).toBeInstanceOf(
       HTMLButtonElement
     );
@@ -3352,7 +3292,7 @@ describe('header status badges', () => {
     ).toBeNull();
   });
 
-  it('deletes an untouched active session when returning to the sessions list', async () => {
+  it('keeps an untouched active session when returning to the sessions list', async () => {
     const deleteImmediatelySpy = spyOnDeleteImmediately();
 
     const now = Date.now();
@@ -3368,7 +3308,7 @@ describe('header status badges', () => {
     await Promise.resolve();
     flushSolid();
 
-    expect(deleteImmediatelySpy).toHaveBeenCalledWith('draft-session');
+    expect(deleteImmediatelySpy).not.toHaveBeenCalled();
     expect(container?.querySelector('.session-list-view')).toBeInstanceOf(HTMLDivElement);
   });
 
@@ -3491,12 +3431,24 @@ describe('header status badges', () => {
         );
         expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
         expect(container?.querySelector('.session-item')).toBeNull();
-        for (const id of ['completed-1', 'completed-2']) {
-          expect(send).toHaveBeenCalledWith({
-            type: 'session-read-state/update',
-            payload: { sessionId: id, seenAt: state.lastSeenSessions[id] },
-          });
-        }
+        const reads = send.mock.calls.filter(
+          // SAFETY: The spy records webview messages, each of which has a string type.
+          ([message]) => (message as { type?: string }).type === 'session-read-state/update'
+        );
+        // One batched message covers every marked session.
+        expect(reads).toEqual([
+          [
+            {
+              type: 'session-read-state/update',
+              payload: expect.arrayContaining(
+                ['completed-1', 'completed-2'].map((sessionId) => ({
+                  sessionId,
+                  seenAt: state.lastSeenSessions[sessionId],
+                }))
+              ),
+            },
+          ],
+        ]);
 
         applyState(storePath('completedSessionResponses', 'completed-1', future + 1_000));
         expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
@@ -3512,15 +3464,16 @@ describe('header status badges', () => {
     }
   );
 
-  it('marks plans as read without skipping them', async () => {
+  it('marks plan and build replies as read together without skipping plan actions', async () => {
     const warn = vi.spyOn(console, 'warn');
     applyState(
       storePath('sessions', [session('plan-1', 400), session('plan-2', 300), session('other', 200)])
     );
-    applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan', 'plan-2': 'plan' }));
+    applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan', 'plan-2': 'build' }));
+    applyState(storePath('completedSessionResponses', { 'plan-1': 400, 'plan-2': 300 }));
     openSessionPicker();
     renderChat();
-    container?.querySelector<HTMLButtonElement>('.chat-header-plan-badge')!.click();
+    container?.querySelector<HTMLButtonElement>('.chat-header-completed-badge')!.click();
     flushSolid();
     await Promise.resolve();
     flushSolid();
@@ -3532,9 +3485,7 @@ describe('header status badges', () => {
     expect(state.lastSeenSessions['plan-2']).toBeGreaterThanOrEqual(300);
     expect(state.lastSeenSessions.other).toBeUndefined();
     expect(state.skippedPlanSessions['plan-1']).toBeUndefined();
-    expect(state.skippedPlanSessions['plan-2']).toBeUndefined();
     expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
-    expect(container?.querySelectorAll('.session-item')).toHaveLength(2);
     expect(warn).not.toHaveBeenCalled();
   });
 
@@ -3591,12 +3542,13 @@ describe('header status badges', () => {
     expect(state.questions).toEqual(questions);
   });
 
-  it.each(['plan-ready', 'failed'])(
+  it.each(['completed', 'failed'])(
     'hides mark all as read with one unread session in the %s filter',
     async (filter) => {
       applyState(storePath('sessions', [session('first', 400), session('second', 300)]));
-      if (filter === 'plan-ready') {
+      if (filter === 'completed') {
         applyState(storePath('sessionSelectedAgents', { first: 'plan', second: 'plan' }));
+        applyState(storePath('completedSessionResponses', { first: 400, second: 300 }));
       } else {
         applyState(storePath('failedSessionIds', ['first', 'second']));
         applyState(storePath('failedSessionUpdatedAt', { first: 400, second: 300 }));
@@ -3606,7 +3558,7 @@ describe('header status badges', () => {
       renderChat();
       container
         ?.querySelector<HTMLButtonElement>(
-          filter === 'plan-ready' ? '.chat-header-plan-badge' : '.chat-header-failed-badge'
+          filter === 'completed' ? '.chat-header-completed-badge' : '.chat-header-failed-badge'
         )!
         .click();
       flushSolid();
@@ -3617,7 +3569,10 @@ describe('header status badges', () => {
       sessionStore.markSessionSeen('first');
       flushSolid();
 
-      expect(container?.querySelectorAll('.session-item')).toHaveLength(2);
+      // The completed filter lists only unread replies; failures stay listed after reading.
+      expect(container?.querySelectorAll('.session-item')).toHaveLength(
+        filter === 'completed' ? 1 : 2
+      );
       expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
     }
   );
@@ -3917,7 +3872,7 @@ describe('header status badges', () => {
     expect(titles).toEqual(['completed-1', 'completed-2']);
   });
 
-  it('hides skipped plans from the plan-ready badge', () => {
+  it('does not infer completion from a skipped plan action', () => {
     applyState(storePath('sessions', [session('plan-1', 200), session('session-1', 100)]));
     applyState(storePath('activeSessionId', 'session-1'));
     applyState(storePath('lastSeenSessions', { 'plan-1': 0 }));
@@ -3927,57 +3882,64 @@ describe('header status badges', () => {
     renderChat();
 
     const sidebarHeader = container?.querySelector('.chat-session-sidebar-header');
-    expect(sidebarHeader?.querySelector('.chat-header-plan-badge')).toBeNull();
+    expect(sidebarHeader?.querySelector('.chat-header-completed-badge')).toBeNull();
   });
 
-  it('keeps seen plans ready without showing the header badge', () => {
+  it('does not surface previously seen plans', () => {
     applyState(storePath('sessions', [session('plan-1', 200), session('session-1', 100)]));
     applyState(storePath('lastSeenSessions', { 'plan-1': 200, 'session-1': 100 }));
+    applyState(storePath('completedSessionResponses', { 'plan-1': 200 }));
     applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
     openSessionPicker();
 
     const indicators = deriveSessionIndicators(state.sessions);
-    expect(indicators.planReadyIds.has('plan-1')).toBe(true);
     expect(indicators.newlyCompletedIds.has('plan-1')).toBe(false);
 
     renderChat();
 
-    expect(container?.querySelector('.chat-header-plan-badge')).toBeNull();
+    expect(container?.querySelector('.chat-header-completed-badge')).toBeNull();
   });
 
-  it('does not show plan-ready indicators for a session visible in an editor tab', () => {
+  it('marks an unread plan reply with the ordinary completion indicator', () => {
+    applyState(storePath('sessions', [session('active', 600), session('plan-1', 500)]));
+    applyState(storePath('activeSessionId', 'active'));
+    applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
+    applyState(storePath('lastSeenSessions', { active: 600, 'plan-1': 0 }));
+    applyState(storePath('completedSessionResponses', { 'plan-1': 500 }));
+    openSessionPicker();
+
+    renderChat();
+
+    const planRow = Array.from(container?.querySelectorAll('.session-item') ?? []).find(
+      (item) => item.querySelector('.session-item-title')?.textContent?.trim() === 'plan-1'
+    );
+    const indicator = planRow?.querySelector('.session-item-indicator');
+    expect(indicator?.classList.contains('is-completed')).toBe(true);
+    expect(indicator?.getAttribute('aria-label')).toBe('Completed');
+    expect(container?.querySelector('.chat-header-completed-badge')).toBeInstanceOf(
+      HTMLButtonElement
+    );
+  });
+
+  it('does not show completion indicators for a session visible in an editor tab', () => {
     applyState(storePath('sessions', [session('plan-1', 200), session('session-1', 100)]));
     applyState(storePath('activeSessionId', 'plan-1'));
     applyState(storePath('lastSeenSessions', { 'plan-1': 0, 'session-1': 100 }));
+    applyState(storePath('completedSessionResponses', { 'plan-1': 200 }));
     applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
     applyState(storePath('editorTabsOpen', true));
     applyState(storePath('editorSessionIds', ['plan-1']));
     openSessionPicker();
 
     const indicators = deriveSessionIndicators(state.sessions);
-    expect(indicators.planReadyIds.has('plan-1')).toBe(false);
+    expect(indicators.newlyCompletedIds.has('plan-1')).toBe(false);
 
     renderChat();
 
-    expect(container?.querySelector('.chat-header-plan-badge')).toBeNull();
-    expect(container?.querySelector('.session-item-indicator.is-plan-completed')).toBeNull();
+    expect(container?.querySelector('.session-item-indicator.is-completed')).toBeNull();
   });
 
-  it('does not mark an empty session with the plan agent as plan ready', () => {
-    applyState(
-      storePath('sessions', [
-        session('plan-blank', 200, { time: { created: 200, updated: 200 } }),
-        session('plan-done', 100),
-      ])
-    );
-    applyState(storePath('sessionSelectedAgents', { 'plan-blank': 'plan', 'plan-done': 'plan' }));
-
-    const indicators = deriveSessionIndicators(state.sessions);
-    expect(indicators.planReadyIds.has('plan-blank')).toBe(false);
-    expect(indicators.planReadyIds.has('plan-done')).toBe(true);
-  });
-
-  it('does not mark a plan root ready when a child session failed', () => {
+  it('does not mark a plan root complete when a child session failed', () => {
     applyState(
       storePath('sessions', [
         session('plan-1', 200),
@@ -3986,14 +3948,15 @@ describe('header status badges', () => {
     );
     applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
     applyState(storePath('failedSessionIds', ['child-1']));
+    applyState(storePath('completedSessionResponses', { 'plan-1': 200 }));
 
     const indicators = deriveSessionIndicators(state.sessions);
 
     expect(indicators.failedIds.has('plan-1')).toBe(true);
-    expect(indicators.planReadyIds.has('plan-1')).toBe(false);
+    expect(indicators.newlyCompletedIds.has('plan-1')).toBe(false);
   });
 
-  it('keeps seen plan sessions in the plan-ready session group', () => {
+  it('groups seen plans with other read sessions', () => {
     applyState(storePath('sessions', [session('plan-1', 200), session('session-1', 100)]));
     applyState(storePath('lastSeenSessions', { 'plan-1': 200, 'session-1': 100 }));
     applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
@@ -4005,12 +3968,11 @@ describe('header status badges', () => {
       () => false,
       () => false,
       () => false,
-      (item) => indicators.planReadyIds.has(item.id),
       (item) => indicators.newlyCompletedIds.has(item.id),
       1_000
     );
 
-    expect(groups.planReady.map((item) => item.id)).toEqual(['plan-1']);
+    expect(groups.surfacedOther.map((item) => item.id)).toEqual(['plan-1', 'session-1']);
   });
 
   it('does not show a skip button in the session list for plan-ready sessions', () => {
@@ -4029,7 +3991,7 @@ describe('header status badges', () => {
     ).toBe(true);
   });
 
-  it('shows a plan tag before trailing session metadata for running plan sessions', () => {
+  it('shows trailing metadata without a Plan badge for running plan sessions', () => {
     applyState(
       storePath('sessions', [
         session('plan-1', 300),
@@ -4046,26 +4008,11 @@ describe('header status badges', () => {
     const planRow = Array.from(container?.querySelectorAll('.session-item') ?? []).find(
       (item) => item.querySelector('.session-item-title')?.textContent?.trim() === 'plan-1'
     );
-    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
-    const trailing = planRow?.querySelector('.session-item-trailing') as HTMLDivElement | null;
-    const planTag = trailing?.querySelector('.session-item-plan-tag');
-    const subagentsButton = trailing?.querySelector('.session-item-subagents');
-    const age = trailing?.querySelector('.session-item-age');
-    const trailingChildren = Array.from(trailing?.children ?? []);
-    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
-    const planTagIndex = trailingChildren.indexOf(planTag as Element);
-    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
-    const subagentsIndex = trailingChildren.indexOf(subagentsButton as Element);
-    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
-    const ageIndex = trailingChildren.indexOf(age as Element);
-
-    expect(planTag?.textContent?.trim()).toBe('Plan');
-    expect(planTagIndex).toBeGreaterThanOrEqual(0);
-    if (subagentsIndex >= 0) expect(planTagIndex).toBeLessThan(subagentsIndex);
-    expect(planTagIndex).toBeLessThan(ageIndex);
+    expect(planRow?.querySelector('.session-item-age')).toBeInstanceOf(HTMLElement);
+    expect(planRow?.querySelector('[aria-label="Plan mode"]')).toBeNull();
   });
 
-  it('hides the indicator but keeps the plan tag for seen plan-ready sessions', () => {
+  it('hides the indicator and omits the Plan badge for seen plan-ready sessions', () => {
     applyState(storePath('sessions', [session('plan-1', 200), session('session-1', 100)]));
     applyState(storePath('activeSessionId', 'session-1'));
     applyState(storePath('lastSeenSessions', { 'plan-1': 200, 'session-1': 100 }));
@@ -4078,7 +4025,29 @@ describe('header status badges', () => {
     );
 
     expect(planRow?.querySelector('.session-item-indicator')).toBeNull();
-    expect(planRow?.querySelector('.session-item-plan-tag')?.textContent?.trim()).toBe('Plan');
+    expect(planRow?.querySelector('[aria-label="Plan mode"]')).toBeNull();
+  });
+
+  it('shows a pending question in another session before its form reaches the view', () => {
+    applyState(storePath('sessions', [session('active', 600), session('waiting', 500)]));
+    applyState(storePath('activeSessionId', 'active'));
+    openSessionPicker();
+    renderChat();
+
+    const row = () =>
+      Array.from(container?.querySelectorAll('.session-item') ?? []).find(
+        (item) => item.querySelector('.session-item-title')?.textContent?.trim() === 'waiting'
+      );
+    expect(row()).toBeDefined();
+    expect(row()?.querySelector('.session-item-indicator.is-attention')).toBeNull();
+
+    applyState(storePath('pendingQuestionSessionIds', ['waiting']));
+
+    expect(row()?.querySelector('.session-item-indicator.is-attention')).toBeInstanceOf(
+      HTMLElement
+    );
+    applyState(storePath('pendingQuestionSessionIds', []));
+    expect(row()?.querySelector('.session-item-indicator.is-attention')).toBeNull();
   });
 
   it('orders the default session list by age only', () => {
@@ -4569,9 +4538,7 @@ describe('header status badges', () => {
     async (change) => {
       applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
       applyState(storePath('activeSessionId', 'session-1'));
-      applyState(
-        storePath('serverStatus', { state: 'running', url: 'http://localhost:4096', apiVersion: 2 })
-      );
+      applyState(storePath('serverStatus', { state: 'running', url: 'http://localhost:4096' }));
       // Earlier tests can leave a document selection behind; start this case without one.
       document.getSelection()?.removeAllRanges();
       renderChat();
@@ -4590,7 +4557,6 @@ describe('header status badges', () => {
           storePath('serverStatus', {
             state: 'running',
             url: 'http://localhost:5000',
-            apiVersion: 2,
           })
         );
       flushSolid();
@@ -5085,31 +5051,11 @@ describe('usage-limit session status precedence', () => {
     expect(indicators.failedIds.has('session-1')).toBe(false);
   });
 
-  it('renders a plan-ready indicator for unread plan sessions', () => {
+  it('restores the completion indicator when a seen plan receives a newer reply', () => {
     applyState(storePath('sessions', [session('active', 600), session('plan-1', 500)]));
     applyState(storePath('activeSessionId', 'active'));
     applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
-    applyState(storePath('lastSeenSessions', { active: 600, 'plan-1': 0 }));
-    openSessionPicker();
-
-    renderChat();
-
-    const planRow = Array.from(container?.querySelectorAll('.session-item') ?? []).find(
-      (item) => item.querySelector('.session-item-title')?.textContent?.trim() === 'plan-1'
-    );
-    const indicator = planRow?.querySelector('.session-item-indicator');
-
-    expect(indicator?.classList.contains('is-completed')).toBe(false);
-    expect(indicator?.classList.contains('is-plan-completed')).toBe(true);
-    expect(indicator?.getAttribute('aria-label')).toBe('Plan ready');
-    expect(planRow?.querySelector('.session-item-plan-tag')?.textContent?.trim()).toBe('Plan');
-    expect(container?.querySelector('.chat-header-plan-badge')).toBeInstanceOf(HTMLButtonElement);
-  });
-
-  it('restores the plan-ready indicator when a seen plan receives a newer update', () => {
-    applyState(storePath('sessions', [session('active', 600), session('plan-1', 500)]));
-    applyState(storePath('activeSessionId', 'active'));
-    applyState(storePath('sessionSelectedAgents', { 'plan-1': 'plan' }));
+    applyState(storePath('completedSessionResponses', { 'plan-1': 500 }));
     applyState(storePath('lastSeenSessions', { active: 600, 'plan-1': 500 }));
     openSessionPicker();
 
@@ -5122,13 +5068,14 @@ describe('usage-limit session status precedence', () => {
 
     expect(getPlanRow()?.querySelector('.session-item-indicator')).toBeNull();
 
-    applyState(storePath('sessions', [session('active', 600), session('plan-1', 501)]));
+    applyState(storePath('completedSessionResponses', 'plan-1', 501));
 
     const indicator = getPlanRow()?.querySelector('.session-item-indicator');
-    expect(indicator?.classList.contains('is-plan-completed')).toBe(true);
-    expect(indicator?.getAttribute('aria-label')).toBe('Plan ready');
-    expect(getPlanRow()?.querySelector('.session-item-plan-tag')?.textContent?.trim()).toBe('Plan');
-    expect(container?.querySelector('.chat-header-plan-badge')).toBeInstanceOf(HTMLButtonElement);
+    expect(indicator?.classList.contains('is-completed')).toBe(true);
+    expect(indicator?.getAttribute('aria-label')).toBe('Completed');
+    expect(container?.querySelector('.chat-header-completed-badge')).toBeInstanceOf(
+      HTMLButtonElement
+    );
   });
 
   it('returns to running once the 429 notice is cleared', () => {
@@ -5313,46 +5260,6 @@ describe('usage-limit session status precedence', () => {
     expect(indicators.failedIds.has('child-1')).toBe(true);
     expect(indicators.failedIds.has('manager')).toBe(false);
     expect(indicators.runningIds.has('manager')).toBe(false);
-  });
-});
-
-describe('getHeaderPlanReadyCount', () => {
-  it('omits the active plan-ready session while the picker is closed', () => {
-    const sessions = [
-      session('active-plan-ready', 500),
-      session('other-plan-ready', 400),
-      session('other', 300),
-    ];
-
-    expect(
-      getHeaderPlanReadyCount(
-        sessions,
-        (item) => item.id === 'active-plan-ready' || item.id === 'other-plan-ready',
-        'active-plan-ready',
-        false
-      )
-    ).toBe(1);
-  });
-
-  it('counts only primary plan-ready sessions', () => {
-    const sessions = [
-      session('plan-ready-1', 500),
-      session('not-plan-ready', 400),
-      session('plan-ready-subagent', 300, { parentID: 'parent-1' }),
-      session('plan-ready-2', 200),
-    ];
-
-    expect(
-      getHeaderPlanReadyCount(
-        sessions,
-        (item) =>
-          item.id === 'plan-ready-1' ||
-          item.id === 'plan-ready-2' ||
-          item.id === 'plan-ready-subagent',
-        null,
-        true
-      )
-    ).toBe(2);
   });
 });
 

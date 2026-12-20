@@ -5,15 +5,22 @@ import {
   parsePermanentDeleteRequest,
   parsePinRequest,
   parseTodoRequest,
+  parseWorkingSessionRequest,
   parseReorderPinRequest,
   parsePlanOpenRequest,
   openPlanDocument,
 } from '../request-parsers';
 import type { RouteContext, RouteHandler } from '../request-context';
-
 export function matchSessionChanges(
   { payload, method, requestGeneration, explicitWorkspaceDirectory }: RouteContext,
-  callbacks: Pick<RestProxyCallbacks, 'postApiResponse' | 'pinnedSessions' | 'todoSessions'>,
+  callbacks: Pick<
+    RestProxyCallbacks,
+    | 'postApiResponse'
+    | 'pinnedSessions'
+    | 'todoSessions'
+    | 'workingSessions'
+    | 'closeSessionEditors'
+  >,
   catalog: Pick<
     SessionCatalog,
     | 'handleRecycleBinRequest'
@@ -68,6 +75,22 @@ export function matchSessionChanges(
     };
 
   const reorderPinRequest = parseReorderPinRequest(method, payload.path, payload.body);
+  const workingRequest = parseWorkingSessionRequest(method, payload.path, payload.body);
+  if (workingRequest)
+    return async () => {
+      await catalog.assertSessionInWorkspace(
+        workingRequest.sessionID,
+        explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath(),
+        explicitWorkspaceDirectory ?? undefined
+      );
+      const data = await callbacks.workingSessions.setPinned(
+        workingRequest.sessionID,
+        workingRequest.active
+      );
+      if (!workingRequest.active) callbacks.closeSessionEditors?.([workingRequest.sessionID]);
+      callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
+    };
+
   if (reorderPinRequest)
     return async () => {
       const workspaceDirectory = explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath();

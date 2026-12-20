@@ -49,7 +49,8 @@ import {
 import type { AgentPickerModel } from './agent-picker-groups';
 
 const FAST_MODE_COST_WARNING = 'Fast mode may consume usage limits faster and cost more.';
-const PERMISSIONS_DOCS_URL = 'https://github.com/koltyakov/varro/blob/main/docs/permissions.md';
+const PERMISSIONS_DOCS_URL =
+  'https://github.com/kiakimov/opencode-varro/blob/main/docs/permissions.md';
 const MAX_COMPLETED_AUTO_APPROVE_ACTIVITY = 5;
 
 function isFastModelName(name: string) {

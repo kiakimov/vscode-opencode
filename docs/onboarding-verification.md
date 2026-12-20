@@ -36,8 +36,8 @@ The Extension Host matrix covers:
 | `empty-window-missing-cli` | Same missing-CLI setup in a window with no folder open | Activates without a workspace folder and reports install guidance |
 | `invalid-cli-path` | `varro.server.command` points to a missing file | Reports the configured path instead of generic install guidance |
 | `auto-start-disabled` | No server and automatic startup disabled | Reports the manual `opencode serve` recovery path |
-| `version-command-failure` | `opencode --version` exits with an error | Continues startup and reports the diagnostic in About |
-| `malformed-cli-version` | `opencode --version` returns no parseable version | Uses the healthy server while reporting that the CLI version is unavailable |
+| `version-command-failure` | `opencode --version` exits with an error | Stops before launch and reports CLI verification failure |
+| `malformed-cli-version` | `opencode --version` returns no parseable version | Stops before launch and shows CLI setup |
 | `startup-process-exit` | CLI version succeeds but `serve` exits | Retries and reports startup diagnostics |
 | `runtime-crash-recovery` | A healthy managed server exits unexpectedly | Restarts the server and returns to a healthy event stream |
 | `event-stream-failure` | Health remains available but the global event endpoint fails | Keeps the server usable while reporting a degraded event stream |
@@ -99,8 +99,7 @@ share an assumed CLI installation.
 3. Confirm a Windows-only CLI does not satisfy the WSL host and a WSL-only CLI does not satisfy the
    native host. `varro.server.command` must also name a path that exists on the active extension host.
 
-Verify both supported CLI families. First-run setup installs v2. Confirm that choosing an existing
-v1 executable works and update recovery keeps the installed family. Check that a public model can
+Verify first-run setup and update recovery with a supported OpenCode V2 executable. Check that a public model can
 open chat without credentials and cancelling sign-in returns to the service choices.
 
 ## Native Windows Checks

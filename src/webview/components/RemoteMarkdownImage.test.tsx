@@ -330,7 +330,11 @@ describe('RemoteMarkdownImage', () => {
     flushSolid();
     container.append(outerLink);
     const source = 'https://images.test/chart.png?size=large';
-    cleanup = render(() => <RemoteMarkdownImage source={source} alt="Chart" />, outerLink);
+    const openSource = vi.fn();
+    cleanup = render(
+      () => <RemoteMarkdownImage source={source} alt="Chart" onOpenSource={openSource} />,
+      outerLink
+    );
     flushSolid();
     const link = container.querySelector<HTMLAnchorElement>('.remote-markdown-image-url');
     expect(link?.textContent).toBe(source);
@@ -341,10 +345,7 @@ describe('RemoteMarkdownImage', () => {
     link?.click();
     flushSolid();
     expect(outerClick).not.toHaveBeenCalled();
-    expect(bridge.postMessage).toHaveBeenCalledExactlyOnceWith({
-      type: 'vscode/open-external',
-      payload: { url: source },
-    });
+    expect(openSource).toHaveBeenCalledExactlyOnceWith(source);
     expect(bridge.apiCall).not.toHaveBeenCalled();
   });
 

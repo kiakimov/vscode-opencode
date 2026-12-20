@@ -41,7 +41,7 @@ test(
     const version = execFileSync(binary, ['--version'], { encoding: 'utf8' })
       .trim()
       .replace(/^opencode v/, '');
-    const major = Number(version.split('.')[0]);
+    assert.match(version, /^2\./);
     const previousPassword = process.env.OPENCODE_SERVER_PASSWORD;
     const password = randomUUID();
     process.env.OPENCODE_SERVER_PASSWORD = password;
@@ -80,42 +80,31 @@ test(
       await new Promise((resolve) => model.close(resolve));
     });
     const baseURL = `http://127.0.0.1:${model.address().port}/v1`;
-    const config =
-      major === 2
-        ? {
-            providers: {
-              fixture: {
-                package: '@opencode/ai/providers/openai-compatible',
-                settings: { baseURL, apiKey: 'fixture-only' },
-                models: {
-                  fixture: { name: 'Fixture', limit: { context: 32000, output: 1000 } },
-                  ...Object.fromEntries(
-                    ['fixture-pdf', 'fixture-pdf-error'].map((id) => [
-                      id,
-                      {
-                        name: id,
-                        capabilities: {
-                          input: ['text', 'image', 'pdf'],
-                          output: ['text'],
-                          tools: false,
-                        },
-                        limit: { context: 32000, output: 1000 },
-                      },
-                    ])
-                  ),
+    const config = {
+      providers: {
+        fixture: {
+          package: '@opencode/ai/providers/openai-compatible',
+          settings: { baseURL, apiKey: 'fixture-only' },
+          models: {
+            fixture: { name: 'Fixture', limit: { context: 32000, output: 1000 } },
+            ...Object.fromEntries(
+              ['fixture-pdf', 'fixture-pdf-error'].map((id) => [
+                id,
+                {
+                  name: id,
+                  capabilities: {
+                    input: ['text', 'image', 'pdf'],
+                    output: ['text'],
+                    tools: false,
+                  },
+                  limit: { context: 32000, output: 1000 },
                 },
-              },
-            },
-          }
-        : {
-            provider: {
-              fixture: {
-                npm: '@ai-sdk/openai-compatible',
-                options: { baseURL, apiKey: 'fixture-only' },
-                models: { fixture: { name: 'Fixture', limit: { context: 32000, output: 1000 } } },
-              },
-            },
-          };
+              ])
+            ),
+          },
+        },
+      },
+    };
     await writeFile(path.join(root, 'config/opencode/opencode.json'), JSON.stringify(config));
     const child = spawn(binary, ['serve', '--hostname', '127.0.0.1', '--port', '0'], {
       cwd: workspace,
@@ -162,7 +151,6 @@ test(
       parent,
       path.join(root, 'data/opencode')
     );
-    assert.equal(isolation.backend.apiVersion, major);
     assert.equal(isolation.backend.version, version);
     assert.equal(isolation.serverPid, child.pid);
     const client = new AiOpenCodeClient(url, workspace);
@@ -195,7 +183,7 @@ test(
         JSON.stringify(messages)
       );
       assert.ok(generationCount > 0);
-      if (major === 2) {
+      {
         const { outputFiles } = await build({
           entryPoints: ['src/shared/native-pdf.test-support.ts'],
           bundle: true,
@@ -375,7 +363,6 @@ test(
         const launch = JSON.parse(await readFile(stdout.match(/Launch metadata: (.+)/)[1], 'utf8'));
         let cdp;
         try {
-          assert.equal(launch.isolation.backend.apiVersion, major);
           cdp = await CdpController.connect(launch.remoteDebuggingPort, {
             surface: 'sidebar',
             viewId: 'sidebar',
@@ -438,7 +425,7 @@ test(
             path.join(root, 'editor.json'),
             JSON.stringify({ launch, snapshot: await cdp.snapshot(), canonical }, null, 2)
           );
-          if (major === 2) {
+          {
             const { data: form } = await client.wire('POST', `/api/session/${session.id}/form`, {
               title: 'Reload checkpoint regression',
               fields: [

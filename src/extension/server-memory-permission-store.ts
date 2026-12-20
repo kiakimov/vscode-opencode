@@ -7,6 +7,11 @@ import { logger } from './logger';
 const STORAGE_KEY = 'varro.serverMemoryPermissions';
 type Entry = { server: string; rule: OpenCodeServerMemoryPermission };
 
+/** Stored entries keep the API family prefix that earlier releases wrote, so saved rules survive. */
+export function serverMemoryPermissionKey(url: string) {
+  return `2:${url}`;
+}
+
 export class ServerMemoryPermissionStore {
   private readonly entries = new Map<string, Entry>();
   private pendingWrite = Promise.resolve();

@@ -1,6 +1,6 @@
 # Varro menu-bar app
 
-An optional experimental macOS companion for local Varro VS Code windows. It shows running sessions, approvals, questions, failures, plans ready for review, and unread completions. Clicking a row opens its project window without selecting another chat. Closed projects can reopen.
+An optional experimental macOS companion for local Varro VS Code windows. It shows running sessions, approvals, questions, failures, and unread completions, including plans. Clicking a row opens its project window without selecting another chat. Closed projects can reopen.
 
 ## Build and install
 
@@ -28,7 +28,7 @@ Build/install the Varro extension separately using the repository's normal workf
 - The popover fits its visible content up to 520 points tall. Longer lists scroll; shorter lists, wrapped titles, project filters, and errors resize it automatically.
 - Each editor registers every open workspace folder, including idle projects and projects whose backend is not ready. Folder changes refresh the catalog. Multi-root folders have separate filters even when clicks target the same saved workspace window.
 - Attention takes precedence over running state. Child-session requests appear under their root chat.
-- A full-size counter beside the icon counts sessions with unread completed replies, unread plans, waiting permissions/questions, or unseen errors. Running sessions are not counted. A small lower-right dot starts with the newest unread event's color: green for completed, yellow for plan-ready, blue for permissions/questions, and red for errors. When multiple colors are unread, it rotates through them every three seconds. Both are hidden when none need attention.
+- A full-size counter beside the icon counts sessions with unread completed replies, waiting permissions/questions, or unseen errors. Running sessions are not counted. A small lower-right dot starts with the newest unread event's color: green for completed replies, orange for permissions/questions, and red for errors. When multiple colors are unread, it rotates through them every three seconds. Both are hidden when none need attention.
 - Running rows also use ready webviews' working indicators, so a restored chat stays visible if its initial busy event was missed. Backend reconnects do not hide the state still reported by an editor.
 - The tray is an unread-attention list. VS Code window focus alone does not acknowledge another chat or resolve a pending request. Reading the response clears its unread state; pending permissions and questions remain until resolved. System notification banners keep their separate focus rules.
 - Clicking a row opens its project window. The tray waits for VS Code to report the chat read or the request resolved before removing it; window navigation does not create a separate local read marker.

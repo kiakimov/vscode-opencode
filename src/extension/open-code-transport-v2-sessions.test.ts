@@ -51,7 +51,7 @@ describe('v2 session response budgets', () => {
       'fetch',
       vi.fn(async (input: string | URL | Request) => {
         const path = new URL(String(input)).pathname;
-        if (path === '/global/health') return Response.json({ healthy: true, version: '2.1.4' });
+        if (path === '/api/info') return Response.json({ pid: 1234, version: '2.1.4' });
         if (path === '/api/session')
           return Response.json({ data: sessions, cursor: { next: 'older' } });
         if (path === '/api/session/ses_0') return Response.json({ data: sessions[0] });

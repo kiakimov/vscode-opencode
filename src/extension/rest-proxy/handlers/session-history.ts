@@ -131,7 +131,7 @@ export function matchSessionHistory(
       }
       let isGitWorktree = false;
       try {
-        if (callbacks.server.apiVersion === 2 && root) {
+        if (root) {
           isGitWorktree = (
             await catalog.readProjectGitWorktrees(session.projectID, root, requestSignal)
           ).has(normalizeWorkspaceIdentity(sessionDirectory)!);
@@ -219,17 +219,14 @@ export function matchSessionHistory(
       }
       const directory = explicitWorkspaceDirectory ?? catalog.getCurrentWorkspaceResolutionRoot();
       await catalog.assertSessionInWorkspace(followupUsageSessionID, directory, directory);
-      const data: SessionFollowupUsage =
-        callbacks.server.apiVersion === 2
-          ? ((await scope.directory.run(directory, () =>
-              scope.request(
-                'GET',
-                `/session/${encodeURIComponent(followupUsageSessionID)}/followup-usage`,
-                undefined,
-                { maxResponseBytes: FOLLOWUP_USAGE_MAX_BYTES, signal: requestSignal }
-              )
-            )) as SessionFollowupUsage)
-          : { supported: false, complete: false, intervals: [], pendingPromptIDs: [] };
+      const data: SessionFollowupUsage = (await scope.directory.run(directory, () =>
+        scope.request(
+          'GET',
+          `/session/${encodeURIComponent(followupUsageSessionID)}/followup-usage`,
+          undefined,
+          { maxResponseBytes: FOLLOWUP_USAGE_MAX_BYTES, signal: requestSignal }
+        )
+      )) as SessionFollowupUsage;
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 

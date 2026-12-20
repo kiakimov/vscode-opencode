@@ -98,7 +98,7 @@ export function RichComposerArea(props: {
     insertion: RichComposerPasteInsertion | null
   ) => RichComposerPasteInsertion | void;
   onFocus: () => void;
-  onBlur: () => void;
+  onBlur: (event: FocusEvent) => void;
   onClick: (cursorOffset: number, selectionEnd: number) => void;
   onKeyUp: (cursorOffset: number, selectionEnd: number) => void;
   onSelect: (cursorOffset: number, selectionEnd: number) => void;
@@ -1428,9 +1428,9 @@ export function RichComposerArea(props: {
           props.onFocus();
           scheduleCenteredCaret();
         }}
-        onBlur={() => {
+        onBlur={(event) => {
           if (composing) finishComposition();
-          props.onBlur();
+          props.onBlur(event);
         }}
         onClick={(e) => {
           // SAFETY: The surrounding shape or discriminator check establishes the HTMLElement contract used below.

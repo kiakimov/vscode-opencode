@@ -468,10 +468,6 @@ export function setModelPinned(providerID: string, modelID: string, pinned: bool
   });
 }
 
-export function isAgentPinned(agentName: string) {
-  return state.pinnedAgents.includes(agentName);
-}
-
 export function setAgentPinned(agentName: string, pinned: boolean) {
   const base = getModelPreferencesSnapshot();
   const next = pinned

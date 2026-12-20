@@ -1,4 +1,7 @@
 /* oxlint-disable anti-slop/no-chained-type-assertions, anti-slop/no-unknown-parameters, anti-slop/require-safety-comment-for-type-assertion -- The panel fixture implements the VS Code host boundary and inspects private lifecycle state used by these tests. */
+import type * as FsPromises from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import {
   attachTestView,
@@ -84,6 +87,7 @@ function createPanel() {
     iconPath: undefined as unknown,
     options: { retainContextWhenHidden: true },
     visible: true,
+    active: false,
     viewColumn: 2,
     reveal: vi.fn(),
     dispose: vi.fn(() => {
@@ -120,6 +124,10 @@ function createPanel() {
     },
     setVisible: (visible: boolean) => {
       panel.visible = visible;
+      for (const listener of viewStateListeners) listener({ webviewPanel: panel });
+    },
+    setActive: (active: boolean) => {
+      panel.active = active;
       for (const listener of viewStateListeners) listener({ webviewPanel: panel });
     },
   };
@@ -187,6 +195,251 @@ function waitForEditorWorkspace(editor: ReturnType<typeof createPanel>, workspac
 }
 
 describe('SidebarProvider editor panels', () => {
+  it('does not restore an empty single tab as a new chat without a command', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createSidebarProviderInstance();
+    const orphan = createPanel();
+    const editor = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    try {
+      await provider.deserializeWebviewPanel(orphan.panel as never, undefined);
+      expect(orphan.panel.dispose).toHaveBeenCalledOnce();
+      expect(orphan.panel.webview.html).toBe('');
+      await provider.openNewEditor();
+      expect(editor.panel.title).toBe('Varro: New Session');
+      editor.panel.dispose();
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('recreates a single tab with the current conversation instead of its original new chat', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createSidebarProviderInstance();
+    const editor = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    const sent = () =>
+      editor.panel.webview.postMessage.mock.calls.map(
+        ([message]) => message as { type: string; id: string; value: string }
+      );
+    try {
+      await provider.openNewEditor();
+      editor.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() =>
+        expect(
+          sent().some(
+            (m) => m.type === 'render' && m.value.includes('"initialRoute":{"type":"new-session"')
+          )
+        ).toBe(true)
+      );
+      const id = sent().find((m) => m.type === 'show')!.id;
+      editor.receive({
+        type: 'frame',
+        id,
+        message: {
+          type: 'editor/route-changed',
+          payload: { route: { type: 'session', sessionId: 'ses_created', title: 'Created' } },
+        },
+      });
+      await waitFor(() => expect(editor.panel.title).toBe('Created'));
+      editor.panel.webview.postMessage.mockClear();
+      editor.receive({ type: 'container-ready', instanceId: 'second' });
+      await waitFor(() =>
+        expect(
+          sent().some(
+            (m) =>
+              m.type === 'render' &&
+              m.value.includes('"initialRoute":{"type":"session","sessionId":"ses_created"')
+          )
+        ).toBe(true)
+      );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('lists two drafts in one tab and reveals each by its own view id', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const editor = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    const shown = () =>
+      editor.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string })
+        .filter((message) => message.type === 'show')
+        .map((message) => message.id);
+    try {
+      await provider.openNewEditor();
+      editor.receive({ type: 'container-ready', instanceId: 'first' });
+      await provider.openNewEditor('/repo');
+      const [first, second] = shown();
+      expect(shown()).toHaveLength(2);
+      if (!first || !second) throw new Error('Expected two draft views');
+      expect(first).not.toBe(second);
+      expect(posted).toContainEqual({
+        type: 'editor-tabs/state',
+        payload: { open: true, sessionIds: [], openSessionIds: [], draftViewIds: [first, second] },
+      });
+      await provider.handleMessage({ type: 'chat/reveal-draft', payload: { viewId: first } });
+      await provider.handleMessage({ type: 'chat/reveal-draft', payload: { viewId: second } });
+      expect(shown()).toEqual([first, second, first, second]);
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('reveals separate editor drafts and replaces a submitted draft with its session', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const first = createPanel();
+    const second = createPanel();
+    getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    const tabs = () =>
+      posted.map(parseExtensionMessage).findLast((message) => message?.type === 'editor-tabs/state')
+        ?.payload;
+    try {
+      await provider.openNewEditor();
+      await provider.openNewEditor('/repo');
+      second.setActive(true);
+      const [firstId, secondId] = tabs()?.draftViewIds ?? [];
+      if (!firstId || !secondId) throw new Error('Expected two draft views');
+      expect(secondId).not.toBe(firstId);
+      expect(tabs()?.activeDraftViewId).toBe(secondId);
+      await provider.handleMessage({ type: 'chat/reveal-draft', payload: { viewId: firstId } });
+      expect(first.panel.reveal).toHaveBeenCalledWith(first.panel.viewColumn, false);
+      expect(second.panel.reveal).not.toHaveBeenCalled();
+
+      second.receive({
+        type: 'editor/route-changed',
+        payload: { route: { type: 'session', sessionId: 'ses_created', title: 'Created' } },
+      });
+      await waitFor(() =>
+        expect(tabs()).toMatchObject({
+          draftViewIds: [firstId],
+          activeSessionId: 'ses_created',
+          openSessionIds: ['ses_created'],
+        })
+      );
+      await provider.handleMessage({ type: 'chat/reveal-draft', payload: { viewId: secondId } });
+      expect(second.panel.reveal).not.toHaveBeenCalled();
+      first.panel.dispose();
+      expect(tabs()?.draftViewIds).toBeUndefined();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('keeps one unsent draft for New Chat and removes it everywhere when closed', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const first = createPanel();
+    const second = createPanel();
+    const third = createPanel();
+    const createPanelMock = getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel)
+      .mockReturnValueOnce(third.panel);
+    const tabs = () =>
+      posted.map(parseExtensionMessage).findLast((message) => message?.type === 'editor-tabs/state')
+        ?.payload;
+    try {
+      await provider.openNewEditor();
+      await provider.openNewEditor();
+      await provider.openNewEditor();
+      expect(createPanelMock).toHaveBeenCalledOnce();
+      expect(first.panel.reveal).toHaveBeenCalledTimes(2);
+      const [draftId] = tabs()?.draftViewIds ?? [];
+      expect(tabs()?.draftViewIds).toEqual([draftId]);
+
+      // A folder-specific draft is separate, and New Chat prefers the draft on screen.
+      await provider.openNewEditor('/repo-b');
+      expect(createPanelMock).toHaveBeenCalledTimes(2);
+      second.setActive(true);
+      await provider.openNewEditor();
+      expect(second.panel.reveal).toHaveBeenCalledOnce();
+      expect(first.panel.reveal).toHaveBeenCalledTimes(2);
+
+      // A plan always gets its own draft.
+      await provider.openNewEditor(undefined, { prompt: 'Implement the plan' });
+      expect(createPanelMock).toHaveBeenCalledTimes(3);
+
+      if (!draftId) throw new Error('Expected a draft view');
+      await provider.handleMessage({ type: 'chat/close-draft', payload: { viewId: draftId } });
+      expect(first.panel.dispose).toHaveBeenCalledOnce();
+      expect(tabs()?.draftViewIds).not.toContain(draftId);
+      expect(tabs()?.draftViewIds).toHaveLength(2);
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('reuses one pinned tab without changing Active on open, switch or close', async () => {
+    const vscode = getVscodeMock();
+    const settings = vscode.workspace.getConfiguration('varro');
+    await settings.update('chat.singleChatTab', true);
+    const storage = new Map<string, unknown>([['varro.workingSessionIds', ['ses_a']]]);
+    const { provider, workspaceState } = await createSidebarProviderInstance({
+      workspaceState: createStoredWorkspaceState(storage),
+    });
+    const editor = createPanel();
+    editor.setActive(true);
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(editor.panel)
+      .mockReturnValueOnce(createPanel().panel)
+      .mockReturnValueOnce(createPanel().panel);
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      editor.receive({ type: 'container-ready', instanceId: 'original' });
+      await settings.update('chat.singleChatTab', false);
+      await provider.openSessionInEditor('ses_b', 'Beta');
+      expect(editor.panel.title).toBe('Beta');
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      expect(editor.panel.title).toBe('Alpha');
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+      expect(vscode.commands.executeCommand).toHaveBeenCalledWith('workbench.action.pinEditor');
+      expect(vscode.commands.executeCommand).toHaveBeenCalledWith('moveActiveEditor', {
+        by: 'tab',
+        to: 'first',
+      });
+      const shows = editor.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string })
+        .filter((m) => m.type === 'show');
+      expect(shows).toHaveLength(3);
+      expect(shows[0]!.id).toBe(shows[2]!.id);
+      expect(shows[0]!.id).not.toBe(shows[1]!.id);
+      editor.panel.webview.postMessage.mockClear();
+      editor.receive({ type: 'container-ready', instanceId: 'moved' });
+      editor.receive({ type: 'container-ready', instanceId: 'moved' });
+      const restored = editor.panel.webview.postMessage.mock.calls.map(
+        ([message]) => message as { type: string; id: string }
+      );
+      expect(restored.filter((m) => m.type === 'render').map((m) => m.id)).toEqual([
+        shows[0]!.id,
+        shows[1]!.id,
+      ]);
+      expect(restored.filter((m) => m.type === 'show').map((m) => m.id)).toEqual([shows[0]!.id]);
+      editor.panel.dispose();
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      await provider.openSessionInEditor('ses_b', 'Beta');
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledTimes(3);
+      expect(storage.get('varro.workingSessionIds')).toEqual(['ses_a']);
+      expect(workspaceState.update).not.toHaveBeenCalledWith(
+        'varro.workingSessionIds',
+        expect.anything()
+      );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
   it('excludes selected providers only from visible chats in this window', async () => {
     const { provider } = await createSidebarProviderInstance();
     const { ProviderLimitStatusBar } = await import('./provider-limits/status-bar');
@@ -876,6 +1129,27 @@ describe('SidebarProvider editor panels', () => {
     expect(editor.panel.webview.html).toContain('"sessionReadState":{"project-chat":200}');
   });
 
+  it('shares read status between windows through the locked global storage file', async () => {
+    const fs = await vi.importActual<typeof FsPromises>('node:fs/promises');
+    const storage = await fs.mkdtemp(join(tmpdir(), 'varro-read-state-'));
+    const globalStorageUri = { fsPath: storage, scheme: 'file', authority: '' };
+    const first = await createSidebarProviderInstance({ globalStorageUri });
+    const second = await createSidebarProviderInstance({ globalStorageUri });
+    try {
+      await first.provider.handleMessage({
+        type: 'session-read-state/update',
+        payload: { sessionId: 'other-window-chat', seenAt: 300 },
+      });
+      expect(second.globalState).not.toBe(first.globalState);
+      const editor = await openNewEditorPanel(second.provider);
+      expect(editor.panel.webview.html).toContain('"sessionReadState":{"other-window-chat":300}');
+    } finally {
+      await first.provider.dispose();
+      await second.provider.dispose();
+      await fs.rm(storage, { recursive: true, force: true });
+    }
+  });
+
   it('sets chat focus context keys for the focused sidebar or editor chat', async () => {
     const { provider } = await createSidebarProviderInstance();
     attachTestView(provider);
@@ -926,6 +1200,37 @@ describe('SidebarProvider editor panels', () => {
     await provider.dispose();
   });
 
+  it('delivers agent commands only to the focused ready chat', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const editor = await openNewEditorPanel(provider);
+    const executeCommand = getVscodeMock().commands.executeCommand;
+    const next = { type: 'command/switch-agent', payload: { direction: 'next' } };
+    const previous = { type: 'command/switch-agent', payload: { direction: 'previous' } };
+
+    editor.receive({ type: 'webview/focus', payload: { focused: true } });
+    editor.receive({ type: 'composer/agent-shortcut', payload: { enabled: true } });
+    provider.switchAgent('next');
+    expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(next);
+
+    editor.ready();
+    await waitFor(() =>
+      expect(executeCommand).toHaveBeenCalledWith('setContext', 'varro:canSwitchAgents', true)
+    );
+    editor.receive({ type: 'composer/agent-shortcut', payload: { enabled: false } });
+    await waitFor(() =>
+      expect(executeCommand).toHaveBeenCalledWith('setContext', 'varro:canSwitchAgents', false)
+    );
+    provider.switchAgent('next');
+    expect(editor.panel.webview.postMessage).toHaveBeenCalledWith(next);
+    expect(posted).not.toContainEqual(next);
+
+    editor.setVisible(false);
+    provider.switchAgent('previous');
+    expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(previous);
+    expect(posted).not.toContainEqual(previous);
+  });
+
   it('routes external context to the last focused chat and clears only that workspace draft', async () => {
     const { provider, posted } = await createRepoAProvider();
     const editor = await openNewEditorPanel(provider);
@@ -972,7 +1277,7 @@ describe('SidebarProvider editor panels', () => {
     );
   });
 
-  it('keeps a sibling plan-ready event after the plan session is seen', async () => {
+  it('excludes completed plans from actionable sibling alerts', async () => {
     const contextProvider = createContextProvider();
     contextProvider.context.workspacePath = '/repo-a';
     contextProvider.context.workspaceFolders = [
@@ -997,22 +1302,17 @@ describe('SidebarProvider editor panels', () => {
       properties: { sessionID: 'plan-1', status: { type: 'idle' } },
     });
 
-    expect(lastSiblingWorkspaceAlerts(posted)).toEqual([
-      { name: 'Repo B', path: '/repo-b', kinds: ['plan-ready'], count: 1 },
-    ]);
+    expect(sessionState.completed.has('plan-1')).toBe(true);
+    expect(lastSiblingWorkspaceAlerts(posted) ?? []).toEqual([]);
 
     await provider.handleMessage({ type: 'session/seen', payload: { sessionId: 'plan-1' } });
-
-    expect(lastSiblingWorkspaceAlerts(posted)).toEqual([
-      { name: 'Repo B', path: '/repo-b', kinds: ['plan-ready'], count: 1 },
-    ]);
+    expect(sessionState.completed.has('plan-1')).toBe(true);
 
     await provider.handleMessage({
-      type: 'session-plan-state/update',
-      payload: { sessionId: 'plan-1', skippedAt: 1 },
+      type: 'session-read-state/update',
+      payload: { sessionId: 'plan-1', seenAt: Date.now() },
     });
-
-    expect(lastSiblingWorkspaceAlerts(posted)).toEqual([]);
+    expect(sessionState.completed.has('plan-1')).toBe(false);
   });
 
   it('alerts only for requested sibling events while Varro is hidden', async () => {
@@ -1253,6 +1553,11 @@ describe('SidebarProvider editor panels', () => {
         ?.workspacePath
     ).toBe('/repo-c');
 
+    // Only one unsent draft exists, so start the conversation before opening another chat.
+    editor.receive({
+      type: 'editor/route-changed',
+      payload: { route: { type: 'session', sessionId: 'ses_started' } },
+    });
     const secondEditor = await openNewEditorPanel(provider);
     provider.post({ type: 'context/update', payload: contextProvider.context });
 
@@ -2291,6 +2596,70 @@ describe('SidebarProvider editor panels', () => {
     expect(reconcileOwners).toHaveBeenCalledOnce();
   });
 
+  it('rescans deferred workspace events only after a session directory is learned', async () => {
+    const { provider, posted } = await createRepoAProvider();
+    const sessionState = sessionStateOf(provider);
+    const deferredEvents = Array.from({ length: 100 }, (_, index) => ({
+      type: 'todo.updated' as const,
+      properties: { sessionID: `deferred-${index}`, todos: [] },
+    }));
+    for (const event of deferredEvents) provider.post({ type: 'server/event', payload: event });
+    const directoryFor = vi.spyOn(sessionState, 'directoryFor');
+
+    for (let index = 0; index < 50; index += 1) {
+      provider.post({
+        type: 'server/event',
+        payload: {
+          type: 'todo.updated',
+          properties: { sessionID: `known-${index}`, todos: [] },
+          workspaceDirectory: '/repo-a',
+        },
+      });
+    }
+    const unrelatedLookups = directoryFor.mock.calls.filter(([sessionID]) =>
+      sessionID.startsWith('deferred-')
+    ).length;
+    expect(posted).not.toContainEqual({ type: 'server/event', payload: deferredEvents[0] });
+
+    posted.length = 0;
+    sessionState.handleServerEvent({
+      type: 'session.updated',
+      properties: { info: { id: 'deferred-0', directory: '/repo-a' } },
+    });
+    await Promise.resolve();
+
+    // Fifty unrelated events once rescanned all 100 deferred events each time.
+    expect(unrelatedLookups).toBe(0);
+    expect(
+      posted.filter((message) => (message as { type?: string }).type === 'server/event')
+    ).toEqual([{ type: 'server/event', payload: deferredEvents[0] }]);
+  });
+
+  it('delivers a deferred event for an old session learned from a large catalog page', async () => {
+    const { provider, posted } = await createRepoAProvider();
+    const sessionState = sessionStateOf(provider);
+    const queued = {
+      type: 'todo.updated' as const,
+      properties: { sessionID: 'old-session', todos: [] },
+    };
+    provider.post({ type: 'server/event', payload: queued });
+    expect(posted).not.toContainEqual({ type: 'server/event', payload: queued });
+
+    // Oldest first, as the catalog applies pages; 1,000 rows exceed the bounded metadata.
+    sessionState.rememberSessionPage([
+      { id: 'old-session', directory: '/repo-a', time: { updated: 1 } },
+      ...Array.from({ length: 999 }, (_, index) => ({
+        id: `newer-${index}`,
+        directory: '/repo-a',
+        time: { updated: index + 2 },
+      })),
+    ]);
+    await Promise.resolve();
+
+    // Before the retention fix the old session's directory was evicted before the queue rescan.
+    expect(posted).toContainEqual({ type: 'server/event', payload: queued });
+  });
+
   it('reassigns an actionable permission after its session workspace is discovered', async () => {
     const { provider, posted } = await createRepoAProvider();
     await provider.handleMessage({ type: 'ready' });
@@ -2427,7 +2796,12 @@ describe('SidebarProvider editor panels', () => {
     );
     expect(posted).toContainEqual({
       type: 'editor-tabs/state',
-      payload: { open: true, sessionIds: [], openSessionIds: [] },
+      payload: {
+        open: true,
+        sessionIds: [],
+        openSessionIds: [],
+        draftViewIds: [expect.any(String)],
+      },
     });
 
     await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
@@ -2582,6 +2956,128 @@ describe('SidebarProvider editor panels', () => {
         openSessionIds: ['session-1'],
       },
     });
+  });
+
+  it('publishes the active session even when both editor panels stay visible', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const first = createPanel();
+    const second = createPanel();
+    getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    await provider.openSessionInEditor('session-1');
+    await provider.openSessionInEditor('child', undefined, undefined, 'session-2');
+    first.setActive(true);
+    first.setActive(false);
+    second.setActive(true);
+
+    expect(
+      posted.filter((message) => (message as { type?: string }).type === 'editor-tabs/state').at(-1)
+    ).toEqual({
+      type: 'editor-tabs/state',
+      payload: {
+        open: true,
+        sessionIds: ['session-1', 'session-2'],
+        openSessionIds: ['session-1', 'session-2'],
+        activeSessionId: 'session-2',
+      },
+    });
+  });
+
+  it('renames the session from the active editor even if focus changes in the input box', async () => {
+    const { provider, server } = await createSidebarProviderInstance();
+    const first = createPanel();
+    const second = createPanel();
+    const vscode = getVscodeMock();
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    await provider.openSessionInEditor('session-1', 'Old name', undefined, undefined, '/repo');
+    await provider.openSessionInEditor('session-2', 'Other name', undefined, undefined, '/repo');
+    first.setActive(true);
+    vscode.window.showInputBox.mockImplementationOnce(async () => {
+      first.setActive(false);
+      second.setActive(true);
+      return 'New name';
+    });
+    server.request
+      .mockResolvedValueOnce({
+        id: 'session-1',
+        directory: '/repo',
+        title: 'Old name',
+      })
+      .mockResolvedValueOnce({
+        id: 'session-1',
+        directory: '/repo',
+        title: 'New name',
+      });
+
+    await provider.renameActiveEditorSession();
+    expect(server.request).toHaveBeenCalledWith(
+      'PATCH',
+      '/session/session-1',
+      { title: 'New name' },
+      { directory: '/repo' }
+    );
+    expect(first.panel.title).toBe('New name');
+    expect(second.panel.title).toBe('Other name');
+  });
+
+  it('does not rename a session that moved out of its recorded directory', async () => {
+    const { provider, server } = await createSidebarProviderInstance();
+    const editor = createPanel();
+    const vscode = getVscodeMock();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    await provider.openSessionInEditor('session-1', 'Old name', undefined, undefined, '/repo');
+    editor.setActive(true);
+    vscode.window.showInputBox.mockResolvedValueOnce('New name');
+    server.request.mockResolvedValueOnce({ id: 'session-1', directory: '/elsewhere' });
+    await expect(provider.renameActiveEditorSession()).rejects.toThrow('does not belong');
+    expect(server.request).not.toHaveBeenCalledWith(
+      'PATCH',
+      expect.anything(),
+      expect.anything(),
+      expect.anything()
+    );
+  });
+
+  it('puts a requested fork draft in the new editor bootstrap state', async () => {
+    const { provider, server } = await createSidebarProviderInstance();
+    attachTestView(provider);
+    const fork = createPanel();
+    getVscodeMock().window.createWebviewPanel.mockReturnValue(fork.panel);
+    server.request.mockResolvedValue({ id: 'fork', directory: '/repo' });
+    await provider.handleMessage({
+      type: 'session/open-in-editor',
+      payload: { sessionId: 'fork', directory: '/repo', draftText: 'Prompt to edit' },
+    });
+    await waitFor(() => expect(fork.panel.webview.html).toContain('"draftText":"Prompt to edit"'));
+  });
+
+  it('closes only the working session editor requested from the sidebar', async () => {
+    const { provider, server } = await createSidebarProviderInstance();
+    attachTestView(provider);
+    const target = createPanel();
+    const unrelated = createPanel();
+    getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(target.panel)
+      .mockReturnValueOnce(unrelated.panel);
+    await provider.openSessionInEditor('child', undefined, undefined, 'session-1', '/repo');
+    await provider.openSessionInEditor('session-2', undefined, undefined, undefined, '/repo');
+    server.request.mockResolvedValue({ id: 'session-1', directory: '/repo' });
+
+    await provider.handleMessage({
+      type: 'api/request',
+      payload: {
+        id: 1,
+        method: 'POST',
+        path: '/varro/session/session-1/working?directory=%2Frepo',
+        body: { active: false },
+      },
+    });
+    expect(target.panel.dispose).toHaveBeenCalledOnce();
+    expect(unrelated.panel.dispose).not.toHaveBeenCalled();
   });
 
   it('closes a session editor before opening that session in the sidebar', async () => {
@@ -3010,6 +3506,24 @@ describe('SidebarProvider editor panels', () => {
     expect(editor.panel.title).toBe('Authoritative title');
   });
 
+  it('sends a renamed tab title to the session list right away', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const editor = createPanel();
+    getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
+    await provider.openSessionInEditor('session-1');
+    editor.receive({
+      type: 'editor/route-changed',
+      payload: { route: { type: 'session', sessionId: 'session-1', title: 'Review the patch' } },
+    });
+    await waitFor(() =>
+      expect(posted).toContainEqual({
+        type: 'editor-tabs/state',
+        payload: expect.objectContaining({ sessionTitles: { 'session-1': 'Review the patch' } }),
+      })
+    );
+  });
+
   it('does not replace a known editor title with placeholder updates', async () => {
     const { provider } = await createSidebarProviderInstance();
     const editor = createPanel();
@@ -3236,7 +3750,7 @@ describe('SidebarProvider editor panels', () => {
           handleServerEvent(event: unknown): void;
           setSessionUnreadState(
             sessionId: string,
-            kind: 'plan-ready',
+            kind: 'completed',
             unread: boolean,
             directory: string,
             markerAt: number
@@ -3265,7 +3779,7 @@ describe('SidebarProvider editor panels', () => {
     statusItem?.show.mockClear();
     statusItem?.hide.mockClear();
 
-    sessionState.setSessionUnreadState('plan-1', 'plan-ready', true, '/repo', 500);
+    sessionState.setSessionUnreadState('plan-1', 'completed', true, '/repo', 500);
 
     expect(sessionState.completed.has('plan-1')).toBe(false);
     expect(statusItem?.show).not.toHaveBeenCalled();
@@ -3283,7 +3797,7 @@ describe('SidebarProvider editor panels', () => {
     expect(statusItem?.show).not.toHaveBeenCalled();
   });
 
-  it('shows plan notifications only when no Varro chat is visible', async () => {
+  it('omits plan-specific notifications even when Varro is hidden', async () => {
     const { provider } = await createSidebarProviderInstance();
     const { view } = attachTestView(provider);
     const sessionState = (
@@ -3311,14 +3825,9 @@ describe('SidebarProvider editor panels', () => {
     };
 
     completePlan('session-visible', 'Visible plan');
-    expect(getVscodeMock().window.showInformationMessage).not.toHaveBeenCalled();
-
     view.visible = false;
     completePlan('session-hidden', 'Hidden plan');
-    expect(getVscodeMock().window.showInformationMessage).toHaveBeenCalledWith(
-      'Varro has a plan ready for review for "Hidden plan".',
-      'Open Chat'
-    );
+    expect(getVscodeMock().window.showInformationMessage).not.toHaveBeenCalled();
   });
 
   it('moves a sidebar queue to an editor opened for the same session', async () => {

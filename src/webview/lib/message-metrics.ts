@@ -1,13 +1,4 @@
-import type {
-  AssistantMessage,
-  FileDiff,
-  Message,
-  MessageEntry,
-  Part,
-  Provider,
-  StepFinishPart,
-} from '../types';
-import { validateFileDiffs } from './validate-diffs';
+import type { AssistantMessage, Message, MessageEntry, Part, Provider } from '../types';
 
 export { formatDuration, formatTurnDuration, formatRelativeAge } from './time-format';
 
@@ -61,10 +52,6 @@ export function formatCost(cost: number | undefined): string {
   return `$${cost.toFixed(2)}`;
 }
 
-export function sumSessionCost(messages: AssistantMessage[]): number {
-  return messages.reduce((sum, msg) => sum + msg.cost, 0);
-}
-
 export function formatTurnCost(cost: number | undefined): string {
   if (cost === undefined || !Number.isFinite(cost) || cost < 0.01) return '';
   return cost.toFixed(2);
@@ -96,12 +83,6 @@ export function getAssistantTotalTokens(message: AssistantMessage): number {
   );
 }
 
-export function getAssistantDuration(message: AssistantMessage): number | undefined {
-  const end = message.time.completed;
-  if (!end) return undefined;
-  return end - message.time.created;
-}
-
 export function getContextWindow(message: AssistantMessage, providers: Provider[]) {
   const provider = providers.find((item) => item.id === message.providerID);
   const model = provider?.models[message.modelID];
@@ -119,15 +100,6 @@ export function getContextWindow(message: AssistantMessage, providers: Provider[
     limit: contextLimit,
     percent: Math.min((used / contextLimit) * 100, 100),
   };
-}
-
-export function getStepFinishParts(parts: Part[]): StepFinishPart[] {
-  return parts.filter((part): part is StepFinishPart => part.type === 'step-finish');
-}
-
-export function getTaskDiffs(message: Message, fallback: FileDiff[] | undefined): FileDiff[] {
-  if (message.role === 'user') return validateFileDiffs(message.summary?.diffs);
-  return fallback || [];
 }
 
 /**

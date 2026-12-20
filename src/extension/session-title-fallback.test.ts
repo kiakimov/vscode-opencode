@@ -2,7 +2,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import type { PermissionRule } from '../shared/opencode-types';
-import { MAX_CLIPBOARD_IMAGES, MAX_CLIPBOARD_IMAGE_SIZE } from '../shared/protocol';
 import type { OpenCodeServer } from './server';
 import * as extensionConfig from './extension-config';
 import { configurePromptTrace } from './prompt-trace';
@@ -50,6 +49,8 @@ type Answer = (body: unknown) => object | boolean;
 function serveTitleFlow(prompt: string, answers: Record<string, Answer>) {
   const routes = new Map<string, Answer>([
     ['GET /session/session-1', () => ({ id: 'session-1', title: 'New session' })],
+    // A server without stateless generation, so the hidden title session generates the title.
+    ['GET /openapi.json', () => ({ paths: {} })],
     [
       'GET /session/session-1/message?limit=20',
       () => [{ info: { role: 'user' }, parts: [{ type: 'text', text: prompt }] }],
@@ -102,11 +103,7 @@ describe('SessionTitleFallback', () => {
         }),
         'PATCH /session/session-1': () => named,
       });
-      const fallback = new SessionTitleFallback(
-        { request, apiVersion: 2 },
-        createHiddenSessions(),
-        () => true
-      );
+      const fallback = new SessionTitleFallback({ request }, createHiddenSessions(), () => true);
       fallback.trackUntitledCreation('session-1');
       await expect(fallback.renameIfUntitled('session-1', '/repo')).resolves.toEqual(named);
       expect(request.mock.calls.filter(([method]) => method === 'POST')).toEqual([
@@ -126,107 +123,6 @@ describe('SessionTitleFallback', () => {
     }
   );
 
-  it('considers a full set of images and the caption together in one v1 request', async () => {
-    const images = Array.from({ length: MAX_CLIPBOARD_IMAGES }, (_, index) => ({
-      ...screenshot,
-      filename: `Image ${index + 1}`,
-    }));
-    const text = `Check this ${images.map(({ filename }) => `[${filename}]`).join(' ')}`;
-    const request = serveTitleFlow('', {
-      'GET /session/session-1': () => ({ id: 'session-1', title: 'Check this' }),
-      'GET /session/session-1/message?limit=20': () => [
-        {
-          info: { role: 'user', model: { providerID: 'test', modelID: 'vision' } },
-          parts: [{ type: 'text', text }, ...images],
-        },
-      ],
-      'POST /session': () => ({ id: 'hidden-1' }),
-      'POST /session/hidden-1/message': () => ({
-        info: { structured: { title: 'Compare staging and production logs' } },
-      }),
-      'DELETE /session/hidden-1': () => true,
-      'PATCH /session/session-1': () => ({
-        id: 'session-1',
-        title: 'Compare staging and production logs',
-      }),
-    });
-    const fallback = new SessionTitleFallback(
-      { request, apiVersion: 1 },
-      createHiddenSessions(),
-      () => true
-    );
-    fallback.trackUntitledCreation('session-1');
-    await expect(fallback.renameIfUntitled('session-1')).resolves.toMatchObject({
-      title: 'Compare staging and production logs',
-    });
-    const history = request.mock.calls.find(([, path]) => path.endsWith('/message?limit=20'));
-    expect(history?.[3]?.maxResponseBytes).toBeGreaterThan(
-      MAX_CLIPBOARD_IMAGES * Math.ceil(MAX_CLIPBOARD_IMAGE_SIZE / 3) * 4
-    );
-    expect(request.mock.calls.filter(([, path]) => path.endsWith('/message'))).toEqual([
-      [
-        'POST',
-        '/session/hidden-1/message',
-        expect.objectContaining({
-          parts: [
-            { type: 'text', text: expect.stringContaining('Caption: "Check this"') },
-            ...images,
-          ],
-        }),
-      ],
-    ]);
-  });
-
-  it('sends only opening inline images to the original v1 model even without a text transcript', async () => {
-    const model = { providerID: 'test', modelID: 'vision' };
-    const second = { ...screenshot, filename: 'Image 2' };
-    const request = serveTitleFlow('', {
-      'GET /session/session-1': () => ({ id: 'session-1', title: 'Empty message' }),
-      'GET /session/session-1/message?limit=20': () => [
-        {
-          info: { role: 'user', model },
-          parts: [
-            { type: 'text', text: '[Image 1] [Image 2]' },
-            { type: 'text', text: 'Read file', synthetic: true },
-            screenshot,
-            { ...screenshot, url: 'file:///private/other.png' },
-            second,
-          ],
-        },
-        { info: { role: 'assistant' }, parts: [{ ...screenshot, filename: 'Output' }] },
-      ],
-      'GET /config': () => ({ small_model: 'test/text-only' }),
-      'POST /session': () => ({ id: 'hidden-1' }),
-      'POST /session/hidden-1/message': () => ({
-        info: { structured: { title: 'Compare server usage' } },
-      }),
-      'DELETE /session/hidden-1': () => true,
-      'PATCH /session/session-1': () => ({ id: 'session-1', title: 'Compare server usage' }),
-    });
-    const fallback = new SessionTitleFallback(
-      { request, apiVersion: 1 },
-      createHiddenSessions(),
-      () => true
-    );
-    fallback.trackUntitledCreation('session-1');
-    await expect(fallback.renameIfUntitled('session-1')).resolves.toMatchObject({
-      title: 'Compare server usage',
-    });
-    expect(request).toHaveBeenCalledWith(
-      'POST',
-      '/session/hidden-1/message',
-      expect.objectContaining({
-        model,
-        parts: [
-          { type: 'text', text: expect.stringContaining('opening images') },
-          screenshot,
-          second,
-        ],
-      })
-    );
-    expect(request).toHaveBeenCalledWith('DELETE', '/session/hidden-1');
-  });
-
   it('preserves "Empty message" when it describes a text prompt, even with a later image', async () => {
     const request = serveTitleFlow('', {
       'GET /session/session-1': () => ({ id: 'session-1', title: 'Empty message' }),
@@ -235,11 +131,7 @@ describe('SessionTitleFallback', () => {
         { info: { role: 'user' }, parts: [screenshot] },
       ],
     });
-    const fallback = new SessionTitleFallback(
-      { request, apiVersion: 2 },
-      createHiddenSessions(),
-      () => true
-    );
+    const fallback = new SessionTitleFallback({ request }, createHiddenSessions(), () => true);
     fallback.trackUntitledCreation('session-1');
     await expect(fallback.renameIfUntitled('session-1')).resolves.toBeNull();
     expect(request.mock.calls.filter(([method]) => method !== 'GET')).toEqual([]);
@@ -255,11 +147,7 @@ describe('SessionTitleFallback', () => {
         data: { text: '{"title":"Server usage"}' },
       }),
     });
-    const fallback = new SessionTitleFallback(
-      { request, apiVersion: 2 },
-      createHiddenSessions(),
-      () => true
-    );
+    const fallback = new SessionTitleFallback({ request }, createHiddenSessions(), () => true);
     if (kind === 'renamed') {
       fallback.trackUntitledCreation('session-1');
       fallback.onExplicitRename('session-1');
@@ -296,11 +184,7 @@ describe('SessionTitleFallback', () => {
         return { data: { text: '{"title":"Server usage"}' } };
       },
     });
-    const fallback = new SessionTitleFallback(
-      { request, apiVersion: 2 },
-      createHiddenSessions(),
-      () => true
-    );
+    const fallback = new SessionTitleFallback({ request }, createHiddenSessions(), () => true);
     fallback.trackUntitledCreation('session-1');
     await expect(fallback.renameIfUntitled('session-1')).resolves.toBeNull();
     expect(title).toBe(chosen);
@@ -319,7 +203,7 @@ describe('SessionTitleFallback', () => {
           return [{ info: { role: 'user' }, parts: [{ type: 'text', text: 'Fix parser' }] }];
         if (path === '/config') return { small_model: 'test/small' };
         if (path === '/openapi.json')
-          return { paths: { '/api/experimental/generate': { post: {} } } };
+          return { paths: native ? { '/api/experimental/generate': { post: {} } } : {} };
         if (path === '/api/experimental/generate')
           return { data: { text: '{"title":"Fix Parser"}' } };
         if (path === '/session' && method === 'POST') return { id: 'hidden-1' };
@@ -329,11 +213,7 @@ describe('SessionTitleFallback', () => {
         throw new Error(`Unexpected request ${method} ${path}`);
       });
       try {
-        const service = new SessionTitleFallback(
-          { request, apiVersion: native ? 2 : 1 },
-          createHiddenSessions(),
-          () => true
-        );
+        const service = new SessionTitleFallback({ request }, createHiddenSessions(), () => true);
         expect(await service.renameIfUntitled('session-1', '/repo')).toMatchObject({
           title: 'Fix Parser',
         });
@@ -368,7 +248,7 @@ describe('SessionTitleFallback', () => {
         return { data: { text: '{"title":"Fix Build Errors"}' } };
       throw new Error(`Unexpected request ${method} ${path}`);
     });
-    const fallback = new SessionTitleFallback({ request, apiVersion: 2 }, hidden, () => true);
+    const fallback = new SessionTitleFallback({ request }, hidden, () => true);
     expect(await fallback.renameIfUntitled('session-1')).toEqual({
       id: 'session-1',
       title: 'Fix Build Errors',
@@ -396,6 +276,8 @@ describe('SessionTitleFallback', () => {
     await fallback.renameIfUntitled('session-1', '/session-workspace');
 
     for (const [method, path, _body, options] of request.mock.calls) {
+      // The server-wide API description is the only unscoped request.
+      if (path === '/openapi.json') continue;
       expect(options, `${method} ${path}`).toMatchObject({ directory: '/session-workspace' });
     }
   });
@@ -593,6 +475,8 @@ describe('SessionTitleFallback', () => {
       if (path === '/session/session-1') return { id: 'session-1', title: 'New session' };
       if (path.endsWith('/message?limit=20'))
         return [{ info: { role: 'user' }, parts: [{ type: 'text', text: 'Fix parser errors' }] }];
+      if (path === '/config') return {};
+      if (path === '/openapi.json') return { paths: {} };
       if (path === '/session' && method === 'POST') throw new Error('Generation unavailable');
       throw new Error(`Unexpected request ${method} ${path}`);
     });
@@ -633,7 +517,7 @@ describe('SessionTitleFallback', () => {
       const fallback = new SessionTitleFallback({ request }, createHiddenSessions(), () => true);
 
       const timedOut = fallback.renameIfUntitled('session-1');
-      for (let index = 0; index < 10; index += 1) await Promise.resolve();
+      for (let index = 0; index < 40; index += 1) await Promise.resolve();
       expect(request).toHaveBeenCalledWith('POST', '/session/hidden-1/message', expect.anything());
       await vi.advanceTimersByTimeAsync(30_000);
       await expect(timedOut).resolves.toBeNull();

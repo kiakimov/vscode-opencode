@@ -25,7 +25,7 @@ beforeEach(() => {
   flushSolid();
   closeSideQuestion();
   flushSolid();
-  setState(storePath('serverStatus', { state: 'running', url: 'mock://opencode', apiVersion: 2 }));
+  setState(storePath('serverStatus', { state: 'running', url: 'mock://opencode' }));
   flushSolid();
   setState(storePath('sessions', [fixture<Session>({ id: 'ses_side', directory: '/repo' })]));
   flushSolid();

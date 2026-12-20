@@ -4,7 +4,6 @@ import {
   clampPopupToViewport,
   flipPopupDownIfNeeded,
   observePopupViewport,
-  placeDropdownAnchor,
   placeTriggerDropdownAnchor,
 } from './popup-position';
 
@@ -36,88 +35,6 @@ afterEach(() => {
 });
 
 describe('popup-position', () => {
-  it('leaves dropdown menus uncapped and anchored above when they fit', () => {
-    const anchor = document.createElement('div');
-    const menu = document.createElement('div');
-    mockOffsetParent(anchor, null);
-    mockRect(menu, { top: 120, bottom: 420 });
-
-    placeDropdownAnchor(anchor, menu, 10);
-
-    expect(menu.style.maxHeight).toBe('');
-    expect(anchor.style.bottom).toBe('100%');
-    expect(anchor.style.paddingBottom).toBe('10px');
-  });
-
-  it('caps dropdown menus to the space above their bottom edge', () => {
-    const anchor = document.createElement('div');
-    const menu = document.createElement('div');
-    mockOffsetParent(anchor, null);
-    mockRect(menu, { top: -24, bottom: 420 });
-
-    placeDropdownAnchor(anchor, menu, 10);
-
-    expect(menu.style.maxHeight).toBe('412px');
-    expect(anchor.style.bottom).toBe('100%');
-  });
-
-  it('lifts upward dropdown menus above a banner stacked over the host', () => {
-    const host = document.createElement('div');
-    mockRect(host, { top: 200, bottom: 260 });
-
-    const banner = document.createElement('div');
-    mockRect(banner, { top: 160, bottom: 184 });
-
-    const anchor = document.createElement('div');
-    const menu = document.createElement('div');
-    mockOffsetParent(anchor, host);
-    mockRect(menu, { top: 120, bottom: 150 });
-
-    placeDropdownAnchor(anchor, menu, 10, 8, banner);
-
-    expect(anchor.style.bottom).toBe('calc(100% + 40px)');
-    expect(anchor.style.top).toBe('auto');
-  });
-
-  it('flips below the host when lifting above a banner would clip the menu', () => {
-    window.innerHeight = 600;
-
-    const host = document.createElement('div');
-    mockRect(host, { top: 100, bottom: 160 });
-
-    const banner = document.createElement('div');
-    mockRect(banner, { top: 60, bottom: 84 });
-
-    const anchor = document.createElement('div');
-    const menu = document.createElement('div');
-    mockOffsetParent(anchor, host);
-    mockRect(menu, { top: -24, bottom: 80 });
-
-    placeDropdownAnchor(anchor, menu, 10, 8, banner);
-
-    expect(anchor.style.top).toBe('100%');
-    expect(anchor.style.bottom).toBe('auto');
-  });
-
-  it('flips dropdown menus below their host when there is more room below', () => {
-    window.innerHeight = 600;
-
-    const host = document.createElement('div');
-    mockRect(host, { top: 100, bottom: 160 });
-
-    const anchor = document.createElement('div');
-    const menu = document.createElement('div');
-    mockOffsetParent(anchor, host);
-    mockRect(menu, { top: -24, bottom: 80 });
-
-    placeDropdownAnchor(anchor, menu, 10);
-
-    expect(anchor.style.top).toBe('100%');
-    expect(anchor.style.bottom).toBe('auto');
-    expect(anchor.style.paddingTop).toBe('10px');
-    expect(anchor.style.paddingBottom).toBe('0px');
-  });
-
   it('flips a trigger dropdown below when an edit banner leaves no room above', () => {
     window.innerHeight = 600;
 

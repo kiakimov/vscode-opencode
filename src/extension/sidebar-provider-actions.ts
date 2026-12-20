@@ -11,6 +11,7 @@ import type {
   WebviewRoute,
 } from '../shared/protocol';
 import type { ContextProvider } from './context-provider';
+import type { SessionGrouping } from '../shared/session-list-options';
 import { readServerCommand } from './extension-config';
 import { logger } from './logger';
 import type { DictationIntegration } from './dictation-integration';
@@ -48,7 +49,7 @@ export interface SidebarProviderActionDeps {
   setActiveChatModel(model: ChatModelSelection | null, modelVisible: boolean): void;
   setActiveRoute(sessionId: string | null | undefined): void;
   acknowledgeSessionSeen(sessionId: string): void;
-  updateSessionReadState(sessionId: string, seenAt: number): Promise<void>;
+  updateSessionReadState: MessageRouterCallbacks['updateSessionReadState'];
   setWebviewFocus(focused: boolean): void;
   revealPermission(permissionId: string): void;
   contextFilesState: SidebarProviderContextFiles;
@@ -67,6 +68,7 @@ export interface SidebarProviderActionDeps {
   selectWorkspace(path: string): Promise<void>;
   postTerminalSelection(selection: TerminalSelection | null): void;
   postConfigState(): void;
+  saveSessionGrouping(grouping: SessionGrouping): Thenable<void>;
   handleReadyMessage(documentId?: number): Promise<void>;
   handleDroppedPaths(paths: string[]): Promise<void>;
   handleDroppedContent: MessageRouterCallbacks['handleDroppedContent'];
@@ -85,13 +87,15 @@ export interface SidebarProviderActionDeps {
     model?: ChatModelSelection,
     rootSessionId?: string,
     directory?: string,
-    inWindow?: boolean
+    inWindow?: boolean,
+    draftText?: string
   ): void | Promise<void>;
   openSessionInSidebar(sessionId: string, directory?: string): void | Promise<void>;
   openTransferredSession?(sessionId: string): Promise<void>;
-  importLegacySession: MessageRouterCallbacks['importLegacySession'];
-  openNewEditor(): void | Promise<void>;
+  openNewEditor: MessageRouterCallbacks['openNewEditor'];
   openNewWindow(): void | Promise<void>;
+  revealEditorDraft: MessageRouterCallbacks['revealEditorDraft'];
+  closeEditorDraft: MessageRouterCallbacks['closeEditorDraft'];
   editorRouteChanged(route: WebviewRoute): void;
   handleRalphMessage: MessageRouterCallbacks['handleRalphMessage'];
   handlePromptCacheMessage: MessageRouterCallbacks['handlePromptCacheMessage'];
@@ -210,7 +214,7 @@ async function setupServer(server: OpenCodeServer, action: SetupAction) {
     const config = vscode.workspace.getConfiguration('varro');
     if (!remote && readServerCommand(config) !== command)
       throw new Error('Check the OpenCode path in your user or remote settings.');
-    server.updateLaunchSettings({ command, autoStart: config.get('server.autoStart', true) });
+    server.updateLaunchSettings({ command, autoStart: server.mode === 'managed' });
     if (remote) void offerRemoteServerCommand(command);
   } else {
     // npm links the command before postinstall replaces its temporary executable.
@@ -284,7 +288,7 @@ export function createSidebarProviderActions(
       deps.setActiveRoute(sessionId);
     },
     acknowledgeSessionSeen: (sessionId) => deps.acknowledgeSessionSeen(sessionId),
-    updateSessionReadState: (sessionId, seenAt) => deps.updateSessionReadState(sessionId, seenAt),
+    updateSessionReadState: (markers) => deps.updateSessionReadState(markers),
     setWebviewFocus: (focused) => deps.setWebviewFocus(focused),
     revealPermission: (permissionId) => deps.revealPermission(permissionId),
     setMermaidPreviewOpen: (open) => deps.setMermaidPreviewOpen(open),
@@ -334,7 +338,8 @@ export function createSidebarProviderActions(
       model,
       rootSessionId,
       requestedDirectory,
-      inWindow
+      inWindow,
+      draftText
     ) => {
       const directory = await getAuthorizedSessionDirectory(sessionId, requestedDirectory);
       const validatedDirectory = await assertSessionInCurrentWorkspace(
@@ -348,7 +353,8 @@ export function createSidebarProviderActions(
         model,
         rootSessionId,
         validatedDirectory,
-        inWindow
+        inWindow,
+        ...(draftText ? [draftText] : [])
       );
     },
     openSessionInSidebar: async (sessionId, requestedDirectory) => {
@@ -360,11 +366,12 @@ export function createSidebarProviderActions(
       );
       await deps.openSessionInSidebar(sessionId, validatedDirectory);
     },
-    importLegacySession: (sessionId, directory) => deps.importLegacySession(sessionId, directory),
     openTransferredSession: (sessionId) =>
       deps.openTransferredSession?.(sessionId) ?? Promise.resolve(),
-    openNewEditor: () => deps.openNewEditor(),
+    openNewEditor: deps.openNewEditor,
     openNewWindow: () => deps.openNewWindow(),
+    revealEditorDraft: deps.revealEditorDraft,
+    closeEditorDraft: deps.closeEditorDraft,
     editorRouteChanged: (route) => deps.editorRouteChanged(route),
     handleRalphMessage: (msg) => deps.handleRalphMessage(msg),
     handlePromptCacheMessage: (msg) => deps.handlePromptCacheMessage(msg),
@@ -550,19 +557,32 @@ export function createSidebarProviderActions(
         );
       }
     },
-    openExternal: async (url) => {
+    openExternal: async (url, fromChat) => {
       if (!isAllowedExternalUrl(url)) {
         throw new Error('Unsupported external URL');
       }
       // VS Code supports this option at runtime, but its stable typings omit it.
-      // The default opener bypasses integrated browsers and contributed URI openers.
+      // Chat links respect externalUriOpeners. Keep authorization in the system browser.
       const openExternal: (
         target: vscode.Uri,
-        options: { allowContributedOpeners: 'default' }
+        options: { allowContributedOpeners: true | 'default' }
       ) => Thenable<boolean> = vscode.env.openExternal;
-      await openExternal(vscode.Uri.parse(url), { allowContributedOpeners: 'default' });
+      await openExternal(vscode.Uri.parse(url), {
+        allowContributedOpeners: fromChat ? true : 'default',
+      });
     },
     updateConfig: async (payload: ConfigPayload) => {
+      if ('grouping' in payload) {
+        try {
+          await deps.saveSessionGrouping(payload.grouping);
+          deps.postConfigState();
+        } catch (error) {
+          void vscode.window.showErrorMessage(
+            `Varro could not change session grouping: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+        return;
+      }
       await vscode.workspace
         .getConfiguration('varro')
         .update(

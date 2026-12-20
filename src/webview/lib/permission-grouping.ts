@@ -87,7 +87,7 @@ export function getPermissionSignature(permission: Permission): string {
 
 export function groupPermissions(permissions: Permission[]): Permission[] {
   const grouped = new Map<string, Permission>();
-  const sortedPermissions = [...permissions].toSorted((a, b) => a.time.created - b.time.created);
+  const sortedPermissions = permissions.toSorted((a, b) => a.time.created - b.time.created);
 
   for (const permission of sortedPermissions) {
     const signature = getPermissionSignature(permission);

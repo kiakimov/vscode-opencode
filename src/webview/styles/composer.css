@@ -956,7 +956,6 @@
   color: var(--color-vscode-error);
 }
 
-.toolbar-lsp-anchor,
 .toolbar-mcp-anchor {
   display: inline-flex;
   align-items: center;
@@ -1086,7 +1085,6 @@
   color: currentColor;
 }
 
-.toolbar-lsp-count,
 .toolbar-schedules-count {
   display: inline-flex;
   align-items: center;
@@ -1107,24 +1105,20 @@
   -webkit-user-select: none;
 }
 
-.toolbar-lsp-count:hover,
 .toolbar-schedules-count:hover {
   color: var(--color-vscode-fg-soft);
 }
 
-.toolbar-lsp-count:focus-visible,
 .toolbar-schedules-count:focus-visible {
   outline: 1px solid var(--color-vscode-accent);
   outline-offset: 1px;
 }
 
-.toolbar-lsp-count-label,
 .toolbar-schedules-count-icon {
   color: color-mix(in srgb, var(--color-vscode-fg-soft) 34%, transparent);
   font-weight: 400;
 }
 
-.toolbar-lsp-count-value,
 .toolbar-schedules-count-value {
   color: currentColor;
 }

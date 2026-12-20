@@ -1,22 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import type { AssistantMessage, FileDiff, Message, MessageEntry, Part, Provider } from '../types';
+import type { AssistantMessage, Message, MessageEntry, Part, Provider } from '../types';
 import {
   formatCost,
   formatTurnCost,
   formatNumber,
   formatTokenCount,
-  getAssistantDuration,
   getAssistantTotalTokens,
   getContextWindow,
   getLatestAssistantFinishedAt,
-  getStepFinishParts,
-  getTaskDiffs,
   hasUnsettledToolPart,
   isAssistantMessage,
   latestAssistantFinished,
   latestAssistantFinishedBeforeLoading,
   sumAssistantTokens,
-  sumSessionCost,
 } from './message-metrics';
 
 function assistantMessage(overrides: Partial<AssistantMessage> = {}): AssistantMessage {
@@ -130,15 +126,6 @@ describe('message metrics helpers', () => {
     expect(formatTurnCost(1.234)).toBe('1.23');
   });
 
-  it('sums session cost across assistant messages', () => {
-    const messages = [
-      assistantMessage({ cost: 0.5 }),
-      assistantMessage({ id: 'assistant-2', cost: 1.25 }),
-    ];
-    expect(sumSessionCost(messages)).toBeCloseTo(1.75);
-    expect(sumSessionCost([])).toBe(0);
-  });
-
   it('computes assistant token totals with and without explicit totals', () => {
     const withExplicit = assistantMessage({
       tokens: { input: 1, output: 2, reasoning: 3, cache: { read: 4, write: 5 }, total: 99 },
@@ -167,7 +154,7 @@ describe('message metrics helpers', () => {
     });
   });
 
-  it('computes durations and context window usage', () => {
+  it('computes context window usage', () => {
     const message = assistantMessage();
     const providers: Provider[] = [
       {
@@ -186,51 +173,8 @@ describe('message metrics helpers', () => {
       },
     ];
 
-    expect(getAssistantDuration(message)).toBe(2_500);
     expect(getContextWindow(message, providers)).toEqual({ used: 190, limit: 200, percent: 95 });
     expect(getContextWindow(message, [])).toBeNull();
-  });
-
-  it('selects step finish parts and task diffs', () => {
-    const stepFinish: Part = {
-      id: 'finish-1',
-      sessionID: 'session-1',
-      messageID: 'message-1',
-      type: 'step-finish',
-      reason: 'done',
-      cost: 0,
-      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
-    };
-    const parts: Part[] = [
-      {
-        id: 'text-1',
-        sessionID: 'session-1',
-        messageID: 'message-1',
-        type: 'text',
-        text: 'hello',
-      },
-      stepFinish,
-    ];
-    const diffs: FileDiff[] = [
-      { file: 'src/app.ts', before: '', after: 'x', additions: 1, deletions: 0 },
-    ];
-
-    expect(getStepFinishParts(parts)).toEqual([stepFinish]);
-    expect(
-      getTaskDiffs(
-        {
-          id: 'user-1',
-          sessionID: 'session-1',
-          role: 'user',
-          time: { created: 0 },
-          summary: { diffs },
-          agent: 'coder',
-          model: { providerID: 'provider-1', modelID: 'model-1' },
-        },
-        []
-      )
-    ).toEqual(diffs);
-    expect(getTaskDiffs(assistantMessage(), diffs)).toEqual(diffs);
   });
 
   it('detects unsettled tool parts by status', () => {

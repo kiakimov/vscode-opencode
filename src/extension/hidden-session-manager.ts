@@ -7,8 +7,8 @@ export const PERMISSION_JUDGE_SESSION_TITLE_PREFIX = 'Varro permission judge: ';
 export const PERMISSION_JUDGE_SESSION_METADATA = { varroInternal: 'permission-judge' } as const;
 export const COMMIT_MESSAGE_SESSION_TITLE_PREFIX = 'Varro commit message: ';
 export const COMMIT_MESSAGE_SESSION_METADATA = { varroInternal: 'commit-message' } as const;
-export const PROMPT_COMPLETION_SESSION_TITLE_PREFIX = 'Varro prompt completion: ';
-export const PROMPT_COMPLETION_SESSION_METADATA = { varroInternal: 'prompt-completion' } as const;
+const PROMPT_COMPLETION_SESSION_TITLE_PREFIX = 'Varro prompt completion: ';
+const PROMPT_COMPLETION_SESSION_METADATA = { varroInternal: 'prompt-completion' } as const;
 
 const DENY_ALL_PERMISSION_NAMES = [
   'read',

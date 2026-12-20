@@ -5,10 +5,9 @@ import type { OpenCodeServer } from './server';
 
 /** Failure inventory, not activation timing: V2 does not expose which setup is currently waiting. */
 export class StartupDiagnostics {
-  constructor(private readonly server: Pick<OpenCodeServer, 'apiVersion' | 'request'>) {}
+  constructor(private readonly server: Pick<OpenCodeServer, 'request'>) {}
 
   async read(directory: string | undefined, signal?: AbortSignal): Promise<StartupAddonFailure[]> {
-    if (this.server.apiVersion !== 2) return [];
     return withStartupDeadline(
       async (requestSignal) => {
         const results = await Promise.allSettled([

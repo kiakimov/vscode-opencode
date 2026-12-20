@@ -95,9 +95,9 @@ vi.mock('node:worker_threads', async (importOriginal) => {
               'parentPort.postMessage({ error: error instanceof Error ? error.message : String(error), usageScans });'
             )
             .replace(
-              '\n      timing = new OriginalUsageTimingStore(workerData.archivePath);',
+              "      database.exec('BEGIN');",
               String.raw`
-            const probe = { metadataReads: 0, originalRoleReads: 0, jsonCalls: 0 };
+            database.exec('BEGIN'); const probe = { metadataReads: 0, originalRoleReads: 0, jsonCalls: 0 };
             const builtins = new DatabaseSync(':memory:');
             const extracts = new Map();
             database.function('json_extract', { deterministic: true, varargs: true }, function(...args) {
@@ -108,7 +108,6 @@ vi.mock('node:worker_threads', async (importOriginal) => {
               if (!extract) { extract = builtins.prepare('SELECT json_extract(' + args.map(() => '?').join(',') + ') AS value'); extracts.set(args.length, extract); }
               return extract.get(...args).value;
             });
-            timing = new OriginalUsageTimingStore(workerData.archivePath);
           `
             )
             .replace(
@@ -204,7 +203,7 @@ afterEach(async () => {
   );
 });
 
-async function fixture(versions: number[]) {
+async function fixture() {
   const parent = resolve('artifacts/ai-test-data');
   await mkdir(parent, { recursive: true });
   const directory = await mkdtemp(join(parent, 'usage-'));
@@ -217,45 +216,27 @@ async function fixture(versions: number[]) {
   // Seed rows commit one by one. Flushing each commit let a busy Windows disk use up the test
   // deadline before the report started. These settings apply only to this fixture connection.
   database.exec('PRAGMA synchronous = OFF; PRAGMA journal_mode = MEMORY;');
-  if (versions.includes(1)) {
-    database.exec(`CREATE TABLE session (id TEXT PRIMARY KEY, time_updated INTEGER);
-      CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, data TEXT);
-      CREATE INDEX message_session_idx ON message(session_id);`);
-  }
-  if (versions.includes(2)) {
-    database.exec(`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_updated INTEGER, metadata TEXT);
+  database.exec(`CREATE TABLE session_v2 (id TEXT PRIMARY KEY, time_updated INTEGER, metadata TEXT);
       CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, data TEXT);
       CREATE UNIQUE INDEX session_message_session_seq_idx ON session_message(session_id, seq);`);
-  }
   const now = Date.now();
-  function add(version: number, id: string, updated: number, model: string, sourceID?: string) {
+  function add(count: number, id: string, updated: number, model: string, sourceID?: string) {
     const data = {
-      role: version === 1 ? 'assistant' : undefined,
-      parentID: version === 1 ? `${id}-prompt` : undefined,
-      providerID: version === 1 ? 'provider' : undefined,
-      modelID: version === 1 ? model : undefined,
-      model: version === 2 ? { providerID: 'provider', id: model } : undefined,
+      model: { providerID: 'provider', id: model },
       time: { created: now - 2_000, completed: now },
       tokens: { input: 10, output: 5, reasoning: 2, cache: { read: 3, write: 1 } },
     };
-    if (version === 1) {
-      database.prepare('INSERT INTO session VALUES (?, ?)').run(id, updated);
-      database
-        .prepare('INSERT INTO message VALUES (?, ?, ?)')
-        .run(`${id}-reply`, id, JSON.stringify(data));
-    } else {
-      database
-        .prepare('INSERT INTO session_v2 VALUES (?, ?, ?)')
-        .run(
-          id,
-          updated,
-          sourceID ? JSON.stringify({ varroLegacyImport: { sourceSessionID: sourceID } }) : null
-        );
-      const insert = database.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)');
-      insert.run(`${id}-prompt`, id, 'user', 1, '{}');
-      insert.run(`${id}-reply`, id, 'assistant', 2, JSON.stringify(data));
-      insert.run(`${id}-reply-2`, id, 'assistant', 3, JSON.stringify(data));
-    }
+    database
+      .prepare('INSERT INTO session_v2 VALUES (?, ?, ?)')
+      .run(
+        id,
+        updated,
+        sourceID ? JSON.stringify({ varroLegacyImport: { sourceSessionID: sourceID } }) : null
+      );
+    const insert = database.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)');
+    insert.run(`${id}-prompt`, id, 'user', 1, '{}');
+    insert.run(`${id}-reply`, id, 'assistant', 2, JSON.stringify(data));
+    if (count === 2) insert.run(`${id}-reply-2`, id, 'assistant', 3, JSON.stringify(data));
   }
   async function report(allTime = false) {
     const before = database.prepare('SELECT name, sql FROM sqlite_master ORDER BY name').all();
@@ -305,11 +286,57 @@ async function fixture(versions: number[]) {
   return { add, auxiliary, report, now, database, path };
 }
 
+/** An auxiliary usage log that finished syncing without any generation records. */
+function syncedEmptyLog(sessionID: string) {
+  return `data: ${JSON.stringify({ type: 'log.synced', aggregateID: sessionID })}\n\n`;
+}
+
 describe('local usage database versions', () => {
+  it('retains saved V2 message timing in reports, CSV and archived usage', async () => {
+    const { add, database, report, now } = await fixture();
+    add(1, 'seed', now, 'seed');
+    await archiveSessionUsage([{ id: 'seed', directory: '/project', updated: now }]);
+    add(1, 'live', now, 'saved-model');
+    const started = Date.UTC(2025, 1, 2, 23, 59, 55);
+    database
+      .prepare(
+        "UPDATE session_message SET data=json_set(data,'$.time.created',?,'$.time.completed',?) WHERE id='live-reply'"
+      )
+      .run(started, started + 30_000);
+    const archive = new DatabaseSync(usageDatabasePaths().archivePath);
+    try {
+      archive.exec(`CREATE TABLE usage_original_timing (
+        session_id TEXT, message_id TEXT, source_session_id TEXT, source_message_id TEXT,
+        time_created INTEGER, provider_id TEXT, model_id TEXT, time_completed INTEGER,
+        provenance TEXT, PRIMARY KEY(session_id,message_id)); PRAGMA user_version=1;`);
+      archive
+        .prepare('INSERT INTO usage_original_timing VALUES (?,?,?,?,?,?,?,?,?)')
+        .run(
+          'live',
+          'live-reply',
+          'live',
+          'live-reply',
+          started,
+          'provider',
+          'saved-model',
+          started + 2000,
+          'v1-message'
+        );
+    } finally {
+      archive.close();
+    }
+    const csv = await readAllTimeUsageCsv();
+    expect(csv.csv).toContain('2025-02-02,provider,saved-model');
+    expect(await report(true)).toContain('| provider | saved-model | 1 | 21 | 2s |');
+    await archiveSessionUsage([{ id: 'live', directory: '/project', updated: now }]);
+    await rm(usageDatabasePaths().databasePath);
+    expect(await readAllTimeUsageCsv()).toEqual(csv);
+  });
+
   it('reports Yesterday between local midnights in both SQLite and API reports', async () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 10, 2, 12).getTime());
     try {
-      const { database, report, now } = await fixture([1]);
+      const { database, report, now } = await fixture();
       const today = new Date(2026, 10, 2).getTime();
       const yesterday = new Date(2026, 10, 1).getTime();
       const messages = [
@@ -326,15 +353,20 @@ describe('local usage database versions', () => {
         time: { created: completed - 2000, completed },
         tokens: { input: 10, output: 5 },
       }));
-      database.prepare('INSERT INTO session VALUES (?, ?)').run('one', now);
-      const insert = database.prepare('INSERT INTO message VALUES (?, ?, ?)');
-      for (const message of messages) insert.run(message.id, 'one', JSON.stringify(message));
-      const localContent = await report();
-      const request = vi.fn(async (_method: string, path: string) =>
-        path.startsWith('/experimental/session')
-          ? [{ id: 'one', directory: '/project', time: { updated: now } }]
-          : messages.map((info) => ({ info }))
+      database.prepare('INSERT INTO session_v2 VALUES (?, ?, NULL)').run('one', now);
+      const insert = database.prepare(
+        "INSERT INTO session_message VALUES (?, ?, 'assistant', ?, ?)"
       );
+      for (const [index, message] of messages.entries())
+        insert.run(message.id, 'one', index, JSON.stringify(message));
+      const localContent = await report();
+      const request = vi.fn(async (_method: string, path: string) => {
+        if (path.startsWith('/experimental/session'))
+          return [{ id: 'one', directory: '/project', time: { updated: now } }];
+        // The session has no auxiliary generation usage.
+        if (path.includes('/log?')) return syncedEmptyLog('one');
+        return messages.map((info) => ({ info }));
+      });
       await new UsageReportService({ request, isAttachOnly: true }, vi.fn()).openReport();
 
       expect(mocks.content).toEqual(localContent);
@@ -356,7 +388,7 @@ describe('local usage database versions', () => {
   it.each([false, true])(
     'includes generation usage for old idle sessions without adding prompts or duration, allTime=%s',
     async (allTime) => {
-      const { add, auxiliary, database, report, now, path } = await fixture([2]);
+      const { add, auxiliary, database, report, now, path } = await fixture();
       const old = now - 60 * 86400000;
       add(2, 'idle', old, 'old-model');
       database
@@ -383,8 +415,7 @@ describe('local usage database versions', () => {
   );
 
   it('exports and archives auxiliary tokens and reported cost exactly once without inventing model identity', async () => {
-    const { add, auxiliary, database, now } = await fixture([1, 2]);
-    add(1, 'original', now - 1, 'discard-legacy');
+    const { add, auxiliary, database, now } = await fixture();
     add(2, 'copy', now, 'selected-model', 'original');
     const date = Date.UTC(2025, 0, 2);
     auxiliary('copy', 'side-question', date);
@@ -415,16 +446,14 @@ describe('local usage database versions', () => {
     expect(archive.prepare('SELECT count(*) AS count FROM usage_auxiliary').get()?.count).toBe(4);
     expect(archive.prepare('SELECT count(*) AS count FROM usage_message').get()?.count).toBe(2);
     archive.close();
-    database.exec(
-      'DELETE FROM event; DELETE FROM session_message; DELETE FROM session_v2; DELETE FROM message; DELETE FROM session;'
-    );
+    database.exec('DELETE FROM event; DELETE FROM session_message; DELETE FROM session_v2;');
     database.close();
     await rm(usageDatabasePaths().databasePath);
     expect(await readAllTimeUsageCsv()).toEqual(live);
   });
 
   it('reads old archives without auxiliary tables without migrating them during reports', async () => {
-    const { add, database, now } = await fixture([2]);
+    const { add, database, now } = await fixture();
     add(2, 'old', now, 'old-model');
     await archiveSessionUsage([{ id: 'old', directory: '/project', updated: now }]);
     const archive = new DatabaseSync(usageDatabasePaths().archivePath);
@@ -439,7 +468,7 @@ describe('local usage database versions', () => {
   });
 
   it('retains recent auxiliary-only activity after archival even when the session timestamp is old', async () => {
-    const { add, auxiliary, database, now } = await fixture([2]);
+    const { add, auxiliary, database, now } = await fixture();
     const old = now - 60 * 86400000;
     add(2, 'idle', old, 'old-model');
     database
@@ -458,7 +487,7 @@ describe('local usage database versions', () => {
   });
 
   it('does not decode unrelated event bodies and archives only scalar auxiliary usage', async () => {
-    const { add, auxiliary, database, now } = await fixture([2]);
+    const { add, auxiliary, database, now } = await fixture();
     add(2, 'one', now, 'model');
     auxiliary('one', 'generation', now, 'generate', {
       private: 'PRIVATE_RESPONSE',
@@ -482,7 +511,7 @@ describe('local usage database versions', () => {
   });
 
   it('refuses cleanup archival when a selected auxiliary event has malformed JSON', async () => {
-    const { add, auxiliary, database, now } = await fixture([2]);
+    const { add, auxiliary, database, now } = await fixture();
     add(2, 'one', now, 'model');
     auxiliary('one', 'generation', now);
     database.prepare("UPDATE event SET data='not valid JSON'").run();
@@ -494,7 +523,7 @@ describe('local usage database versions', () => {
   });
 
   it('reconciles native totals against messages and retained events, preserving only the undated remainder', async () => {
-    const { add, auxiliary, database, now } = await fixture([2]);
+    const { add, auxiliary, database, now } = await fixture();
     add(2, 'one', now, 'model');
     database
       .prepare("UPDATE session_message SET data=json_set(data,'$.cost',0.1) WHERE type='assistant'")
@@ -526,7 +555,7 @@ describe('local usage database versions', () => {
   });
 
   it('does not invent residual cost from floating-point subtraction of fully accounted records', async () => {
-    const { add, auxiliary, database, now } = await fixture([2]);
+    const { add, auxiliary, database, now } = await fixture();
     add(2, 'one', now, 'model');
     database
       .prepare("UPDATE session_message SET data=json_set(data,'$.cost',0.1) WHERE type='assistant'")
@@ -545,15 +574,15 @@ describe('local usage database versions', () => {
   it.each([false, true])(
     'matches API compact token counts and weighted cache rates, allTime=%s',
     async (allTime) => {
-      const { add, database, report, now } = await fixture([1, 2]);
+      const { add, database, report, now } = await fixture();
       const sessions = [
-        { id: 'cached', version: 1, model: 'model-a', input: 0, read: 100, write: 0 },
-        { id: 'uncached', version: 2, model: 'model-a', input: 450, read: 0, write: 0 },
-        { id: 'other-model', version: 1, model: 'model-b', input: 0, read: 800, write: 200 },
+        { id: 'cached', replies: 1, model: 'model-a', input: 0, read: 100, write: 0 },
+        { id: 'uncached', replies: 2, model: 'model-a', input: 450, read: 0, write: 0 },
+        { id: 'other-model', replies: 1, model: 'model-b', input: 0, read: 800, write: 200 },
       ];
       for (const session of sessions) {
-        add(session.version, session.id, now, session.model);
-        const table = session.version === 1 ? 'message' : 'session_message';
+        add(session.replies, session.id, now, session.model);
+        const table = 'session_message';
         database
           .prepare(
             `UPDATE ${table} SET data = json_set(data, '$.tokens.input', ?, '$.tokens.output', 1000, '$.tokens.reasoning', 10, '$.tokens.cache.read', ?, '$.tokens.cache.write', ?) WHERE session_id = ?`
@@ -564,9 +593,12 @@ describe('local usage database versions', () => {
       const request = vi.fn(async (_method: string, path: string) => {
         if (path.startsWith('/experimental/session'))
           return sessions.map(({ id }) => ({ id, directory: '/project', time: { updated: now } }));
+        // The sessions have no auxiliary generation usage.
+        if (path.includes('/log?'))
+          return syncedEmptyLog(decodeURIComponent(path.split('/')[4] ?? ''));
         const session = sessions.find(({ id }) => path.startsWith(`/session/${id}/message`));
         if (!session) throw new Error(`Unexpected request ${path}`);
-        return Array.from({ length: session.version === 1 ? 1 : 2 }, (_, index) => ({
+        return Array.from({ length: session.replies }, (_, index) => ({
           info: {
             id: `${session.id}-reply-${index}`,
             role: 'assistant',
@@ -600,12 +632,13 @@ describe('local usage database versions', () => {
       );
       expect(localContent).not.toMatch(/tok\/s|TTFT/i);
       expect(mocks.content).not.toMatch(/tok\/s|TTFT/i);
-      expect(request).toHaveBeenCalledTimes(4);
+      // One catalog request, then the messages and auxiliary log of each session.
+      expect(request).toHaveBeenCalledTimes(7);
     }
   );
 
   it('reports all-time history beyond the recent-report aggregation and scan caps', async () => {
-    const { database, report, now } = await fixture([2]);
+    const { database, report, now } = await fixture();
     workerCaps.override = { maxAssistantRows: 10, maxScannedAssistantRows: 40 };
     assistantScans.observe = true;
     // Two rows past the scan cap also catch an all-time query that keeps the cap + 1 SQL limit.
@@ -659,7 +692,7 @@ describe('local usage database versions', () => {
   });
 
   it('deduplicates all-time prompts across models, nonconsecutive replies, sessions, and windows', async () => {
-    const { database, report, now } = await fixture([2]);
+    const { database, report, now } = await fixture();
     database.exec("INSERT INTO session_v2 VALUES ('first',1,NULL),('second',1,NULL);");
     const insert = database.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)');
     for (const sessionID of ['first', 'second']) {
@@ -707,7 +740,7 @@ describe('local usage database versions', () => {
   });
 
   it('retains the provider/model route bound for all-time reports', async () => {
-    const { database, report, now } = await fixture([2]);
+    const { database, report, now } = await fixture();
     database.exec("INSERT INTO session_v2 VALUES ('many-models',1,NULL);");
     const body = JSON.stringify({
       model: { providerID: 'provider', id: 'model' },
@@ -725,7 +758,7 @@ describe('local usage database versions', () => {
   it.each([false, true])(
     'bounds JSON extraction with long assistant runs, allTime=%s',
     async (allTime) => {
-      const { database, report, now } = await fixture([2]);
+      const { database, report, now } = await fixture();
       const count = 2_001;
       database.prepare("INSERT INTO session_v2 VALUES ('long-history',?,NULL)").run(now);
       database.exec("INSERT INTO session_message VALUES ('prompt','long-history','user',0,'{}');");
@@ -757,7 +790,7 @@ describe('local usage database versions', () => {
   );
 
   it('cancels a real CSV scan without changing the source history', async () => {
-    const { database } = await fixture([2]);
+    const { database } = await fixture();
     database.exec("INSERT INTO session_v2 VALUES ('cancel-history',1,NULL);");
     const body = JSON.stringify({
       model: { providerID: 'provider', id: 'model' },
@@ -782,7 +815,7 @@ describe('local usage database versions', () => {
   });
 
   it('exports more assistant records than the report aggregation cap with one compact JSON projection per record', async () => {
-    const { database } = await fixture([2]);
+    const { database } = await fixture();
     // Input records exceed the scaled report aggregation cap and daily output-row cap, but not
     // the scan cap, which is the only input bound CSV export applies.
     assistantScans.observe = true;
@@ -830,18 +863,18 @@ describe('local usage database versions', () => {
   });
 
   it('exports all-time UTC day/model/reasoning rows with separate token and cost columns', async () => {
-    const { add, database, now } = await fixture([1, 2]);
+    const { add, database, now } = await fixture();
     add(1, 'legacy', 1, 'legacy-model');
     add(2, 'native', 2, 'native-model');
     const beforeMidnight = Date.UTC(2025, 0, 1, 23, 59, 59);
     database
       .prepare(
-        "UPDATE message SET data = json_set(data, '$.time.created', ?, '$.time.completed', ?)"
+        "UPDATE session_message SET data = json_set(data, '$.time.created', ?, '$.time.completed', ?) WHERE type='assistant' AND session_id='legacy'"
       )
       .run(beforeMidnight - 1000, beforeMidnight);
     database
       .prepare(
-        "UPDATE session_message SET data = json_set(data, '$.time.created', ?, '$.time.completed', ?, '$.model.variant', 'high', '$.cost', 0.125) WHERE type = 'assistant'"
+        "UPDATE session_message SET data = json_set(data, '$.time.created', ?, '$.time.completed', ?, '$.model.variant', 'high', '$.cost', 0.125) WHERE type = 'assistant' AND session_id = 'native'"
       )
       .run(beforeMidnight - 1000, beforeMidnight);
     database
@@ -866,8 +899,7 @@ describe('local usage database versions', () => {
   });
 
   it('deduplicates migrated/live/archive copies and preserves CSV reasoning settings after deletion', async () => {
-    const { add, database, now } = await fixture([1, 2]);
-    add(1, 'original', now - 1, 'discard-legacy');
+    const { add, database, now } = await fixture();
     add(2, 'copy', now, 'current', 'original');
     database
       .prepare(
@@ -879,16 +911,14 @@ describe('local usage database versions', () => {
     expect(live.rowCount).toBe(1);
     expect(live.csv).toContain(',current,high,2,20,10,4,6,2,42,,0,assistant,0,0\r\n');
     expect(live.csv).not.toContain('discard-legacy');
-    database.exec(
-      'DELETE FROM session_message; DELETE FROM session_v2; DELETE FROM message; DELETE FROM session;'
-    );
+    database.exec('DELETE FROM session_message; DELETE FROM session_v2;');
     database.close();
     await rm(usageDatabasePaths().databasePath);
     expect(await readAllTimeUsageCsv()).toEqual(live);
   });
 
   it('quotes CSV delimiters and neutralizes spreadsheet formulas in identifiers', async () => {
-    const { add, database, now } = await fixture([2]);
+    const { add, database, now } = await fixture();
     add(2, 'csv', now, 'model,"quoted"\nnext line');
     database
       .prepare(
@@ -901,7 +931,7 @@ describe('local usage database versions', () => {
   });
 
   it('exports large assistant envelopes without the interactive report body-size filter', async () => {
-    const { add, database, now } = await fixture([2]);
+    const { add, database, now } = await fixture();
     add(2, 'large-csv', now, 'large-model');
     database
       .prepare(
@@ -915,7 +945,7 @@ describe('local usage database versions', () => {
   });
 
   it('marks old archive reasoning settings unknown without changing archived records', async () => {
-    const { add, database, now } = await fixture([2]);
+    const { add, database, now } = await fixture();
     add(2, 'archived-csv', now, 'old-model');
     await archiveSessionUsage([{ id: 'archived-csv', directory: '/project', updated: now }]);
     database.exec('DELETE FROM session_message; DELETE FROM session_v2;');
@@ -929,31 +959,8 @@ describe('local usage database versions', () => {
     archive.close();
   });
 
-  it('keeps providers and V1 reasoning variants separate and distinguishes unknown cost from reported zero', async () => {
-    const { add, database, now } = await fixture([1]);
-    add(1, 'first', now, 'same-model');
-    add(1, 'second', now, 'same-model');
-    database
-      .prepare(
-        "UPDATE message SET data = json_set(data, '$.variant', 'high', '$.cost', 0) WHERE session_id = 'first'"
-      )
-      .run();
-    database
-      .prepare(
-        "UPDATE message SET data = json_set(data, '$.providerID', 'other-provider', '$.variant', 'low') WHERE session_id = 'second'"
-      )
-      .run();
-    const result = await readAllTimeUsageCsv();
-    expect(result.rowCount).toBe(2);
-    expect(result.csv).toContain(',provider,same-model,high,1,10,5,2,3,1,21,0,1,assistant,0,0\r\n');
-    expect(result.csv).toContain(
-      ',other-provider,same-model,low,1,10,5,2,3,1,21,,0,assistant,0,0\r\n'
-    );
-    database.close();
-  });
-
   it('returns a header-only CSV for empty supported history', async () => {
-    const { database } = await fixture([2]);
+    const { database } = await fixture();
     const result = await readAllTimeUsageCsv();
     expect(result.rowCount).toBe(0);
     expect(result.csv.split('\r\n')).toHaveLength(2);
@@ -961,7 +968,7 @@ describe('local usage database versions', () => {
   });
 
   it('uses explicit token totals and exposes partial reported-cost coverage', async () => {
-    const { add, database, now } = await fixture([2]);
+    const { add, database, now } = await fixture();
     add(2, 'total-csv', now, 'model');
     database
       .prepare(
@@ -978,84 +985,8 @@ describe('local usage database versions', () => {
     database.close();
   });
 
-  it('assigns UTC days using original migration timing and pause boundaries, not import dates', async () => {
-    const { add, database, now } = await fixture([1, 2]);
-    add(1, 'original', now - 1, 'model');
-    add(2, 'copy', now, 'model', 'original');
-    const created = Date.UTC(2025, 0, 1, 12);
-    database
-      .prepare(
-        "UPDATE message SET id = 'copy-reply', data = json_set(data, '$.time.created', ?, '$.time.completed', ?) WHERE session_id = 'original'"
-      )
-      .run(created, created + 1000);
-    database
-      .prepare(
-        "UPDATE session_message SET data = json_set(data, '$.time.created', ?, '$.time.completed', ?) WHERE type = 'assistant'"
-      )
-      .run(created, now);
-    await new OpenCodeV2SessionState().update('copy', {
-      metadata: {
-        varro: { pauses: [{ messageId: 'copy-reply-2', pausedAt: created + 86_400_000 }] },
-      },
-    });
-    const result = await readAllTimeUsageCsv();
-    expect(result.rowCount).toBe(2);
-    expect(result.csv).toContain(
-      '2025-01-01,provider,model,unknown,1,10,5,2,3,1,21,,0,assistant,0,0\r\n'
-    );
-    expect(result.csv).toContain(
-      '2025-01-02,provider,model,unknown,1,10,5,2,3,1,21,,0,assistant,0,0\r\n'
-    );
-    database.close();
-  });
-
-  it.each(['model', 'created', 'session', 'role', 'completion', 'missing created'])(
-    'keeps native CSV dates when original timing has a mismatched %s',
-    async (mismatch) => {
-      const { add, database, now } = await fixture([1, 2]);
-      add(1, 'original', now - 1, 'model');
-      add(2, 'copy', now, 'model', 'original');
-      const created = Date.UTC(2025, 0, 1);
-      const completed = Date.UTC(2025, 1, 1);
-      database
-        .prepare(
-          "UPDATE message SET id = 'copy-reply', data = json_set(data, '$.time.created', ?, '$.time.completed', ?) WHERE session_id = 'original'"
-        )
-        .run(created, created + 1000);
-      database
-        .prepare(
-          "UPDATE session_message SET data = json_set(data, '$.time.created', ?, '$.time.completed', ?) WHERE type = 'assistant'"
-        )
-        .run(created, completed);
-      if (mismatch === 'missing created') {
-        database.exec(
-          "UPDATE message SET data = json_remove(data, '$.time.created'); UPDATE session_message SET data = json_remove(data, '$.time.created') WHERE type = 'assistant';"
-        );
-      } else if (mismatch === 'session')
-        database.prepare("UPDATE message SET session_id = 'other'").run();
-      else {
-        const field =
-          mismatch === 'model'
-            ? '$.modelID'
-            : mismatch === 'created'
-              ? '$.time.created'
-              : mismatch === 'role'
-                ? '$.role'
-                : '$.time.completed';
-        database
-          .prepare('UPDATE message SET data = json_set(data, ?, ?)')
-          .run(field, mismatch === 'created' ? 0 : mismatch === 'role' ? 'user' : 'different');
-      }
-      const result = await readAllTimeUsageCsv();
-      expect(result.rowCount).toBe(1);
-      expect(result.csv).toContain('2025-02-01,provider,model,unknown,2,');
-      expect(result.csv).not.toContain('2025-01-01');
-      database.close();
-    }
-  );
-
   it('fails rather than silently dropping usage with an invalid date', async () => {
-    const { add, database, now } = await fixture([2]);
+    const { add, database, now } = await fixture();
     add(2, 'bad-csv', now, 'model');
     database
       .prepare(
@@ -1066,37 +997,8 @@ describe('local usage database versions', () => {
     database.close();
   });
 
-  it('resolves candidate identities once and reads original timing once per archived assistant', async () => {
-    const { add, database, now } = await fixture([1, 2]);
-    add(1, 'original', now - 1, 'model');
-    add(2, 'candidate', now, 'model', 'original');
-    database
-      .prepare("UPDATE message SET id = 'candidate-reply' WHERE session_id = 'original'")
-      .run();
-    database.exec(
-      "INSERT INTO message SELECT 'candidate-reply-2',session_id,data FROM message WHERE id = 'candidate-reply'"
-    );
-    const insert = database.prepare('INSERT INTO session_v2 VALUES (?, ?, ?)');
-    for (let index = 0; index < 100; index++)
-      insert.run(`unrelated-${index}`, now, JSON.stringify({ notes: 'x'.repeat(4096) }));
-    archiveWork.metadataReads = 0;
-    archiveWork.originalRoleReads = 0;
-    const progress: string[] = [];
-    await archiveSessionUsage(
-      [{ id: 'candidate', directory: '/project', updated: now }],
-      (message) => progress.push(message)
-    );
-    database.close();
-    expect(archiveWork.metadataReads).toBeLessThanOrEqual(105);
-    expect(archiveWork.originalRoleReads).toBe(2);
-    expect(progress).toContain('Resolving usage identities');
-    expect(progress).toContain('Archiving assistant usage records');
-    expect(progress.at(-1)).toBe('Committing usage archive');
-  });
-
   it('archives the newest identity when deleting a superseded imported copy and never downgrades an archive', async () => {
-    const { add, report, now, database } = await fixture([1, 2]);
-    add(1, 'source', now - 2, 'legacy');
+    const { add, report, now, database } = await fixture();
     add(2, 'older-copy', now - 1, 'discard-older', 'source');
     add(2, 'newest-copy', now, 'newest', 'source');
     await archiveSessionUsage([{ id: 'older-copy', directory: '/project', updated: now - 1 }]);
@@ -1104,9 +1006,7 @@ describe('local usage database versions', () => {
     database.prepare("DELETE FROM session_v2 WHERE id = 'newest-copy'").run();
     // The newest copy can already be gone after a prior completed deletion unit.
     await archiveSessionUsage([{ id: 'older-copy', directory: '/project', updated: now - 1 }]);
-    database.exec(
-      'DELETE FROM session_message; DELETE FROM session_v2; DELETE FROM message; DELETE FROM session;'
-    );
+    database.exec('DELETE FROM session_message; DELETE FROM session_v2;');
     const content = await report(true);
     expect(content).toContain('from 1 sessions scanned');
     expect(content).toContain('| provider | newest | 1 | 42 |');
@@ -1115,7 +1015,7 @@ describe('local usage database versions', () => {
   });
 
   it('archives usage from large image/tool messages without copying their payloads', async () => {
-    const { add, report, now, database } = await fixture([2]);
+    const { add, report, now, database } = await fixture();
     add(2, 'large', now, 'large-model');
     // Above the 1 MiB per-message bound that interactive reports apply but archival must not.
     const payloadBytes = 1024 * 1024 + 64 * 1024;
@@ -1136,58 +1036,47 @@ describe('local usage database versions', () => {
     expect((await readFile(usageDatabasePaths().archivePath)).byteLength).toBeLessThan(100_000);
   });
 
-  it.each([1, 2])(
-    'does not double count an unchanged live V%i session beside its archive',
-    async (version) => {
-      const { add, report, now } = await fixture([version]);
-      add(version, 'interrupted', now, 'unchanged');
-      await archiveSessionUsage([{ id: 'interrupted', directory: '/project', updated: now }]);
-      const content = await report(true);
-      expect(content).toContain('from 1 sessions scanned');
-      expect(content).toContain(
-        `| provider | unchanged | 1 | ${version === 1 ? '21 | 2s' : '42 | 4s'} |`
-      );
-    }
-  );
+  it('does not double count an unchanged live V2 session beside its archive', async () => {
+    const { add, report, now } = await fixture();
+    add(2, 'interrupted', now, 'unchanged');
+    await archiveSessionUsage([{ id: 'interrupted', directory: '/project', updated: now }]);
+    const content = await report(true);
+    expect(content).toContain('from 1 sessions scanned');
+    expect(content).toContain(`| provider | unchanged | 1 | 42 | 4s |`);
+  });
 
-  it.each([1, 2])(
-    'preserves V%i usage after deletion without retaining conversation content',
-    async (version) => {
-      const { add, report, now, database } = await fixture([version]);
-      add(version, 'deleted', now, 'archived-model');
-      const table = version === 1 ? 'message' : 'session_message';
-      database
-        .prepare(
-          `UPDATE ${table} SET data = json_set(data, '$.text', 'private conversation', '$.cost', 0.25)`
-        )
-        .run();
-      await archiveSessionUsage([{ id: 'deleted', directory: '/project', updated: now }]);
-      database.prepare(`DELETE FROM ${table}`).run();
-      database.prepare(`DELETE FROM ${version === 1 ? 'session' : 'session_v2'}`).run();
-      const content = await report(true);
-      expect(content).toContain('from 1 sessions scanned');
-      expect(content).toContain(
-        `| provider | archived-model | 1 | ${version === 1 ? '21 | 2s' : '42 | 4s'} |`
+  it('preserves V2 usage after deletion without retaining conversation content', async () => {
+    const { add, report, now, database } = await fixture();
+    add(2, 'deleted', now, 'archived-model');
+    const table = 'session_message';
+    database
+      .prepare(
+        `UPDATE ${table} SET data = json_set(data, '$.text', 'private conversation', '$.cost', 0.25)`
+      )
+      .run();
+    await archiveSessionUsage([{ id: 'deleted', directory: '/project', updated: now }]);
+    database.prepare(`DELETE FROM ${table}`).run();
+    database.exec('DELETE FROM session_v2');
+    const content = await report(true);
+    expect(content).toContain('from 1 sessions scanned');
+    expect(content).toContain(`| provider | archived-model | 1 | 42 | 4s |`);
+    const archive = new DatabaseSync(usageDatabasePaths().archivePath, { readOnly: true });
+    try {
+      expect(archive.prepare('SELECT data FROM usage_message LIMIT 1').get()?.data).toContain(
+        '"cost":0.25'
       );
-      const archive = new DatabaseSync(usageDatabasePaths().archivePath, { readOnly: true });
-      try {
-        expect(archive.prepare('SELECT data FROM usage_message LIMIT 1').get()?.data).toContain(
-          '"cost":0.25'
-        );
-      } finally {
-        archive.close();
-      }
-      expect(
-        (await readFile(usageDatabasePaths().archivePath)).includes(
-          Buffer.from('private conversation')
-        )
-      ).toBe(false);
+    } finally {
+      archive.close();
     }
-  );
+    expect(
+      (await readFile(usageDatabasePaths().archivePath)).includes(
+        Buffer.from('private conversation')
+      )
+    ).toBe(false);
+  });
 
   it('does not double count a committed archive before server deletion and prefers newer live usage', async () => {
-    const { add, report, now, database } = await fixture([1, 2]);
-    add(1, 'source', now - 1, 'legacy');
+    const { add, report, now, database } = await fixture();
     add(2, 'imported', now, 'original', 'source');
     await archiveSessionUsage([{ id: 'imported', directory: '/project', updated: now }]);
     // A restart can repeat an already committed archive without duplicating usage.
@@ -1205,36 +1094,8 @@ describe('local usage database versions', () => {
     expect(content).not.toContain('| provider | legacy |');
   });
 
-  it('keeps migration timing and pauses when the original databases and annotations are removed', async () => {
-    const { add, now, database } = await fixture([1, 2]);
-    add(1, 'source', now - 1, 'model');
-    add(2, 'imported', now, 'model', 'source');
-    database
-      .prepare(
-        "UPDATE message SET id = 'imported-reply', data = json_set(data, '$.time.created', ?, '$.time.completed', ?)"
-      )
-      .run(now - 10_000, now - 2_000);
-    database
-      .prepare(
-        "UPDATE session_message SET data = json_set(data, '$.time.created', ?) WHERE type = 'assistant'"
-      )
-      .run(now - 10_000);
-    database.prepare("DELETE FROM session_message WHERE id = 'imported-reply-2'").run();
-    await new OpenCodeV2SessionState().update('imported', {
-      metadata: { varro: { pauses: [{ messageId: 'imported-reply', pausedAt: now - 4_000 }] } },
-    });
-    await archiveSessionUsage([{ id: 'imported', directory: '/project', updated: now }]);
-    database.close();
-    await rm(usageDatabasePaths().databasePath);
-    await new OpenCodeV2SessionState().remove('imported');
-    const request = vi.fn();
-    await new UsageReportService({ request }, vi.fn()).openReport(true);
-    expect(request).not.toHaveBeenCalled();
-    expect(mocks.content).toContain('| provider | model | 1 | 21 | 6s |');
-  });
-
   it('refuses changed sessions and rolls back malformed artifact history before deletion', async () => {
-    const { add, now, database } = await fixture([2]);
+    const { add, now, database } = await fixture();
     add(2, 'old', now, 'model');
     await expect(
       archiveSessionUsage([{ id: 'old', directory: '/project', updated: now - 1 }])
@@ -1254,7 +1115,7 @@ describe('local usage database versions', () => {
   });
 
   it('caps an interrupted response at its pause marker and excludes the gap before a new prompt', async () => {
-    const { add, report, now, database } = await fixture([2]);
+    const { add, report, now, database } = await fixture();
     add(2, 'paused-session', now, 'luna');
     database.prepare("DELETE FROM session_message WHERE id = 'paused-session-reply-2'").run();
     database
@@ -1284,106 +1145,18 @@ describe('local usage database versions', () => {
     expect(content).toContain('| provider | luna | 2 | 36 | 15s |');
   });
 
-  it('recovers migrated completion timing without reverting token usage', async () => {
-    const { add, report, now, database } = await fixture([1, 2]);
-    add(1, 'migrated', now - 1, 'luna');
-    add(2, 'migrated', now, 'luna');
-    database.prepare("DELETE FROM session_message WHERE id = 'migrated-reply-2'").run();
-    const created = now - 5 * 24 * 60 * 60 * 1_000;
-    database
-      .prepare(
-        "UPDATE message SET data = json_set(data, '$.time.created', ?, '$.time.completed', ?)"
-      )
-      .run(created, created + 4_700);
-    database
-      .prepare(
-        "UPDATE session_message SET data = json_set(data, '$.time.created', ?, '$.tokens.output', 15) WHERE type = 'assistant'"
-      )
-      .run(created);
-
-    const content = await report();
-    expect(content.split('## Last 7 rolling days')[0]).toContain('_No token usage._');
-    expect(content).toContain('| provider | luna | 1 | 31 | 5s | 10 | 15 | 2 | 3 | 1 |');
-    expect(content).not.toContain('120h');
-  });
-
-  it.each(['created', 'model', 'session', 'invalid completion'])(
-    'keeps native timing when the legacy message has mismatched %s',
-    async (mismatch) => {
-      const { add, report, now, database } = await fixture([1, 2]);
-      add(1, 'migrated', now - 1, 'luna');
-      add(2, 'migrated', now, 'luna');
-      if (mismatch === 'session') {
-        database.prepare("UPDATE message SET session_id = 'other'").run();
-      } else {
-        const path =
-          mismatch === 'created'
-            ? '$.time.created'
-            : mismatch === 'model'
-              ? '$.modelID'
-              : '$.time.completed';
-        database
-          .prepare('UPDATE message SET data = json_set(data, ?, ?)')
-          .run(path, mismatch === 'model' ? 'other' : 0);
-      }
-      const content = await report();
-      expect(content).toContain('| provider | luna | 1 | 42 | 4s |');
-    }
-  );
-
-  it.each([1, 2])('reads a V%i-only database', async (version) => {
-    const { add, report, now } = await fixture([version]);
-    add(version, 'only', now, 'only-model');
+  it('reads a V2-only database', async () => {
+    const { add, report, now } = await fixture();
+    add(2, 'only', now, 'only-model');
     const content = await report();
     expect(content).toContain('from 1 sessions scanned');
-    expect(content).toContain(
-      version === 1
-        ? '| provider | only-model | 1 | 21 | 2s | 10 | 5 | 2 | 3 | 1 |'
-        : '| provider | only-model | 1 | 42 | 4s | 20 | 10 | 4 | 6 | 2 |'
-    );
+    expect(content).toContain('| provider | only-model | 1 | 42 | 4s | 20 | 10 | 4 | 6 | 2 |');
   });
 
-  it.each([false, true])(
-    'merges versions and selects the newest complete session, allTime=%s',
-    async (allTime) => {
-      const { add, report, now } = await fixture([1, 2]);
-      add(1, 'legacy-only', now, 'legacy');
-      add(2, 'native-only', now, 'native');
-      add(1, 'v2-newer', now - 1, 'discard-v1');
-      add(2, 'v2-newer', now, 'newer-v2');
-      add(1, 'v1-newer', now, 'newer-v1');
-      add(2, 'v1-newer', now - 1, 'discard-v2');
-      add(1, 'tie', now, 'discard-tie');
-      add(2, 'tie', now, 'tie-v2');
-      add(1, 'import-source', now - 1, 'discard-source');
-      add(2, 'import-copy', now, 'imported', 'import-source');
-      add(2, 'older-copy', now - 1, 'discard-copy', 'import-source');
-      add(1, 'source-newer', now, 'updated-source');
-      add(2, 'copy-older', now - 1, 'discard-import', 'source-newer');
-      const content = await report(allTime);
-      expect(content).toContain('from 7 sessions scanned');
-      expect(content).not.toContain('discard');
-      for (const model of [
-        'legacy',
-        'native',
-        'newer-v2',
-        'newer-v1',
-        'tie-v2',
-        'imported',
-        'updated-source',
-      ]) {
-        expect(content).toContain(`| provider | ${model} | 1 |`);
-      }
-      expect(content).toContain('| **Total** |  | 7 | 231 | 22s | 110 | 55 | 22 | 33 | 11 |');
-    }
-  );
-
   it('filters old sessions after resolving migrated identities', async () => {
-    const { add, report, now } = await fixture([1, 2]);
+    const { add, report, now } = await fixture();
     const old = now - 40 * 24 * 60 * 60 * 1_000;
-    add(1, 'old', old, 'discard-old');
     add(2, 'old', old + 1, 'discard-old-v2');
-    add(1, 'active', old, 'discard-legacy');
     add(2, 'active', now, 'active-v2');
     const content = await report();
     expect(content).toContain('from 1 sessions scanned');
@@ -1392,12 +1165,13 @@ describe('local usage database versions', () => {
   });
 
   it('does not decode message bodies from old or superseded sessions', async () => {
-    const { add, report, now, database } = await fixture([1, 2]);
+    const { add, report, now, database } = await fixture();
     add(1, 'old', 0, 'old-model');
-    add(1, 'migrated', now - 1, 'legacy-model');
     add(2, 'migrated', now, 'current-model');
     // Invalid bodies make an accidental full-history JSON scan fail deterministically.
-    database.prepare('UPDATE message SET data = ?').run('unreadable excluded message');
+    database
+      .prepare("UPDATE session_message SET data = ? WHERE session_id='old'")
+      .run('unreadable excluded message');
     const content = await report();
     expect(content).toContain('from 1 sessions scanned');
     expect(content).toContain('| provider | current-model | 1 | 42 |');

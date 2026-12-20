@@ -90,7 +90,7 @@ function setup() {
       ];
     throw new Error(`Unexpected request: ${path}`);
   });
-  const server: Pick<OpenCodeServer, 'request' | 'apiVersion'> = { apiVersion: 2, request };
+  const server: Pick<OpenCodeServer, 'request'> = { request };
   const input = {
     sessionId: 's',
     allowGenerate: true,
@@ -996,13 +996,10 @@ describe('FollowupService', () => {
     expect(FollowupService.forServer(server)).toBe(FollowupService.forServer(server));
   });
 
-  it('does nothing without opt-in or V2', async () => {
+  it('does nothing without opt-in', async () => {
     const { server, request, input } = setup();
     const service = new FollowupService(server);
     expect(await service.suggest({ ...input, isModelCurrent: () => false })).toEqual(
-      EMPTY_FOLLOWUP_SUGGESTIONS
-    );
-    expect(await new FollowupService({ ...server, apiVersion: 1 }).suggest(input)).toEqual(
       EMPTY_FOLLOWUP_SUGGESTIONS
     );
     expect(request).not.toHaveBeenCalled();

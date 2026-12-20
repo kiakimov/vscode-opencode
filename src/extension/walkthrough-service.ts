@@ -52,7 +52,7 @@ export class WalkthroughService {
   private active = false;
 
   constructor(
-    private readonly server: Pick<OpenCodeServer, 'request' | 'apiVersion'>,
+    private readonly server: Pick<OpenCodeServer, 'request'>,
     private readonly ensureServerStarted: () => Promise<unknown>,
     private readonly getWorkspacePath: () => string | undefined,
     private readonly getActiveChatModel: () => ChatModelSelection | null,
@@ -161,9 +161,6 @@ export class WalkthroughService {
   ): Promise<{ content: string; title: string }> {
     await this.ensureServerStarted();
     if (token.isCancellationRequested) throw new WalkthroughCancelledError();
-    if (this.server.apiVersion !== 2) {
-      throw new Error('Changes walkthroughs require OpenCode v2.');
-    }
     let generated: { text: string } | null;
     try {
       generated = await tryGenerateOneShot(this.server, {

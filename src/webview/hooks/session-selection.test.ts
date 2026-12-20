@@ -144,7 +144,7 @@ describe('selection outcomes', () => {
     await selectSessionWithDependencies(deps, { next: () => 1 }, 'session-1');
     expect(calls).toEqual(['capture', 'active', 'seen']);
   });
-  it('reports missing-folder recovery without removing or importing the conversation', async () => {
+  it('reports missing-folder recovery without removing the conversation', async () => {
     const deps = createSelectionDependencies({
       getActiveSessionId: () => 'session-1',
       getSession: () => loadedSession('session-1').session,
@@ -152,7 +152,6 @@ describe('selection outcomes', () => {
         throw new Error('404 Location not found');
       },
       removeUnavailableSession: vi.fn(),
-      importLegacySession: vi.fn(),
     });
     expect(
       await selectSessionWithDependencies(deps, { next: () => 1 }, 'session-1', {
@@ -164,7 +163,6 @@ describe('selection outcomes', () => {
     );
     expect(deps.setMessagesLoading).toHaveBeenLastCalledWith(false);
     expect(deps.removeUnavailableSession).not.toHaveBeenCalled();
-    expect(deps.importLegacySession).not.toHaveBeenCalled();
     expect(deps.persistActiveSessionId).not.toHaveBeenCalled();
   });
 
@@ -284,27 +282,6 @@ describe('session-selection helpers', () => {
     expect(deps.persistActiveSessionId).not.toHaveBeenCalled();
   });
 
-  it('requests a copy import when v2 cannot load a cataloged v1 session', async () => {
-    const importLegacySession = vi.fn();
-    const removeUnavailableSession = vi.fn();
-    const legacy = loadedSession('session-1').session;
-    const deps = createSelectionDependencies({
-      getActiveSessionId: () => 'session-1',
-      getSession: () => legacy,
-      loadSession: async () => {
-        throw new Error('404 Session not found: session-1');
-      },
-      importLegacySession,
-      removeUnavailableSession,
-    });
-
-    await selectSessionWithDependencies(deps, { next: () => 1 }, 'session-1');
-
-    expect(removeUnavailableSession).toHaveBeenCalledExactlyOnceWith('session-1');
-    expect(importLegacySession).toHaveBeenCalledExactlyOnceWith('session-1', '/repo');
-    expect(deps.setError).not.toHaveBeenCalled();
-    expect(deps.persistActiveSessionId).not.toHaveBeenCalled();
-  });
   it('restores metadata ahead of stale local and message selections even while busy', async () => {
     const model = { providerID: 'openai', modelID: 'saved-model' };
     const oldModel = { providerID: 'openai', modelID: 'old-model', variant: 'high' };

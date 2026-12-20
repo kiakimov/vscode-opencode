@@ -277,6 +277,11 @@ describe('parseExtensionMessage', () => {
     expectAccepted({ type: 'command/new-session' });
     expectAccepted({
       type: 'command/new-session',
+      payload: { plan: { prompt: 'Implement', text: 'Step 1' } },
+    });
+    expectRejected({ type: 'command/new-session', payload: { plan: { prompt: 1 } } });
+    expectAccepted({
+      type: 'command/new-session',
       payload: { prefill: '/init' },
     });
     expectRejected({ type: 'command/new-session', payload: { prefill: 1 } });
@@ -293,6 +298,8 @@ describe('parseExtensionMessage', () => {
       payload: { direction: 'previous' },
     });
     expectRejected({ type: 'command/switch-session', payload: { direction: 'sideways' } });
+    expectAccepted({ type: 'command/switch-agent', payload: { direction: 'next' } });
+    expectRejected({ type: 'command/switch-agent', payload: { direction: 'up' } });
     expectAccepted({ type: 'command/navigate-history', payload: { direction: 'back' } });
     expectRejected({ type: 'command/navigate-history', payload: { direction: 'up' } });
     expectAccepted({ type: 'command/abort' });
@@ -524,9 +531,36 @@ describe('parseExtensionMessage', () => {
         open: true,
         sessionIds: ['session-1'],
         openSessionIds: ['session-1', 'session-2'],
+        sessionTitles: { 'session-1': 'Generated title' },
+        draftViewIds: ['editor-1', 'editor-2'],
+        activeDraftViewId: 'editor-2',
+      },
+    });
+    // Titles for sessions that are not open in a tab are dropped.
+    expect(
+      parseExtensionMessage({
+        type: 'editor-tabs/state',
+        payload: {
+          open: true,
+          sessionIds: [],
+          openSessionIds: ['session-1'],
+          sessionTitles: { 'session-1': 'Generated title', other: 'Other' },
+        },
+      })
+    ).toEqual({
+      type: 'editor-tabs/state',
+      payload: {
+        open: true,
+        sessionIds: [],
+        openSessionIds: ['session-1'],
+        sessionTitles: { 'session-1': 'Generated title' },
       },
     });
     expectRejected({ type: 'editor-tabs/state', payload: { open: 'yes' } });
+    expectRejected({
+      type: 'editor-tabs/state',
+      payload: { open: true, sessionIds: [], openSessionIds: [], activeDraftViewId: 'editor-1' },
+    });
   });
 
   it('parses sibling workspace alert updates', () => {
@@ -536,7 +570,7 @@ describe('parseExtensionMessage', () => {
         {
           name: 'Repo B',
           path: '/repo-b',
-          kinds: ['attention', 'completed', 'error', 'plan-ready'],
+          kinds: ['attention', 'completed', 'error'],
           count: 2,
         },
       ],
@@ -544,6 +578,11 @@ describe('parseExtensionMessage', () => {
     expectRejected({
       type: 'sibling-workspace-alerts/update',
       payload: [{ name: 'Repo B', path: '/repo-b', kinds: ['unknown'], count: 1 }],
+    });
+    // Older hosts sent a separate plan kind; it is no longer a valid alert.
+    expectRejected({
+      type: 'sibling-workspace-alerts/update',
+      payload: [{ name: 'Repo B', path: '/repo-b', kinds: ['plan-ready'], count: 1 }],
     });
   });
 

@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import { basename, isAbsolute, join } from 'node:path';
 import { replacesOpenCodeBinary } from '../shared/opencode-install';
 import { MAX_NATIVE_PDF_TOTAL_BYTES } from '../shared/native-pdf';
+import { assertSessionInCurrentWorkspace } from './session-workspace';
 import {
   mergeVarroSessionMetadata,
   readSessionAgentMetadata,
@@ -18,6 +19,7 @@ import {
 } from '../shared/permission-rules';
 import type {
   ChatModelSelection,
+  ChatPlanDraft,
   DroppedFile,
   EditorContext,
   EditorDiagnostic,
@@ -33,6 +35,7 @@ import type {
 } from '../shared/protocol';
 import { parseServerEvent } from '../shared/protocol';
 import { isPlaceholderSessionTitle } from '../shared/session-title';
+import { isSessionGrouping } from '../shared/session-list-options';
 import { asRecord } from '../shared/type-utils';
 import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/workspace-path';
 
@@ -40,6 +43,7 @@ import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/works
 const LEGACY_WARM_SESSIONS_KEY = 'varro.promptCacheWarming.sessions';
 const CHAT_FOCUSED_CONTEXT = 'varro:chatFocused';
 const FOCUSED_CHAT_SURFACE_CONTEXT = 'varro:focusedChatSurface';
+const SWITCH_AGENTS_CONTEXT = 'varro:canSwitchAgents';
 const WORKSPACE_CATALOG_EVENT_TYPES = new Set<ServerEvent['type']>([
   'session.created',
   'session.updated',
@@ -119,14 +123,16 @@ import { FileSearchService } from './file-search-service';
 import { GeneratedDependencyTreeGuard } from './generated-dependency-tree-guard';
 import { HiddenSessionManager } from './hidden-session-manager';
 import { HostPersistence } from './host-persistence';
-import { ServerMemoryPermissionStore } from './server-memory-permission-store';
+import {
+  ServerMemoryPermissionStore,
+  serverMemoryPermissionKey,
+} from './server-memory-permission-store';
 import { SessionTransferCatalog } from './session-transfer-catalog';
 import { StreamingTextCache } from './streaming-text-cache';
 import { readLocalSessionSummary } from './local-session-summary';
 import { readLocalSessionStepRecords } from './session-step-files';
 import { OpenCodeV2SessionState } from './opencode/v2/session-state';
 import { logger } from './logger';
-import { openCodeApiVersion } from './opencode-connection';
 import { MessageRouter } from './message-router';
 import { ModelPreferencesStore } from './model-preferences-store';
 import { SessionReadStateStore } from './session-read-state-store';
@@ -164,8 +170,8 @@ import { SessionTitleFallback } from './session-title-fallback';
 import { SessionTrashManager } from './session-trash-manager';
 import { createSidebarProviderActions } from './sidebar-provider-actions';
 import { DictationIntegration } from './dictation-integration';
-import { LegacySessionImport } from './legacy-session-import';
 import { SidebarProviderBridge } from './sidebar-provider-bridge';
+import { SingleChatTab } from './single-chat-tab';
 import { SidebarProviderContextFiles } from './sidebar-provider-context-files';
 import { SidebarProviderRuntime } from './sidebar-provider-runtime';
 import { WebviewSession } from './webview-session';
@@ -219,6 +225,7 @@ interface WebviewEndpoint {
   schedulesKey: string;
   ready: boolean;
   focused: boolean;
+  agentShortcutEnabled: boolean;
   selectedProviderID?: string;
 }
 
@@ -283,6 +290,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private readonly sessionTrash: SessionTrashManager;
   private readonly pinnedSessions: PinnedSessionManager;
   private readonly todoSessions: TodoSessionManager;
+  private readonly workingSessions: PinnedSessionManager;
   private readonly queuedMessages: QueuedMessageStore;
   private readonly sessionPermissionModes: SessionPermissionModeStore;
   private readonly sessionSelectedModels: SessionModelSelectionStore;
@@ -306,7 +314,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private readonly schedulesPanel: SchedulesPanel;
   private schedulesUnsupportedContext: boolean | undefined;
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Raw server events are parsed by parseServerEvent.
-  private readonly promptCacheEvents: (event: unknown) => void;
+  private readonly promptCacheEvents: (event: unknown, serverParsed?: ServerEvent | null) => void;
   private readonly messageRouter: MessageRouter;
   private readonly restProxy: RestProxy;
   public readonly sessionExportService: SessionExportService;
@@ -343,8 +351,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private readonly endpoints = new Set<WebviewEndpoint>();
   private readonly serverMemoryPermissions: ServerMemoryPermissionStore;
   private readonly editorPanels = new Map<string, EditorEndpoint>();
+  private singleChatTab?: SingleChatTab;
   private lastFocusedContextViewId: string | null = null;
   private focusedChatSurface: WebviewInstanceContext['surface'] | null = null;
+  private canSwitchAgents = false;
   private readonly permissionModeQueues = new Map<string, Promise<unknown>>();
   private readonly sessionSelectionUpdatedAt = new Map<string, number>();
   private readonly sessionTransfers = new Map<
@@ -357,6 +367,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private permissionModeFallbackRetryTimer: ReturnType<typeof setTimeout> | null = null;
   private permissionModeFallbackRetryMs = SidebarProvider.PERMISSION_MODE_FALLBACK_RETRY_INITIAL_MS;
   private readonly deferredWorkspaceEvents: ServerEvent[] = [];
+  /** Session directory revision at which every queued deferred event was last checked. */
+  private deferredWorkspaceEventsDirectoryRevision = 0;
   private readonly permissionAutomationOwnerViewIds = new Set<string>();
   private readonly permissionAutomationOwnerWorkspaces = new Map<string, string>();
   private readonly permissionAutomationLeases = new Map<string, number>();
@@ -462,6 +474,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.todoSessions = new TodoSessionManager(persistence, (sessionIds) => {
       this.post({ type: 'todo-sessions/sync', payload: { sessionIds } });
     });
+    this.workingSessions = new PinnedSessionManager(
+      persistence,
+      (sessionIds) => {
+        this.post({ type: 'working-sessions/sync', payload: { sessionIds } });
+      },
+      'varro.workingSessionIds'
+    );
     this.queuedMessages = new QueuedMessageStore(persistence);
     this.sessionPermissionModes = new SessionPermissionModeStore(persistence);
     this.sessionSelectedModels = new SessionModelSelectionStore(persistence);
@@ -473,7 +492,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.providerLimitService,
       () => this.modelPreferences.get()
     );
-    this.sessionReadState = new SessionReadStateStore(globalPersistence);
+    // Separate windows have separate globalState snapshots; the locked file merges their markers.
+    this.sessionReadState = new SessionReadStateStore(
+      globalPersistence,
+      globalStorageUri?.scheme === 'file' || globalStorageUri?.scheme === 'vscode-userdata'
+        ? globalStorageUri.fsPath
+        : undefined
+    );
     this.draftImages = new DraftImageStore(persistence);
     this.hiddenSessions = new HiddenSessionManager();
     const nativeDecisions = new NativeDecisions(server, () => readAutoApproveDecisionModel());
@@ -561,7 +586,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
               permission: legacyEnabled || sound?.permission === true,
               question: legacyEnabled || sound?.question === true,
               completed: legacyEnabled || sound?.completed === true,
-              'plan-ready': legacyEnabled || sound?.planReady === true,
               'background-stuck': legacyEnabled || sound?.backgroundStuck === true,
             },
           };
@@ -648,9 +672,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         () => this.serverEventBridge.getStatus().state === 'running',
         () => this.trayProjects()
       );
-    }
-    for (const [sessionId, agent] of Object.entries(this.sessionPlanState.listAgents())) {
-      this.sessionState.setSessionAgent(sessionId, agent);
     }
     this.contextFilesState = new SidebarProviderContextFiles(this.droppedFilesService);
     this.sessionExportService = new SessionExportService(server, SidebarProvider.EXPORT_TIMEOUT_MS);
@@ -764,7 +785,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       void Promise.resolve(persistence.remove(LEGACY_WARM_SESSIONS_KEY)).catch(() => undefined);
     }
     this.promptCacheObserver = new PromptCacheObserver({
-      isAvailable: () => this.server.apiVersion === 2 && this.server.status.state === 'running',
+      isAvailable: () => this.server.status.state === 'running',
       readOpenCodeWarming: async () => {
         const config = asRecord(await this.server.request('GET', '/config'));
         const warming = config?.warming;
@@ -773,8 +794,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       learner: new PromptCacheLearner(globalPersistence),
       post: (payload) => this.post({ type: 'promptCache/learned', payload }),
     });
-    this.promptCacheEvents = (event) => {
-      const parsed = parseServerEvent(event);
+    this.promptCacheEvents = (event, serverParsed) => {
+      const parsed = serverParsed === undefined ? parseServerEvent(event) : serverParsed;
       if (!parsed) return;
       this.promptCacheObserver.handleServerEvent(parsed);
       this.contextInspector.onEvent(parsed);
@@ -816,7 +837,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       if (event.affectsConfiguration('varro.server.autoUpdate')) {
         this.updateStatusBarItem();
       }
-      if (event.affectsConfiguration('varro.server.autoStart')) {
+      if (event.affectsConfiguration('varro.server.mode')) {
         // Activation's configuration listener applies launch settings after this listener.
         queueMicrotask(() => {
           if (this.disposing) return;
@@ -833,6 +854,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         event.affectsConfiguration('varro.chat.groupActiveEdits') ||
         event.affectsConfiguration('varro.chat.fontSize') ||
         event.affectsConfiguration('varro.chat.showChangedFiles') ||
+        event.affectsConfiguration('varro.chat.showSessionListNewMessage') ||
+        event.affectsConfiguration('varro.chat.sessionTicketPattern') ||
+        event.affectsConfiguration('varro.chat.sessionDefaultAction') ||
+        event.affectsConfiguration('varro.chat.sessionGroupsPerPage') ||
         event.affectsConfiguration('varro.chat.busySendMode') ||
         event.affectsConfiguration('varro.chat.cacheWarningTokens') ||
         event.affectsConfiguration('varro.chat.remoteImages') ||
@@ -875,7 +900,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     });
     this.schedules.onDidChange((snapshot) => {
       this.postScheduleSummaries();
-      // Hide the command on V1 and on servers without automations.
+      // Hide the command on servers without automations.
       if (snapshot.unsupported === this.schedulesUnsupportedContext) return;
       this.schedulesUnsupportedContext = snapshot.unsupported;
       void vscode.commands.executeCommand(
@@ -925,6 +950,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const markEndpointNotReady = () => {
       if (endpointRef.endpoint) {
         endpointRef.endpoint.selectedProviderID = undefined;
+        endpointRef.endpoint.agentShortcutEnabled = false;
         this.setEndpointReady(endpointRef.endpoint, false);
       }
       this.updateProviderLimitExclusions();
@@ -939,7 +965,16 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.contextProvider,
       contextFilesState,
       {
-        handleMessage: (message) => messageRouter.handleMessage(message),
+        handleMessage: async (message) => {
+          if (message.type !== 'composer/agent-shortcut') {
+            await messageRouter.handleMessage(message);
+            return;
+          }
+          const endpoint = endpointRef.endpoint;
+          if (!endpoint) return;
+          endpoint.agentShortcutEnabled = message.payload.enabled;
+          this.syncAgentShortcutContext();
+        },
         ensureServerStarted: () => this.runtime.ensureServerStarted(),
         readConfig: () => this.readConfig(),
         currentTheme: () => this.currentTheme(),
@@ -966,13 +1001,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         sessionReadState: () => this.sessionReadState.list(),
         sessionPlanAgents: () => this.sessionPlanState.listAgents(),
         todoSessionIds: () => this.todoSessions.list(),
+        workingSessionIds: () => this.workingSessions.list(),
         sessionModelMigrationPending: () => this.sessionSelectedModels.needsMigration(),
         modelPreferences: () =>
           this.modelPreferences.needsMigration() ? undefined : this.modelPreferences.get(),
         modelPreferencesMigrationPending: () => this.modelPreferences.needsMigration(),
         editorTabsOpen: () => this.editorPanels.size > 0,
         editorSessionIds: () => this.visibleEditorSessionIds(),
+        activeEditorSessionId: () => {
+          const route = this.activeEditorEndpoint()?.route;
+          return route?.type === 'session' ? route.rootSessionId || route.sessionId : null;
+        },
         openEditorSessionIds: () => this.openEditorSessionIds(),
+        editorTabsDetails: () => this.editorTabsDetails(),
         permissionAutomation: () => this.permissionAutomationFor(webviewContext.viewId),
         draftImages: () => this.draftImages.list(webviewContext.viewId),
         flushPendingServerEvents: () => this.serverEventBridge.flushPendingEvents(),
@@ -988,9 +1029,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     const server = this.server;
     const endpointServer = {
-      get apiVersion() {
-        return server.apiVersion;
-      },
       get isAttachOnly() {
         return server.isAttachOnly;
       },
@@ -1027,6 +1065,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       sessionTrash: this.sessionTrash,
       pinnedSessions: this.pinnedSessions,
       todoSessions: this.todoSessions,
+      workingSessions: this.workingSessions,
+      closeSessionEditors: (sessionIds) => {
+        const ids = new Set(sessionIds);
+        for (const { panel, route } of this.editorPanels.values()) {
+          if (
+            route.type === 'session' &&
+            (ids.has(route.sessionId) || (route.rootSessionId && ids.has(route.rootSessionId)))
+          )
+            panel.dispose();
+        }
+      },
       hiddenSessions: this.hiddenSessions,
       internalHelperCleanupCoordinator: this.internalHelperCleanupCoordinator,
       autoApproveJudge: this.autoApproveJudge,
@@ -1035,16 +1084,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       readLocalSessionSummary: (sessionId) =>
         this.server.isAttachOnly
           ? Promise.resolve(null)
-          : readLocalSessionSummary(
-              sessionId,
-              undefined,
-              this.server.apiVersion,
-              new OpenCodeV2SessionState()
-            ),
+          : readLocalSessionSummary(sessionId, undefined, new OpenCodeV2SessionState()),
       readLocalSessionStepRecords: (sessionId) =>
-        this.server.isAttachOnly
-          ? Promise.resolve(null)
-          : readLocalSessionStepRecords(sessionId, undefined, this.server.apiVersion),
+        this.server.isAttachOnly ? Promise.resolve(null) : readLocalSessionStepRecords(sessionId),
       simulateNoProviders: this.simulateNoProviders,
       getRequestGeneration: () => webviewSession.getRequestGeneration(),
       getStatus: () => this.serverEventBridge.getStatus(),
@@ -1080,11 +1122,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       removeSessionImages: (sessionIds) =>
         this.droppedFilesService.removeSessionOwnedFiles(sessionIds),
       rememberServerMemoryPermissions: (rules) =>
-        this.serverMemoryPermissions.remember(`${server.apiVersion}:${server.url}`, rules),
+        this.serverMemoryPermissions.remember(serverMemoryPermissionKey(server.url), rules),
       forgetServerMemoryPermission: (rule) =>
-        this.serverMemoryPermissions.forget(`${server.apiVersion}:${server.url}`, rule),
+        this.serverMemoryPermissions.forget(serverMemoryPermissionKey(server.url), rule),
       getServerMemoryPermissions: (projectID) =>
-        this.serverMemoryPermissions.get(`${server.apiVersion}:${server.url}`, projectID),
+        this.serverMemoryPermissions.get(serverMemoryPermissionKey(server.url), projectID),
       postApiResponse: (requestGeneration, payload) =>
         webviewSession.postApiResponse(payload, requestGeneration),
       isPermissionAutomationLeaseCurrent: (lease, request) => {
@@ -1296,10 +1338,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           if (seenAt !== undefined)
             this.sessionState.acknowledgeCompletedSession(sessionId, seenAt);
         },
-        updateSessionReadState: async (sessionId, seenAt) => {
-          this.sessionState.acknowledgeCompletedSession(sessionId, seenAt);
-          this.sessionState.acknowledgePlanSession(sessionId, seenAt);
-          await this.sessionReadState.set(sessionId, seenAt);
+        updateSessionReadState: async (markers) => {
+          this.sessionState.acknowledgeCompletedSessions(markers);
+          await this.sessionReadState.setMany(markers);
           this.macOSTray?.update();
         },
         setWebviewFocus: (focused) => {
@@ -1318,19 +1359,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         sessionExportService:
           webviewContext.surface === 'sidebar'
             ? this.sessionExportService
-            : new SessionExportService(
-                {
-                  ...endpointServer,
-                  resolveCommand: () => this.server.resolveCommand(),
-                  get apiVersion() {
-                    return server.apiVersion;
-                  },
-                  get isAttachOnly() {
-                    return server.isAttachOnly;
-                  },
-                },
-                SidebarProvider.EXPORT_TIMEOUT_MS
-              ),
+            : new SessionExportService(endpointServer, SidebarProvider.EXPORT_TIMEOUT_MS),
         usageReportService: this.usageReportService,
         restProxy,
         getWorkspaceDirectory: () => endpointServer.getWorkspaceCwd(),
@@ -1371,6 +1400,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         postTerminalSelection: (selection) =>
           post({ type: 'terminal-selection/update', payload: selection }),
         postConfigState: () => this.postConfigState(),
+        saveSessionGrouping: (grouping) =>
+          this.globalState.update('varro.sessionGrouping', grouping),
         handleReadyMessage: async (documentId) => {
           try {
             const ready = await webviewSession.handleReady(documentId);
@@ -1440,44 +1471,24 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           this.runInTerminal(command, title, endpointServer.getWorkspaceCwd()),
         openSessionInTerminal: (sessionId, directory) =>
           this.openSessionInTerminal(sessionId, directory ?? endpointServer.getWorkspaceCwd()),
-        openSessionInEditor: (sessionId, title, model, rootSessionId, directory, inWindow) =>
-          this.openSessionInEditor(sessionId, title, model, rootSessionId, directory, inWindow),
+        openSessionInEditor: (...args) => this.openSessionInEditor(...args),
         openSessionInSidebar: (sessionId, directory) =>
           this.openSessionInSidebar(sessionId, directory),
         openTransferredSession: (sessionId) =>
           this.openTransferredSession(sessionId, webviewContext.viewId),
-        importLegacySession: async (sessionId, directory) => {
-          try {
-            if (this.server.isAttachOnly) {
-              await vscode.window.showInformationMessage(
-                'Importing local v1 history is not supported in attach-only mode. Import the history on the OpenCode server host.'
-              );
-              return;
-            }
-            const workspacePath = this.contextProvider.getOpenWorkspaceRoot(directory);
-            if (!workspacePath) throw new Error('Session workspace folder is not open');
-            const importer = new LegacySessionImport((method, path, body) =>
-              endpointServer.request(method, path, body)
-            );
-            const importedSessionId = await vscode.window.withProgress(
-              {
-                location: vscode.ProgressLocation.Notification,
-                title: 'Importing v1 conversation into v2',
-              },
-              () => importer.importCopy({ id: sessionId, title: 'Untitled', directory })
-            );
-            post({
-              type: 'command/open-session',
-              payload: { sessionId: importedSessionId, directory },
-            });
-          } catch (error) {
-            void vscode.window.showErrorMessage(
-              `Could not import v1 history: ${error instanceof Error ? error.message : String(error)}`
-            );
-          }
-        },
-        openNewEditor: () => this.openNewEditor(),
+        openNewEditor: (plan) =>
+          this.openNewEditor(
+            plan ? (endpointRef.endpoint?.workspacePath ?? undefined) : undefined,
+            plan
+          ),
         openNewWindow: () => this.openNewWindow(),
+        revealEditorDraft: (viewId) => {
+          const draft = this.editorPanels.get(this.editorKey({ type: 'new-session' }, viewId));
+          draft?.panel.reveal(draft.panel.viewColumn, false);
+        },
+        closeEditorDraft: (viewId) => {
+          this.editorPanels.get(this.editorKey({ type: 'new-session' }, viewId))?.panel.dispose();
+        },
         editorRouteChanged: (route) => this.editorRouteChanged(webviewContext.viewId, route),
         handleRalphMessage: (msg) => this.ralphHost.handleMessage(msg),
         handlePromptCacheMessage: (msg) => {
@@ -1578,9 +1589,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           if (payload.skippedAt !== undefined) {
             await this.sessionPlanState.set(payload.sessionId, payload.skippedAt);
           }
-          if (typeof payload.skippedAt === 'number') {
-            this.sessionState.acknowledgePlanSession(payload.sessionId);
-          }
           if (payload.skippedAt !== undefined) {
             const update: Extract<
               ExtensionMessage,
@@ -1671,6 +1679,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       schedulesKey: '',
       ready: false,
       focused: false,
+      agentShortcutEnabled: false,
     };
     endpointRef.endpoint = endpoint;
     this.endpoints.add(endpoint);
@@ -1696,6 +1705,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   // Webview focus never reaches VS Code's focusedView or auxiliaryBarFocus keys, so keybindings
   // need Varro's own keys to tell whether a chat has focus.
   private syncChatFocusContext() {
+    this.syncAgentShortcutContext();
     const surface = [...this.endpoints].find((endpoint) => endpoint.focused)?.surface ?? null;
     if (surface === this.focusedChatSurface) return;
     this.focusedChatSurface = surface;
@@ -1705,6 +1715,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       FOCUSED_CHAT_SURFACE_CONTEXT,
       surface ?? undefined
     );
+  }
+
+  private focusedChatEndpoint() {
+    return [...this.endpoints].find(
+      (endpoint) => endpoint.focused && endpoint.ready && endpoint.bridge.isVisible()
+    );
+  }
+
+  private syncAgentShortcutContext() {
+    const enabled = this.focusedChatEndpoint()?.agentShortcutEnabled === true;
+    if (enabled === this.canSwitchAgents) return;
+    this.canSwitchAgents = enabled;
+    void vscode.commands.executeCommand('setContext', SWITCH_AGENTS_CONTEXT, enabled);
   }
 
   private async notificationWindowUrl(sessionID: string): Promise<string> {
@@ -1940,7 +1963,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     model?: ChatModelSelection,
     rootSessionId?: string,
     directory?: string,
-    inWindow?: boolean
+    inWindow?: boolean,
+    draftText?: string
   ) {
     if (this.disposing) return;
     if (model) {
@@ -1982,13 +2006,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       if (inWindow) await this.moveEditorToCompactWindow(existing.panel);
       return;
     }
-    const panel = await this.openEditorPanel({
+    const nextRoute: WebviewRoute = {
       type: 'session',
       sessionId,
       directory: workspacePath,
       rootSessionId: rootId,
       title,
-    });
+    };
+    if (draftText) nextRoute.draftText = draftText;
+    const panel = await this.openEditorPanel(nextRoute);
     if (inWindow && panel) await this.moveEditorToCompactWindow(panel);
   }
 
@@ -2011,9 +2037,47 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     });
   }
 
-  async openNewEditor() {
+  async openNewEditor(directory?: string, plan?: ChatPlanDraft) {
     if (this.disposing) return;
-    await this.openEditorPanel({ type: 'new-session' });
+    // An unsent chat is one draft: New Chat returns to it, typed text included.
+    const drafts = plan
+      ? []
+      : [...this.editorPanels.values()].filter(
+          (item) =>
+            item.route.type === 'new-session' &&
+            (!directory || isSameWorkspacePath(item.route.directory ?? '', directory))
+        );
+    const draft = drafts.find((item) => item.panel.active) ?? drafts[0];
+    if (draft) {
+      draft.panel.reveal(draft.panel.viewColumn, false);
+      return;
+    }
+    const panel = await this.openEditorPanel(
+      directory ? { type: 'new-session', directory } : { type: 'new-session' }
+    );
+    if (plan && panel) {
+      const target = [...this.editorPanels.values()].find((item) => item.panel === panel);
+      target?.webviewSession.queueCommand({ type: 'command/new-session', payload: { plan } });
+    }
+  }
+
+  async openNewChatHere(uri: vscode.Uri) {
+    const directory = await this.contextProvider.rememberSessionFolder(uri);
+    this.post({ type: 'session/catalog-invalidated' });
+    if (this.readConfig().sessionList?.defaultAction !== 'sidebar') {
+      await this.openNewEditor(directory);
+    } else {
+      await vscode.commands.executeCommand('varro.chat.focusInput');
+      const endpoint = this.resolveContextEndpoint('sidebar');
+      this.setEndpointWorkspace(endpoint, directory);
+      this.reconcilePermissionAutomationOwners();
+      await this.contextProvider.selectWorkspace(directory);
+      endpoint.bridge.post({
+        type: 'context/update',
+        payload: this.withWorkspacePath(this.contextProvider.context, directory),
+      });
+      this.webviewSession.queueCommand({ type: 'command/new-session', payload: { directory } });
+    }
   }
 
   async openNewWindow() {
@@ -2044,7 +2108,22 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (this.disposing) return;
     const route = this.readPersistedEditorRoute(state);
     const viewId = this.readPersistedEditorViewId(state);
-    const workspacePath = this.readPersistedEditorWorkspacePath(state);
+    // The shared container has no serialized draft. Restoring it as a regular
+    // editor would create a phantom New Session and disable single-tab routing.
+    if (
+      !viewId &&
+      route.type === 'new-session' &&
+      !state?.['varro.lastOpenedView'] &&
+      vscode.workspace.getConfiguration('varro').get<boolean>('chat.singleChatTab', false)
+    ) {
+      panel.dispose();
+      return;
+    }
+    const draftDirectory =
+      route.type === 'new-session' && route.directory
+        ? this.getOpenSessionDirectory(route.directory)
+        : null;
+    const workspacePath = draftDirectory ?? this.readPersistedEditorWorkspacePath(state);
     await this.attachEditorPanel(
       panel,
       route,
@@ -2053,15 +2132,70 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     );
   }
 
+  private createSingleChatTab(host: vscode.WebviewPanel) {
+    host.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icon.png');
+    const tab = new SingleChatTab(
+      host,
+      () => {
+        this.singleChatTab = undefined;
+      },
+      () => {
+        for (const endpoint of this.editorPanels.values()) {
+          void endpoint.webviewSession.reload().catch((error) => {
+            logger.warn(`Could not restore chat after the editor moved: ${String(error)}`);
+          });
+        }
+      }
+    );
+    this.singleChatTab = tab;
+    let pinned = false;
+    const pin = async () => {
+      if (pinned || !host.active || this.singleChatTab !== tab) return;
+      pinned = true;
+      try {
+        await vscode.commands.executeCommand('workbench.action.pinEditor');
+        if (host.active && this.singleChatTab === tab) {
+          await vscode.commands.executeCommand('moveActiveEditor', { by: 'tab', to: 'first' });
+        }
+      } catch (error) {
+        logger.warn(`Could not pin the chat tab: ${String(error)}`);
+      }
+    };
+    host.onDidChangeViewState(pin);
+    void pin();
+    return tab;
+  }
+
   private async openEditorPanel(route: WebviewRoute) {
     if (this.disposing) return;
-    const panel = vscode.window.createWebviewPanel(
-      SidebarProvider.editorViewType,
-      this.editorTitle(route),
-      { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
-      { enableScripts: true, retainContextWhenHidden: true }
+    const viewId = `editor-${Date.now()}-${++this.nextEditorId}`;
+    const title = this.editorTitle(route);
+    let tab = this.singleChatTab;
+    let panel: vscode.WebviewPanel;
+    if (tab) {
+      panel = tab.createPanel(viewId, title);
+    } else {
+      const host = vscode.window.createWebviewPanel(
+        SidebarProvider.editorViewType,
+        title,
+        { viewColumn: vscode.ViewColumn.Active, preserveFocus: false },
+        { enableScripts: true, retainContextWhenHidden: true }
+      );
+      if (
+        !this.editorPanels.size &&
+        vscode.workspace.getConfiguration('varro').get<boolean>('chat.singleChatTab', false)
+      ) {
+        tab = this.createSingleChatTab(host);
+      }
+      panel = tab ? tab.createPanel(viewId, title) : host;
+    }
+    await this.attachEditorPanel(
+      panel,
+      route,
+      viewId,
+      route.type === 'new-session' ? route.directory : undefined,
+      tab?.nonce
     );
-    await this.attachEditorPanel(panel, route, `editor-${Date.now()}-${++this.nextEditorId}`);
     return panel;
   }
 
@@ -2069,7 +2203,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     panel: vscode.WebviewPanel,
     route: WebviewRoute,
     viewId: string,
-    restoredWorkspacePath?: string | null
+    restoredWorkspacePath?: string | null,
+    frameNonce?: string
   ) {
     if (this.disposing) return;
     const key = this.editorKey(route, viewId);
@@ -2090,15 +2225,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     panel.title = this.editorTitle(route);
     panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icon.png');
-    const bridge = new SidebarProviderBridge(this.extensionUri);
+    const bridge = new SidebarProviderBridge(this.extensionUri, frameNonce);
+    const context: WebviewInstanceContext = { viewId, surface: 'editor', initialRoute: route };
+    if (frameNonce) context.singleChatTab = true;
     const endpoint = this.createEndpoint(
       bridge,
       this.generatedDependencyTreeGuard,
-      {
-        viewId,
-        surface: 'editor',
-        initialRoute: route,
-      },
+      context,
       new SidebarProviderContextFiles(this.droppedFilesService),
       restoredWorkspacePath
     );
@@ -2115,7 +2248,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     let wasVisible = panel.visible;
     const viewStateDisposable = panel.onDidChangeViewState(({ webviewPanel }) => {
       if (this.disposing) return;
-      if (webviewPanel.visible === wasVisible) return;
+      if (webviewPanel.visible === wasVisible) {
+        this.postEditorTabsState();
+        return;
+      }
       wasVisible = webviewPanel.visible;
       if (retainsContext) {
         // Hidden editors retain their document and requests, but hand off automation and queues.
@@ -2214,14 +2350,93 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private postEditorTabsState() {
     const sessionIds = this.visibleEditorSessionIds();
+    const route = this.activeEditorEndpoint()?.route;
+    const activeSessionId =
+      route?.type === 'session' ? route.rootSessionId || route.sessionId : null;
+    void vscode.commands.executeCommand(
+      'setContext',
+      'varro:activeEditorHasSession',
+      route?.type === 'session'
+    );
+    const payload: Extract<ExtensionMessage, { type: 'editor-tabs/state' }>['payload'] = {
+      open: this.editorPanels.size > 0,
+      sessionIds,
+      openSessionIds: this.openEditorSessionIds(),
+      ...this.editorTabsDetails(),
+    };
+    if (activeSessionId) payload.activeSessionId = activeSessionId;
     this.post({
       type: 'editor-tabs/state',
-      payload: {
-        open: this.editorPanels.size > 0,
-        sessionIds,
-        openSessionIds: this.openEditorSessionIds(),
-      },
+      payload,
     });
+  }
+
+  /** Tab titles and unsent drafts that the session list mirrors. */
+  private editorTabsDetails() {
+    const details: Pick<
+      Extract<ExtensionMessage, { type: 'editor-tabs/state' }>['payload'],
+      'sessionTitles' | 'draftViewIds' | 'activeDraftViewId'
+    > = {};
+    const titles: [string, string][] = [];
+    const draftViewIds: string[] = [];
+    for (const endpoint of this.editorPanels.values()) {
+      const route = endpoint.route;
+      if (route.type === 'new-session') {
+        draftViewIds.push(endpoint.viewId);
+        continue;
+      }
+      // A subagent can occupy its parent's tab. Never label the root with the child's title.
+      if (route.rootSessionId && route.rootSessionId !== route.sessionId) continue;
+      const title = this.editorSessionTitle(route);
+      if (title && !isPlaceholderSessionTitle(title)) titles.push([route.sessionId, title]);
+    }
+    if (titles.length) details.sessionTitles = Object.fromEntries(titles);
+    if (draftViewIds.length) details.draftViewIds = draftViewIds;
+    const active = this.activeEditorEndpoint();
+    if (draftViewIds.length && active?.route.type === 'new-session')
+      details.activeDraftViewId = active.viewId;
+    return details;
+  }
+
+  private activeEditorEndpoint() {
+    return [...this.editorPanels.values()].find((endpoint) => endpoint.panel.active);
+  }
+
+  async renameActiveEditorSession() {
+    const endpoint = this.activeEditorEndpoint();
+    const route = endpoint?.route;
+    if (!endpoint || route?.type !== 'session') return;
+    const value = this.editorTitle(route);
+    const title = (
+      await vscode.window.showInputBox({ prompt: 'Rename Varro session', value })
+    )?.trim();
+    if (!title || title === value) return;
+    const directory = route.directory ?? endpoint.workspacePath;
+    if (
+      !directory ||
+      !(await endpoint.restProxy.authorizeSessionDirectory(route.sessionId, directory))
+    ) {
+      throw new Error('The session directory is no longer available');
+    }
+    await assertSessionInCurrentWorkspace(this.server, route.sessionId, directory);
+    this.sessionTitleFallback.onExplicitRename(route.sessionId);
+    const info = asRecord(
+      await this.server.request(
+        'PATCH',
+        `/session/${encodeURIComponent(route.sessionId)}`,
+        { title },
+        { directory }
+      )
+    );
+    if (info?.id !== route.sessionId || info.title !== title)
+      throw new Error('OpenCode did not confirm the new title');
+    const event: ServerEvent = {
+      type: 'session.updated',
+      workspaceDirectory: directory,
+      properties: { info },
+    };
+    this.sessionState.handleServerEvent(event);
+    this.post({ type: 'server/event', payload: event });
   }
 
   private editorKey(route: WebviewRoute, viewId: string) {
@@ -2252,6 +2467,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const persisted = state['varro.lastOpenedView'];
     if (!persisted || typeof persisted !== 'object') return { type: 'new-session' };
     const route = persisted as Record<string, unknown>;
+    if (
+      route.type === 'new-session' &&
+      typeof route.directory === 'string' &&
+      isAbsolute(route.directory)
+    ) {
+      return { type: 'new-session', directory: route.directory };
+    }
     if (
       route.type !== 'session' ||
       typeof route.sessionId !== 'string' ||
@@ -2349,11 +2571,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (msg.type === 'server/event') this.releaseDeletedEditorRestorations(msg.payload);
     if (msg.type === 'server/event') this.removeDeletedSessionPersistence(msg.payload);
     if (msg.type === 'server/event' && this.shouldDeferWorkspaceEvent(msg.payload)) {
+      if (this.deferredWorkspaceEvents.length === 0) {
+        this.deferredWorkspaceEventsDirectoryRevision = this.sessionState.directoryRevision;
+      }
       this.deferredWorkspaceEvents.push(msg.payload);
       if (this.deferredWorkspaceEvents.length > SidebarProvider.MAX_DEFERRED_WORKSPACE_EVENTS) {
         this.deferredWorkspaceEvents.shift();
         logger.warn('Dropped oldest deferred workspace event after reaching the queue limit');
       }
+      this.retainDeferredSessionMetadata();
       if (EDITOR_TITLE_EVENT_TYPES.has(msg.payload.type)) this.updateEditorPanelTitles();
       return;
     }
@@ -2367,6 +2593,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
     }
     this.postToEndpoints(msg);
+    if (msg.type === 'context/update') this.webviewSession.postPendingQuestionSessions();
     if (msg.type === 'server/event' && EDITOR_TITLE_EVENT_TYPES.has(msg.payload.type)) {
       this.updateEditorPanelTitles();
     }
@@ -2553,6 +2780,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.editorMcp.prune();
     const workspaceDirectories = [
       ...(context.workspaceFolders ?? []).map((folder) => folder.path),
+      ...this.contextProvider.getSessionFolders(),
       context.workspaceDirectory,
     ].filter((path): path is string => Boolean(path));
     for (const endpoint of this.endpoints) {
@@ -2874,14 +3102,27 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     return sessionIDs.some((sessionID) => !this.sessionState.directoryFor(sessionID));
   }
 
+  /** A queued event's session must keep a learned directory until the event is routed. */
+  private retainDeferredSessionMetadata() {
+    this.sessionState.retainSessionMetadata(
+      new Set(this.deferredWorkspaceEvents.flatMap(getWorkspaceSessionIdsForEvent))
+    );
+  }
+
   private flushDeferredWorkspaceEvents() {
     if (this.deferredWorkspaceEvents.length === 0) return;
+    // Each queued event was deferred at the current revision or earlier, and only a newly
+    // resolvable session directory can release it.
+    const directoryRevision = this.sessionState.directoryRevision;
+    if (directoryRevision === this.deferredWorkspaceEventsDirectoryRevision) return;
+    this.deferredWorkspaceEventsDirectoryRevision = directoryRevision;
     const ready: ServerEvent[] = [];
     const pending: ServerEvent[] = [];
     for (const event of this.deferredWorkspaceEvents) {
       (this.shouldDeferWorkspaceEvent(event) ? pending : ready).push(event);
     }
     this.deferredWorkspaceEvents.splice(0, this.deferredWorkspaceEvents.length, ...pending);
+    if (ready.length) this.retainDeferredSessionMetadata();
     for (const event of ready) {
       this.postToEndpoints({ type: 'server/event', payload: event });
       if (EDITOR_TITLE_EVENT_TYPES.has(event.type)) this.updateEditorPanelTitles();
@@ -2970,6 +3211,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private setEndpointReady(endpoint: WebviewEndpoint, ready: boolean) {
     if (endpoint.ready === ready) return;
     endpoint.ready = ready;
+    this.syncAgentShortcutContext();
     if (!ready) endpoint.siblingAlertsKey = '';
     if (!ready) endpoint.schedulesKey = '';
     if (!ready) {
@@ -3523,7 +3765,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
       if (selection.agent) {
         await this.sessionPlanState.setAgent(sessionId, selection.agent);
-        this.sessionState.setSessionAgent(sessionId, selection.agent);
         const update: Extract<ExtensionMessage, { type: 'session-plan-state/update' }> = {
           type: 'session-plan-state/update',
           payload: { sessionId, agent: selection.agent },
@@ -3687,13 +3928,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private updateEditorPanelTitles() {
+    let changed = false;
     for (const endpoint of this.editorPanels.values()) {
       if (endpoint.route.type !== 'session') continue;
       const title = this.editorSessionTitle(endpoint.route);
-      if (endpoint.route.title !== title) endpoint.route = { ...endpoint.route, title };
+      if (endpoint.route.title !== title) {
+        endpoint.route = { ...endpoint.route, title };
+        changed = true;
+      }
       const panelTitle = this.editorTitle(endpoint.route);
       if (endpoint.panel.title !== panelTitle) endpoint.panel.title = panelTitle;
     }
+    // The session list mirrors renamed tabs before its own catalog refresh.
+    if (changed) this.postEditorTabsState();
   }
 
   private isSessionAttentionVisible(sessionId: string) {
@@ -3808,12 +4055,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    */
   async openSchedules(directory?: string) {
     if (this.disposing) return;
-    if (this.server.status.state === 'running' && this.server.apiVersion !== 2) {
-      await vscode.window.showInformationMessage(
-        'Schedules need an OpenCode V2 server. This window is connected to OpenCode V1.'
-      );
-      return;
-    }
     const projectPath =
       directory ??
       this.contextProvider.context.workspacePath ??
@@ -3920,6 +4161,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   switchSession(direction: 'previous' | 'next') {
     this.webviewSession.queueCommand({
       type: 'command/switch-session',
+      payload: { direction },
+    });
+  }
+
+  switchAgent(direction: 'previous' | 'next') {
+    // The workbench may have resolved a binding before native Tab moved focus inside the webview.
+    this.focusedChatEndpoint()?.bridge.post({
+      type: 'command/switch-agent',
       payload: { direction },
     });
   }
@@ -4042,6 +4291,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.endpoints.delete(endpoint);
     }
     this.editorPanels.clear();
+    this.singleChatTab?.dispose();
+    this.singleChatTab = undefined;
     this.restProxy.dispose();
     await this.setMermaidPreviewOpen(false);
     if (this.permissionModeFallbackRetryTimer) {
@@ -4253,26 +4504,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private async providerAuthChanged() {
-    if (this.server.isAttachOnly) {
-      this.providerLimitService.clearCache();
-      this.post({ type: 'providers/refresh', payload: { revalidateAuth: true } });
-      if (this.server.apiVersion === 1) {
-        await vscode.window.showInformationMessage(
-          'Provider credentials changed on the external OpenCode v1 server. If the provider list has not updated, restart OpenCode on its server host or inside the container, then refresh providers.'
-        );
-      }
-      return;
-    }
-    const serverInfo = await this.server
-      .readServerInfo({ includeActiveAgentCount: false })
-      .catch(() => null);
-    const version = serverInfo?.health?.version ?? serverInfo?.cliVersion ?? '';
-    if (openCodeApiVersion(version) === 2) {
-      this.providerLimitService.clearCache();
-      this.post({ type: 'providers/refresh', payload: { revalidateAuth: true } });
-      return;
-    }
-    await this.providerFileRefresh.acknowledgeEmbeddedAuthChange();
+    // OpenCode V2 reloads provider credentials itself; the webview only needs fresh state.
+    this.providerLimitService.clearCache();
+    this.post({ type: 'providers/refresh', payload: { revalidateAuth: true } });
   }
 
   private async refreshOpenCodeWorkspaceState(
@@ -4416,24 +4650,29 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  private openSessionInTerminal(
+  private async openSessionInTerminal(
     sessionId: string,
     workspacePath = this.contextProvider.context.workspacePath || undefined
   ) {
-    if (this.server.isAttachOnly) {
+    if (this.server.isAttachOnly && !this.server.hasSharedLocalAccess) {
       void vscode.window.showInformationMessage(
         'Opening a session with the local CLI is not supported in attach-only mode. Open it using OpenCode on the server host or inside the container.'
       );
       return;
     }
-    const launch = resolveServerLaunch(this.server.resolveCommand(), ['--session', sessionId]);
-    const terminal = vscode.window.createTerminal({
+    const local =
+      this.server.mode === 'local' ? await this.server.localTerminalConnection() : undefined;
+    const args = local ? ['--server', local.url, '--session', sessionId] : ['--session', sessionId];
+    const launch = resolveServerLaunch(this.server.resolveCommand(), args);
+    const options: vscode.TerminalOptions = {
       name: 'OpenCode Session',
+      location: { viewColumn: vscode.ViewColumn.Active },
       cwd: workspacePath,
       shellPath: launch.command,
       shellArgs: launch.args,
-    });
-    terminal.show(false);
+    };
+    if (local) options.env = { OPENCODE_PASSWORD: local.password };
+    vscode.window.createTerminal(options).show(false);
   }
 
   private currentTheme() {
@@ -4453,7 +4692,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private readConfig() {
-    return readExtensionConfigState();
+    const config = readExtensionConfigState();
+    const grouping = this.globalState.get('varro.sessionGrouping');
+    if (config.sessionList && isSessionGrouping(grouping)) config.sessionList.grouping = grouping;
+    return config;
   }
 
   private updateProviderLimitExclusions() {
@@ -4467,6 +4709,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private updateStatusBarItem() {
+    this.webviewSession?.postPendingQuestionSessions();
     this.updateProviderLimitExclusions();
     this.providerLimitStatusBar.updateConnection(
       this.contextProvider.context.workspacePath || undefined
@@ -4533,10 +4776,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const processId = info.processId;
         this.openCodeServerProcessId =
           processId != null && Number.isSafeInteger(processId) && processId > 0 ? processId : null;
-        const maximumTestedOpenCodeVersion = readMaximumTestedOpenCodeVersion(
-          undefined,
-          this.openCodeCliVersion?.startsWith('2.') ? 2 : 1
-        );
+        const maximumTestedOpenCodeVersion = readMaximumTestedOpenCodeVersion();
         this.openCodeUpdateAvailable =
           (this.openCodeCliVersion !== null &&
             compareVersions(this.openCodeCliVersion, maximumTestedOpenCodeVersion) < 0) ||
@@ -4558,10 +4798,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const cliVersion = attachOnly ? null : this.openCodeCliVersion;
     const updateMarker = !attachOnly && this.openCodeUpdateAvailable ? '*' : '';
     const displayedVersion = this.openCodeServerVersion ?? cliVersion;
-    const maximumTestedOpenCodeVersion = readMaximumTestedOpenCodeVersion(
-      undefined,
-      (cliVersion ?? displayedVersion)?.startsWith('2.') ? 2 : 1
-    );
+    const maximumTestedOpenCodeVersion = readMaximumTestedOpenCodeVersion();
     const autoUpdatesEnabled = vscode.workspace
       .getConfiguration('varro')
       .get<boolean>('server.autoUpdate', true);
@@ -4845,30 +5082,26 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       };
     }
 
-    const actionableSessions = new Map<string, 'Error' | 'Plan ready'>();
-    for (const sessionID of this.sessionState.failed) actionableSessions.set(sessionID, 'Error');
-    for (const sessionID of this.sessionState.completed) {
-      if (this.sessionState.isPlanSession(sessionID) && !actionableSessions.has(sessionID)) {
-        actionableSessions.set(sessionID, 'Plan ready');
-      }
-    }
-    const localAlerts = [...actionableSessions].filter(
-      ([sessionID]) =>
-        !this.isSessionAttentionVisible(sessionID) &&
-        !this.sessionTrash.isHidden(sessionID) &&
-        !this.hiddenSessions.isHidden(sessionID) &&
-        this.sessionState.isSessionVisibleInWorkspace(
-          sessionID,
-          this.contextProvider.context.workspacePath,
-          this.contextProvider.context.workspaceDirectory,
-          Boolean(
-            this.contextProvider.context.workspaceDirectory &&
-            this.contextProvider.getOpenWorkspaceRoot(
-              this.contextProvider.context.workspaceDirectory
+    // Completed replies, including plans, are not actionable alerts.
+    const localAlerts = [...this.sessionState.failed]
+      .map((sessionID) => [sessionID, 'Error'] as const)
+      .filter(
+        ([sessionID]) =>
+          !this.isSessionAttentionVisible(sessionID) &&
+          !this.sessionTrash.isHidden(sessionID) &&
+          !this.hiddenSessions.isHidden(sessionID) &&
+          this.sessionState.isSessionVisibleInWorkspace(
+            sessionID,
+            this.contextProvider.context.workspacePath,
+            this.contextProvider.context.workspaceDirectory,
+            Boolean(
+              this.contextProvider.context.workspaceDirectory &&
+              this.contextProvider.getOpenWorkspaceRoot(
+                this.contextProvider.context.workspaceDirectory
+              )
             )
           )
-        )
-    );
+      );
     if (localAlerts.length > 0) {
       return {
         visible: true,

@@ -27,12 +27,19 @@ const ownershipTest = process.platform === 'win32' ? test.skip : test;
 
 async function fixture(t) {
   const status = {};
-  const server = http.createServer((request, response) => {
+  const serverHandler = (request, response) => {
     assert.equal(request.method, 'GET');
-    assert.equal(request.url, '/session/status?directory=%2Fworkspace');
     response.setHeader('content-type', 'application/json');
-    response.end(JSON.stringify(status));
-  });
+    const route = new URL(request.url, 'http://localhost').pathname;
+    if (route === '/api/info')
+      return response.end(JSON.stringify({ version: '2.5.1', pid: process.pid }));
+    if (route === '/api/session/active') return response.end(JSON.stringify({ data: status }));
+    if (route === '/api/shell' || route === '/api/experimental/job')
+      return response.end(JSON.stringify({ data: [] }));
+    response.writeHead(404);
+    response.end('{}');
+  };
+  const server = http.createServer(serverHandler);
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const serverUrl = `http://127.0.0.1:${server.address().port}`;
@@ -40,13 +47,13 @@ async function fixture(t) {
   const sourceDatabase = path.join(root, 'source.db');
   const db = new DatabaseSync(sourceDatabase);
   db.exec(`
-    CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, slug TEXT, project_id TEXT,
-      title TEXT, version TEXT, time_created INTEGER, time_updated INTEGER);
-    CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, data TEXT);
-    CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT,
-      time_created INTEGER, time_updated INTEGER, data TEXT);
-    CREATE INDEX message_session ON message(session_id);
-    CREATE INDEX part_message ON part(message_id);
+    CREATE TABLE session_v2 (id TEXT PRIMARY KEY, directory TEXT, slug TEXT, project_id TEXT,
+      title TEXT, time_created INTEGER, time_updated INTEGER);
+    CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, seq INTEGER, type TEXT, data TEXT);
+    CREATE TABLE session_part (ordinal INTEGER, message_id TEXT, session_id TEXT,
+      time_created INTEGER, time_updated INTEGER, type TEXT, data TEXT);
+    CREATE INDEX message_session ON session_message(session_id,seq);
+    CREATE INDEX part_message ON session_part(message_id);
   `);
   t.after(async () => {
     db.close();
@@ -54,20 +61,19 @@ async function fixture(t) {
   });
   const message = (id, session, time, data) =>
     db
-      .prepare('INSERT INTO message VALUES (?, ?, ?, ?)')
-      .run(id, session, time, JSON.stringify(data));
+      .prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)')
+      .run(id, session, time, data.role, JSON.stringify(data));
   const add = (
     id,
     parts = [],
     { directory = '/workspace', baseline = 0, completed = 500, time = 200 } = {}
   ) => {
-    db.prepare('INSERT INTO session VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+    db.prepare('INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, ?, ?)').run(
       id,
       directory,
       id,
       'project',
       id,
-      '1',
       1,
       500
     );
@@ -81,20 +87,14 @@ async function fixture(t) {
     });
     parts.forEach((part, i) =>
       db
-        .prepare('INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)')
-        .run(
-          `${id}-part-${i}`,
-          `${id}-assistant`,
-          id,
-          time + i + 1,
-          time + i + 30,
-          JSON.stringify(part)
-        )
+        .prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(i, `${id}-assistant`, id, time + i + 1, time + i + 30, part.type, JSON.stringify(part))
     );
   };
   let run = 0;
   return {
     root,
+    serverHandler,
     status,
     serverUrl,
     sourceDatabase,
@@ -114,6 +114,40 @@ async function fixture(t) {
 }
 
 ownershipTest(
+  'projects native stored tool output once even when inline content is present',
+  async (t) => {
+    const f = await fixture(t);
+    const tool = {
+      type: 'tool',
+      id: 'call-1',
+      name: 'shell',
+      time: { created: 201, ran: 211, completed: 420 },
+      state: {
+        status: 'completed',
+        input: { command: 'fixture' },
+        content: [{ type: 'text', text: 'z'.repeat(5000) }],
+      },
+    };
+    f.add('native', [tool]);
+    f.db
+      .prepare(
+        "UPDATE session_message SET data=json_set(data,'$.content',json(?)) WHERE id='native-assistant'"
+      )
+      .run(JSON.stringify([tool]));
+    const result = await prepareStreamingRun(f.options({ count: 1 }));
+    const selected = result.selected[0];
+    assert.ok(selected.features.includes('long_output'));
+    const capture = readPlaybackCapture(result.playbackDatabase, selected.capture.id);
+    const parts = capture.finalMessages.at(-1).parts;
+    assert.equal(parts.length, 1);
+    assert.equal(parts[0].callID, 'call-1');
+    assert.equal(parts[0].tool, 'bash');
+    assert.equal(parts[0].state.output, 'z'.repeat(5000));
+    assert.deepEqual(parts[0].state.time, { start: 211, end: 420 });
+  }
+);
+
+ownershipTest(
   'selects diverse history deterministically, imports captures, and leaves source unchanged',
   async (t) => {
     const f = await fixture(t);
@@ -128,13 +162,13 @@ ownershipTest(
     f.add('edit', [
       {
         type: 'tool',
-        tool: 'apply_patch',
-        callID: 'call',
+        name: 'apply_patch',
+        id: 'call',
+        time: { created: 205, ran: 210, completed: 250 },
         state: {
           status: 'completed',
           input: { patchText: 'patch' },
-          output: 'updated',
-          time: { start: 210, end: 250 },
+          content: [{ type: 'text', text: 'updated' }],
         },
       },
     ]);
@@ -188,12 +222,13 @@ ownershipTest(
       ['baseline', 'baseline-0'],
     ]) {
       f.add(id, [{ type: 'text', text: '# Selected answer' }], { baseline: 4 });
-      f.db.prepare('INSERT INTO part VALUES (?, ?, ?, ?, ?, ?)').run(
-        `${id}-task`,
+      f.db.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?, ?, ?, ?)').run(
+        1,
         `${id}-${target}`,
         id,
         10,
         20,
+        'tool',
         JSON.stringify({
           type: 'tool',
           tool: 'task',
@@ -210,7 +245,7 @@ ownershipTest(
     }
     f.add('info', [], { baseline: 4 });
     f.db
-      .prepare("UPDATE message SET data = ? WHERE id = 'info-baseline-0'")
+      .prepare("UPDATE session_message SET data = ? WHERE id = 'info-baseline-0'")
       .run(JSON.stringify({ role: 'user', metadata: { sessionID: 'foreign-child' } }));
     f.add(
       'good',
@@ -226,7 +261,7 @@ ownershipTest(
     // Foreign metadata outside the exact 120-message baseline must not disqualify a response.
     f.add('older', [{ type: 'text', text: 'Valid recent response' }], { baseline: 121 });
     f.db
-      .prepare("UPDATE message SET data = ? WHERE id = 'older-baseline-0'")
+      .prepare("UPDATE session_message SET data = ? WHERE id = 'older-baseline-0'")
       .run(JSON.stringify({ role: 'user', metadata: { sessionId: 'foreign-child' } }));
     const before = await readFile(f.sourceDatabase);
     const result = await prepareStreamingRun(f.options({ count: 2 }));
@@ -271,9 +306,9 @@ ownershipTest(
     f.message('unfinished', 'active', 1, { role: 'assistant', time: { created: 1 } });
     f.message('null-time', 'null-completion', 1, { role: 'assistant', time: { completed: null } });
     f.db
-      .prepare("UPDATE message SET data = ? WHERE id = 'bad-parent-user'")
+      .prepare("UPDATE session_message SET type='system', data = ? WHERE id = 'bad-parent-user'")
       .run(JSON.stringify({ role: 'system' }));
-    f.db.prepare("UPDATE message SET data = ? WHERE id = 'cross-parent-assistant'").run(
+    f.db.prepare("UPDATE session_message SET data = ? WHERE id = 'cross-parent-assistant'").run(
       JSON.stringify({
         role: 'assistant',
         parentID: 'good-user',
@@ -343,7 +378,13 @@ ownershipTest(
       { type: 'reasoning', text: 'Think' },
     ]);
     f.add('tool', [
-      { type: 'tool', tool: 'bash', state: { status: 'completed', input: {}, output: 'ok' } },
+      {
+        type: 'tool',
+        name: 'shell',
+        id: 'shell-1',
+        time: { created: 210, ran: 220, completed: 250 },
+        state: { status: 'completed', input: {}, content: [{ type: 'text', text: 'ok' }] },
+      },
     ]);
     const result = await prepareStreamingRun(f.options({ count: 1 }));
     assert.ok(
@@ -406,8 +447,8 @@ ownershipTest(
     f.add('retry', [], { baseline: 90 });
     f.add('long', [{ type: 'text', text: 'long history' }], { baseline: 80 });
     f.add('short', [{ type: 'reasoning', text: 'richer response' }]);
-    f.status.busy = { type: 'busy' };
-    f.status.retry = { type: 'retry' };
+    f.status.busy = { type: 'running' };
+    f.status.retry = { type: 'running' };
     const result = await prepareStreamingRun(
       f.options({ controllerSessionId: undefined, count: 1 })
     );
@@ -491,7 +532,7 @@ test('status discovery uses only PID listeners and fails closed on missing or in
         stdout: args.includes('--') ? 'p123\nf10\n' : `p123\nn127.0.0.1:${port}\n`,
       })
     ),
-    /Invalid session status/
+    /Invalid OpenCode v2 active-session status/
   );
   await assert.rejects(
     readActiveSessions({ directory: '/workspace', serverUrl: 'https://example.com' }),
@@ -503,7 +544,7 @@ ownershipTest(
   'IPv6 discovery preserves the listener host and verifies the canonical database path',
   async (t) => {
     const f = await fixture(t);
-    const server = http.createServer((_request, response) => response.end('{}'));
+    const server = http.createServer(f.serverHandler);
     await new Promise((resolve, reject) => {
       server.once('error', reject);
       server.listen(0, '::1', resolve);

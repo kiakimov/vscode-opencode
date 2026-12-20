@@ -18,7 +18,6 @@ test('shows restored chat while optional startup status never settles', async ({
     .toEqual(
       expect.arrayContaining([
         '/mcp',
-        '/lsp',
         '/provider/auth',
         '/experimental/workspace/status',
         '/varro/session-trash',
@@ -36,7 +35,7 @@ test('retries transient startup health without needing another server status eve
       getE2EState(page, () => {
         const state = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
           .__varroE2E;
-        return state?.requests.filter((request) => request.path === '/global/health').length ?? 0;
+        return state?.requests.filter((request) => request.path === '/varro/health').length ?? 0;
       })
     )
     .toBe(2);
@@ -66,7 +65,7 @@ test('keeps failed essential catalogs gated and retries without restarting the s
       getE2EState(page, () => {
         const state = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
           .__varroE2E;
-        return state?.requests.filter((request) => request.path === '/global/health').length ?? 0;
+        return state?.requests.filter((request) => request.path === '/varro/health').length ?? 0;
       })
     )
     .toBe(2);
@@ -212,7 +211,7 @@ test('recovers when the first startup connection attempt loses the race', async 
         ).__varroE2E;
         return (
           value?.requests.filter(
-            (request) => request.method === 'GET' && request.path === '/global/health'
+            (request) => request.method === 'GET' && request.path === '/varro/health'
           ).length || 0
         );
       })
@@ -232,7 +231,7 @@ test('recovers when the first startup connection attempt loses the race', async 
     )
     .toEqual(
       expect.arrayContaining([
-        'GET /global/health',
+        'GET /varro/health',
         'GET /session?limit=100',
         'GET /agent',
         'GET /config/providers',
