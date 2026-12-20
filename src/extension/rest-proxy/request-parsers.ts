@@ -160,9 +160,20 @@ export function parsePromptSessionID(method: string, path: string): string | und
   return parseSessionPromptEndpoint(path) ?? undefined;
 }
 
+/** Goal controls reuse the command route but only pause, resume, or clear the goal. */
+const GOAL_CONTROLS = new Set(['pause', 'resume', 'clear']);
+
 /** A server slash command or skill: the user writes in the conversation like a prompt. */
-export function parseCommandSessionID(method: string, path: string): string | undefined {
+export function parseCommandSessionID(
+  method: string,
+  path: string,
+  body: unknown
+): string | undefined {
   if (method.toUpperCase() !== 'POST') return undefined;
+  const command = asRecord(body);
+  if (command?.command === 'goal' && GOAL_CONTROLS.has(String(command.arguments))) {
+    return undefined;
+  }
   const match = new URL(path, 'http://localhost').pathname.match(/^\/session\/([^/]+)\/command$/);
   return match ? decodeURIComponent(match[1]!) : undefined;
 }

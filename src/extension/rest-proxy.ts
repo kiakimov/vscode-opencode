@@ -980,7 +980,8 @@ export class RestProxy {
           questionBeforeResponse
         );
       }
-      const writtenSessionID = promptSessionID ?? parseCommandSessionID(method, payload.path);
+      const writtenSessionID =
+        promptSessionID ?? parseCommandSessionID(method, payload.path, payload.body);
       if (writtenSessionID) {
         // Writing in a conversation makes it active again, like creating one does.
         const rootSessionID = this.callbacks.sessionState.rootSessionIdFor(writtenSessionID);

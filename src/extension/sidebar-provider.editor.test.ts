@@ -491,6 +491,63 @@ describe('SidebarProvider editor panels', () => {
     }
   });
 
+  it('forgets a sleeping chat when its conversation moves to the recycle bin', async () => {
+    const vscode = getVscodeMock();
+    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
+    const session = {
+      id: 'ses_a',
+      slug: 'alpha',
+      projectID: 'project',
+      directory: '/repo',
+      title: 'Alpha',
+      version: '2',
+      time: { created: 1, updated: 2 },
+    };
+    const server = createServer({
+      request: vi.fn(async (method: string, path: string) => {
+        if (method === 'GET' && path.startsWith('/session/ses_a/children')) return [];
+        if (method === 'GET' && path.startsWith('/session/ses_a')) return session;
+        if (method === 'GET' && path.startsWith('/session/status')) return {};
+        if (method === 'GET' && path.startsWith('/session')) return [session];
+        return true;
+      }),
+    });
+    const { provider } = await createSidebarProviderInstance({ server });
+    const { posted } = attachTestView(provider);
+    const first = createPanel();
+    const second = createPanel();
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    const renders = (editor: ReturnType<typeof createPanel>) =>
+      editor.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string; state?: unknown })
+        .filter((message) => message.type === 'render');
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      first.receive({ type: 'container-ready', instanceId: 'first' });
+      await waitFor(() => expect(renders(first)).toHaveLength(1));
+      const alpha = renders(first)[0]!.id;
+      first.receive({ type: 'frame-state', id: alpha, state: { draft: 'x' } });
+      first.panel.dispose();
+
+      await provider.handleMessage({
+        type: 'api/request',
+        payload: { id: 9100, method: 'DELETE', path: '/session/ses_a?directory=%2Frepo' },
+      });
+      await waitFor(() =>
+        expect(posted).toContainEqual({ type: 'api/response', payload: { id: 9100, data: true } })
+      );
+
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      second.receive({ type: 'container-ready', instanceId: 'second' });
+      await waitFor(() => expect(renders(second)).toHaveLength(1));
+      expect(renders(second)[0]!.id).not.toBe(alpha);
+    } finally {
+      await provider.dispose();
+    }
+  });
+
   it('forgets a sleeping chat when its conversation is deleted', async () => {
     const vscode = getVscodeMock();
     await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);

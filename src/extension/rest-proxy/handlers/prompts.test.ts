@@ -521,6 +521,24 @@ describe('RestProxy prompts', () => {
       makePayload(34, 'POST', '/session/command-session/command', { command: 'review' })
     );
     expect(pinIfAbsent).toHaveBeenLastCalledWith('command-session');
+
+    // Goal controls only pause, resume, or clear the goal; setting one is writing.
+    for (const [index, action] of ['pause', 'resume', 'clear'].entries()) {
+      await proxy.handleRequest(
+        makePayload(40 + index, 'POST', '/session/goal-session/command', {
+          command: 'goal',
+          arguments: action,
+        })
+      );
+    }
+    expect(pinIfAbsent).not.toHaveBeenCalledWith('goal-session');
+    await proxy.handleRequest(
+      makePayload(43, 'POST', '/session/goal-session/command', {
+        command: 'goal',
+        arguments: 'ship the release notes',
+      })
+    );
+    expect(pinIfAbsent).toHaveBeenLastCalledWith('goal-session');
   });
 
   it('leaves V2 restart recovery to the server even when its active snapshot is empty', async () => {

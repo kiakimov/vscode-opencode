@@ -1140,8 +1140,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         this.refreshOpenCodeWorkspaceState(previousRouting, currentRouting, workspacePath),
       refreshOpenCodeGlobalConfig: () => this.providerFileRefresh.refreshState(),
       cleanupExpiredRecycleBin: () => this.cleanupExpiredRecycleBin(),
-      removeSessionImages: (sessionIds) =>
-        this.droppedFilesService.removeSessionOwnedFiles(sessionIds),
+      // Runs when conversations move to the recycle bin and when they are deleted for good.
+      removeSessionImages: (sessionIds) => {
+        const ids = [...sessionIds];
+        for (const sessionId of ids) this.forgetSleepingChatsOf(sessionId);
+        return this.droppedFilesService.removeSessionOwnedFiles(ids);
+      },
       rememberServerMemoryPermissions: (rules) =>
         this.serverMemoryPermissions.remember(serverMemoryPermissionKey(server.url), rules),
       forgetServerMemoryPermission: (rule) =>
