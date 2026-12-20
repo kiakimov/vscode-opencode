@@ -1326,6 +1326,47 @@ body:is(.vscode-light, .vscode-high-contrast-light) .session-item {
   -webkit-user-select: none;
 }
 
+/* Close session sits over the age, which it replaces while you hover the row. */
+.session-item-age-slot {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-shrink: 0;
+}
+
+.session-item-close {
+  position: absolute;
+  top: 50%;
+  right: -4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-inset);
+  background: none;
+  color: var(--color-vscode-muted);
+  cursor: pointer;
+  transform: translateY(-50%);
+  visibility: hidden;
+}
+
+.session-item:hover .session-item-close {
+  visibility: visible;
+}
+
+.session-item:hover .session-item-age-slot:has(.session-item-close) .session-item-age {
+  visibility: hidden;
+}
+
+.session-item-close:hover {
+  color: var(--color-vscode-fg);
+  background: var(--color-vscode-toolbar-hover);
+}
+
 .session-item-subagents {
   display: flex;
   align-items: center;

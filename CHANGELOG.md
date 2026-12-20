@@ -13,7 +13,7 @@ Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that 
 
 ### Sessions
 
-- Use **Active** as a working list. New chats start active. **Close session** removes a chat from the list, and **Mark active** returns it. The list does not change OpenCode history.
+- Use **Active** as a working list. New chats start active. **Close session** removes a chat from the list, and **Mark active** returns it. Hover an active chat to close it with the × that replaces its age. The list does not change OpenCode history.
 - Group the session list **By day** or **By ticket** from the scope picker. Set the ticket pattern with `varro.chat.sessionTicketPattern` and the group batch size with `varro.chat.sessionGroupsPerPage`.
 - Choose where a session opens with `varro.chat.sessionDefaultAction`: an editor tab (default) or the sidebar.
 - Turn on `varro.chat.singleChatTab` to keep all editor chats in one pinned tab. Each chat keeps its draft, scroll position, and `/btw` dialog when you switch.

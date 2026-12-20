@@ -518,6 +518,41 @@ describe('session list preferences', () => {
     }
   });
 
+  it('closes an active session from the button over its age', async () => {
+    applyState(storePath('workingSessionIds', ['working']));
+    const setWorkingSession = vi
+      .spyOn(client.varro.session, 'setWorkingSession')
+      .mockResolvedValue([]);
+    try {
+      applyState(
+        storePath('sessions', [
+          session('working', Date.now()),
+          session('historical', Date.now() - 1_000),
+        ])
+      );
+      renderSessionList();
+      const row = (id: string) =>
+        container.querySelector<HTMLElement>(`.session-item[data-session-id="${id}"]`)!;
+      // Only an active chat can be closed; the button shares the age slot.
+      expect(row('historical').querySelector('.session-item-close')).toBeNull();
+      const close = row('working').querySelector<HTMLButtonElement>(
+        '.session-item-age-slot > .session-item-close'
+      )!;
+      expect(close.getAttribute('aria-label')).toBe('Close session: working');
+      expect(close.title).toBe(
+        `Close session\nUpdated ${new Date(appState.sessions[0]!.time.updated).toLocaleString()}`
+      );
+
+      click(close);
+      await vi.waitFor(() => expect(appState.workingSessionIds).toEqual([]));
+      expect(setWorkingSession).toHaveBeenCalledExactlyOnceWith('working', false, '/repo');
+      expect(row('working').querySelector('.session-item-close')).toBeNull();
+    } finally {
+      setWorkingSession.mockRestore();
+      applyState(storePath('workingSessionIds', []));
+    }
+  });
+
   it('groups by local date and opens the newest day by default', () => {
     const today = new Date();
     today.setHours(12, 0, 0, 0);

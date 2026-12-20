@@ -247,3 +247,60 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
   await clearActive.click();
   await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(10);
 });
+
+test('shows Close session over the age of a hovered active session', async ({ page }) => {
+  await page.setViewportSize({ width: 450, height: 650 });
+  const updated = Date.now() - 3 * 60_000;
+  const sessions = ['active', 'closed'].map(
+    (id): Session => ({
+      id,
+      projectID: 'fixture',
+      directory: '/repo',
+      title: `Conversation ${id}`,
+      version: '2',
+      time: { created: updated, updated },
+      summary: { files: 0, additions: 0, deletions: 0 },
+    })
+  );
+  await installPlaybackCapture(page, {
+    session: sessions[0]!,
+    initialMessages: [],
+    childSessions: sessions.map((session) => ({ session, status: { type: 'idle' } })),
+  });
+  const settings: Partial<InitialWebviewState> = { workingSessionIds: ['active'] };
+  await page.addInitScript((state) => {
+    Reflect.set(window, 'varroInitialStateOverrides', state);
+  }, settings);
+  await page.goto('/e2e/harness/index.html?scenario=session-playback');
+  await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+  const row = (id: string) => page.locator(`.session-item[data-session-id="${id}"]`);
+  const close = row('active').getByRole('button', { name: 'Close session: Conversation active' });
+  const age = row('active').locator('.session-item-age');
+  await expect(age).toBeVisible();
+  await expect(close).toBeHidden();
+  await expect(row('closed').locator('.session-item-close')).toHaveCount(0);
+
+  await row('active').hover();
+  await expect(close).toBeVisible();
+  await expect(age).toBeHidden();
+  // The button covers the right edge of the age instead of moving the row content.
+  const ageBox = (await age.boundingBox())!;
+  const closeBox = (await close.boundingBox())!;
+  expect(Math.abs(closeBox.y + closeBox.height / 2 - (ageBox.y + ageBox.height / 2))).toBeLessThan(
+    1
+  );
+  expect(closeBox.x + closeBox.width).toBeGreaterThanOrEqual(ageBox.x + ageBox.width);
+  expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(ageBox.x + ageBox.width + 4);
+
+  // A press on Close released over the title cancels it and does not open the session.
+  await page.mouse.move(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
+  await page.mouse.down();
+  await row('active').locator('.session-item-title').hover();
+  await page.mouse.up();
+  await expect(close).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to sessions', exact: true })).toHaveCount(0);
+  // The same release without the press opens it, so the check above can fail.
+  await page.mouse.down();
+  await page.mouse.up();
+  await expect(page.getByRole('button', { name: 'Back to sessions', exact: true })).toBeVisible();
+});

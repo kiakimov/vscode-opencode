@@ -2825,6 +2825,31 @@ function SessionListItem(props: {
       isCompleted: hasUnreadCompletion(),
     });
   const isTodo = () => state.todoSessionIds.includes(props.session.id);
+  // Hover lets you close an active chat without opening its menu.
+  const canClose = () =>
+    !props.session.parentID && state.workingSessionIds.includes(props.session.id);
+  // A press that starts on Close and ends elsewhere in the row clicks the row itself.
+  let closePressed = false;
+  const handleClosePointerDown = () => {
+    closePressed = true;
+    window.addEventListener(
+      'pointerup',
+      () =>
+        setTimeout(() => {
+          closePressed = false;
+        }, 0),
+      { capture: true, once: true }
+    );
+  };
+  const closeSession = async () => {
+    const { id, directory } = props.session;
+    try {
+      const ids = await client.varro.session.setWorkingSession(id, false, directory);
+      setState(storePath('workingSessionIds', ids));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const goalStatus = () => sessionGoalStore.status(props.session.id);
   const goalLabel = () => {
     const goal = goalStatus();
@@ -2867,6 +2892,7 @@ function SessionListItem(props: {
     if (!props.embedded) setShowSessionPicker(false);
   };
   const handleRowClick = (event: MouseEvent) => {
+    if (closePressed) return;
     if (openedPointerId !== null) {
       openedPointerId = null;
       if (pointerClickTimer !== undefined) clearTimeout(pointerClickTimer);
@@ -3303,11 +3329,28 @@ function SessionListItem(props: {
             <span class="session-item-subagents-count">{backgroundServices()}</span>
           </span>
         </Show>
-        <span
-          class="session-item-age"
-          title={new Date(props.session.time.updated).toLocaleString()}
-        >
-          {formatRelativeAge(props.session.time.updated, props.ageNow())}
+        <span class="session-item-age-slot">
+          <span
+            class="session-item-age"
+            title={new Date(props.session.time.updated).toLocaleString()}
+          >
+            {formatRelativeAge(props.session.time.updated, props.ageNow())}
+          </span>
+          <Show when={canClose()}>
+            {/* The context menu keeps Close session for the keyboard, so this skips Tab. The
+                tooltip keeps the exact time of the age it covers. */}
+            <button
+              type="button"
+              class="session-item-close"
+              tabindex={-1}
+              title={`Close session\nUpdated ${new Date(props.session.time.updated).toLocaleString()}`}
+              aria-label={`Close session: ${normalizeSessionTitle(props.session.title) || 'Untitled'}`}
+              onPointerDown={handleClosePointerDown}
+              onClick={() => void closeSession()}
+            >
+              <UiIcon source={xmarkIcon} width={12} height={12} />
+            </button>
+          </Show>
         </span>
       </div>
       <Show when={showActions()}>
