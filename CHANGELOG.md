@@ -41,6 +41,7 @@ Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that 
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.
 - Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.
+- Chats start in a multi-root workspace again. A new chat for the whole workspace loads its agents from the workspace root instead of failing with **Failed to load OpenCode startup data**.
 
 ## 1.x - December 2026
 

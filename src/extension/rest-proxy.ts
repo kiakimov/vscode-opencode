@@ -531,8 +531,17 @@ export class RestProxy {
         this.callbacks.getWorkspacePath?.() ??
         this.callbacks.contextProvider.context.workspacePath ??
         this.callbacks.server.getWorkspaceCwd();
+      // Full-workspace drafts read agents from the workspace root, which every root endpoint shares.
+      const readsWorkspaceRootAgents =
+        method === 'GET' &&
+        requestPathname === '/agent' &&
+        isSameWorkspacePath(
+          scopedWorkspaceDirectory,
+          this.callbacks.contextProvider.context.workspaceDirectory
+        );
       const allowsCrossRootDirectory =
         Boolean(activationRequest || directSessionID || attentionReplyDirectory) ||
+        readsWorkspaceRootAgents ||
         requestPathname === '/session' ||
         requestPathname === VARRO_API_ENDPOINTS.sessionHistoryScope ||
         requestPathname === VARRO_API_ENDPOINTS.sessionTransferHide ||

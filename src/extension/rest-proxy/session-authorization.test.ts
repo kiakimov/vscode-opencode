@@ -8,6 +8,7 @@ import {
   serverWith,
   callbackPart,
   openSiblingRoots,
+  openUnsavedSiblingWorkspace,
   siblingRootsContextProvider,
   createProxy,
   expectApiResponse,
@@ -981,6 +982,90 @@ describe('RestProxy session-authorization', () => {
 
     expect(serverRequest).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 934, error: 'Unsupported API request' });
+  });
+
+  it('serves full-workspace draft catalogs from the shared workspace root', async () => {
+    const serverRequest = vi.fn(() => Promise.resolve([]));
+    const contextProvider: RestProxyCallbacks['contextProvider'] =
+      siblingRootsContextProvider('/repo-a');
+    contextProvider.context.workspaceDirectory = '/workspace';
+    const { proxy, callbacks } = createProxy({
+      getWorkspacePath: () => '/repo-a',
+      contextProvider,
+      server: serverWith(serverRequest),
+    });
+
+    await proxy.handleRequest(makePayload(9341, 'GET', '/agent?directory=%2Fworkspace'));
+
+    expect(serverRequest).toHaveBeenCalledWith(
+      'GET',
+      '/agent?directory=%2Fworkspace',
+      undefined,
+      withSignal({ directory: '/workspace' })
+    );
+    expectApiResponse(callbacks, { id: 9341, data: [] });
+  });
+
+  it('rejects sibling-root catalog reads until that root is activated', async () => {
+    const serverRequest = vi.fn();
+    const contextProvider: RestProxyCallbacks['contextProvider'] =
+      siblingRootsContextProvider('/repo-a');
+    contextProvider.context.workspaceDirectory = '/workspace';
+    const { proxy, callbacks } = createProxy({
+      getWorkspacePath: () => '/repo-a',
+      contextProvider,
+      server: serverWith(serverRequest),
+    });
+
+    await proxy.handleRequest(makePayload(9342, 'GET', '/agent?directory=%2Frepo-b'));
+
+    expect(serverRequest).not.toHaveBeenCalled();
+    expectApiResponse(callbacks, {
+      id: 9342,
+      error: 'Activate the session workspace before accessing directory-scoped data',
+    });
+  });
+
+  it('serves unsaved full-workspace draft agents from the first root', async () => {
+    const serverRequest = vi.fn(() => Promise.resolve([]));
+    const callbacks = createCallbacks({
+      getWorkspacePath: () => '/repo-b',
+      server: serverWith(serverRequest),
+    });
+    openUnsavedSiblingWorkspace(callbacks);
+    const { proxy } = createProxy(callbacks);
+
+    await proxy.handleRequest(makePayload(9343, 'GET', '/agent?directory=%2Frepo-a'));
+
+    expect(serverRequest).toHaveBeenCalledWith(
+      'GET',
+      '/agent?directory=%2Frepo-a',
+      undefined,
+      withSignal({ directory: '/repo-a' })
+    );
+    expectApiResponse(callbacks, { id: 9343, data: [] });
+  });
+
+  it('rejects saved-permission changes for the unsaved workspace root until it is activated', async () => {
+    const serverRequest = vi.fn();
+    const callbacks = createCallbacks({
+      getWorkspacePath: () => '/repo-b',
+      server: serverWith(serverRequest),
+    });
+    openUnsavedSiblingWorkspace(callbacks);
+    const { proxy } = createProxy(callbacks);
+
+    await proxy.handleRequest(
+      makePayload(9344, 'DELETE', '/varro/permission/server-memory?directory=%2Frepo-a', {
+        id: 'saved-1',
+      })
+    );
+
+    expect(serverRequest).not.toHaveBeenCalled();
+    expectApiResponse(callbacks, {
+      id: 9344,
+      error: 'Activate the session workspace before accessing directory-scoped data',
+    });
   });
 
   it('rejects an explicit directory outside open roots before server startup', async () => {
