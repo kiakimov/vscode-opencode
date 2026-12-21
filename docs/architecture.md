@@ -56,6 +56,7 @@ Registers the VS Code command surface that surrounds the chat UI.
 - `varro.chat.navigateBack` and `varro.chat.navigateForward` step through the sidebar's browser-style history of opened sessions
 - `varro.chat.openSettings`, `varro.chat.openSkillSettings`, `varro.chat.openMcpSettings`, and `varro.chat.openOpenCodeConfig`
 - `varro.chat.showFileDiffs` and `varro.chat.hideFileDiffs`
+- `varro.chat.enableSingleChatTab` and `varro.chat.disableSingleChatTab` store the window's mode in `workspaceState` and mirror it into the `varro:singleChatTab` context key
 - `varro.chat.openStats` and `varro.chat.exportUsageCsv`
 - `varro.chat.deleteOldSessions` and `varro.database.compact`
 - `varro.server.restart`

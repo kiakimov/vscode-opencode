@@ -225,6 +225,7 @@ export const VALID_WEBVIEW_MESSAGES = {
     payload: { url: 'https://example.com' },
   },
   'config/session-grouping': { type: 'config/session-grouping', payload: { grouping: 'day' } },
+  'config/show-file-diffs': { type: 'config/show-file-diffs', payload: { showFileDiffs: true } },
   'config/update': {
     type: 'config/update',
     payload: { desktopSessionPaneSide: 'right', defaultPermissionMode: 'auto' },

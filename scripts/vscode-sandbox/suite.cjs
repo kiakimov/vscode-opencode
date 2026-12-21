@@ -209,6 +209,7 @@ async function run() {
     await vscode.window.showTextDocument(document, { preview: false });
     const group = () => vscode.window.tabGroups.activeTabGroup;
     const file = group().activeTab;
+    await vscode.commands.executeCommand('varro.chat.enableSingleChatTab');
     await vscode.commands.executeCommand('varro.chat.newEditor');
     const deadline = Date.now() + DEFAULT_WAIT_TIMEOUT_MS;
     while (!group().tabs[0]?.isPinned && Date.now() < deadline) {

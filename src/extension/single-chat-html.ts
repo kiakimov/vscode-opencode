@@ -1,3 +1,6 @@
+/** Marks the container's persisted state; the container has no route of its own to restore. */
+export const SINGLE_CHAT_CONTAINER_STATE = 'varro.singleChatContainer';
+
 // Only the container acquires the VS Code API.
 export function containerHtml(source: string, nonce: string) {
   return `<!doctype html><html><head>
@@ -5,6 +8,7 @@ export function containerHtml(source: string, nonce: string) {
 <style>body { margin:0; padding:0 } iframe { position:fixed; inset:0; width:100%; height:100%; border:0 } iframe[inert] { visibility:hidden }</style>
 </head><body><script nonce="${nonce}">
 const vscode = acquireVsCodeApi();
+vscode.setState({ ${JSON.stringify(SINGLE_CHAT_CONTAINER_STATE)}: true });
 const frames = new Map();
 let selected;
 function setHidden(frame, hidden) {

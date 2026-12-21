@@ -72,6 +72,7 @@ export const WEBVIEW_MESSAGE_TYPES = {
   'vscode/open-external': true,
   'config/update': true,
   'config/session-grouping': true,
+  'config/show-file-diffs': true,
   ready: true,
   'api/request': true,
   'api/cancel': true,

@@ -618,6 +618,13 @@ export function createSidebarProviderActions(
         }
         return;
       }
+      if ('showFileDiffs' in payload) {
+        // The commands keep a workspace override in place; the setting change posts the new state.
+        await vscode.commands.executeCommand(
+          payload.showFileDiffs ? 'varro.chat.showFileDiffs' : 'varro.chat.hideFileDiffs'
+        );
+        return;
+      }
       await vscode.workspace
         .getConfiguration('varro')
         .update(

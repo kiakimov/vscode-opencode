@@ -325,6 +325,7 @@ Drag and drop also has a fallback path for environments that do not expose local
 - Abort the active session
 - Restart the OpenCode server
 - Open Varro settings, skill and MCP settings, or the global OpenCode config, and show or hide file diffs
+- Switch this window between one shared chat tab and separate chat tabs
 - Open usage stats or export all-time usage to CSV
 - Delete old OpenCode sessions or compact the OpenCode database
 - Open About details, GitHub, output, Source Control, or global/project `AGENTS.md`

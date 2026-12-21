@@ -182,6 +182,7 @@ import { createSidebarProviderActions } from './sidebar-provider-actions';
 import { DictationIntegration } from './dictation-integration';
 import { SidebarProviderBridge } from './sidebar-provider-bridge';
 import { SingleChatTab } from './single-chat-tab';
+import { SINGLE_CHAT_CONTAINER_STATE } from './single-chat-html';
 import { SidebarProviderContextFiles } from './sidebar-provider-context-files';
 import { SidebarProviderRuntime } from './sidebar-provider-runtime';
 import { WebviewSession } from './webview-session';
@@ -284,6 +285,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   public static readonly viewType = 'varro.chat';
   public static readonly editorViewType = 'varro.editor';
   private static readonly MAX_SLEEPING_CHATS = 20;
+  /** Window-local choice to open editor chats in one shared tab. */
+  private static readonly SINGLE_CHAT_TAB_KEY = 'varro.singleChatTab';
+  private static readonly SINGLE_CHAT_TAB_CONTEXT = 'varro:singleChatTab';
   private static readonly EXPORT_TIMEOUT_MS = 30_000;
   private static readonly RECYCLE_BIN_CLEANUP_INTERVAL_MS = 60_000;
   private static readonly SESSION_RECONCILE_INTERVAL_MS = 10_000;
@@ -444,7 +448,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   constructor(
     private readonly extensionUri: vscode.Uri,
-    workspaceState: vscode.Memento,
+    private readonly workspaceState: vscode.Memento,
     private readonly globalState: vscode.Memento,
     contextProvider: ContextProvider,
     private readonly server: OpenCodeServer,
@@ -2159,17 +2163,38 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     terminal.show(false);
   }
 
+  /** Whether this window opens new editor chats in the shared tab. */
+  isSingleChatTabEnabled() {
+    return this.workspaceState.get<boolean>(SidebarProvider.SINGLE_CHAT_TAB_KEY, false) === true;
+  }
+
+  async setSingleChatTab(enabled: boolean) {
+    await this.workspaceState.update(SidebarProvider.SINGLE_CHAT_TAB_KEY, enabled);
+    this.syncSingleChatTabContext();
+  }
+
+  /** Shows the view title toggle that matches this window's mode. */
+  syncSingleChatTabContext() {
+    void vscode.commands.executeCommand(
+      'setContext',
+      SidebarProvider.SINGLE_CHAT_TAB_CONTEXT,
+      this.isSingleChatTabEnabled()
+    );
+  }
+
   async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: PersistedEditorState) {
     if (this.disposing) return;
     const route = this.readPersistedEditorRoute(state);
     const viewId = this.readPersistedEditorViewId(state);
     // The shared container has no serialized draft. Restoring it as a regular
     // editor would create a phantom New Session and disable single-tab routing.
+    // Containers from older builds carry no marker, so the window's mode identifies them.
     if (
-      !viewId &&
-      route.type === 'new-session' &&
-      !state?.['varro.lastOpenedView'] &&
-      vscode.workspace.getConfiguration('varro').get<boolean>('chat.singleChatTab', false)
+      state?.[SINGLE_CHAT_CONTAINER_STATE] === true ||
+      (!viewId &&
+        route.type === 'new-session' &&
+        !state?.['varro.lastOpenedView'] &&
+        this.isSingleChatTabEnabled())
     ) {
       panel.dispose();
       return;
@@ -2201,6 +2226,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       },
       () => {
         for (const endpoint of this.editorPanels.values()) {
+          // Regular chat tabs kept their own documents.
+          if (!tab.owns(endpoint.viewId)) continue;
           void endpoint.webviewSession.reload().catch((error) => {
             logger.warn(`Could not restore chat after the editor moved: ${String(error)}`);
           });
@@ -2236,17 +2263,17 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    */
   private async openEditorPanel(route: WebviewRoute, preserveFocus = false) {
     if (this.disposing) return;
-    const startsSingleChatTab =
-      !this.singleChatTab &&
-      !this.editorPanels.size &&
-      vscode.workspace.getConfiguration('varro').get<boolean>('chat.singleChatTab', false);
+    // A mode change applies to the next chat; open tabs keep their chats until closed.
+    const usesSingleChatTab = this.isSingleChatTabEnabled();
+    const startsSingleChatTab = usesSingleChatTab && !this.singleChatTab;
+    const sleepingKey = route.type === 'session' ? this.editorKey(route, '') : undefined;
     const sleeping =
-      (this.singleChatTab || startsSingleChatTab) && route.type === 'session'
-        ? this.sleepingChats.get(this.editorKey(route, ''))
-        : undefined;
+      usesSingleChatTab && sleepingKey ? this.sleepingChats.get(sleepingKey) : undefined;
+    // A separate tab cannot take a sleeping chat's state; an older draft must not return later.
+    if (!usesSingleChatTab && sleepingKey) this.forgetSleepingChat(sleepingKey);
     const viewId = sleeping?.viewId ?? `editor-${Date.now()}-${++this.nextEditorId}`;
     const title = this.editorTitle(route);
-    let tab = this.singleChatTab;
+    let tab = usesSingleChatTab ? this.singleChatTab : undefined;
     let panel: vscode.WebviewPanel;
     if (tab) {
       const inBackground = preserveFocus && this.coversActiveEditor(tab.viewColumn);
@@ -2969,7 +2996,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         endpoint.surface === 'editor' &&
         !endpoint.webviewSession.isReady &&
         (msg.type === 'editor-tabs/state' ||
-          (msg.type === 'context/update' && this.singleChatTab?.containerReady === false))
+          (msg.type === 'context/update' &&
+            this.singleChatTab?.owns(endpoint.viewId) === true &&
+            !this.singleChatTab.containerReady))
       ) {
         continue;
       }

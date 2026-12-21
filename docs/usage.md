@@ -249,7 +249,7 @@ Use any of these flows to add more context.
 - Right-click a file or folder in Explorer and choose `Varro: Add to Context`, or run `Varro: Add to Context` from the Command Palette to add the active file.
 - With an editor selection, use the editor context menu entry that also appears as `Varro: Add to Context`, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
 - Select terminal text and choose `Varro: Add to Context` from the terminal context menu, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
-- `Varro: Add to Context` adds to the chat you focused last. With `varro.chat.singleChatTab`, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, the context goes where a session click opens chats. With `varro.chat.sessionDefaultAction` set to `editor`, Varro opens a new editor chat or reuses an unsent one.
+- `Varro: Add to Context` adds to the chat you focused last. With the single chat tab, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, the context goes where a session click opens chats. With `varro.chat.sessionDefaultAction` set to `editor`, Varro opens a new editor chat or reuses an unsent one.
 - Flat Review comments arrive the same way, as `review-comment-*.txt` attachments that you send with your prompt. See [Review comments API](review-comments-api.md).
 - Drag files or folders into the composer.
 
@@ -1144,7 +1144,8 @@ Recorded steps have limits:
 - `Varro: New Terminal Editor`
 - `Varro: Search Sessions`
 - `Varro: Open Settings`
-- `Varro: Show File Diffs` or `Varro: Hide File Diffs`
+- `Varro: Show File Diffs` or `Varro: Hide File Diffs` - also the diff button in the sidebar chat header and in the editor chat tab title
+- `Varro: Use Single Chat Tab in This Window` or `Varro: Use Separate Chat Tabs in This Window` - also the pin button in the **OpenCode** view title. The single chat tab reuses one pinned editor tab for this window's chats. Each window keeps its own choice after a reload, and new windows start with separate tabs. The change applies to the next chat you open: tabs that are already open keep their chats until you close them. Switching sessions updates the tab title and keeps each chat's drafts, scroll position, and `/btw` dialog. Closing the tab keeps its conversation chats too: opening one of their conversations again brings its chat back with its draft, files, and images. PDFs, an open `/btw` dialog, and a New Chat that was never sent do not come back, and a message you were editing returns to the draft it replaced. Varro keeps the 20 most recently closed chats in memory until the window reloads. Only the single chat tab brings them back: with separate tabs, the conversation opens without the closed chat's draft, and Varro discards that draft. Closing the tab does not change **Active**, delete history, or stop running agents.
 - `Varro: Usage Stats`
 - `Varro: Manage Skills`
 - `Varro: Manage MCPs`
@@ -1209,7 +1210,6 @@ Chat:
 - `varro.chat.sessionsPaneSide` - on large screens, show the sessions pane on the `left` or `right`; defaults to `right`
 - `varro.chat.showSessionListNewMessage` - show the entire new-message block below the session list, including controls and status. Defaults to `true`.
 - `varro.chat.sessionDefaultAction` - open a session row in an `editor` tab (default) or the `sidebar`. With `editor`, the sidebar starts on the session list unless it showed a session last.
-- `varro.chat.singleChatTab` - reuse one pinned editor tab for chats (off by default). Close all chat tabs before changing this setting. The change takes effect after the last chat tab closes. Switching sessions updates the tab title and keeps each chat's drafts, scroll position, and `/btw` dialog. Closing the tab keeps its conversation chats too: opening one of their conversations again brings its chat back with its draft, files, and images. PDFs, an open `/btw` dialog, and a New Chat that was never sent do not come back, and a message you were editing returns to the draft it replaced. Varro keeps the 20 most recently closed chats in memory until the window reloads. Closing the tab does not change **Active**, delete history, or stop running agents.
 - `varro.chat.sessionTicketPattern` - override the case-insensitive ticket pattern in User Settings, for example `"\\b(?:RLPR|OPS)-\\d+\\b"`.
 - `varro.chat.sessionGroupsPerPage` - number of date or ticket groups to show at a time (default `10`). Use the ellipsis button to show the next batch.
 

@@ -184,6 +184,7 @@ vi.mock('./sidebar-provider', () => ({
     dispose = vi.fn(() => Promise.resolve());
     post = vi.fn();
     startProviderFileObservation = vi.fn();
+    syncSingleChatTabContext = vi.fn();
     view = { visible: true };
     reviewComments = { onDidChange: vi.fn(() => ({ dispose: vi.fn() })) };
 
@@ -1639,15 +1640,27 @@ describe('extension manifest', () => {
       label: 'More Actions',
       icon: '$(more)',
     });
+    expect(packageJson.contributes.commands).toContainEqual({
+      command: 'varro.chat.enableSingleChatTab',
+      title: 'Varro: Use Single Chat Tab in This Window',
+      shortTitle: 'Use Single Chat Tab',
+      icon: '$(pin)',
+    });
+    expect(packageJson.contributes.commands).toContainEqual({
+      command: 'varro.chat.disableSingleChatTab',
+      title: 'Varro: Use Separate Chat Tabs in This Window',
+      shortTitle: 'Use Separate Chat Tabs',
+      icon: '$(pinned)',
+    });
     expect(packageJson.contributes.menus['view/title']).toEqual([
       {
-        command: 'varro.chat.showFileDiffs',
-        when: 'view == varro.chat && !varro:showFileDiffs',
+        command: 'varro.chat.enableSingleChatTab',
+        when: 'view == varro.chat && !varro:singleChatTab',
         group: 'navigation@0',
       },
       {
-        command: 'varro.chat.hideFileDiffs',
-        when: 'view == varro.chat && varro:showFileDiffs',
+        command: 'varro.chat.disableSingleChatTab',
+        when: 'view == varro.chat && varro:singleChatTab',
         group: 'navigation@0',
       },
       {
@@ -1678,6 +1691,14 @@ describe('extension manifest', () => {
         {
           command: 'varro.chat.hideFileDiffs',
           when: 'varro:showFileDiffs',
+        },
+        {
+          command: 'varro.chat.enableSingleChatTab',
+          when: '!varro:singleChatTab',
+        },
+        {
+          command: 'varro.chat.disableSingleChatTab',
+          when: 'varro:singleChatTab',
         },
       ])
     );
@@ -1711,6 +1732,16 @@ describe('extension manifest', () => {
         command: 'varro.chat.newTerminalEditor',
         when: 'activeWebviewPanelId == varro.editor',
         group: 'navigation@2',
+      },
+      {
+        command: 'varro.chat.showFileDiffs',
+        when: 'activeWebviewPanelId == varro.editor && !varro:showFileDiffs',
+        group: 'navigation@0',
+      },
+      {
+        command: 'varro.chat.hideFileDiffs',
+        when: 'activeWebviewPanelId == varro.editor && varro:showFileDiffs',
+        group: 'navigation@0',
       },
     ]);
   });
@@ -1814,7 +1845,6 @@ describe('extension manifest', () => {
         'varro.chat.showSessionListNewMessage',
         'varro.chat.sessionTicketPattern',
         'varro.chat.sessionDefaultAction',
-        'varro.chat.singleChatTab',
         'varro.chat.sessionGroupsPerPage',
         'varro.chat.fontSize',
       ],

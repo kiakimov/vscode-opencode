@@ -79,6 +79,11 @@ export class SingleChatTab {
     this.frames.get(id)?.select(true, () => {});
   }
 
+  /** Whether the chat lives in this tab; regular chat tabs can be open at the same time. */
+  owns(id: string) {
+    return this.frames.has(id);
+  }
+
   /** False until the container page reports in; until then no frame can receive a message. */
   get containerReady() {
     return this.instanceId !== undefined;

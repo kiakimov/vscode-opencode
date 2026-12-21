@@ -6,7 +6,9 @@ test('hidden chat keeps its dialog and receives only its own background response
 }) => {
   const nonce = 'abc123';
   await page.addInitScript(() => {
-    Object.assign(window, { acquireVsCodeApi: () => ({ postMessage: () => {} }) });
+    Object.assign(window, {
+      acquireVsCodeApi: () => ({ postMessage: () => {}, setState: () => {} }),
+    });
   });
   await page.route('**/fake.html?id=host', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<body></body>' })
@@ -76,14 +78,21 @@ test('hidden chat keeps its dialog and receives only its own background response
 
 /** A message the container sends to the extension host. */
 type PostedMessage = { type?: string; id?: string; state?: Record<string, string> };
+/** The state the container persists for VS Code to restore. */
+type ContainerState = Record<string, boolean>;
 
 test('reports chat state to the extension and starts a woken chat from it', async ({ page }) => {
   const nonce = 'abc123';
   await page.addInitScript(() => {
     const posted: PostedMessage[] = [];
+    const states: ContainerState[] = [];
     Object.assign(window, {
       varroPosted: posted,
-      acquireVsCodeApi: () => ({ postMessage: (message: PostedMessage) => posted.push(message) }),
+      varroContainerStates: states,
+      acquireVsCodeApi: () => ({
+        postMessage: (message: PostedMessage) => posted.push(message),
+        setState: (state: ContainerState) => states.push(state),
+      }),
     });
   });
   await page.route('**/fake.html?id=host', (route) =>
@@ -117,6 +126,13 @@ test('reports chat state to the extension and starts a woken chat from it', asyn
     )
     // Queued messages have their own store in the extension.
     .toEqual([{ type: 'frame-state', id: 'a', state: { draft: 'edited' } }]);
+  // The restored container is recognized by its own marker; chat state never replaces it.
+  expect(
+    await page.evaluate(
+      // SAFETY: The init script above installs varroContainerStates before the container loads.
+      () => (window as { varroContainerStates?: ContainerState[] }).varroContainerStates
+    )
+  ).toEqual([{ 'varro.singleChatContainer': true }]);
 });
 
 test('shows a chat without taking the focus when the extension keeps it elsewhere', async ({
@@ -124,7 +140,9 @@ test('shows a chat without taking the focus when the extension keeps it elsewher
 }) => {
   const nonce = 'abc123';
   await page.addInitScript(() => {
-    Object.assign(window, { acquireVsCodeApi: () => ({ postMessage: () => {} }) });
+    Object.assign(window, {
+      acquireVsCodeApi: () => ({ postMessage: () => {}, setState: () => {} }),
+    });
   });
   await page.route('**/fake.html?id=host', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<body></body>' })

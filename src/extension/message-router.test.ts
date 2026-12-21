@@ -625,6 +625,7 @@ const DISPATCH_EXPECTATIONS = {
   ],
   'vscode/open-external': [{ callback: 'openExternal', args: ['https://example.com', false] }],
   'config/session-grouping': [{ callback: 'updateConfig', args: [{ grouping: 'day' }] }],
+  'config/show-file-diffs': [{ callback: 'updateConfig', args: [{ showFileDiffs: true }] }],
   'config/update': [
     {
       callback: 'updateConfig',

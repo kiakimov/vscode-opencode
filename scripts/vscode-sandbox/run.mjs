@@ -113,7 +113,6 @@ function getScenarioSettings(scenario, port, fakeCommand, missingCommand) {
       return {
         ...common,
         'varro.debug.simulateMissingCli': true,
-        'varro.chat.singleChatTab': true,
         'workbench.browser.openLocalhostLinks': false,
         'workbench.externalUriOpeners': { '*': 'workbench.integratedBrowser' },
       };

@@ -21,6 +21,7 @@ import { readSessionListOptions } from '../../../shared/session-list-options';
 import { client } from '../../lib/client';
 import {
   setManualWorkspaceSelection,
+  setShowFileDiffs,
   setShowSessionPicker,
   setState,
   showSessionPicker,
@@ -145,6 +146,36 @@ afterEach(() => {
   flushSolid();
   closeSideQuestion();
   flushSolid();
+  setShowFileDiffs(false);
+  flushSolid();
+});
+
+describe('ActiveChatHeader file diffs switch', () => {
+  it('asks the extension to switch file diffs, even without the other header actions', () => {
+    const send = vi.fn<(message: WebviewMessage) => void>();
+    // SAFETY: The fixture provides the bridge callback used by postMessage.
+    (window as { __sendToExtension?: (message: WebviewMessage) => void }).__sendToExtension = send;
+    renderHeader(null, { showActions: false });
+    flushSolid();
+
+    const button = () => container.querySelector<HTMLButtonElement>('.chat-header-file-diffs')!;
+    expect(container.querySelector('.chat-header-btn[aria-label="New chat"]')).toBeNull();
+    expect(button().getAttribute('aria-label')).toBe('Show file diffs');
+    button().click();
+    expect(send).toHaveBeenLastCalledWith({
+      type: 'config/show-file-diffs',
+      payload: { showFileDiffs: true },
+    });
+
+    setShowFileDiffs(true);
+    flushSolid();
+    expect(button().getAttribute('aria-label')).toBe('Hide file diffs');
+    button().click();
+    expect(send).toHaveBeenLastCalledWith({
+      type: 'config/show-file-diffs',
+      payload: { showFileDiffs: false },
+    });
+  });
 });
 
 describe('SessionActionFeedback icon state', () => {

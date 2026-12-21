@@ -1574,6 +1574,8 @@ export type WebviewMessage =
       payload: WebviewConfigUpdatePayload;
     }
   | { type: 'config/session-grouping'; payload: { grouping: SessionGrouping } }
+  /** Switches line-by-line edits in file change cards from the chat header. */
+  | { type: 'config/show-file-diffs'; payload: { showFileDiffs: boolean } }
   | { type: 'ready'; payload?: { documentId: number; instanceId?: string } }
   | {
       type: 'api/request';

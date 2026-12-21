@@ -13,7 +13,7 @@ type ApiRequestPayload = Extract<WebviewMessage, { type: 'api/request' }>['paylo
 type ApiCancelPayload = Extract<WebviewMessage, { type: 'api/cancel' }>['payload'];
 type ConfigUpdateMessage = Extract<
   WebviewMessage,
-  { type: 'config/update' | 'config/session-grouping' }
+  { type: 'config/update' | 'config/session-grouping' | 'config/show-file-diffs' }
 >;
 type ConfigUpdatePayload = ConfigUpdateMessage['payload'];
 type CommandStatePayload = Extract<WebviewMessage, { type: 'commands/state' }>['payload'];
@@ -449,6 +449,7 @@ export class MessageRouter {
           break;
         case 'config/update':
         case 'config/session-grouping':
+        case 'config/show-file-diffs':
           await this.callbacks.updateConfig(msg.payload);
           break;
         case 'api/request':

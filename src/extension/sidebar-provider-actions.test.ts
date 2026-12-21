@@ -1257,6 +1257,20 @@ describe('createSidebarProviderActions', () => {
     expect(deps.postConfigState).toHaveBeenCalledOnce();
   });
 
+  it('switches file diffs from the chat header through the diff commands', async () => {
+    const { actions, deps } = createActionFixture();
+
+    await actions.updateConfig({ showFileDiffs: true });
+    await actions.updateConfig({ showFileDiffs: false });
+
+    expect(mocks.vscode.commands.executeCommand.mock.calls).toEqual([
+      ['varro.chat.showFileDiffs'],
+      ['varro.chat.hideFileDiffs'],
+    ]);
+    expect(mocks.config.update).not.toHaveBeenCalled();
+    expect(deps.postConfigState).not.toHaveBeenCalled();
+  });
+
   it('routes webview logs to the matching logger level', () => {
     const { actions } = createActionFixture();
 

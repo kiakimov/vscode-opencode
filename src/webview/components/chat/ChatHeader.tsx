@@ -17,8 +17,10 @@ import { clampPopupToViewport } from '../../lib/popup-position';
 import {
   alignRightIcon,
   cableTagIcon,
+  gitCompareIcon,
   hourglassIcon,
   alignJustifyIcon,
+  listIcon,
   pinIcon,
   warningCircleIcon,
   xmarkIcon,
@@ -36,6 +38,7 @@ import {
   setManualWorkspaceSelection,
   setPersistentShowSessionPicker as setShowSessionPicker,
   setState,
+  showFileDiffs,
   state,
 } from '../../lib/state';
 import {
@@ -90,6 +93,33 @@ function SubagentLayoutToggle() {
       >
         <UiIcon
           source={isTree() ? alignJustifyIcon : alignRightIcon}
+          class="chat-header-button-icon"
+          width={16}
+          height={16}
+        />
+      </button>
+    </Tooltip>
+  );
+}
+
+/** Shows what a click does, like the former view title buttons: show or hide line-by-line edits. */
+function FileDiffsToggle() {
+  const label = () => (showFileDiffs() ? 'Hide file diffs' : 'Show file diffs');
+  return (
+    <Tooltip content={label()}>
+      <button
+        type="button"
+        class="chat-header-btn chat-header-file-diffs"
+        onClick={() =>
+          postMessage({
+            type: 'config/show-file-diffs',
+            payload: { showFileDiffs: !showFileDiffs() },
+          })
+        }
+        aria-label={label()}
+      >
+        <UiIcon
+          source={showFileDiffs() ? listIcon : gitCompareIcon}
           class="chat-header-button-icon"
           width={16}
           height={16}
@@ -783,8 +813,8 @@ export function ActiveChatHeader(props: {
           </Show>
         </div>
       </div>
-      <Show when={props.showActions}>
-        <div class="chat-header-actions">
+      <div class="chat-header-actions">
+        <Show when={props.showActions}>
           <SiblingWorkspaceAlertsButton />
           <FailedSessionsBadge count={props.failedCount} onClick={props.onOpenFailedSessions} />
           <AttentionSessionsBadge
@@ -800,9 +830,13 @@ export function ActiveChatHeader(props: {
             count={props.pendingCount ?? 0}
             onClick={props.onOpenPendingSessions}
           />
+        </Show>
+        {/* The session pane hides the other actions; the diff switch belongs to this chat. */}
+        <FileDiffsToggle />
+        <Show when={props.showActions}>
           <NewChatButton onCreateSession={props.onCreateSession} />
-        </div>
-      </Show>
+        </Show>
+      </div>
       <Show when={actionsSession()}>
         {(session) => (
           <SessionActionsMenu

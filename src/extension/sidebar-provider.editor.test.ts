@@ -138,10 +138,10 @@ function createPanel() {
 type TestProvider = Awaited<ReturnType<typeof createSidebarProviderInstance>>['provider'];
 
 /** A provider whose global workspace is `/repo-a`, with the sidebar view attached. */
-async function createRepoAProvider() {
+async function createRepoAProvider(options: { singleChatTab?: boolean } = {}) {
   const contextProvider = createContextProvider();
   contextProvider.context.workspacePath = '/repo-a';
-  const instance = await createSidebarProviderInstance({ contextProvider });
+  const instance = await createSidebarProviderInstance({ contextProvider, ...options });
   return { ...instance, posted: attachTestView(instance.provider).posted };
 }
 
@@ -199,8 +199,7 @@ function waitForEditorWorkspace(editor: ReturnType<typeof createPanel>, workspac
 describe('SidebarProvider editor panels', () => {
   it('does not restore an empty single tab as a new chat without a command', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createSidebarProviderInstance();
+    const { provider } = await createSidebarProviderInstance({ singleChatTab: true });
     const orphan = createPanel();
     const editor = createPanel();
     vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
@@ -219,8 +218,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('recreates a single tab with the current conversation instead of its original new chat', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createSidebarProviderInstance();
+    const { provider } = await createSidebarProviderInstance({ singleChatTab: true });
     const editor = createPanel();
     vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
     const sent = () =>
@@ -265,8 +263,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('lists two drafts in one tab and reveals each by its own view id', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createSidebarProviderInstance();
+    const { provider } = await createSidebarProviderInstance({ singleChatTab: true });
     const { posted } = attachTestView(provider);
     const editor = createPanel();
     vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
@@ -385,9 +382,9 @@ describe('SidebarProvider editor panels', () => {
 
   it('wakes a chat closed with the single chat tab as it was when its conversation reopens', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
     const storage = new Map<string, unknown>();
     const { provider } = await createSidebarProviderInstance({
+      singleChatTab: true,
       workspaceState: createStoredWorkspaceState(storage),
     });
     const first = createPanel();
@@ -462,8 +459,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('does not wake a sleeping chat in another folder of a moved conversation', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createSidebarProviderInstance();
+    const { provider } = await createSidebarProviderInstance({ singleChatTab: true });
     const first = createPanel();
     const second = createPanel();
     vscode.window.createWebviewPanel
@@ -493,7 +489,6 @@ describe('SidebarProvider editor panels', () => {
 
   it('forgets a sleeping chat when its conversation moves to the recycle bin', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
     const session = {
       id: 'ses_a',
       slug: 'alpha',
@@ -512,7 +507,7 @@ describe('SidebarProvider editor panels', () => {
         return true;
       }),
     });
-    const { provider } = await createSidebarProviderInstance({ server });
+    const { provider } = await createSidebarProviderInstance({ server, singleChatTab: true });
     const { posted } = attachTestView(provider);
     const first = createPanel();
     const second = createPanel();
@@ -550,8 +545,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('forgets a sleeping chat when its conversation is deleted', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createSidebarProviderInstance();
+    const { provider } = await createSidebarProviderInstance({ singleChatTab: true });
     const first = createPanel();
     const second = createPanel();
     vscode.window.createWebviewPanel
@@ -585,9 +579,10 @@ describe('SidebarProvider editor panels', () => {
 
   it('reuses one pinned tab without changing Active on open, switch or close', async () => {
     const vscode = getVscodeMock();
-    const settings = vscode.workspace.getConfiguration('varro');
-    await settings.update('chat.singleChatTab', true);
-    const storage = new Map<string, unknown>([['varro.workingSessionIds', ['ses_a']]]);
+    const storage = new Map<string, unknown>([
+      ['varro.workingSessionIds', ['ses_a']],
+      ['varro.singleChatTab', true],
+    ]);
     const { provider, workspaceState } = await createSidebarProviderInstance({
       workspaceState: createStoredWorkspaceState(storage),
     });
@@ -600,7 +595,6 @@ describe('SidebarProvider editor panels', () => {
     try {
       await provider.openSessionInEditor('ses_a', 'Alpha');
       editor.receive({ type: 'container-ready', instanceId: 'original' });
-      await settings.update('chat.singleChatTab', false);
       await provider.openSessionInEditor('ses_b', 'Beta');
       expect(editor.panel.title).toBe('Beta');
       await provider.openSessionInEditor('ses_a', 'Alpha');
@@ -628,6 +622,7 @@ describe('SidebarProvider editor panels', () => {
         shows[1]!.id,
       ]);
       expect(restored.filter((m) => m.type === 'show').map((m) => m.id)).toEqual([shows[0]!.id]);
+      await provider.setSingleChatTab(false);
       editor.panel.dispose();
       await provider.openSessionInEditor('ses_a', 'Alpha');
       await provider.openSessionInEditor('ses_b', 'Beta');
@@ -637,6 +632,109 @@ describe('SidebarProvider editor panels', () => {
         'varro.workingSessionIds',
         expect.anything()
       );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('applies a single chat tab mode change to the next chat and leaves open tabs alone', async () => {
+    const vscode = getVscodeMock();
+    const storage = new Map<string, unknown>();
+    const { provider } = await createSidebarProviderInstance({
+      workspaceState: createStoredWorkspaceState(storage),
+    });
+    const regular = createPanel();
+    const shared = createPanel();
+    const separate = createPanel();
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(regular.panel)
+      .mockReturnValueOnce(shared.panel)
+      .mockReturnValueOnce(separate.panel);
+    try {
+      expect(provider.isSingleChatTabEnabled()).toBe(false);
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      await waitFor(() => expect(regular.panel.webview.html).toContain('varro-editor-surface'));
+
+      await provider.setSingleChatTab(true);
+      expect(storage.get('varro.singleChatTab')).toBe(true);
+      expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
+        'setContext',
+        'varro:singleChatTab',
+        true
+      );
+      await provider.openSessionInEditor('ses_b', 'Beta');
+      expect(shared.panel.webview.html).toContain('container-ready');
+      expect(shared.panel.title).toBe('Beta');
+      // A recreated shared container reloads only its own chats, not the regular tab.
+      const { WebviewSession } = await import('./webview-session');
+      const reload = vi.spyOn(WebviewSession.prototype, 'reload').mockResolvedValue(undefined);
+      shared.receive({ type: 'container-ready', instanceId: 'first' });
+      shared.receive({ type: 'container-ready', instanceId: 'second' });
+      expect(reload).toHaveBeenCalledOnce();
+      reload.mockRestore();
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      expect(regular.panel.reveal).toHaveBeenCalled();
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledTimes(2);
+
+      await provider.setSingleChatTab(false);
+      expect(vscode.commands.executeCommand).toHaveBeenLastCalledWith(
+        'setContext',
+        'varro:singleChatTab',
+        false
+      );
+      await provider.openSessionInEditor('ses_c', 'Gamma');
+      await waitFor(() => expect(separate.panel.webview.html).toContain('varro-editor-surface'));
+      expect(shared.panel.title).toBe('Beta');
+      await provider.openSessionInEditor('ses_b', 'Beta');
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledTimes(3);
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('discards a sleeping chat when its conversation opens in a separate tab', async () => {
+    const vscode = getVscodeMock();
+    const storage = new Map<string, unknown>([['varro.singleChatTab', true]]);
+    const { provider } = await createSidebarProviderInstance({
+      workspaceState: createStoredWorkspaceState(storage),
+    });
+    const shared = createPanel();
+    shared.setActive(true);
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(shared.panel)
+      .mockReturnValueOnce(createPanel().panel);
+    const sleepingChats = () =>
+      (provider as unknown as { sleepingChats: Map<string, unknown> }).sleepingChats;
+    try {
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      shared.receive({ type: 'container-ready', instanceId: 'first' });
+      const id = shared.panel.webview.postMessage.mock.calls
+        .map(([message]) => message as { type: string; id: string })
+        .find((message) => message.type === 'show')!.id;
+      shared.receive({ type: 'frame-state', id, state: { draft: 'old draft' } });
+
+      await provider.setSingleChatTab(false);
+      shared.panel.dispose();
+      expect(sleepingChats().size).toBe(1);
+      await provider.openSessionInEditor('ses_a', 'Alpha');
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledTimes(2);
+      expect(sleepingChats().size).toBe(0);
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('drops a restored single chat tab container after the mode was turned off', async () => {
+    const vscode = getVscodeMock();
+    const { provider } = await createSidebarProviderInstance();
+    const container = createPanel();
+    try {
+      await provider.deserializeWebviewPanel(container.panel as never, {
+        'varro.singleChatContainer': true,
+      });
+      expect(container.panel.dispose).toHaveBeenCalledOnce();
+      expect(container.panel.webview.html).toBe('');
+      expect(vscode.window.createWebviewPanel).not.toHaveBeenCalled();
     } finally {
       await provider.dispose();
     }
@@ -1645,8 +1743,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('opens a chat for review comments inside a single chat tab hidden behind the editor', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createRepoAProvider();
+    const { provider } = await createRepoAProvider({ singleChatTab: true });
     const host = createPanel();
     vscode.window.createWebviewPanel.mockReturnValue(host.panel);
     const window = vscode.window as typeof vscode.window & { tabGroups?: unknown };
@@ -1746,8 +1843,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('pins a single chat tab opened for review comments only once it is really active', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createRepoAProvider();
+    const { provider } = await createRepoAProvider({ singleChatTab: true });
     const host = createPanel();
     // VS Code reports a new panel as active until its real state arrives.
     host.panel.active = true;
@@ -1800,8 +1896,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('gives the first review comment after a session switch to the chat the single tab shows', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createSidebarProviderInstance();
+    const { provider } = await createSidebarProviderInstance({ singleChatTab: true });
     const host = createPanel();
     vscode.window.createWebviewPanel.mockReturnValue(host.panel);
     const renders = () =>
@@ -1931,8 +2026,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('replaces and removes a review comment in a sleeping chat when it wakes', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createSidebarProviderInstance();
+    const { provider } = await createSidebarProviderInstance({ singleChatTab: true });
     const first = createPanel();
     const second = createPanel();
     vscode.window.createWebviewPanel
@@ -2089,8 +2183,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('sends nothing to a loading single chat tab when context arrives twice', async () => {
     const vscode = getVscodeMock();
-    await vscode.workspace.getConfiguration('varro').update('chat.singleChatTab', true);
-    const { provider } = await createRepoAProvider();
+    const { provider } = await createRepoAProvider({ singleChatTab: true });
     const editor = createPanel();
     vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
     const file = { path: '/repo-a/a.ts', relativePath: 'a.ts', type: 'file' } as const;

@@ -277,6 +277,14 @@ export function registerCommands(
       await setShowFileDiffs(false);
     }),
 
+    vscode.commands.registerCommand('varro.chat.enableSingleChatTab', async () => {
+      await sidebar.setSingleChatTab(true);
+    }),
+
+    vscode.commands.registerCommand('varro.chat.disableSingleChatTab', async () => {
+      await sidebar.setSingleChatTab(false);
+    }),
+
     vscode.commands.registerCommand('varro.chat.openStats', async () => {
       try {
         await sidebar.generateUsageReport();

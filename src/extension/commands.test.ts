@@ -179,6 +179,7 @@ function register(
     openNewEditor: vi.fn(() => Promise.resolve()),
     openNewWindow: vi.fn(() => Promise.resolve()),
     openNewTerminalEditor: vi.fn(),
+    setSingleChatTab: vi.fn((_enabled: boolean) => Promise.resolve()),
     requestInputFocus: vi.fn(),
     searchSessions: vi.fn(),
     openSkillSettings: vi.fn(),
@@ -1671,6 +1672,16 @@ describe('sidebar navigation commands', () => {
     await runCommand('varro.chat.hideFileDiffs');
 
     expect(configUpdateMock).toHaveBeenCalledWith('chat.showFileDiffs', false, 2);
+  });
+
+  it('switches the single chat tab mode of this window only', async () => {
+    const { sidebar } = register();
+
+    await runCommand('varro.chat.enableSingleChatTab');
+    await runCommand('varro.chat.disableSingleChatTab');
+
+    expect(sidebar.setSingleChatTab.mock.calls).toEqual([[true], [false]]);
+    expect(configUpdateMock).not.toHaveBeenCalled();
   });
 
   it('opens the same usage report as the stats slash command', async () => {

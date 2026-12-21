@@ -241,6 +241,18 @@
         "icon": "$(list-flat)"
       },
       {
+        "command": "varro.chat.enableSingleChatTab",
+        "title": "Varro: Use Single Chat Tab in This Window",
+        "shortTitle": "Use Single Chat Tab",
+        "icon": "$(pin)"
+      },
+      {
+        "command": "varro.chat.disableSingleChatTab",
+        "title": "Varro: Use Separate Chat Tabs in This Window",
+        "shortTitle": "Use Separate Chat Tabs",
+        "icon": "$(pinned)"
+      },
+      {
         "command": "varro.chat.openStats",
         "title": "Varro: Usage Stats",
         "shortTitle": "Usage Stats"
@@ -445,6 +457,16 @@
           "command": "varro.chat.newTerminalEditor",
           "when": "activeWebviewPanelId == varro.editor",
           "group": "navigation@2"
+        },
+        {
+          "command": "varro.chat.showFileDiffs",
+          "when": "activeWebviewPanelId == varro.editor && !varro:showFileDiffs",
+          "group": "navigation@0"
+        },
+        {
+          "command": "varro.chat.hideFileDiffs",
+          "when": "activeWebviewPanelId == varro.editor && varro:showFileDiffs",
+          "group": "navigation@0"
         }
       ],
       "explorer/context": [
@@ -496,13 +518,13 @@
       ],
       "view/title": [
         {
-          "command": "varro.chat.showFileDiffs",
-          "when": "view == varro.chat && !varro:showFileDiffs",
+          "command": "varro.chat.enableSingleChatTab",
+          "when": "view == varro.chat && !varro:singleChatTab",
           "group": "navigation@0"
         },
         {
-          "command": "varro.chat.hideFileDiffs",
-          "when": "view == varro.chat && varro:showFileDiffs",
+          "command": "varro.chat.disableSingleChatTab",
+          "when": "view == varro.chat && varro:singleChatTab",
           "group": "navigation@0"
         },
         {
@@ -578,6 +600,14 @@
         {
           "command": "varro.chat.hideFileDiffs",
           "when": "varro:showFileDiffs"
+        },
+        {
+          "command": "varro.chat.enableSingleChatTab",
+          "when": "!varro:singleChatTab"
+        },
+        {
+          "command": "varro.chat.disableSingleChatTab",
+          "when": "varro:singleChatTab"
         },
         {
           "command": "varro.chat.addToContext",
@@ -763,14 +793,8 @@
             "default": "editor",
             "description": "Where to open a chat when you click a session, press Enter in the session list, or click the new chat button."
           },
-          "varro.chat.singleChatTab": {
-            "order": 13,
-            "type": "boolean",
-            "default": false,
-            "markdownDescription": "Open editor chats in one pinned tab. Switching sessions preserves each chat's state and updates the tab title. Closing the tab leaves **Active** unchanged.\n\n**Close all chat tabs before enabling or disabling this setting.** Changes take effect after the last chat tab closes."
-          },
           "varro.chat.sessionGroupsPerPage": {
-            "order": 14,
+            "order": 13,
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
@@ -778,7 +802,7 @@
             "description": "Number of date or ticket groups to show initially and to reveal with the more button."
           },
           "varro.chat.fontSize": {
-            "order": 15,
+            "order": 14,
             "type": [
               "number",
               "null"

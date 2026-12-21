@@ -341,10 +341,18 @@ export async function createSidebarProviderInstance(
     contextProvider?: ReturnType<typeof createContextProvider>;
     providerSignatureFileSystem?: typeof mocks.providerSignatureFileSystem;
     server?: ReturnType<typeof createServer>;
+    /** Starts the window in single chat tab mode. */
+    singleChatTab?: boolean;
   } = {}
 ) {
   const { SidebarProvider } = await loadSidebarProvider();
   const workspaceState = options.workspaceState ?? createWorkspaceState();
+  if (options.singleChatTab) {
+    const read = workspaceState.get.getMockImplementation();
+    workspaceState.get.mockImplementation((key: string, fallback?: unknown) =>
+      key === 'varro.singleChatTab' ? true : read ? read(key, fallback) : fallback
+    );
+  }
   const globalState = options.globalState ?? createWorkspaceState();
   const contextProvider = options.contextProvider ?? createContextProvider();
   const server = options.server ?? createServer();

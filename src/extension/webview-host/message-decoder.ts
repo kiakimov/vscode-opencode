@@ -987,6 +987,11 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       return isSessionGrouping(grouping) ? { type, payload: { grouping } } : null;
     }
 
+    case 'config/show-file-diffs': {
+      const showFileDiffs = asRecord(message?.payload)?.showFileDiffs;
+      return typeof showFileDiffs === 'boolean' ? { type, payload: { showFileDiffs } } : null;
+    }
+
     case 'config/update': {
       const payload = asRecord(message?.payload);
       const desktopSessionPaneSide = getDesktopSessionPaneSide(payload?.desktopSessionPaneSide);

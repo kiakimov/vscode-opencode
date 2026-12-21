@@ -376,6 +376,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     context.secrets,
     context.globalStorageUri
   );
+  sidebarProvider.syncSingleChatTabContext();
   const backgroundJudgeModels = sidebarProvider;
   server.setBackgroundJudgeModelResolver((sessionModel, directory) =>
     backgroundJudgeModels.resolveBackgroundJudgeModel(sessionModel, directory)

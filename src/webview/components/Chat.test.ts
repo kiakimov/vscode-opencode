@@ -2108,7 +2108,12 @@ describe('header status badges', () => {
 
     expect(desktopHeader).toBeInstanceOf(HTMLDivElement);
     expect(desktopHeader?.querySelector('.chat-header-title-text')?.textContent).toBe('session-1');
-    expect(desktopActions).toBeNull();
+    // Only the chat's own file diff switch stays next to the sessions sidebar.
+    expect(
+      [...(desktopActions?.querySelectorAll('button') ?? [])].map((button) =>
+        button.getAttribute('aria-label')
+      )
+    ).toEqual(['Show file diffs']);
     expect(desktopHeader?.querySelector('.chat-header-running-badge')).toBeNull();
     expect(desktopHeader?.querySelector('.chat-header-btn[aria-label="New chat"]')).toBeNull();
     expect(sidebarHeader?.querySelector('.chat-header-running-badge')).toBeInstanceOf(
