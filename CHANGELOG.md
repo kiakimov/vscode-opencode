@@ -20,6 +20,8 @@ Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that 
 - The file diffs button moves from the **OpenCode** view title to the chat: the sidebar chat header and the editor chat tab title.
 - Each open **New Chat Editor** draft has its own row in the session list. Select the row to return to the draft. The first message creates the session and replaces the row. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. The draft also appears under **Active**, and **Close session** in its row menu discards it.
 - Start a chat for a folder with **Varro: New Chat Here** in the Explorer context menu. Rename an editor chat with **Varro: Rename Session**.
+- The `...` menu of an editor chat tab has **Close Session** and **Move Session to Recycle Bin**. Both close the tab. When a tab shows a sub-agent, they act on its root session.
+- A session moved to the Recycle Bin from an editor tab leaves the sidebar list at once.
 - Hide the new-message area below the session list with `varro.chat.showSessionListNewMessage`.
 - A renamed chat shows its new title in the session list right away.
 

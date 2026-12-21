@@ -1044,10 +1044,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         modelPreferencesMigrationPending: () => this.modelPreferences.needsMigration(),
         editorTabsOpen: () => this.editorPanels.size > 0,
         editorSessionIds: () => this.visibleEditorSessionIds(),
-        activeEditorSessionId: () => {
-          const route = this.activeEditorEndpoint()?.route;
-          return route?.type === 'session' ? route.rootSessionId || route.sessionId : null;
-        },
+        activeEditorSessionId: () => this.routeRootSessionId(this.activeEditorEndpoint()?.route),
         openEditorSessionIds: () => this.openEditorSessionIds(),
         editorTabsDetails: () => this.editorTabsDetails(),
         permissionAutomation: () => this.permissionAutomationFor(webviewContext.viewId),
@@ -1103,16 +1100,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       todoSessions: this.todoSessions,
       workingSessions: this.workingSessions,
       reviewComments: this.reviewComments,
-      closeSessionEditors: (sessionIds) => {
-        const ids = new Set(sessionIds);
-        for (const { panel, route } of this.editorPanels.values()) {
-          if (
-            route.type === 'session' &&
-            (ids.has(route.sessionId) || (route.rootSessionId && ids.has(route.rootSessionId)))
-          )
-            panel.dispose();
-        }
-      },
+      closeSessionEditors: (sessionIds) => this.closeSessionEditors(sessionIds),
+      // The requesting editor closes before its own list update, so other views must reload.
+      sessionsMovedToRecycleBin: () => this.post({ type: 'session/catalog-invalidated' }),
       hiddenSessions: this.hiddenSessions,
       internalHelperCleanupCoordinator: this.internalHelperCleanupCoordinator,
       autoApproveJudge: this.autoApproveJudge,
@@ -2505,8 +2495,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private postEditorTabsState() {
     const sessionIds = this.visibleEditorSessionIds();
     const route = this.activeEditorEndpoint()?.route;
-    const activeSessionId =
-      route?.type === 'session' ? route.rootSessionId || route.sessionId : null;
+    const activeSessionId = this.routeRootSessionId(route);
     void vscode.commands.executeCommand(
       'setContext',
       'varro:activeEditorHasSession',
@@ -2591,6 +2580,90 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     };
     this.sessionState.handleServerEvent(event);
     this.post({ type: 'server/event', payload: event });
+  }
+
+  /** Removes the active editor's session from the active list, as the chat menu's Close session does. */
+  async closeActiveEditorSession() {
+    const target = await this.resolveActiveEditorRootSession();
+    if (!target) return;
+    await this.workingSessions.setPinned(target.sessionId, false);
+    // A restored tab can still key a sub-agent as its own root.
+    this.closeSessionEditors([target.sessionId, target.routeSessionId]);
+  }
+
+  /** Lets the active editor's chat move its session to the Recycle Bin, as its own menu does. */
+  async trashActiveEditorSession() {
+    const target = await this.resolveActiveEditorRootSession();
+    if (!target) return;
+    target.endpoint.webviewSession.queueCommand(
+      { type: 'command/trash-session', payload: { sessionId: target.sessionId } },
+      (delivered) => {
+        if (delivered) return;
+        void vscode.window.showErrorMessage(
+          'Varro could not move the session to the Recycle Bin: the chat did not respond. Try again.'
+        );
+      }
+    );
+  }
+
+  /**
+   * Asks OpenCode for the root of the active editor's session and checks its workspace. A tab
+   * restored after a restart can show a sub-agent before its parent links load, so the route's
+   * root can still be the sub-agent.
+   */
+  private async resolveActiveEditorRootSession() {
+    const endpoint = this.activeEditorEndpoint();
+    const route = endpoint?.route;
+    if (!endpoint || route?.type !== 'session') return undefined;
+
+    const directory = route.directory ?? endpoint.workspacePath;
+    if (
+      !directory ||
+      !(await endpoint.restProxy.authorizeSessionDirectory(route.sessionId, directory))
+    ) {
+      throw new Error('The session directory is no longer available');
+    }
+
+    const visited = new Set<string>();
+    let sessionId = route.sessionId;
+    while (!visited.has(sessionId)) {
+      visited.add(sessionId);
+      const session = asRecord(
+        await this.server.request('GET', `/session/${encodeURIComponent(sessionId)}`, undefined, {
+          directory,
+        })
+      );
+      if (
+        session?.id !== sessionId ||
+        typeof session.directory !== 'string' ||
+        !isSameWorkspacePath(session.directory, directory)
+      ) {
+        throw new Error('Session does not belong to the current workspace');
+      }
+      if (typeof session.parentID !== 'string' || !session.parentID) {
+        // The tab can close while OpenCode answers.
+        return [...this.editorPanels.values()].includes(endpoint)
+          ? { endpoint, sessionId, routeSessionId: route.sessionId }
+          : undefined;
+      }
+      sessionId = session.parentID;
+    }
+    throw new Error('The session parent chain is circular');
+  }
+
+  private routeRootSessionId(route: WebviewRoute | undefined) {
+    return route?.type === 'session' ? route.rootSessionId || route.sessionId : null;
+  }
+
+  private closeSessionEditors(sessionIds: readonly string[]) {
+    const ids = new Set(sessionIds);
+    for (const { panel, route } of this.editorPanels.values()) {
+      if (
+        route.type === 'session' &&
+        (ids.has(route.sessionId) || (route.rootSessionId && ids.has(route.rootSessionId)))
+      )
+        panel.dispose();
+    }
   }
 
   private editorKey(route: WebviewRoute, viewId: string) {

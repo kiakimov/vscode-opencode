@@ -1342,6 +1342,8 @@ export type ExtensionMessage =
       payload?: { prefill?: string; directory?: string; plan?: ChatPlanDraft };
     }
   | { type: 'command/open-session'; payload: { sessionId: string; directory?: string } }
+  /** Moves a session to the Recycle Bin from the editor tab menu. */
+  | { type: 'command/trash-session'; payload: { sessionId: string } }
   | {
       type: 'session/transferred';
       payload: { sessionId: string; directory: string; available: boolean };

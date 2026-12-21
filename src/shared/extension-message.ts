@@ -79,6 +79,7 @@ const KNOWN_TYPES = new Set<string>([
   'recovery/interrupted-sessions',
   'command/new-session',
   'command/open-session',
+  'command/trash-session',
   'command/highlight-session',
   'command/focus-input',
   'command/attach-problems',
@@ -202,6 +203,12 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
         { sessionId: payload.sessionId };
       if (isString(payload.directory)) parsedPayload.directory = payload.directory;
       return { type, payload: parsedPayload };
+    }
+
+    case 'command/trash-session': {
+      const payload = asRecord(record.payload);
+      if (!payload || !isSafePersistedSessionId(payload.sessionId)) return null;
+      return { type, payload: { sessionId: payload.sessionId } };
     }
 
     case 'command/highlight-session':

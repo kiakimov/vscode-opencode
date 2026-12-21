@@ -176,6 +176,8 @@ export interface RestProxyCallbacks {
   cleanupExpiredRecycleBin(): Promise<void>;
   removeSessionImages(sessionIds: Iterable<string>): Promise<void>;
   closeSessionEditors?(sessionIds: readonly string[]): void;
+  /** Lets every view refresh after a session leaves the catalog for the Recycle Bin. */
+  sessionsMovedToRecycleBin?(): void;
   rememberServerMemoryPermissions(
     rules: readonly OpenCodeServerMemoryPermission[]
   ): void | Promise<void>;

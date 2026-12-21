@@ -287,6 +287,9 @@ describe('parseExtensionMessage', () => {
     expectRejected({ type: 'command/new-session', payload: { prefill: 1 } });
     expectAccepted({ type: 'command/open-session', payload: { sessionId: 'session-1' } });
     expectRejected({ type: 'command/open-session', payload: { sessionId: 1 } });
+    expectAccepted({ type: 'command/trash-session', payload: { sessionId: 'session-1' } });
+    expectRejected({ type: 'command/trash-session', payload: { sessionId: 1 } });
+    expectRejected({ type: 'command/trash-session' });
     expectAccepted({ type: 'command/focus-input' });
     expectAccepted({ type: 'command/search-sessions' });
     expectAccepted({ type: 'command/open-attention-sessions' });

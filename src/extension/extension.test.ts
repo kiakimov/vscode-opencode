@@ -1721,7 +1721,17 @@ describe('extension manifest', () => {
       {
         command: 'varro.chat.renameEditorSession',
         when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
-        group: '1_varro',
+        group: '1_varro@1',
+      },
+      {
+        command: 'varro.chat.closeEditorSession',
+        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
+        group: '1_varro@2',
+      },
+      {
+        command: 'varro.chat.trashEditorSession',
+        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
+        group: '1_varro@3',
       },
       {
         command: 'varro.chat.newEditor',
@@ -1744,6 +1754,16 @@ describe('extension manifest', () => {
         group: 'navigation@0',
       },
     ]);
+    for (const command of [
+      'varro.chat.renameEditorSession',
+      'varro.chat.closeEditorSession',
+      'varro.chat.trashEditorSession',
+    ]) {
+      expect(packageJson.contributes.menus.commandPalette).toContainEqual({
+        command,
+        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
+      });
+    }
   });
 
   it('contributes desktop app actions to Explorer folders only', () => {

@@ -1140,6 +1140,7 @@ Recorded steps have limits:
 - `Varro: Focus Chat`
 - `Varro: New Session`
 - `Varro: New Chat Editor` - each open draft gets its own row in the session list until its first message creates the session. The command returns to the unsent draft, typed text included, instead of opening another one. The draft row also appears under `Active`, and `Close session` in its context menu discards the draft.
+- `Varro: Rename Session`, `Varro: Close Session`, and `Varro: Move Session to Recycle Bin` - also in the `...` menu of an editor chat tab. They act on the tab's root session, also when the tab shows a sub-agent. `Close Session` removes the session from `Active` and closes its tab. `Move Session to Recycle Bin` works like the same action in the chat menu: it stops running work in the session, moves the session and its sub-agents to the Recycle Bin, and closes the tab.
 - `Varro: New Chat Window`
 - `Varro: New Terminal Editor`
 - `Varro: Search Sessions`

@@ -4058,6 +4058,137 @@ describe('SidebarProvider editor panels', () => {
     expect(unrelated.panel.dispose).not.toHaveBeenCalled();
   });
 
+  describe('tab menu session actions', () => {
+    /** Answers session lookups as OpenCode would, with parent links the extension has not seen. */
+    function mockSessionTree(
+      server: { request: ReturnType<typeof vi.fn> },
+      sessions: Record<string, { parentID?: string; directory?: string }>
+    ) {
+      server.request.mockImplementation(async (_method: string, path: string) => {
+        const id = /^\/session\/([^/?]+)$/.exec(path)?.[1];
+        const session = id ? sessions[decodeURIComponent(id)] : undefined;
+        return session ? { id: decodeURIComponent(id!), directory: '/repo', ...session } : null;
+      });
+    }
+
+    /** Opens a sub-agent tab whose route still names the sub-agent as root, as after a restart. */
+    async function openRestoredSubagentTab(options: { storage?: Map<string, unknown> } = {}) {
+      const { provider, server } = await createSidebarProviderInstance(
+        options.storage ? { workspaceState: createStoredWorkspaceState(options.storage) } : {}
+      );
+      const { posted } = attachTestView(provider);
+      const target = createPanel();
+      const unrelated = createPanel();
+      getVscodeMock()
+        .window.createWebviewPanel.mockReturnValueOnce(target.panel)
+        .mockReturnValueOnce(unrelated.panel);
+      await provider.openSessionInEditor('child', undefined, undefined, undefined, '/repo');
+      await provider.openSessionInEditor('session-2', undefined, undefined, undefined, '/repo');
+      target.setActive(true);
+      mockSessionTree(server, {
+        child: { parentID: 'session-1' },
+        'session-1': {},
+        'session-2': {},
+      });
+      return { provider, server, posted, target, unrelated };
+    }
+
+    async function makeReady(editor: ReturnType<typeof createPanel>) {
+      await waitFor(() => expect(editor.panel.webview.html).toContain('type="module"'));
+      editor.ready();
+      editor.receive({
+        type: 'commands/state',
+        payload: { canAbort: false, canSwitchSessions: true, model: null },
+      });
+    }
+
+    it('closes the root session that OpenCode reports for the active tab', async () => {
+      const storage = new Map<string, unknown>([
+        ['varro.workingSessionIds', ['session-1', 'session-2']],
+      ]);
+      const { provider, posted, target, unrelated } = await openRestoredSubagentTab({ storage });
+
+      await provider.closeActiveEditorSession();
+
+      expect(storage.get('varro.workingSessionIds')).toEqual(['session-2']);
+      expect(posted).toContainEqual({
+        type: 'working-sessions/sync',
+        payload: { sessionIds: ['session-2'] },
+      });
+      expect(target.panel.dispose).toHaveBeenCalledOnce();
+      expect(unrelated.panel.dispose).not.toHaveBeenCalled();
+    });
+
+    it('does not close a session that left the tab workspace', async () => {
+      const storage = new Map<string, unknown>([['varro.workingSessionIds', ['session-1']]]);
+      const { provider, server, target } = await openRestoredSubagentTab({ storage });
+      mockSessionTree(server, { child: { directory: '/elsewhere' } });
+
+      await expect(provider.closeActiveEditorSession()).rejects.toThrow('does not belong');
+
+      expect(storage.get('varro.workingSessionIds')).toEqual(['session-1']);
+      expect(target.panel.dispose).not.toHaveBeenCalled();
+    });
+
+    it('asks the active editor to move its root session to the Recycle Bin', async () => {
+      const { provider, target, unrelated } = await openRestoredSubagentTab();
+      await makeReady(target);
+
+      await provider.trashActiveEditorSession();
+
+      const trash = { type: 'command/trash-session', payload: { sessionId: 'session-1' } };
+      await waitFor(() => expect(target.panel.webview.postMessage).toHaveBeenCalledWith(trash));
+      expect(unrelated.panel.webview.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'command/trash-session' })
+      );
+      expect(getVscodeMock().window.showErrorMessage).not.toHaveBeenCalled();
+    });
+
+    it('reports a Recycle Bin request that the chat did not receive', async () => {
+      const { provider, target } = await openRestoredSubagentTab();
+      await makeReady(target);
+      target.panel.webview.postMessage.mockImplementation(
+        (message) => (message as { type?: string }).type !== 'command/trash-session'
+      );
+
+      await provider.trashActiveEditorSession();
+
+      await waitFor(() =>
+        expect(getVscodeMock().window.showErrorMessage).toHaveBeenCalledWith(
+          expect.stringContaining('could not move the session to the Recycle Bin')
+        )
+      );
+    });
+
+    it('ignores tab menu session actions in a new chat editor', async () => {
+      const storage = new Map<string, unknown>([['varro.workingSessionIds', ['session-1']]]);
+      const { provider, server } = await createSidebarProviderInstance({
+        workspaceState: createStoredWorkspaceState(storage),
+      });
+      const draft = createPanel();
+      getVscodeMock().window.createWebviewPanel.mockReturnValueOnce(draft.panel);
+      await provider.openNewEditor();
+      draft.setActive(true);
+      await makeReady(draft);
+      server.request.mockClear();
+
+      await provider.closeActiveEditorSession();
+      await provider.trashActiveEditorSession();
+
+      expect(server.request).not.toHaveBeenCalledWith(
+        'GET',
+        expect.stringMatching(/^\/session\//),
+        undefined,
+        expect.anything()
+      );
+      expect(storage.get('varro.workingSessionIds')).toEqual(['session-1']);
+      expect(draft.panel.dispose).not.toHaveBeenCalled();
+      expect(draft.panel.webview.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'command/trash-session' })
+      );
+    });
+  });
+
   it('closes a session editor before opening that session in the sidebar', async () => {
     const { provider } = await createSidebarProviderInstance();
     const { posted } = attachTestView(provider);

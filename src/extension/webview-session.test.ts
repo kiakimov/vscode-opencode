@@ -437,6 +437,23 @@ describe('WebviewSession', () => {
     );
   });
 
+  it('reports whether the chat accepted a command that tracks delivery', async () => {
+    const { session, bridge } = createSession();
+    const view = createWebviewView(true);
+    const trash = { type: 'command/trash-session', payload: { sessionId: 'session-1' } } as const;
+    const onDelivery = vi.fn();
+    bridge.deliver.mockResolvedValueOnce(false);
+
+    session.queueCommand(trash, onDelivery);
+    await session.resolve(view as never);
+    await session.handleReady();
+    session.updateCommandState(false, true);
+
+    await vi.waitFor(() => expect(onDelivery).toHaveBeenCalledExactlyOnceWith(false));
+    expect(bridge.deliver).toHaveBeenCalledWith(trash);
+    expect(bridge.post).not.toHaveBeenCalledWith(trash);
+  });
+
   it('mirrors session history availability into command contexts', () => {
     const { session } = createSession();
 

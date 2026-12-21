@@ -361,11 +361,13 @@ describe('RestProxy sessions', () => {
   it('routes soft delete (DELETE /session/:id) to moveToTrash', async () => {
     const entry = { sessions: [{ id: 's1' }] };
     const closeSessionEditors = vi.fn();
+    const sessionsMovedToRecycleBin = vi.fn();
     const serverRequest = vi.fn((_method: string, path: string) =>
       Promise.resolve(path === '/session/status' ? {} : [])
     );
     const { proxy, callbacks } = createProxy({
       closeSessionEditors,
+      sessionsMovedToRecycleBin,
       server: serverWith(serverRequest),
       sessionTrash: callbackPart('sessionTrash', {
         moveToTrash: vi.fn(() => Promise.resolve(entry)) as never,
@@ -379,6 +381,7 @@ describe('RestProxy sessions', () => {
     expect(closeSessionEditors).toHaveBeenCalledExactlyOnceWith(['s1']);
     expect(callbacks.removeSessionImages).toHaveBeenCalledWith(['s1']);
     expect(callbacks.sessionState.removeSessions).toHaveBeenCalledWith(['s1']);
+    expect(sessionsMovedToRecycleBin).toHaveBeenCalledOnce();
     expectApiResponse(callbacks, { id: 11, data: true });
   });
 
@@ -553,7 +556,9 @@ describe('RestProxy sessions', () => {
     const serverRequest = vi.fn((_method: string, path: string) =>
       Promise.resolve(path === '/session/status' ? {} : [])
     );
+    const sessionsMovedToRecycleBin = vi.fn();
     const { proxy, callbacks } = createProxy({
+      sessionsMovedToRecycleBin,
       server: serverWith(serverRequest),
       sessionTrash: callbackPart('sessionTrash', {
         moveToTrash: vi.fn(() => Promise.resolve(null)),
@@ -561,6 +566,7 @@ describe('RestProxy sessions', () => {
     });
     await proxy.handleRequest(makePayload(13, 'DELETE', '/session/nonexistent'));
     expect(callbacks.removeSessionImages).not.toHaveBeenCalled();
+    expect(sessionsMovedToRecycleBin).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 13, error: '404 Session not found' });
   });
 });

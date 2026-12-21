@@ -2704,6 +2704,7 @@ export class SessionCatalog {
     this.callbacks.closeSessionEditors?.(sessionIds);
     await this.callbacks.removeSessionImages(sessionIds);
     this.callbacks.sessionState.removeSessions(sessionIds);
+    this.callbacks.sessionsMovedToRecycleBin?.();
     return true;
   }
 

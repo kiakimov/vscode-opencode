@@ -72,9 +72,15 @@ type QueuedCommand = Extract<
       | 'command/switch-session'
       | 'command/navigate-history'
       | 'command/open-session'
+      | 'command/trash-session'
       | 'command/highlight-session';
   }
 >;
+
+type PendingCommand = {
+  message: QueuedCommand;
+  onDelivery: ((delivered: boolean) => void) | undefined;
+};
 
 export class WebviewSession {
   public interruptedSessionsForWebview: InterruptedSessionSnapshot[] = [];
@@ -89,7 +95,7 @@ export class WebviewSession {
   private pendingSearchSessions = false;
   private pendingOpenAttentionSessions = false;
   private pendingOpenCompletedSessions = false;
-  private pendingCommands: QueuedCommand[] = [];
+  private pendingCommands: PendingCommand[] = [];
   private lastPendingQuestionSessionIds = new Set<string>();
   private commandStateReady = false;
   private commandState:
@@ -257,8 +263,9 @@ export class WebviewSession {
     this.flushPendingOpenCompletedSessions();
   }
 
-  queueCommand(message: QueuedCommand) {
-    this.pendingCommands.push(message);
+  /** `onDelivery` reports whether the chat accepted a command whose loss the user must see. */
+  queueCommand(message: QueuedCommand, onDelivery?: (delivered: boolean) => void) {
+    this.pendingCommands.push({ message, onDelivery });
     this.flushPendingCommands();
   }
 
@@ -836,7 +843,10 @@ export class WebviewSession {
   private flushPendingCommands() {
     if (!this.bridge.getView() || !this.webviewReady || !this.commandStateReady) return;
     const commands = this.pendingCommands.splice(0);
-    for (const command of commands) this.bridge.post(command);
+    for (const { message, onDelivery } of commands) {
+      if (onDelivery) void this.bridge.deliver(message).then(onDelivery);
+      else this.bridge.post(message);
+    }
   }
 
   private resetCommandState() {

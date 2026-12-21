@@ -1649,6 +1649,9 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
           }
           void selectSession(sessionId, { directory, preserveTranscript }, true);
         },
+        trashSession: (sessionId) => {
+          void deleteSession(sessionId);
+        },
         abortSession: () => {
           void abortSession().catch(() => {});
         },

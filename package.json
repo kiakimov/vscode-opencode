@@ -208,6 +208,16 @@
         "shortTitle": "Rename Session"
       },
       {
+        "command": "varro.chat.closeEditorSession",
+        "title": "Varro: Close Session",
+        "shortTitle": "Close Session"
+      },
+      {
+        "command": "varro.chat.trashEditorSession",
+        "title": "Varro: Move Session to Recycle Bin",
+        "shortTitle": "Move Session to Recycle Bin"
+      },
+      {
         "command": "varro.chat.newWindow",
         "title": "Varro: New Chat Window",
         "shortTitle": "New Chat Window"
@@ -446,7 +456,17 @@
         {
           "command": "varro.chat.renameEditorSession",
           "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession",
-          "group": "1_varro"
+          "group": "1_varro@1"
+        },
+        {
+          "command": "varro.chat.closeEditorSession",
+          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession",
+          "group": "1_varro@2"
+        },
+        {
+          "command": "varro.chat.trashEditorSession",
+          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession",
+          "group": "1_varro@3"
         },
         {
           "command": "varro.chat.newEditor",
@@ -567,6 +587,14 @@
       "commandPalette": [
         {
           "command": "varro.chat.renameEditorSession",
+          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession"
+        },
+        {
+          "command": "varro.chat.closeEditorSession",
+          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession"
+        },
+        {
+          "command": "varro.chat.trashEditorSession",
           "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession"
         },
         {

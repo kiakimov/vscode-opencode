@@ -57,6 +57,7 @@ export function createMountBridgeOperations(deps: {
   isInitialized(): boolean;
   createSession(prefill?: string, directory?: string): void;
   openSession?(sessionId: string, directory?: string, preserveTranscript?: boolean): void;
+  trashSession?(sessionId: string): void;
   abortSession(): void;
   refreshMcps(): void;
   refreshProviders(): void;
@@ -286,6 +287,7 @@ export function handleExtensionMessageWithDependencies(
     removeContextFile(path: string): void;
     createSession(prefill?: string, directory?: string): void;
     openSession?(sessionId: string, directory?: string): void;
+    trashSession?(sessionId: string): void;
     sessionTransferred?(
       payload: Extract<ExtensionMessage, { type: 'session/transferred' }>['payload']
     ): void;
@@ -433,6 +435,9 @@ export function handleExtensionMessageWithDependencies(
       break;
     case 'command/open-session':
       deps.openSession?.(msg.payload.sessionId, msg.payload.directory);
+      break;
+    case 'command/trash-session':
+      deps.trashSession?.(msg.payload.sessionId);
       break;
     case 'command/focus-input':
       deps.requestComposerFocus();

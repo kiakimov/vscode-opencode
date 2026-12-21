@@ -246,6 +246,26 @@ export function registerCommands(
       }
     }),
 
+    vscode.commands.registerCommand('varro.chat.closeEditorSession', async () => {
+      try {
+        await sidebar.closeActiveEditorSession();
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `Varro could not close the session: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    }),
+
+    vscode.commands.registerCommand('varro.chat.trashEditorSession', async () => {
+      try {
+        await sidebar.trashActiveEditorSession();
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `Varro could not move the session to the Recycle Bin: ${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    }),
+
     vscode.commands.registerCommand('varro.chat.newWindow', async () => {
       await sidebar.openNewWindow();
     }),
