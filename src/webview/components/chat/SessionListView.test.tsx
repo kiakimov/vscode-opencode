@@ -518,11 +518,12 @@ describe('session list preferences', () => {
     }
   });
 
-  it('closes an active session from the button over its age', async () => {
+  it('closes an active session and marks another one active from the button over its age', async () => {
     applyState(storePath('workingSessionIds', ['working']));
     const setWorkingSession = vi
       .spyOn(client.varro.session, 'setWorkingSession')
-      .mockResolvedValue([]);
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce(['historical']);
     try {
       applyState(
         storePath('sessions', [
@@ -533,23 +534,66 @@ describe('session list preferences', () => {
       renderSessionList();
       const row = (id: string) =>
         container.querySelector<HTMLElement>(`.session-item[data-session-id="${id}"]`)!;
-      // Only an active chat can be closed; the button shares the age slot.
-      expect(row('historical').querySelector('.session-item-close')).toBeNull();
-      const close = row('working').querySelector<HTMLButtonElement>(
-        '.session-item-age-slot > .session-item-close'
-      )!;
+      const action = (id: string) =>
+        row(id).querySelector<HTMLButtonElement>(
+          '.session-item-age-slot > .session-item-working-action'
+        )!;
+      const close = action('working');
       expect(close.getAttribute('aria-label')).toBe('Close session: working');
       expect(close.title).toBe(
         `Close session\nUpdated ${new Date(appState.sessions[0]!.time.updated).toLocaleString()}`
       );
 
+      // Mark active shows the dot it adds instead of the close icon.
+      expect(action('historical').getAttribute('aria-label')).toBe('Mark active: historical');
+      expect(action('historical').querySelector('.session-item-working-dot')).not.toBeNull();
+
       click(close);
       await vi.waitFor(() => expect(appState.workingSessionIds).toEqual([]));
       expect(setWorkingSession).toHaveBeenCalledExactlyOnceWith('working', false, '/repo');
-      expect(row('working').querySelector('.session-item-close')).toBeNull();
+      expect(action('working').getAttribute('aria-label')).toBe('Mark active: working');
+
+      click(action('historical'));
+      await vi.waitFor(() => expect(appState.workingSessionIds).toEqual(['historical']));
+      expect(setWorkingSession).toHaveBeenLastCalledWith('historical', true, '/repo');
+      expect(action('historical').getAttribute('aria-label')).toBe('Close session: historical');
     } finally {
       setWorkingSession.mockRestore();
       applyState(storePath('workingSessionIds', []));
+    }
+  });
+
+  it('marks active sessions with a dot only when no other status or filter says more', () => {
+    applyState(storePath('workingSessionIds', ['working', 'todo']));
+    applyState(storePath('todoSessionIds', ['todo']));
+    try {
+      applyState(
+        storePath('sessions', [
+          session('working', Date.now()),
+          session('todo', Date.now() - 1_000),
+          session('historical', Date.now() - 2_000),
+        ])
+      );
+      renderSessionList();
+      const mark = (id: string) =>
+        container.querySelector(
+          `.session-item[data-session-id="${id}"] .session-item-leading .session-status-indicator`
+        );
+      expect(mark('working')?.className).toContain('is-working');
+      expect(mark('working')?.getAttribute('role')).toBe('img');
+      expect(mark('working')?.getAttribute('aria-label')).toBe('Active');
+      expect(mark('todo')?.className).toContain('is-todo');
+      expect(mark('historical')).toBeNull();
+
+      // Every row in the Active filter is active, so the dot would add nothing.
+      cleanup?.();
+      cleanup = render(() => <SessionListView sessionFilter="active" />, container);
+      flushSolid();
+      expect(container.querySelector('.session-item[data-session-id="working"]')).not.toBeNull();
+      expect(mark('working')).toBeNull();
+    } finally {
+      applyState(storePath('workingSessionIds', []));
+      applyState(storePath('todoSessionIds', []));
     }
   });
 

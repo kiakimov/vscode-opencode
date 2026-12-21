@@ -248,7 +248,7 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
   await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(10);
 });
 
-test('shows Close session over the age of a hovered active session', async ({ page }) => {
+test('marks active sessions and toggles them from the button over the age', async ({ page }) => {
   await page.setViewportSize({ width: 450, height: 650 });
   const updated = Date.now() - 3 * 60_000;
   const sessions = ['active', 'closed'].map(
@@ -278,7 +278,25 @@ test('shows Close session over the age of a hovered active session', async ({ pa
   const age = row('active').locator('.session-item-age');
   await expect(age).toBeVisible();
   await expect(close).toBeHidden();
-  await expect(row('closed').locator('.session-item-close')).toHaveCount(0);
+  // An active session without another status shows the Active filter's blue dot.
+  const activeMark = row('active').locator('.session-item-leading .session-status-indicator');
+  await expect(activeMark).toHaveClass(/is-working/);
+  const filterDot = page.locator('.chat-header-active-dot');
+  await expect(filterDot).toBeVisible();
+  await expect(activeMark).toHaveCSS(
+    'background-color',
+    await filterDot.evaluate((dot) => getComputedStyle(dot).backgroundColor)
+  );
+  await expect(row('closed').locator('.session-item-leading .session-status-indicator')).toHaveCount(
+    0
+  );
+  const markActive = row('closed').getByRole('button', {
+    name: 'Mark active: Conversation closed',
+  });
+  await expect(markActive).toBeHidden();
+  await row('closed').hover();
+  await expect(markActive.locator('.session-item-working-dot')).toBeVisible();
+  await expect(row('closed').locator('.session-item-age')).toBeHidden();
 
   await row('active').hover();
   await expect(close).toBeVisible();
@@ -299,6 +317,15 @@ test('shows Close session over the age of a hovered active session', async ({ pa
   await page.mouse.up();
   await expect(close).toBeVisible();
   await expect(page.getByRole('button', { name: 'Back to sessions', exact: true })).toHaveCount(0);
+  // After a click on the action, arrow keys and Enter open the selected session, not the action.
+  await page.mouse.click(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
+  await expect(row('active').locator('.session-item-main')).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Conversation closed');
+  await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+  await row('active').hover();
+
   // The same release without the press opens it, so the check above can fail.
   await page.mouse.down();
   await page.mouse.up();
