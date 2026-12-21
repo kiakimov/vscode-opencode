@@ -112,6 +112,11 @@ the shared invariants below remain true.
   The issue #36 replay repeatedly shrank a remounted row by 178 px, then unmounted it during resize
   delivery. `scroll-resize-observer.spec.ts` checks that table rows have their final column layout at
   every measurement and retain their height through virtual remounts.
+- Mermaid diagrams have no inline height cap, because a fixed frame cropped tall diagrams. The first
+  render still grows the row from its loading placeholder. A remount must mount the cached SVG
+  synchronously before the first measurement, so the row keeps its hydrated height. Theme changes
+  reset mounted diagrams; the SVG cache key includes the theme configuration. `scroll-viewport-coverage.spec.ts` checks that a tall
+  diagram is shown whole, a detached anchor stays put during hydration, and remount height is unchanged.
 - A distant history anchor may extend the mounted range beyond ordinary overscan. Only the viewport,
   forced rows, and pinned anchor require full content; the intervening gap may use prefix-sized inert
   placeholders.

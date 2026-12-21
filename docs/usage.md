@@ -1088,7 +1088,7 @@ Varro renders OpenCode output as structured UI instead of plain text only.
 - Complete inline file-edit previews when `varro.chat.showFileDiffs` is enabled; filenames in the previews open the corresponding file
 - Session summaries with changed-file counts and line additions/deletions
 - Context compaction markers when OpenCode summarizes a session
-- Mermaid diagrams from completed `mermaid` code fences, with source fallback, copy, and a control that opens the diagram in a new focused editor tab
+- Mermaid diagrams from completed `mermaid` code fences, shown whole at the chat width without a height limit, with source fallback, copy, and a control that opens the diagram in a new focused editor tab
 - Navigable `session:<id>` references in assistant output
 - Usage-limit banners when a run is retrying against provider limits
 - A transport banner when the OpenCode event stream is reconnecting and live updates may lag temporarily

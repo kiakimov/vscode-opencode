@@ -611,20 +611,24 @@ test.describe('viewport content coverage', () => {
     const sourceRow = page.locator(`[data-msg-id="${setup.sourceId}"]`);
     const firstDiagram = sourceRow.locator('.mermaid-diagram').first();
     await expect(firstDiagram.locator('svg text').filter({ hasText: /^N0$/ })).toBeVisible();
+    // A tall diagram is shown whole in the transcript instead of being cropped to a fixed frame.
     const inlineGeometry = await firstDiagram.evaluate((element) => {
       const output = element.querySelector<HTMLElement>('.mermaid-diagram-output');
       const svg = output?.querySelector<SVGSVGElement>('svg');
       if (!output || !svg) throw new Error('Hydrated Mermaid geometry is missing');
+      const outputRect = output.getBoundingClientRect();
+      const svgRect = svg.getBoundingClientRect();
+      const diagramRect = element.getBoundingClientRect();
       return {
-        outputHeight: output.getBoundingClientRect().height,
-        svgHeight: svg.getBoundingClientRect().height,
+        svgHeight: svgRect.height,
         viewportHeight: window.innerHeight,
+        svgInsideOutput: svgRect.top >= outputRect.top && svgRect.bottom <= outputRect.bottom + 1,
+        outputInsideDiagram: outputRect.bottom <= diagramRect.bottom + 1,
       };
     });
-    expect(inlineGeometry.outputHeight).toBeLessThanOrEqual(
-      Math.min(420, inlineGeometry.viewportHeight * 0.5) + 1
-    );
-    expect(inlineGeometry.svgHeight).toBeGreaterThan(inlineGeometry.outputHeight);
+    expect(inlineGeometry.svgHeight).toBeGreaterThan(inlineGeometry.viewportHeight * 0.5);
+    expect(inlineGeometry.svgInsideOutput).toBe(true);
+    expect(inlineGeometry.outputInsideDiagram).toBe(true);
 
     await page.evaluate(() => {
       // SAFETY: The isolated harness owns this bridge and the intercepted diagram message.
@@ -661,7 +665,6 @@ test.describe('viewport content coverage', () => {
       .toBeGreaterThan(0);
     const imageBox = await image.boundingBox();
     expect(imageBox).not.toBeNull();
-    expect(imageBox!.height).toBeGreaterThan(inlineGeometry.outputHeight);
     expect(imageBox!.y + imageBox!.height).toBeLessThanOrEqual(700);
 
     // `contain` is what keeps the whole diagram visible; `cover` would crop and `fill` distort.

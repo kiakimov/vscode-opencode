@@ -3030,9 +3030,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .remote-markdown-ima
   }
 }
 
+/* No height cap: a capped frame silently cropped tall diagrams. Mermaid's inline max-width keeps
+   small diagrams at natural size, and cached SVGs remount synchronously at their final height. */
 .mermaid-diagram-output {
-  overflow: hidden;
-  max-height: min(420px, 50vh);
   padding: 0.75rem;
   text-align: center;
 }
