@@ -25,6 +25,7 @@ import {
 } from './MarkdownRenderer';
 import { resetUnavailableLocalImages } from './LocalMarkdownImage';
 import { asRecord } from '../lib/runtime-values';
+import { getMarkdownAnchorRequestId } from '../lib/markdown-anchors';
 import { setState, setTheme } from '../lib/state';
 import { installHighlightWorker, requestHighlight } from '../lib/highlight-worker.test-support';
 import { clearDirectSessionReturn, getDirectSessionReturnId } from '../lib/session-navigation';
@@ -2534,14 +2535,24 @@ $$`,
     'command:12',
     '/repo/report.md?view=source#example',
     '/repo/report.md#invalid%00heading',
-    '#example',
-    '#L91',
   ])('does not treat unsupported fragment target %s as a file', (href) => {
     const send = installSender();
     mount(() => MarkdownRenderer({ content: `[Open query](${href})` }));
 
     const link = container?.querySelector<HTMLAnchorElement>('a');
     expect(link?.hasAttribute('href')).toBe(false);
+    dispatchAnchorClick(link);
+    flushSolid();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it.each(['#example', '#L91'])('keeps %s as an in-chat anchor, not a file', (href) => {
+    const send = installSender();
+    mount(() => MarkdownRenderer({ content: `[Open query](${href})` }));
+
+    const link = container?.querySelector<HTMLAnchorElement>('a');
+    expect(link?.getAttribute('href')).toBe(href);
+    expect(link?.hasAttribute('data-file')).toBe(false);
     dispatchAnchorClick(link);
     flushSolid();
     expect(send).not.toHaveBeenCalled();
@@ -3062,6 +3073,71 @@ $$`,
       }
     }
   );
+
+  it('keeps validated anchors as data attributes and fragment links as hrefs', () => {
+    container!.innerHTML = __parseMarkdownForTests(
+      [
+        '<a id="review-top"></a>',
+        '## <a name="r1"></a>R1',
+        '<a id="a b"></a><a id="location" data-varro-anchor="forged"></a>',
+        '[Back](#review-top) [Ру](#%D1%80%D1%83) [Empty](#) [Bad](javascript:alert(1))',
+        '`<a id="inline"></a>`',
+        '```html\n<a id="fence"></a>\n```',
+      ].join('\n\n'),
+      { cacheByContent: true }
+    );
+
+    expect(
+      [...container!.querySelectorAll('[data-varro-anchor]')].map((element) =>
+        element.getAttribute('data-varro-anchor')
+      )
+    ).toEqual(['review-top', 'r1', 'location']);
+    expect(container!.querySelector('[id], [name]')).toBeNull();
+    const links = [...container!.querySelectorAll<HTMLAnchorElement>('p a')].filter(
+      (link) => link.textContent
+    );
+    expect(links.map((link) => [link.textContent, link.getAttribute('href')])).toEqual([
+      ['Back', '#review-top'],
+      ['Ру', '#%D1%80%D1%83'],
+      ['Empty', null],
+      ['Bad', null],
+    ]);
+    expect(container!.querySelector('code')?.textContent).toBe('<a id="inline"></a>');
+    expect(container!.querySelector('pre')?.textContent).toContain('<a id="fence"></a>');
+  });
+
+  it('requests fragment navigation without forwarding the click to the webview host', () => {
+    mount(() =>
+      MarkdownRenderer({
+        content:
+          '## Привет мир\n\n[Missing](#nowhere) [Ру](#%D0%BF%D1%80%D0%B8%D0%B2%D0%B5%D1%82-%D0%BC%D0%B8%D1%80)',
+        cacheByContent: true,
+      })
+    );
+    const hostLinkHandler = vi.fn();
+    const requests: string[] = [];
+    const handleRequest = (event: Event) => requests.push(getMarkdownAnchorRequestId(event));
+    const heading = container!.querySelector('h2')!;
+    const scrollIntoView = vi.fn();
+    Object.defineProperty(heading, 'scrollIntoView', { value: scrollIntoView });
+    window.addEventListener('click', hostLinkHandler);
+    container!.addEventListener('varro-markdown-anchor', handleRequest);
+    try {
+      for (const link of container!.querySelectorAll<HTMLAnchorElement>('a')) {
+        const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+        link.dispatchEvent(event);
+        expect(event.defaultPrevented).toBe(true);
+      }
+      expect(hostLinkHandler).not.toHaveBeenCalled();
+      expect(requests).toEqual(['nowhere', 'привет-мир']);
+      // Outside the transcript nothing handles the request, so the renderer searches itself.
+      expect(scrollIntoView).toHaveBeenCalledTimes(1);
+      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
+    } finally {
+      window.removeEventListener('click', hostLinkHandler);
+      container!.removeEventListener('varro-markdown-anchor', handleRequest);
+    }
+  });
 
   it('re-renders workspace-relative links when the workspace changes', async () => {
     mount(() => MarkdownRenderer({ content: '[Open file](./src/webview/App.tsx)' }));

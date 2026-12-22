@@ -131,6 +131,11 @@ import {
 } from './message-list/row-layout';
 import { mergeSegmentMaps, sameKeys } from './message-list/history-segments';
 import { isFunction } from '../lib/runtime-values';
+import {
+  findMarkdownAnchor,
+  getMarkdownAnchorRequestId,
+  MARKDOWN_ANCHOR_EVENT,
+} from '../lib/markdown-anchors';
 import { onAfterChatFontConfigChange, onBeforeChatFontConfigChange } from '../lib/chat-font-config';
 import {
   StreamingPresentation,
@@ -209,6 +214,8 @@ const STREAMING_FOLLOW_MAX_LAG_PX = 64;
 const WIDTH_RESIZE_SETTLE_MS = 100;
 
 const HISTORY_LOAD_THRESHOLD_PX = 24;
+// Frames without upward movement before a Markdown anchor search gives up.
+const MARKDOWN_ANCHOR_STALL_FRAME_LIMIT = 8;
 
 const APPEND_SCROLL_TRANSITION_MS = 180;
 
@@ -7068,6 +7075,11 @@ export function MessageList(props: { quotaResetSection?: QuotaResetSection | nul
     });
     cleanups.push(stopCapturingFontChange);
     cleanups.push(stopRestoringFontChange);
+    const container = containerRef;
+    container.addEventListener(MARKDOWN_ANCHOR_EVENT, handleMarkdownAnchorRequest);
+    cleanups.push(() =>
+      container.removeEventListener(MARKDOWN_ANCHOR_EVENT, handleMarkdownAnchorRequest)
+    );
     const unregisterQueuedMessageRemoval = registerQueuedMessageRemovalHandler(
       reserveQueuedMessageRemoval
     );
@@ -9131,6 +9143,220 @@ export function MessageList(props: { quotaResetSection?: QuotaResetSection | nul
       if (isCurrent()) {
         setStickyNavigationInProgress(false);
         setSearchNavigationTargetId(null);
+      }
+    }
+  }
+
+  function handleMarkdownAnchorRequest(event: Event) {
+    const id = getMarkdownAnchorRequestId(event);
+    const sourceRow =
+      event.target instanceof Element
+        ? event.target.closest<HTMLElement>('[data-msg-id]')
+        : undefined;
+    const sourceId = sourceRow?.dataset.msgId;
+    if (!id || !sourceId || !containerRef?.contains(sourceRow)) return;
+    event.preventDefault();
+    void scrollToMarkdownAnchor(sourceId, id);
+  }
+
+  function findMountedMarkdownAnchor(messageId: string, id: string) {
+    const row = mountedMessageRows.get(messageId);
+    if (!row || row.classList.contains('interactive-item-virtual-placeholder')) return null;
+    return findMarkdownAnchor(row, id);
+  }
+
+  /** Returns the nearest message in one direction whose mounted row contains the anchor. */
+  function findMountedMarkdownAnchorMessage(
+    sessionId: string,
+    sourceId: string,
+    step: 1 | -1,
+    id: string
+  ) {
+    const indexes = messageIndexById();
+    const entries = messages();
+    const sourceIndex = indexes.get(sourceId);
+    if (sourceIndex === undefined) return null;
+    // Only mounted rows can match, so scan them instead of the whole loaded history.
+    let nearest: { messageId: string; distance: number } | null = null;
+    for (const messageId of mountedMessageRows.keys()) {
+      const index = indexes.get(messageId);
+      if (index === undefined) continue;
+      const distance = (index - sourceIndex) * step;
+      if (distance <= 0 || (nearest && distance >= nearest.distance)) continue;
+      // Interleaved child-session rows belong to another session.
+      if (entries[index]?.info.sessionID !== sessionId) continue;
+      if (findMountedMarkdownAnchor(messageId, id)) nearest = { messageId, distance };
+    }
+    return nearest?.messageId ?? null;
+  }
+
+  /**
+   * Scrolls up the way a reader would until the anchor appears. The source message wins, then
+   * the nearest earlier message. A later message counts only if its row was already mounted.
+   * A missing anchor restores the original position.
+   */
+  async function scrollToMarkdownAnchor(sourceId: string, id: string) {
+    const container = containerRef;
+    const sessionId = state.activeSessionId;
+    if (!container || !sessionId) return;
+    cancelStickyNavigation();
+    const epoch = ++stickyJumpSettleEpoch;
+    const generation = activeSessionGeneration;
+    const windowVersion = getSessionMessageWindowStateVersion(sessionId);
+    const ownsNavigation = () => !disposed && stickyJumpSettleEpoch === epoch;
+    const isCurrent = () =>
+      ownsNavigation() &&
+      state.activeSessionId === sessionId &&
+      activeSessionGeneration === generation &&
+      getSessionMessageWindowStateVersion(sessionId) === windowVersion &&
+      messageIndexById().has(sourceId);
+    const wasFollowing = autoScroll();
+    const origin = captureVisibleScrollAnchor();
+    // Navigation takes over from pending history and layout restoration. A pending history
+    // page still needs compensation, so its anchor is recaptured at the destination below.
+    userScrollOwnershipEpoch += 1;
+    cancelDeferredLayoutAnchor();
+    clearPendingStructuralScrollAnchor();
+    directMovementAnchor = null;
+    // Navigation ownership also keeps the top of the loaded window from requesting history.
+    setStickyNavigationInProgress(true);
+    resumeAutoScrollAfterDiffFocus = false;
+    finishWidthResizeNow();
+    disengageBottomFollow();
+
+    let targetId: string | null = null;
+    try {
+      targetId = findMountedMarkdownAnchor(sourceId, id) ? sourceId : null;
+      const laterId = targetId
+        ? null
+        : findMountedMarkdownAnchorMessage(sessionId, sourceId, 1, id);
+      // A zero-height viewport or a competing scroll owner can stop upward progress.
+      let stalledFrames = 0;
+      while (!targetId && isCurrent() && stalledFrames < MARKDOWN_ANCHOR_STALL_FRAME_LIMIT) {
+        targetId = findMountedMarkdownAnchorMessage(sessionId, sourceId, -1, id);
+        const previousScrollTop = container.scrollTop;
+        if (targetId || previousScrollTop <= 0 || container.clientHeight <= 0) break;
+        const nextScrollTop = Math.max(0, previousScrollTop - container.clientHeight);
+        container.scrollTop = nextScrollTop;
+        setScrollTop(nextScrollTop);
+        setStickyPreviewScrollTop(nextScrollTop);
+        await waitForAnimationFrame();
+        stalledFrames = container.scrollTop < previousScrollTop - 0.5 ? 0 : stalledFrames + 1;
+      }
+      targetId ??= laterId;
+      if (!isCurrent()) return;
+
+      if (targetId) {
+        // The sticky prompt stays hidden while navigation owns scrolling, so release ownership
+        // first and align below the prompt once it appears. Direct input still cancels.
+        setStickyNavigationInProgress(false);
+        const inputEpoch = directScrollInputEpoch;
+        const aligned = await alignMarkdownAnchor(
+          targetId,
+          id,
+          () => isCurrent() && directScrollInputEpoch === inputEpoch
+        );
+        if (aligned || !isCurrent() || directScrollInputEpoch !== inputEpoch) return;
+        // The target changed while it was unmounted. Restore as for a missing anchor.
+        targetId = null;
+        setStickyNavigationInProgress(true);
+      }
+      if (
+        !wasFollowing &&
+        origin &&
+        (await waitForMessageRow({ id: origin.messageId }, isCurrent))
+      ) {
+        restoreVisibleScrollAnchor(origin, { useMessageOffsetFallback: true });
+        rememberDetachedVisibleAnchor(captureVisibleScrollAnchor());
+      }
+    } finally {
+      // Release this request's ownership even after its window changed; a newer request owns
+      // the epoch and keeps its own flag.
+      if (ownsNavigation()) setStickyNavigationInProgress(false);
+      if (isCurrent()) {
+        refreshPendingHistoryAnchor({ sessionId });
+        if (wasFollowing && !targetId) requestMessageListScrollToBottom();
+      }
+    }
+  }
+
+  /** Aligns the anchor below the sticky prompt. Returns false when the anchor disappeared. */
+  async function alignMarkdownAnchor(
+    messageId: string,
+    id: string,
+    isCurrent: () => boolean
+  ): Promise<boolean> {
+    if (
+      !findMountedMarkdownAnchor(messageId, id) &&
+      !(await waitForMessageRow({ id: messageId }, isCurrent))
+    ) {
+      return false;
+    }
+
+    revealInNestedScroller(messageId, id);
+    let stableFrames = 0;
+    // The sticky prompt covers the top once its card scrolls away and hides when the card
+    // returns. Keep its height after first sight so the two states cannot alternate.
+    let stickyInset = 0;
+    for (
+      let attempt = 0;
+      attempt < STICKY_NAVIGATION_SETTLE_FRAME_LIMIT && stableFrames < 2;
+      attempt += 1
+    ) {
+      const container = containerRef;
+      // Streaming and hydration can replace the element, so look it up on every frame.
+      const target = findMountedMarkdownAnchor(messageId, id);
+      if (!container || !target || !isCurrent()) return false;
+      const containerTop = container.getBoundingClientRect().top;
+      const stickyBottom = container
+        .querySelector<HTMLElement>(
+          '.latest-user-message-sticky-overlay .latest-user-message-sticky-bottom-solid'
+        )
+        ?.getBoundingClientRect().bottom;
+      if (stickyBottom !== undefined) {
+        stickyInset = Math.max(stickyInset, stickyBottom - containerTop);
+      }
+      const offset =
+        target.getBoundingClientRect().top -
+        containerTop -
+        Math.max(getMessageJumpTopInset(), stickyInset);
+      const before = container.scrollTop;
+      if (Math.abs(offset) > 0.5) setPreservedScrollTop(before + offset);
+      // A clamped scroll range cannot move any further, so it also counts as settled.
+      stableFrames = Math.abs(container.scrollTop - before) <= 0.5 ? stableFrames + 1 : 0;
+      await waitForAnimationFrame();
+    }
+
+    const target = findMountedMarkdownAnchor(messageId, id);
+    const row = mountedMessageRows.get(messageId);
+    const containerRect = containerRef?.getBoundingClientRect();
+    if (!target || !row || !containerRect || !isCurrent()) return false;
+    rememberDetachedVisibleAnchor({
+      messageId,
+      element: target,
+      top: target.getBoundingClientRect().top - containerRect.top,
+      messageTop: row.getBoundingClientRect().top - containerRect.top,
+      topPad: visibleRange().topPad,
+    });
+    return true;
+  }
+
+  /** Scrolls clipping containers inside the row, such as expanded reasoning, to the anchor. */
+  function revealInNestedScroller(messageId: string, id: string) {
+    const row = mountedMessageRows.get(messageId);
+    const target = findMountedMarkdownAnchor(messageId, id);
+    if (!target) return;
+    for (
+      let scroller = target.parentElement;
+      scroller && scroller !== row;
+      scroller = scroller.parentElement
+    ) {
+      if (
+        scroller.scrollHeight > scroller.clientHeight + 1 &&
+        /auto|scroll/.test(getComputedStyle(scroller).overflowY)
+      ) {
+        scroller.scrollTop +=
+          target.getBoundingClientRect().top - scroller.getBoundingClientRect().top;
       }
     }
   }

@@ -410,6 +410,21 @@ To open all such links inside VS Code, add this entry to your user settings:
 
 Provider sign-in links still open in the system browser.
 
+#### Anchor links
+
+A Markdown link to a fragment, such as `[R2](#r2)`, scrolls the chat to that anchor.
+It does not open a browser or an editor. Two kinds of target are supported:
+
+- An HTML anchor: `<a id="r2"></a>` or `<a name="r2"></a>`.
+- A heading, by its GitHub-style slug: `## Second issue` matches `#second-issue`.
+  Repeated headings in one reply get `-1`, `-2` suffixes.
+
+Varro looks in the reply that contains the link first. It then scrolls up through the
+chat until an earlier reply contains the anchor. A later reply matches only if it is
+already rendered near the visible area. The search covers loaded history only. If no reply contains the anchor,
+the chat returns to where it was. Wheel, keyboard, or touch scrolling stops the search.
+Anchors inside code blocks stay as plain text.
+
 ### Queued Messages
 
 Queued messages belong to the session where they were created and dispatch from top to bottom when that session is connected and idle, even while another chat is active. A pending permission, question, edit, failed dispatch, or steering request prevents automatic dispatch for that session until it is resolved.

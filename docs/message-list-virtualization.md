@@ -494,6 +494,15 @@ the shared invariants below remain true.
 - Sticky navigation refreshes its remembered detached anchor after final alignment settles. Virtual
   core measurement can move the initial destination; retaining that earlier offset makes the next
   width resize restore a stale position. `scroll-sticky-reflow.spec.ts` covers this handoff.
+- A Markdown fragment link (`[x](#id)`) searches the clicked message, then scrolls up one viewport
+  per frame under sticky-navigation ownership until a mounted row contains the anchor. It never
+  mounts the whole transcript or requests older history. Ownership ends before final alignment so
+  the sticky prompt can appear; the anchor settles below its remembered height, and direct input
+  cancels. A missing anchor restores the original position, or the bottom when following.
+  The search stops after eight frames without upward movement. Navigation advances the scroll
+  ownership epoch and then recaptures a pending history anchor at its destination. Invalidating
+  that anchor instead leaves the arriving page uncompensated. `markdown-anchors.spec.ts` covers
+  this, including a history page that arrives after the click.
 - Once navigation hides the sticky overlay for its source card, stale coalesced viewport geometry
   must not recreate that overlay while navigation still owns scrolling. The terminal-attachment
   navigation case in `layout.spec.ts` checks every frame of this handoff.

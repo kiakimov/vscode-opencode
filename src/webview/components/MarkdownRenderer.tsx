@@ -42,6 +42,14 @@ import { getExternalLinkContext, isSafeExternalHref } from '../lib/external-link
 import { parseRemoteImageUrl } from '../../shared/remote-images';
 import { parseLocalImagePath } from '../../shared/local-images';
 import { getLinkContext, getQuoteContext } from '../lib/link-context';
+import {
+  findMarkdownAnchor,
+  MARKDOWN_ANCHOR_ATTRIBUTE,
+  MARKDOWN_ANCHOR_EVENT,
+  normalizeAnchorId,
+  parseFragmentHref,
+} from '../lib/markdown-anchors';
+import type { MarkdownAnchorRequest } from '../lib/markdown-anchors';
 import { asRecord, getString } from '../lib/runtime-values';
 import { parseCitationSymbol } from '../../shared/citation-symbol';
 import { fileFragmentKind, fileReferenceHref } from '../../shared/file-reference';
@@ -1013,6 +1021,11 @@ function sanitizeAnchorHref(anchor: HTMLAnchorElement, removedDriveLetterHref?: 
     return;
   }
 
+  if (parseFragmentHref(href)) {
+    anchor.setAttribute('href', href);
+    return;
+  }
+
   anchor.removeAttribute('href');
   anchor.removeAttribute('data-external');
 }
@@ -1134,13 +1147,19 @@ const markdownPurifier = DOMPurify(window);
 /** Raw-HTML anchors whose Windows drive-letter href DOMPurify removed. */
 const removedDriveLetterHrefs = new WeakMap<Element, string>();
 const WINDOWS_DRIVE_HREF_RE = /^[A-Za-z]:[\\/]/;
+/** Validated raw-HTML anchor IDs. DOMPurify still removes `id` and `name` to prevent clobbering. */
+const removedAnchorIds = new WeakMap<Element, string>();
 
 // DOMPurify reads C:/ as an unknown `c:` scheme and still removes the href; this hook
 // does not keep it. The value is only used if local-file parsing accepts it as a file.
 markdownPurifier.addHook('uponSanitizeAttribute', (node, event) => {
-  if (node.nodeName !== 'A' || event.attrName !== 'href') return;
-  if (WINDOWS_DRIVE_HREF_RE.test(event.attrValue)) {
+  if (node.nodeName !== 'A') return;
+  if (event.attrName === 'href' && WINDOWS_DRIVE_HREF_RE.test(event.attrValue)) {
     removedDriveLetterHrefs.set(node, event.attrValue);
+  }
+  if ((event.attrName === 'id' || event.attrName === 'name') && !removedAnchorIds.has(node)) {
+    const id = normalizeAnchorId(event.attrValue);
+    if (id) removedAnchorIds.set(node, id);
   }
 });
 
@@ -1217,6 +1236,8 @@ function sanitizeHtml(
 
   for (const anchor of Array.from(fragment.querySelectorAll<HTMLAnchorElement>('a'))) {
     sanitizeAnchorHref(anchor, removedDriveLetterHrefs.get(anchor));
+    const anchorId = removedAnchorIds.get(anchor);
+    if (anchorId) anchor.setAttribute(MARKDOWN_ANCHOR_ATTRIBUTE, anchorId);
   }
   if (!disablePathLinkify) linkifyPaths(fragment);
   linkifySessionReferences(fragment);
@@ -3303,6 +3324,23 @@ export function MarkdownRenderer(props: MarkdownProps) {
 
     // SAFETY: The surrounding shape or discriminator check establishes the HTMLElement contract used below.
     const anchor = (e.target as HTMLElement).closest<HTMLAnchorElement>('a[href]');
+    const anchorId = parseFragmentHref(anchor?.getAttribute('href'));
+    if (anchor && anchorId) {
+      e.preventDefault();
+      // The webview host would otherwise resolve the fragment against application element IDs.
+      e.stopPropagation();
+      const request = new CustomEvent<MarkdownAnchorRequest>(MARKDOWN_ANCHOR_EVENT, {
+        bubbles: true,
+        cancelable: true,
+        detail: { id: anchorId },
+      });
+      // The transcript handles links in its messages. Read mode and dialogs search locally.
+      if (anchor.dispatchEvent(request) && ref) {
+        findMarkdownAnchor(ref, anchorId)?.scrollIntoView({ block: 'start' });
+      }
+      return;
+    }
+
     if (anchor?.dataset.external === 'true') {
       const href = anchor.getAttribute('href');
       if (isSafeExternalHref(href)) {

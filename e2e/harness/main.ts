@@ -4134,6 +4134,46 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     const messages: MessageEntry[] = [];
     const wrappingBoundary =
       new URLSearchParams(window.location.search).get('wrappingBoundary') === '1';
+    // Fragment links in the latest response target anchors across the virtualized transcript.
+    const anchorTexts: Record<number, string> | undefined =
+      new URLSearchParams(window.location.search).get('anchorLinks') === '1'
+        ? {
+            200: '## <a id="r1"></a>R1 — Finding\n\nThe first finding.',
+            // The oldest response of the latest 50-message window.
+            215: [
+              '[Own section](#own-section)',
+              '',
+              ...Array.from({ length: 20 }, (_, line) => `Early filler ${line}.\n`),
+              '## Own section',
+              '',
+              'Own section body.',
+            ].join('\n'),
+            230: '## Раздел\n\nCyrillic heading.',
+            238: '<a id="top"></a>\n\n## Previous report\n\nAn earlier report with its own top anchor.',
+            239: [
+              '<a id="top"></a>',
+              '',
+              '## Contents',
+              '',
+              '- [Later section](#later-section)',
+              '- [Section 237](#section-237)',
+              '- [Section 5](#section-5)',
+              '- [Раздел](#%D1%80%D0%B0%D0%B7%D0%B4%D0%B5%D0%BB)',
+              '- [R1](#r1)',
+              '- [Missing](#missing-anchor)',
+              '',
+              ...Array.from(
+                { length: 30 },
+                (_, line) => `Filler paragraph ${line} keeps the later section below the fold.\n`
+              ),
+              '## Later section',
+              '',
+              'Later section body.',
+              '',
+              '[Back to top](#top)',
+            ].join('\n'),
+          }
+        : undefined;
 
     for (let index = 0; index < 240; index += 1) {
       const createdAt = BASE_TIME - (500 - index) * 1000;
@@ -4152,13 +4192,14 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         `message-large-assistant-${index}`,
         user.info.id,
         createdAt + 1,
-        [
-          `## Section ${index}`,
-          '',
-          `Large transcript response ${index} with enough markdown to exercise rendering, virtualization, and scroll anchoring.`,
-          '',
-          index % 12 === 0 ? '```ts\nexport const value = 1;\n```' : '- bounded row count',
-        ].join('\n')
+        anchorTexts?.[index] ??
+          [
+            `## Section ${index}`,
+            '',
+            `Large transcript response ${index} with enough markdown to exercise rendering, virtualization, and scroll anchoring.`,
+            '',
+            index % 12 === 0 ? '```ts\nexport const value = 1;\n```' : '- bounded row count',
+          ].join('\n')
       );
       messages.push(user, assistant);
     }
