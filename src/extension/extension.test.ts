@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-module-mocking, anti-slop/no-unknown-parameters, anti-slop/no-unsafe-dictionary-type, anti-slop/require-safety-comment-for-type-assertion -- These activation tests intentionally verify module wiring with minimal extension-host fixtures. */
 import { readFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import packageJson from '../../package.json';
 
 const scratchMock = vi.hoisted(() => ({
@@ -50,7 +50,6 @@ const {
   registerWebviewPanelSerializerMock,
   registerWebviewViewProviderMock,
   showInformationMessageMock,
-  sweepStaleInjectedConfigDirectoriesMock,
 } = vi.hoisted(() => ({
   envMock: { appName: 'Visual Studio Code', uriScheme: 'vscode' } as ExtensionHostEnv,
   executeCommandMock: vi.fn((_command: string, ..._args: unknown[]) => Promise.resolve()),
@@ -61,7 +60,6 @@ const {
   registerWebviewPanelSerializerMock: vi.fn(() => ({ dispose: vi.fn() })),
   registerWebviewViewProviderMock: vi.fn(() => ({ dispose: vi.fn() })),
   showInformationMessageMock: vi.fn(() => Promise.resolve('Reload Window')),
-  sweepStaleInjectedConfigDirectoriesMock: vi.fn(() => Promise.resolve()),
 }));
 
 const {
@@ -90,9 +88,9 @@ const {
   latestContextProviderInstance: { current: null as null | { dispose: ReturnType<typeof vi.fn> } },
   latestServerInstance: {
     current: null as null | {
-      disconnect: ReturnType<typeof vi.fn>;
+      dispose: ReturnType<typeof vi.fn>;
       rescopeEventStream: ReturnType<typeof vi.fn>;
-      updateLaunchSettings: ReturnType<typeof vi.fn>;
+      updateCommand: ReturnType<typeof vi.fn>;
     },
   },
   latestSidebarProviderInstance: {
@@ -151,8 +149,8 @@ vi.mock('vscode', () => ({
 
 vi.mock('./server', () => ({
   OpenCodeServer: class {
-    updateLaunchSettings = vi.fn();
-    disconnect = vi.fn(() => Promise.resolve());
+    updateCommand = vi.fn();
+    dispose = vi.fn(() => Promise.resolve());
     rescopeEventStream = vi.fn(() => Promise.resolve({ state: 'inactive', directory: undefined }));
     setBackgroundJudgeModelResolver = vi.fn();
     readInstalledCliVersion = vi.fn(() => Promise.resolve(null));
@@ -165,17 +163,13 @@ vi.mock('./server', () => ({
 
     constructor(...args: unknown[]) {
       latestServerInstance.current = {
-        updateLaunchSettings: this.updateLaunchSettings,
-        disconnect: this.disconnect,
+        updateCommand: this.updateCommand,
+        dispose: this.dispose,
         rescopeEventStream: this.rescopeEventStream,
       };
       openCodeServerMock(...args);
     }
   },
-}));
-vi.mock('./open-code-process', async (importOriginal) => ({
-  ...(await importOriginal()),
-  sweepStaleInjectedConfigDirectories: sweepStaleInjectedConfigDirectoriesMock,
 }));
 vi.mock('./sidebar-provider', () => ({
   SidebarProvider: class {
@@ -232,7 +226,6 @@ function readDefaultConfig(key: string, fallback?: unknown) {
       return true;
     case 'server.command':
       return '';
-    case 'debug.simulateMissingCli':
     case 'debug.simulateNoProviders':
       return false;
     default:
@@ -401,7 +394,6 @@ describe('extension activation', () => {
     envMock.appName = 'Visual Studio Code';
     envMock.uriScheme = 'vscode';
     getMock.mockImplementation(readDefaultConfig);
-    sweepStaleInjectedConfigDirectoriesMock.mockResolvedValue(undefined);
     scratchMock.folders = undefined;
     scratchMock.prepare.mockResolvedValue(undefined);
     promptTracePreference.enabled = false;
@@ -478,15 +470,7 @@ describe('extension activation', () => {
 
     await activate(extensionContext({ secrets }));
 
-    expect(openCodeServerMock).toHaveBeenCalledWith(
-      4096,
-      false,
-      '',
-      false,
-      undefined,
-      secrets,
-      'local'
-    );
+    expect(openCodeServerMock).toHaveBeenCalledExactlyOnceWith('auto', 'local', '', secrets);
     expect(scratchMock.prepare).toHaveBeenCalledOnce();
     expect(getMock).not.toHaveBeenCalledWith('chat.autoCompact', expect.anything());
     expect(getMock).not.toHaveBeenCalledWith(
@@ -567,7 +551,7 @@ describe('extension activation', () => {
   });
 
   it.each([null, undefined, 'auto'])(
-    'starts a managed service in automatic port mode for the unset or legacy value %s',
+    'attaches a removed managed mode to the local service for the unset or legacy port %s',
     async (configuredPort) => {
       otherSettings.set('server.mode', 'managed');
       getMock.mockImplementation((key: string, fallback?: unknown) =>
@@ -579,8 +563,7 @@ describe('extension activation', () => {
         await activate(extensionContext());
 
         expect(openCodeServerMock.mock.lastCall?.[0]).toBe('auto');
-        expect(openCodeServerMock.mock.lastCall?.[1]).toBe(true);
-        expect(openCodeServerMock.mock.lastCall?.[6]).toBe('managed');
+        expect(openCodeServerMock.mock.lastCall?.[1]).toBe('local');
       } finally {
         otherSettings.clear();
       }
@@ -640,6 +623,12 @@ describe('extension activation', () => {
       'varro.chat.promptTrace',
       'varro.providerLimits.statusBarDisplay',
       'varro.review.model',
+      // Removed with the managed server mode.
+      'varro.server.autoUpdate',
+      'varro.server.autoRestart',
+      'varro.server.warnAboutOutdatedServices',
+      'varro.debug.simulateMissingCli',
+      'varro.debug.simulateUpgradeFailure',
       // Names used only during development, never released.
       'varro.chat.autoExpandThinking',
       'varro.cli.path',
@@ -658,11 +647,11 @@ describe('extension activation', () => {
     }
 
     expect(getMock).not.toHaveBeenCalled();
-    expect(latestServerInstance.current?.updateLaunchSettings).not.toHaveBeenCalled();
+    expect(latestServerInstance.current?.updateCommand).not.toHaveBeenCalled();
     expect(showInformationMessageMock).not.toHaveBeenCalled();
   });
 
-  it('reapplies launch settings when configuration changes', async () => {
+  it('reapplies the CLI command when configuration changes', async () => {
     const { activate } = await import('./extension');
 
     await activate(extensionContext());
@@ -672,10 +661,7 @@ describe('extension activation', () => {
       affectsConfiguration: (key: string) => key === 'varro.server.command',
     });
 
-    expect(latestServerInstance.current?.updateLaunchSettings).toHaveBeenCalledWith({
-      autoStart: false,
-      command: '',
-    });
+    expect(latestServerInstance.current?.updateCommand).toHaveBeenCalledExactlyOnceWith('');
   });
 
   it('moves released user settings to their new keys before creating the server', async () => {
@@ -755,16 +741,15 @@ describe('extension activation', () => {
       listener?.({
         affectsConfiguration: (key: string) => key === 'varro.server.command',
       });
-      expect(latestServerInstance.current?.updateLaunchSettings).toHaveBeenCalledWith({
-        autoStart: false,
-        command: '',
-      });
+      expect(latestServerInstance.current?.updateCommand).toHaveBeenCalledExactlyOnceWith('');
     } finally {
       delete serverCommandSetting.workspaceValue;
     }
   });
 
-  it('offers to reload the window when the configured server port changes', async () => {
+  it('offers to reload the window when the remote server port changes', async () => {
+    otherSettings.set('server.mode', 'remote');
+    onTestFinished(() => otherSettings.clear());
     const { activate } = await import('./extension');
 
     await activate(extensionContext());
@@ -805,8 +790,7 @@ describe('extension activation', () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      expect.any(Function),
-      expect.anything()
+      expect.any(Function)
     );
     expect(registerCommandsMock.mock.calls[0]?.[1]).toMatchObject(
       latestSidebarProviderInstance.current!
@@ -843,8 +827,7 @@ describe('extension activation', () => {
         expect.anything(),
         expect.anything(),
         expect.anything(),
-        expect.any(Function),
-        expect.anything()
+        expect.any(Function)
       );
     }
   );
@@ -865,8 +848,7 @@ describe('extension activation', () => {
       expect.anything(),
       expect.anything(),
       expect.anything(),
-      expect.any(Function),
-      expect.anything()
+      expect.any(Function)
     );
   });
 
@@ -1137,8 +1119,7 @@ describe('extension activation', () => {
         expect.anything(),
         expect.anything(),
         expect.anything(),
-        expect.any(Function),
-        expect.anything()
+        expect.any(Function)
       );
     }
   );
@@ -1336,8 +1317,10 @@ describe('extension activation', () => {
   });
 
   it.each([0, -1, 1.5, 65_536, Number.NaN, Number.POSITIVE_INFINITY, '4096', 'fixed'])(
-    'rejects invalid configured server port %s before constructing the server',
+    'rejects invalid remote server port %s before constructing the server',
     async (configuredPort) => {
+      otherSettings.set('server.mode', 'remote');
+      onTestFinished(() => otherSettings.clear());
       getMock.mockImplementation((key: string, fallback?: unknown) =>
         key === 'server.port' ? configuredPort : fallback
       );
@@ -1349,31 +1332,15 @@ describe('extension activation', () => {
     }
   );
 
-  it('registers the provider and commands before starting non-blocking stale cleanup', async () => {
-    sweepStaleInjectedConfigDirectoriesMock.mockReturnValueOnce(new Promise(() => {}));
-    const { activate } = await import('./extension');
-
-    await expect(activate(extensionContext())).resolves.toMatchObject({ apiVersion: 1 });
-
-    expect(sweepStaleInjectedConfigDirectoriesMock).toHaveBeenCalledOnce();
-    expect(registerWebviewViewProviderMock.mock.invocationCallOrder[0]).toBeLessThan(
-      sweepStaleInjectedConfigDirectoriesMock.mock.invocationCallOrder[0] ?? 0
+  it('ignores a stale port setting in local mode', async () => {
+    getMock.mockImplementation((key: string, fallback?: unknown) =>
+      key === 'server.port' ? 0 : readDefaultConfig(key, fallback)
     );
-    expect(registerCommandsMock.mock.invocationCallOrder[0]).toBeLessThan(
-      sweepStaleInjectedConfigDirectoriesMock.mock.invocationCallOrder[0] ?? 0
-    );
-  });
-
-  it('logs stale cleanup failures without rejecting activation', async () => {
-    sweepStaleInjectedConfigDirectoriesMock.mockRejectedValueOnce(new Error('cleanup failed'));
     const { activate } = await import('./extension');
 
     await activate(extensionContext());
-    await Promise.resolve();
 
-    expect(loggerMock.warn).toHaveBeenCalledWith(
-      'Failed to clean up stale temporary config directories: cleanup failed'
-    );
+    expect(openCodeServerMock.mock.lastCall?.slice(0, 2)).toEqual(['auto', 'local']);
   });
 
   it('posts a changed workspace only after the event stream is rescoped', async () => {
@@ -1416,30 +1383,6 @@ describe('extension activation', () => {
       type: 'context/update',
       payload: nextContext,
     });
-  });
-
-  it('retries and publishes the latest context after restart cancellation', async () => {
-    vi.useFakeTimers();
-    const { activate } = await import('./extension');
-    await activate(extensionContext());
-    latestServerInstance.current?.rescopeEventStream
-      .mockResolvedValueOnce({ state: 'cancelled', directory: '/repo-b' })
-      .mockResolvedValueOnce({ state: 'inactive', directory: '/repo-b' })
-      .mockResolvedValueOnce({ state: 'connected', directory: '/repo-b' });
-    const nextContext = workspaceChange('/repo-b');
-
-    contextChangeCallback.current?.(nextContext);
-    await Promise.resolve();
-    expect(latestSidebarProviderInstance.current?.post).not.toHaveBeenCalled();
-
-    await vi.advanceTimersByTimeAsync(100);
-
-    expect(latestServerInstance.current?.rescopeEventStream).toHaveBeenCalledTimes(3);
-    expect(latestSidebarProviderInstance.current?.post).toHaveBeenCalledWith({
-      type: 'context/update',
-      payload: nextContext,
-    });
-    vi.useRealTimers();
   });
 
   it('publishes only C during rapid A to B to C rescoping', async () => {
@@ -1500,7 +1443,7 @@ describe('extension activation', () => {
 
     expect(latestSidebarProviderInstance.current?.dispose).toHaveBeenCalledTimes(1);
     expect(latestContextProviderInstance.current?.dispose).toHaveBeenCalledTimes(1);
-    expect(latestServerInstance.current?.disconnect).toHaveBeenCalledTimes(1);
+    expect(latestServerInstance.current?.dispose).toHaveBeenCalledTimes(1);
     expect(disposeProcessInspectionMock).toHaveBeenCalledOnce();
     expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:activated', false);
     expect(loggerMock.dispose).toHaveBeenCalledTimes(1);
@@ -1521,7 +1464,7 @@ describe('extension activation', () => {
       'Error during sidebarProvider dispose: sidebar failed'
     );
     expect(latestContextProviderInstance.current?.dispose).toHaveBeenCalledTimes(1);
-    expect(latestServerInstance.current?.disconnect).toHaveBeenCalledTimes(1);
+    expect(latestServerInstance.current?.dispose).toHaveBeenCalledTimes(1);
     expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:activated', false);
   });
 });
@@ -1670,14 +1613,18 @@ describe('extension manifest', () => {
       },
     ]);
     expect(packageJson.contributes.menus['varro.viewActions']).toEqual([
-      { command: 'varro.about', group: '1_main@1' },
-      { command: 'varro.chat.openStats', group: '1_main@2' },
-      { command: 'varro.chat.openSettings', group: '1_main@3' },
-      { command: 'varro.chat.openSkillSettings', group: '1_main@4' },
-      { command: 'varro.chat.openMcpSettings', group: '1_main@5' },
-      { command: 'varro.chat.openOpenCodeConfig', group: '1_main@6' },
-      { command: 'varro.openGitHub', group: '1_main@7' },
+      { command: 'varro.chat.openSettings', group: '1_main@1' },
+      { command: 'varro.chat.openSkillSettings', group: '1_main@2' },
+      { command: 'varro.chat.openMcpSettings', group: '1_main@3' },
+      { command: 'varro.chat.openPluginSettings', group: '1_main@4' },
+      { command: 'varro.chat.openOpenCodeConfig', group: '1_main@5' },
+      // A separator keeps GitHub and About at the end of the menu.
+      { command: 'varro.openGitHub', group: '9_info@1' },
+      { command: 'varro.about', group: '9_info@2' },
     ]);
+    expect(packageJson.contributes.commands).not.toContainEqual(
+      expect.objectContaining({ command: 'varro.chat.openStats' })
+    );
     expect(packageJson.contributes.menus.commandPalette).toEqual(
       expect.arrayContaining([
         {
@@ -1889,18 +1836,9 @@ describe('extension manifest', () => {
         'varro.chat.cacheWarningTokens',
         'varro.usageReports.showCacheWrite',
       ],
-      'OpenCode CLI and Server': [
-        'varro.server.command',
-        'varro.server.autoUpdate',
-        'varro.server.mode',
-        'varro.server.autoRestart',
-        'varro.server.warnAboutOutdatedServices',
-        'varro.server.port',
-      ],
+      'OpenCode CLI and Server': ['varro.server.command', 'varro.server.mode', 'varro.server.port'],
       Debug: [
-        'varro.debug.simulateMissingCli',
         'varro.debug.simulateNoProviders',
-        'varro.debug.simulateUpgradeFailure',
         'varro.debug.showQuotaWarning',
         'varro.debug.resetWarningDays',
         'varro.debug.showDecisionModels',
@@ -2019,7 +1957,7 @@ describe('extension manifest', () => {
       key.startsWith('varro.debug.')
     );
 
-    expect(debug).toHaveLength(6);
+    expect(debug).toHaveLength(4);
     for (const [, property] of debug) {
       expect(property.tags).toEqual(['advanced']);
       expect(property).not.toHaveProperty('deprecationMessage');

@@ -6,8 +6,8 @@ import {
   disposeProcessInspection,
   findListeningPids,
   prepareProcessInspection,
-  readWindowsProcessIdentity,
 } from './process-inspection';
+import { readWindowsProcessIdentity } from './process-identity.test-support';
 
 // Only the editor-owned output channel is replaced; process and listener inspection stay real.
 // oxlint-disable-next-line anti-slop/no-module-mocking

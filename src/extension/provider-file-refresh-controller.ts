@@ -29,11 +29,8 @@ export const nodeProviderSignatureFileSystem: ProviderSignatureFileSystem = {
 };
 
 type ProviderFileRefreshDependencies = {
-  server: Pick<
-    OpenCodeServer,
-    'status' | 'request' | 'restart' | 'readServerInfo' | 'readRestartBlockers' | 'on' | 'off'
-  > &
-    Partial<Pick<OpenCodeServer, 'isAttachOnly' | 'serverOwnership'>>;
+  server: Pick<OpenCodeServer, 'status' | 'request' | 'countBlockingSessions' | 'on' | 'off'> &
+    Partial<Pick<OpenCodeServer, 'isAttachOnly'>>;
   persistence: Pick<Persistence, 'get' | 'set' | 'remove'>;
   clearProviderLimitCache(): void;
   postRefresh(options?: { revalidateAuth: true }): void;
@@ -80,10 +77,13 @@ export class ProviderFileRefreshController {
   private invalidationInFlight = false;
   private pendingRevision = 0;
   private persistenceOperation: Promise<void> = Promise.resolve();
-  private unmanagedServerSynchronized = false;
   private pendingReason = 'pending provider refresh';
   private disposed = false;
+  /** The view wants observation; it starts once a verified local service shares this machine. */
+  private requestedActive = false;
   private readonly handleServerStatus = (status: ServerStatus) => {
+    const observing = this.configWatchers.length > 0;
+    if (!this.disposed && observing !== this.shouldObserve) this.applyActive();
     if (
       status.state !== 'running' ||
       !this.pendingScope ||
@@ -103,7 +103,6 @@ export class ProviderFileRefreshController {
       ProviderFileRefreshController.PENDING_STATE_KEY
     );
     if (
-      !dependencies.server.isAttachOnly &&
       isPersistedPendingState(pendingState) &&
       ('source' in pendingState ? pendingState.source === 'config' : !pendingState.revalidateAuth)
     ) {
@@ -133,8 +132,16 @@ export class ProviderFileRefreshController {
   }
 
   setActive(active: boolean) {
-    if (this.dependencies.server.isAttachOnly) active = false;
-    if (active) {
+    this.requestedActive = active;
+    this.applyActive();
+  }
+
+  private get shouldObserve() {
+    return this.requestedActive && !this.dependencies.server.isAttachOnly;
+  }
+
+  private applyActive() {
+    if (this.shouldObserve) {
       if (this.configWatchers.length > 0) return;
       const generation = ++this.refreshGeneration;
       this.configWatchers = getOpenCodeConfigPaths().map((path) => this.createFileWatcher(path));
@@ -165,8 +172,12 @@ export class ProviderFileRefreshController {
   }
 
   postStatus() {
-    this.pendingStatusPosted = this.pendingScope !== null;
-    this.dependencies.postPendingStatus(this.pendingScope !== null);
+    // A running remote connection never reloads; the request waits for a local connection.
+    const remote =
+      this.dependencies.server.status.state === 'running' && this.dependencies.server.isAttachOnly;
+    const pending = this.pendingScope !== null && !remote;
+    this.pendingStatusPosted = pending;
+    this.dependencies.postPendingStatus(pending);
   }
 
   async retryPendingRefresh() {
@@ -247,46 +258,33 @@ export class ProviderFileRefreshController {
     await this.maybeInvalidate(generation, 0);
   }
 
+  /**
+   * Refreshes provider state. Varro's own configuration change (`requireSignatureChange` false)
+   * also reloads the shared service. A watcher-observed edit only refreshes the UI; it continues
+   * a reload Varro already requested but never widens or starts one.
+   */
   async refreshState(generation = ++this.refreshGeneration, requireSignatureChange = false) {
     if (this.disposed || generation !== this.refreshGeneration) return;
+    if (!requireSignatureChange) {
+      // Record the reload before any await, so the watcher event of this same write cannot
+      // supersede it while the signature is read.
+      this.pendingReason = 'OpenCode configuration changed';
+      await this.markRefreshPending('global');
+      if (this.disposed || generation !== this.refreshGeneration) return;
+    }
     const signature = await this.readFilesSignature();
     if (this.disposed || generation !== this.refreshGeneration) return;
-    if (requireSignatureChange && this.observedFilesSignature === null) {
-      this.observedFilesSignature = signature;
+    const changed = signature !== this.observedFilesSignature;
+    if (changed || !requireSignatureChange) {
+      const changedFiles = describeChangedProviderFiles(this.observedFilesSignature, signature);
       this.dependencies.clearProviderLimitCache();
-      this.pendingReason = 'provider files changed before observation started';
-      await this.markRefreshPending('global');
+      this.observedFilesSignature = signature;
+      if (requireSignatureChange)
+        logger.info(`OpenCode provider files changed (${changedFiles}); refreshing provider state`);
+      else if (changed) this.pendingReason = `${changedFiles} changed`;
       this.dependencies.postRefresh();
-      await this.maybeInvalidate(generation, 0);
-      return;
     }
-    if (requireSignatureChange && signature === this.observedFilesSignature) {
-      if (this.pendingScope) {
-        await this.maybeInvalidate(generation, 0);
-      }
-      return;
-    }
-    const changedFiles = describeChangedProviderFiles(this.observedFilesSignature, signature);
-    this.dependencies.clearProviderLimitCache();
-    this.observedFilesSignature = signature;
-    if (
-      requireSignatureChange &&
-      !this.pendingScope &&
-      this.dependencies.server.serverOwnership === 'other-host'
-    ) {
-      // Every Varro window watches these files. The window that owns the shared
-      // server reloads it once; reloading from each window would rebuild every
-      // workspace repeatedly and briefly empty the provider list everywhere.
-      logger.info(
-        `OpenCode provider files changed (${changedFiles}); the Varro window that owns the shared server reloads it`
-      );
-      this.dependencies.postRefresh();
-      return;
-    }
-    this.pendingReason = `${changedFiles} changed`;
-    await this.markRefreshPending('global');
-    this.dependencies.postRefresh();
-    await this.maybeInvalidate(generation, 0);
+    if (this.pendingScope) await this.maybeInvalidate(generation, 0);
   }
 
   async readFilesSignature() {
@@ -358,25 +356,9 @@ export class ProviderFileRefreshController {
     const signature = await this.readFilesSignature();
     if (this.disposed || generation !== this.refreshGeneration) return;
 
-    const changed =
-      this.observedFilesSignature !== null && signature !== this.observedFilesSignature;
-    const changedFiles = describeChangedProviderFiles(this.observedFilesSignature, signature);
-    this.observedFilesSignature = signature;
-    if (changed) {
+    if (this.observedFilesSignature !== null && signature !== this.observedFilesSignature)
       this.dependencies.clearProviderLimitCache();
-      this.pendingReason = `${changedFiles} changed while not observed`;
-      await this.markRefreshPending('global');
-    } else if (
-      !this.unmanagedServerSynchronized &&
-      this.dependencies.server.status.state === 'running'
-    ) {
-      const managedProcess = await this.readManagedServerState();
-      if (this.disposed || generation !== this.refreshGeneration) return;
-      if (managedProcess === false) {
-        this.pendingReason = 'synchronizing an unmanaged server';
-        await this.markRefreshPending('global');
-      }
-    }
+    this.observedFilesSignature = signature;
     this.dependencies.postRefresh();
     if (this.pendingScope) {
       await this.maybeInvalidate(generation, 0);
@@ -384,10 +366,6 @@ export class ProviderFileRefreshController {
   }
 
   private async maybeInvalidate(generation: number, retryCount: number) {
-    if (this.dependencies.server.isAttachOnly) {
-      this.dependencies.postPendingStatus(false);
-      return;
-    }
     const pendingScope = this.pendingScope;
     if (
       this.disposed ||
@@ -402,6 +380,12 @@ export class ProviderFileRefreshController {
       return;
     }
     if (this.dependencies.server.status.state !== 'running') {
+      return;
+    }
+    // Only a running remote connection is known to be attach-only; it cannot reload the service.
+    if (this.dependencies.server.isAttachOnly) {
+      this.pendingStatusPosted = false;
+      this.dependencies.postPendingStatus(false);
       return;
     }
 
@@ -447,19 +431,8 @@ export class ProviderFileRefreshController {
           );
         }
       } else {
-        try {
-          logger.info(`Reloading OpenCode provider state (${this.pendingReason})`);
-          await this.dependencies.server.request('POST', '/global/dispose');
-        } catch (disposeError) {
-          const fallbackManagedState = await this.readManagedServerState();
-          if (this.disposed || generation !== this.refreshGeneration) return;
-          if (fallbackManagedState !== true) throw disposeError;
-          logger.warn(
-            `Provider global dispose failed; restarting managed server: ${disposeError instanceof Error ? disposeError.message : String(disposeError)}`
-          );
-          await this.dependencies.server.restart();
-        }
-        this.unmanagedServerSynchronized = true;
+        logger.info(`Reloading OpenCode provider state (${this.pendingReason})`);
+        await this.dependencies.server.request('POST', '/global/dispose');
       }
       this.busyRetryMs = ProviderFileRefreshController.RETRY_MS;
       if (pendingRevision === this.pendingRevision) {
@@ -499,17 +472,6 @@ export class ProviderFileRefreshController {
     }
   }
 
-  private async readManagedServerState(): Promise<boolean | null> {
-    try {
-      const info = await this.dependencies.server.readServerInfo({
-        includeActiveAgentCount: false,
-      });
-      return typeof info.managedProcess === 'boolean' ? info.managedProcess : null;
-    } catch {
-      return null;
-    }
-  }
-
   private async isServerIdle(directory?: string): Promise<boolean | null> {
     try {
       const request = (path: string) =>
@@ -546,7 +508,7 @@ export class ProviderFileRefreshController {
 
   private async isServerGloballyIdle(): Promise<boolean | null> {
     try {
-      return (await this.dependencies.server.readRestartBlockers()).totalSessionCount === 0;
+      return (await this.dependencies.server.countBlockingSessions()) === 0;
     } catch (err) {
       logger.warn(
         `Provider refresh global idle check failed: ${err instanceof Error ? err.message : String(err)}`

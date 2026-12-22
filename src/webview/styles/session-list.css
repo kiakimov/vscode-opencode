@@ -1331,6 +1331,48 @@ body:is(.vscode-light, .vscode-high-contrast-light) .session-item {
   -webkit-user-select: none;
 }
 
+/* The context ring is centered on the age text and drawn outside its box. */
+.session-item-age-text {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.session-item-age-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 34px;
+  height: 34px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.session-item-age-ring .progress-bg {
+  fill: none;
+  stroke: var(--color-vscode-muted);
+  stroke-width: 2;
+  opacity: 0.25;
+}
+
+.session-item-age-ring .progress-arc {
+  fill: none;
+  stroke: var(--color-vscode-icon-fg);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.session-item-age.warning .progress-arc {
+  stroke: var(--color-vscode-warning);
+}
+
+.session-item-age.error .progress-arc {
+  stroke: var(--color-vscode-error);
+}
+
 /* Close session or Mark active sits over the age, which it replaces while you hover the row. */
 .session-item-age-slot {
   position: relative;

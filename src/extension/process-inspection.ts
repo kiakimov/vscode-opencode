@@ -1,10 +1,8 @@
 import type { ChildProcess } from 'child_process';
 import { spawn } from 'child_process';
 import type { Dirent } from 'fs';
-import { existsSync } from 'fs';
-import { readFile, readdir, readlink, realpath } from 'fs/promises';
+import { readFile, readdir, readlink } from 'fs/promises';
 import { connect } from 'net';
-import { uptime } from 'os';
 import { join } from 'path';
 import { logger } from './logger';
 import { ProcessInspectionTimeoutError, ServerNotListeningError } from './process-inspection-error';
@@ -16,12 +14,6 @@ type CommandResult = {
   code: number | null;
   timedOut?: boolean;
 };
-interface WindowsManagedListenerInspection {
-  pid: number;
-  executable: string;
-  birthIdentity: string;
-  hostBirthIdentity: string;
-}
 
 const PROCESS_COMMAND_TIMEOUT_MS = 2000;
 const LISTENER_INSPECTION_RETRY_TIMEOUT_MS = 5000;
@@ -29,7 +21,7 @@ const PROCESS_COMMAND_KILL_GRACE_MS = 1000;
 const WINDOWS_PROCESS_INSPECTION_TIMEOUT_MS = 10_000;
 const WINDOWS_PROCESS_INSPECTION_ATTEMPTS = 2;
 const LOOPBACK_PROBE_TIMEOUT_MS = 500;
-export const PROCESS_STOP_TIMEOUT_MS = 5000;
+const PROCESS_STOP_TIMEOUT_MS = 5000;
 const PROCESS_COMMAND_MAX_OUTPUT_CHARS = 1_000_000;
 const windowsInspector = new WindowsProcessInspector();
 const listenerInspections = new Map<string, Promise<number[]>>();
@@ -150,111 +142,6 @@ function parseWindowsNetstatListeningPids(text: string, port: number) {
     if (Number.isSafeInteger(pid) && pid > 0 && pid !== process.pid) pids.add(pid);
   }
   return [...pids];
-}
-
-export async function inspectWindowsManagedListener(
-  port: number,
-  ancestorPid: number
-): Promise<WindowsManagedListenerInspection | null> {
-  let listenerExpression: string;
-  let listenerPids: number[] | undefined;
-  try {
-    listenerPids = (await windowsInspector.readListeners(port)).filter(
-      (pid) => pid !== process.pid
-    );
-  } catch {
-    // A failed native read supplies no evidence. Obtain a fresh legacy observation.
-    const netstat = await runProcess(
-      'netstat.exe',
-      ['-ano'],
-      WINDOWS_PROCESS_INSPECTION_TIMEOUT_MS
-    );
-    if (netstat.code === 0) listenerPids = parseWindowsNetstatListeningPids(netstat.stdout, port);
-    else {
-      logger.warn(
-        `Windows listener inspection with netstat failed: ${netstat.stderr.trim() || `exit code ${String(netstat.code)}`}`
-      );
-    }
-  }
-  if (listenerPids) {
-    if (listenerPids.length === 0) return null;
-    // Never select one side of an ambiguous IPv4/IPv6 listener set as ownership proof.
-    if (listenerPids.length !== 1) return null;
-    try {
-      const pid = listenerPids[0]!;
-      const details = await windowsInspector.read(pid, ancestorPid);
-      if (details.ancestorPid === ancestorPid && details.hostBirthIdentity)
-        return {
-          pid,
-          executable: details.executable,
-          birthIdentity: details.birthIdentity,
-          hostBirthIdentity: details.hostBirthIdentity,
-        };
-    } catch {
-      // Native ancestry can be unavailable for exited wrappers or restricted handles.
-      // Fresh bounded CIM observation remains the fallback, never cached PID evidence.
-    }
-    listenerExpression = `@(${listenerPids.join(',')})`;
-  } else {
-    listenerExpression = `@(Get-NetTCPConnection -LocalPort ${port} -State Listen -ErrorAction SilentlyContinue | Select-Object -ExpandProperty OwningProcess -Unique)`;
-  }
-
-  const script = [
-    `$listenerIds = ${listenerExpression}`,
-    'if (@($listenerIds).Count -ne 1) { exit 0 }',
-    '$processes = @(Get-CimInstance Win32_Process)',
-    '$byId = @{}',
-    'foreach ($process in $processes) { $byId[[int]$process.ProcessId] = $process }',
-    `$ancestorPid = ${ancestorPid}`,
-    `$hostPid = ${process.pid}`,
-    'foreach ($listenerId in $listenerIds) {',
-    '  $listener = $byId[[int]$listenerId]',
-    '  $currentPid = [int]$listenerId',
-    '  $owned = $false',
-    '  for ($depth = 0; $currentPid -gt 0 -and $depth -lt 32; $depth++) {',
-    '    if ($currentPid -eq $ancestorPid) { $owned = $true; break }',
-    '    $current = $byId[$currentPid]',
-    '    if (-not $current) { break }',
-    '    $currentPid = [int]$current.ParentProcessId',
-    '  }',
-    '  if ($owned -and $listener -and $listener.ExecutablePath -and $listener.CreationDate) {',
-    '    $hostProcess = $byId[$hostPid]',
-    '    [Console]::Out.WriteLine("VARRO_PID=" + $listener.ProcessId)',
-    '    [Console]::Out.WriteLine("VARRO_EXECUTABLE=" + $listener.ExecutablePath)',
-    '    [Console]::Out.WriteLine("VARRO_BIRTH=" + $listener.CreationDate.ToUniversalTime().Ticks)',
-    '    if ($hostProcess -and $hostProcess.CreationDate) { [Console]::Out.WriteLine("VARRO_HOST_BIRTH=" + $hostProcess.CreationDate.ToUniversalTime().Ticks) }',
-    '    break',
-    '  }',
-    '}',
-  ].join('; ');
-  const result = await runProcess(
-    'powershell.exe',
-    ['-NoProfile', '-NonInteractive', '-Command', script],
-    WINDOWS_PROCESS_INSPECTION_TIMEOUT_MS
-  );
-  if (result.code !== 0) {
-    logger.warn(
-      `Windows managed process inspection failed: ${result.stderr.trim() || `exit code ${String(result.code)}`}`
-    );
-    return null;
-  }
-
-  const values = new Map<string, string>();
-  for (const line of result.stdout.split(/\r?\n/)) {
-    const separator = line.indexOf('=');
-    if (separator > 0) values.set(line.slice(0, separator), line.slice(separator + 1).trim());
-  }
-  const pid = Number.parseInt(values.get('VARRO_PID') ?? '', 10);
-  const executable = values.get('VARRO_EXECUTABLE') ?? '';
-  const birth = values.get('VARRO_BIRTH') ?? '';
-  if (!Number.isSafeInteger(pid) || pid <= 0 || !executable || !birth) return null;
-  const hostBirth = values.get('VARRO_HOST_BIRTH') ?? '';
-  return {
-    pid,
-    executable,
-    birthIdentity: `win32:${birth}`,
-    hostBirthIdentity: hostBirth ? `win32:${hostBirth}` : '',
-  };
 }
 
 export function runProcess(
@@ -619,62 +506,6 @@ async function readWindowsProcessDetailsOnce(pid: number, includeAccount: boolea
   };
 }
 
-/** Read both identity fields from one Windows process snapshot, without a persistent cache. */
-export async function readWindowsProcessIdentity(
-  pid: number
-): Promise<{ executable: string; birthIdentity: string }> {
-  const details = await readWindowsProcessDetails(pid);
-  return {
-    executable: details?.executable ?? '',
-    birthIdentity: details?.birthIdentity ?? '',
-  };
-}
-
-export async function readProcessExecutable(pid: number, procRoot = '/proc') {
-  if (process.platform === 'win32') {
-    try {
-      return (await windowsInspector.read(pid)).executable;
-    } catch {
-      // Native helper unavailable; retain the independent executable fallback.
-    }
-    const script = `(Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}").ExecutablePath`;
-    return (
-      await runProcess(
-        'powershell.exe',
-        ['-NoProfile', '-Command', script],
-        WINDOWS_PROCESS_INSPECTION_TIMEOUT_MS
-      )
-    ).stdout.trim();
-  }
-
-  if (process.platform === 'linux') {
-    try {
-      const executable = (await readlink(join(procRoot, String(pid), 'exe'))).trim();
-      if (executable) return executable;
-    } catch {}
-    const executable = (
-      await runProcess('readlink', [join(procRoot, String(pid), 'exe')])
-    ).stdout.trim();
-    if (executable) return executable;
-  }
-
-  const executable = (
-    await runProcess('lsof', ['-nP', '-a', '-p', String(pid), '-d', 'txt', '-Fn'])
-  ).stdout
-    .split(/\r?\n/)
-    .find((line) => line.startsWith('n'))
-    ?.slice(1)
-    .trim();
-  if (executable && (process.platform !== 'darwin' || existsSync(executable))) return executable;
-
-  // After a macOS binary replacement, lsof can report a synthetic path such as
-  // /opencode for the unlinked executable. ps retains the launch path; resolve
-  // its symlink to compare it with the executable recorded before the update.
-  const command = (await runProcess('ps', ['-p', String(pid), '-o', 'comm='])).stdout.trim();
-  if (process.platform !== 'darwin' || !command) return command;
-  return realpath(command).catch(() => command);
-}
-
 async function readLinuxProcessStat(pid: number, procRoot: string) {
   try {
     const stat = await readFile(join(procRoot, String(pid), 'stat'), 'utf-8');
@@ -726,105 +557,6 @@ export async function readProcessBirthIdentity(pid: number, procRoot = '/proc') 
     .trim()
     .replace(/\s+/g, ' ');
   return value ? `${process.platform}:${value}` : '';
-}
-
-export function matchesBirthIdentity(expected: string, actual: string, createdAt: number): boolean {
-  if (expected === actual) return true;
-  // Older Linux leases only stored boot-relative ticks. Accept them within the
-  // current boot while new records also distinguish machine reboots.
-  return (
-    process.platform === 'linux' &&
-    /^linux:\d+$/.test(expected) &&
-    /^linux:[a-f0-9-]{36}:\d+$/i.test(actual) &&
-    expected === `linux:${actual.split(':').at(-1)}` &&
-    createdAt >= Date.now() - uptime() * 1000
-  );
-}
-
-async function readParentPid(pid: number, procRoot = '/proc') {
-  if (process.platform === 'linux') {
-    const parentPid = Number.parseInt((await readLinuxProcessStat(pid, procRoot))?.[1] ?? '', 10);
-    if (Number.isSafeInteger(parentPid) && parentPid > 0) return parentPid;
-  }
-  const result =
-    process.platform === 'win32'
-      ? await runProcess(
-          'powershell.exe',
-          [
-            '-NoProfile',
-            '-Command',
-            `(Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}").ParentProcessId`,
-          ],
-          WINDOWS_PROCESS_INSPECTION_TIMEOUT_MS
-        )
-      : await runProcess('ps', ['-p', String(pid), '-o', 'ppid=']);
-  const parentPid = Number.parseInt(result.stdout.trim(), 10);
-  return Number.isSafeInteger(parentPid) && parentPid > 0 ? parentPid : null;
-}
-
-export async function readProcessEnvironmentValue(pid: number, name: string, procRoot = '/proc') {
-  if (process.platform === 'win32') return '';
-  if (process.platform === 'linux') {
-    try {
-      const environment = await readFile(join(procRoot, String(pid), 'environ'), 'utf-8');
-      const entry = environment.split('\0').find((value) => value.startsWith(`${name}=`));
-      if (entry) return entry.slice(name.length + 1);
-    } catch {}
-  }
-
-  const command = (await runProcess('ps', ['eww', '-p', String(pid), '-o', 'command='])).stdout;
-  const match = new RegExp(`(?:^|\\s)${name}=([^\\s]+)(?:\\s|$)`).exec(command);
-  return match?.[1] ?? '';
-}
-
-export async function isProcessOrDescendant(pid: number, ancestorPid: number, procRoot = '/proc') {
-  let currentPid: number | null = pid;
-  for (let depth = 0; currentPid && depth < 32; depth += 1) {
-    if (currentPid === ancestorPid) return true;
-    currentPid = await readParentPid(currentPid, procRoot);
-  }
-  return false;
-}
-
-/** Milliseconds since the Unix epoch, from the .NET ticks of a Windows birth identity. */
-export function readWindowsBirthTime(birthIdentity: string): number | undefined {
-  const ticks = /^win32:(\d+)$/.exec(birthIdentity)?.[1];
-  return ticks ? Number((BigInt(ticks) - 621_355_968_000_000_000n) / 10_000n) : undefined;
-}
-
-export async function readProcessGroupId(pid: number) {
-  if (process.platform === 'win32') return null;
-  const value = (await runProcess('ps', ['-p', String(pid), '-o', 'pgid='])).stdout.trim();
-  const processGroupId = Number.parseInt(value, 10);
-  return Number.isSafeInteger(processGroupId) && processGroupId > 0 ? processGroupId : null;
-}
-
-export function isProcessGroupAlive(processGroupId: number) {
-  try {
-    process.kill(-processGroupId, 0);
-    return true;
-  } catch (err) {
-    // SAFETY: Node.js process errors expose their errno name as an optional code field.
-    return (err as NodeJS.ErrnoException)?.code === 'EPERM';
-  }
-}
-
-export function signalProcessGroup(processGroupId: number, signal: NodeJS.Signals) {
-  try {
-    process.kill(-processGroupId, signal);
-  } catch (err) {
-    // SAFETY: Node.js process errors expose their errno name as an optional code field.
-    const code = (err as NodeJS.ErrnoException)?.code;
-    // macOS reports EPERM, not ESRCH, for a group whose last members are exiting.
-    if (code !== 'ESRCH' && !(code === 'EPERM' && process.platform === 'darwin')) throw err;
-  }
-}
-
-export function normalizeExecutableIdentity(value: string) {
-  const normalized = value.trim();
-  // Linux retains the running inode after an installer replaces the executable.
-  if (process.platform === 'linux') return normalized.replace(/ \(deleted\)$/, '');
-  return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 }
 
 export function isProcessAlive(pid: number) {

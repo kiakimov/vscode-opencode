@@ -46,13 +46,11 @@ test('empty window renders the composer and sends a scratch-scoped chat through 
   expect(errors).toEqual([]);
 });
 
-test('empty window still exposes missing CLI recovery instead of asking for a folder', async ({
+test('empty window still explains a connection failure instead of asking for a folder', async ({
   page,
 }) => {
-  await page.goto('/e2e/harness/index.html?scenario=server-error-missing-cli&noProject=1');
-  await page.getByRole('button', { name: 'Set up OpenCode' }).click();
-  await expect(
-    page.getByRole('button', { name: 'Run install in terminal', exact: true })
-  ).toBeVisible();
+  await page.goto('/e2e/harness/index.html?scenario=server-error-generic&noProject=1');
+  await expect(page.getByRole('heading', { name: 'OpenCode is unavailable' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
   await expect(page.getByText('Open a folder to use Varro')).toHaveCount(0);
 });

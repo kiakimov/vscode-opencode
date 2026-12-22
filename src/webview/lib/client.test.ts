@@ -62,6 +62,59 @@ it('normalizes OpenCode skills and only exposes file paths that can be opened', 
   expect(bridgeMocks.apiCall).toHaveBeenCalledWith('GET', '/skill');
 });
 
+it('normalizes OpenCode plugins and drops entries it cannot name', async () => {
+  const { client } = await loadClient();
+  const features = { server: true };
+  bridgeMocks.apiCall.mockResolvedValueOnce([
+    {
+      id: 'mem',
+      source: { type: 'package', target: 'opencode-mem@latest', version: '1.2.0', outdated: true },
+      features,
+      state: { status: 'active' },
+    },
+    {
+      source: { type: 'local', path: '/repo/.opencode/plugin/tool.ts' },
+      features,
+      state: { status: 'failed', error: 'secret stack' },
+    },
+    { id: 'core', source: { type: 'builtin' }, features, state: { status: 'active' } },
+    { source: { type: 'package' }, features, state: { status: 'active' } },
+    { source: { type: 'unknown' }, features, state: { status: 'active' } },
+  ]);
+
+  await expect(client.plugin.list()).resolves.toEqual([
+    {
+      name: 'mem',
+      source: 'package',
+      target: 'opencode-mem@latest',
+      version: '1.2.0',
+      outdated: true,
+      updating: false,
+      failed: false,
+    },
+    {
+      name: '/repo/.opencode/plugin/tool.ts',
+      source: 'local',
+      path: '/repo/.opencode/plugin/tool.ts',
+      outdated: false,
+      updating: false,
+      failed: true,
+    },
+    { name: 'core', source: 'builtin', outdated: false, updating: false, failed: false },
+  ]);
+  expect(bridgeMocks.apiCall).toHaveBeenCalledWith('GET', '/plugin');
+
+  bridgeMocks.apiCall.mockResolvedValueOnce([]);
+  await expect(client.plugin.check()).resolves.toEqual([]);
+  expect(bridgeMocks.apiCall).toHaveBeenLastCalledWith('POST', '/plugin/check', {});
+
+  bridgeMocks.apiCall.mockResolvedValueOnce(true);
+  await client.plugin.update(['opencode-mem@latest']);
+  expect(bridgeMocks.apiCall).toHaveBeenLastCalledWith('POST', '/plugin/update', {
+    targets: ['opencode-mem@latest'],
+  });
+});
+
 it('reads and validates session-scoped goals', async () => {
   const { client } = await loadClient();
   const goal = {

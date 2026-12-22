@@ -6,13 +6,11 @@ import {
 import type { AssistantMessage, Message, Part, Session, TextPart } from '../../types';
 import type { SessionModelRoute } from '../../../shared/protocol';
 import { stripContextForHistory } from '../../lib/context-history';
-import { hasSettledCompaction } from '../../../shared/context-breakdown';
+
+// The extension host's session summaries measure context with the same rule.
+export { getLatestAssistantMessageInfoWithTokens } from '../../../shared/context-window';
 
 export type MessageInfoEntry = { info: Message };
-
-type AssistantMessageLookupOptions = {
-  includeSubagents?: boolean;
-};
 
 export function getMessageEntriesForSession<T extends MessageInfoEntry>(
   messages: readonly T[],
@@ -41,26 +39,6 @@ export function getLatestAssistantMessageInfo(
     if (!info || !isAssistantMessage(info)) continue;
     if (info.mode === 'subagent') continue;
     return info;
-  }
-  return null;
-}
-
-/**
- * Returns the latest assistant message whose tokens describe the current context, or null when
- * a later completed compaction replaced that context and no request has measured it yet.
- */
-export function getLatestAssistantMessageInfoWithTokens(
-  messages: readonly (MessageInfoEntry & { parts?: readonly Part[] })[],
-  options?: AssistantMessageLookupOptions
-): AssistantMessage | null {
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
-    const entry = messages[index];
-    const info = entry?.info;
-    // V2 projects compactions as user records; assistant parts never need scanning.
-    if (info?.role === 'user' && hasSettledCompaction(entry?.parts)) return null;
-    if (!info || !isAssistantMessage(info)) continue;
-    if (!options?.includeSubagents && info.mode === 'subagent') continue;
-    if ((info.tokens.input || 0) + (info.tokens.output || 0) > 0) return info;
   }
   return null;
 }

@@ -43,7 +43,7 @@ jobs:
           TMP: ${{ runner.temp }}
           VARRO_KEEP_VSCODE_SANDBOX: 1
           VARRO_VSCODE_EXECUTABLE: ${{ runner.temp }}\vscode\Code.exe
-        run: npm run test:vscode-sandbox -- clean-install-missing-cli invalid-cli-path healthy-first-run
+        run: npm run test:vscode-sandbox -- local-service-missing remote-healthy local-service-restart healthy-first-run
 
       - name: Upload failed sandbox profiles
         if: failure() && steps.sandbox.outcome == 'failure'

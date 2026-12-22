@@ -73,7 +73,12 @@ import { requestWorkspaceSelection } from '../../lib/workspace-selection';
 import { ralphStore } from '../../lib/stores/ralph-store';
 import { shouldHideEmptySessionFromList } from '../../lib/empty-session';
 import { formatEditCount, formatVariantLabel } from '../../lib/format';
-import { formatDuration, formatRelativeAge, formatTurnCost } from '../../lib/message-metrics';
+import {
+  formatDuration,
+  formatRelativeAge,
+  formatTurnCost,
+  getModelContextWindow,
+} from '../../lib/message-metrics';
 import { getProviderIcon } from '../../lib/provider-icons';
 import {
   sortSessionsByActivity,
@@ -114,6 +119,11 @@ import {
   getWorkspaceCompactLabel,
   WorkspacePicker,
 } from '../chat-input/ToolbarPickers';
+import {
+  ContextUsageRing,
+  formatContextUsageTitle,
+  getContextUsageTone,
+} from '../chat-input/ContextUsageRing';
 import { Tooltip } from '../Tooltip';
 import { sessionDiffSummaries } from './session-diff-summaries';
 import { sessionStore } from '../../lib/stores/session-store';
@@ -2786,6 +2796,13 @@ function SessionListItem(props: {
     if (!breakdown) return '';
     return formatTurnCost((breakdown.session.cost ?? 0) + (breakdown.subagents.cost ?? 0));
   };
+  // The ring around the age shows how full the session's context is, like the composer ring.
+  const contextPercent = createMemo(() => {
+    const summary = props.diffSummary;
+    const context = summary?.historyStatsUnavailable ? undefined : summary?.context;
+    if (!context) return null;
+    return getModelContextWindow(context, context.used, state.providers)?.percent ?? null;
+  });
   const workedDurationMs = () => {
     if (props.durationMs === null) return null;
     const activeDuration =
@@ -3348,12 +3365,30 @@ function SessionListItem(props: {
           </span>
         </Show>
         <span class="session-item-age-slot">
-          <span
-            class="session-item-age"
-            title={new Date(props.session.time.updated).toLocaleString()}
+          <Show
+            when={contextPercent()}
+            fallback={
+              <span
+                class="session-item-age"
+                title={new Date(props.session.time.updated).toLocaleString()}
+              >
+                {formatRelativeAge(props.session.time.updated, props.ageNow())}
+              </span>
+            }
           >
-            {formatRelativeAge(props.session.time.updated, props.ageNow())}
-          </span>
+            {(percent) => (
+              <span
+                class={`session-item-age has-context-ring ${getContextUsageTone(percent())}`.trim()}
+                title={`${new Date(props.session.time.updated).toLocaleString()}\n${formatContextUsageTitle(percent())}`}
+              >
+                {/* The ring overlays the text, so the age keeps its width and the row its layout. */}
+                <span class="session-item-age-text">
+                  <ContextUsageRing percent={percent()} class="session-item-age-ring" />
+                  {formatRelativeAge(props.session.time.updated, props.ageNow())}
+                </span>
+              </span>
+            )}
+          </Show>
           <Show when={workingAction()}>
             {(label) => (
               // The context menu keeps this action for the keyboard, so it skips Tab. The

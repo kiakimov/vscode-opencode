@@ -30,8 +30,8 @@ When OpenCode asks for permission, Varro places the request beside the action th
   what the agent should do instead, then press Enter or `Reject & send`. The agent receives your
   instructions as the rejection reason. `Cancel` or Escape returns to the buttons without replying.
 
-On Varro-managed servers, rejecting a request lets the agent continue without that action. The agent
-is instructed not to retry or bypass the rejection, to continue permitted work, and to explain when
+Rejecting a request lets the agent continue without that action. Varro's session guidance instructs
+the agent not to retry or bypass the rejection, to continue permitted work, and to explain when
 the denied action blocks completion. Use Stop to end the run. OpenCode may also reject other pending
 requests in the same session. Skipping a question likewise lets the agent continue.
 
@@ -114,6 +114,6 @@ If no prompt is visible:
 1. Open the affected root session and check its child-session activity.
 2. Confirm the permission mode shown below the composer.
 3. Wait for an automatic review to finish. A failed or timed-out review should return to a manual prompt.
-4. Run `Varro: Restart Server` only after active work has stopped if the OpenCode connection or configuration is stale.
+4. Run `Varro: Reconnect to OpenCode` if the OpenCode connection is stale. If the configuration is stale, let active work stop, restart the OpenCode server with its own tools, then reconnect.
 
 Do not switch to `Full access` only to clear a stuck request unless you accept unrestricted execution for that session. If changing to `Full access` immediately unblocks it, report the missing prompt as a Varro issue with the session export and OpenCode version when possible.

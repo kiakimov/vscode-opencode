@@ -296,6 +296,7 @@ describe('parseExtensionMessage', () => {
     expectAccepted({ type: 'command/open-completed-sessions' });
     expectAccepted({ type: 'command/open-skill-settings' });
     expectAccepted({ type: 'command/open-mcp-settings' });
+    expectAccepted({ type: 'command/open-plugin-settings' });
     expectAccepted({
       type: 'command/switch-session',
       payload: { direction: 'previous' },
@@ -345,14 +346,6 @@ describe('parseExtensionMessage', () => {
 
     expectRejected({ type: 'server/status', payload: { state: 'running' } });
     expectAccepted({ type: 'server/status', payload: { state: 'starting' } });
-    expectAccepted({
-      type: 'server/status',
-      payload: { state: 'starting', waitingForWindow: true },
-    });
-    expectRejected({
-      type: 'server/status',
-      payload: { state: 'starting', waitingForWindow: 'yes' },
-    });
     expectAccepted({ type: 'server/status', payload: { state: 'stopped' } });
     expectAccepted({
       type: 'server/status',
@@ -361,22 +354,10 @@ describe('parseExtensionMessage', () => {
     expectRejected({ type: 'server/status', payload: { state: 'unknown' } });
   });
 
-  it('parses restart blockers only when directory counts match the total', () => {
-    const message = {
-      type: 'server/restart-blocked',
-      payload: {
-        totalSessionCount: 3,
-        directories: [
-          { directory: '/repo-a', sessionCount: 2 },
-          { directory: null, sessionCount: 1 },
-        ],
-      },
-    };
-
-    expectAccepted(message);
+  it('rejects the removed restart-blocked message', () => {
     expectRejected({
-      ...message,
-      payload: { ...message.payload, totalSessionCount: 4 },
+      type: 'server/restart-blocked',
+      payload: { totalSessionCount: 1, directories: [{ directory: '/repo', sessionCount: 1 }] },
     });
   });
 

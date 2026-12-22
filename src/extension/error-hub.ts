@@ -1,7 +1,6 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- Error causes cross an untyped JavaScript boundary and are checked before access. */
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Error records are checked for object shape before fields are read. */
 import * as vscode from 'vscode';
-import { OPENCODE_INSTALL_DOCS_URL } from '../shared/opencode-install';
 import { logger } from './logger';
 
 export type ErrorAction = {
@@ -9,7 +8,7 @@ export type ErrorAction = {
   run: () => void | Promise<void>;
 };
 
-export type ErrorCode = 'server-start' | 'server-cli-missing' | 'server-runtime' | 'generic';
+export type ErrorCode = 'server-start' | 'server-runtime' | 'generic';
 
 export type ReportedError = {
   code: ErrorCode;
@@ -83,33 +82,6 @@ export class ErrorHub {
           `ErrorHub action "${picked}" threw: ${err instanceof Error ? err.message : String(err)}`
         );
       }
-    });
-  }
-
-  /**
-   * Pre-built report for the common "CLI missing" case. The message directs users to
-   * Varro's host-specific setup, so the first action reveals the chat that shows it.
-   */
-  reportCliMissing(message: string): void {
-    this.report({
-      code: 'server-cli-missing',
-      message,
-      actions: [
-        {
-          title: 'Set up OpenCode',
-          run: async () => {
-            await vscode.commands.executeCommand('varro.chat.focusInput');
-          },
-        },
-        {
-          title: 'Install instructions',
-          run: () => vscode.env.openExternal(vscode.Uri.parse(OPENCODE_INSTALL_DOCS_URL)),
-        },
-        {
-          title: 'Show logs',
-          run: () => logger.show(),
-        },
-      ],
     });
   }
 

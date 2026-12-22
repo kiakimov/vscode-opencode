@@ -2453,7 +2453,6 @@ describe('OpenCode connection discovery', () => {
     const rejected = expect(pending).rejects.toThrow();
     transport.abortRequests();
     await rejected;
-    await transport.waitForRequestsToSettle();
   });
 
   it('distinguishes failed authentication from a startup timeout', async () => {
@@ -2465,6 +2464,31 @@ describe('OpenCode connection discovery', () => {
 });
 
 describe('v2 transcript and permission projection', () => {
+  it('routes plugin list, check, and update to the location-scoped V2 plugin API', async () => {
+    const calls: Array<{ method: string; path: string; body: unknown }> = [];
+    const plugins = [{ id: 'mem', source: { type: 'package', target: 'mem@latest' } }];
+    const adapter = new OpenCodeV2Adapter(async (method, path, body) => {
+      calls.push({ method, path, body });
+      return path.startsWith('/api/plugin/update') ? undefined : { data: plugins };
+    });
+    const options = { directory: '/repo' };
+
+    await expect(adapter.request('GET', '/plugin', undefined, options)).resolves.toEqual(plugins);
+    await expect(adapter.request('POST', '/plugin/check', {}, options)).resolves.toEqual(plugins);
+    await expect(
+      adapter.request('POST', '/plugin/update', { targets: ['mem@latest'] }, options)
+    ).resolves.toBe(true);
+    expect(calls).toEqual([
+      { method: 'GET', path: '/api/plugin?location%5Bdirectory%5D=%2Frepo', body: undefined },
+      { method: 'POST', path: '/api/plugin/check?location%5Bdirectory%5D=%2Frepo', body: {} },
+      {
+        method: 'POST',
+        path: '/api/plugin/update?location%5Bdirectory%5D=%2Frepo',
+        body: { targets: ['mem@latest'] },
+      },
+    ]);
+  });
+
   it('lists skills by their invocable IDs and preserves command name precedence', async () => {
     const adapter = new OpenCodeV2Adapter(async (_method, path) => {
       if (path.startsWith('/api/config')) return [];

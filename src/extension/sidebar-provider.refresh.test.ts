@@ -103,7 +103,6 @@ describe('SidebarProvider provider refresh', () => {
         if (path === '/question') return [];
         return undefined;
       }),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
@@ -134,13 +133,13 @@ describe('SidebarProvider provider refresh', () => {
     const access = provider as unknown as ProviderRefreshAccess;
     access.setProviderWatchActive(true);
     await vi.advanceTimersByTimeAsync(0);
-    server.readRestartBlockers.mockRejectedValue(new Error('unavailable'));
+    server.countBlockingSessions.mockRejectedValue(new Error('unavailable'));
     await access.providerFileRefresh.refreshState();
     access.providerFileRefresh.postStatus();
     await vi.advanceTimersByTimeAsync(5_000);
     expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
     const refreshState = vi.spyOn(access.providerFileRefresh, 'refreshState');
-    server.readRestartBlockers.mockResolvedValue({ totalSessionCount: 0, directories: [] });
+    server.countBlockingSessions.mockResolvedValue(0);
 
     await provider.handleMessage({ type: 'providers/refresh' });
 
@@ -157,7 +156,6 @@ describe('SidebarProvider provider refresh', () => {
         path === '/session/status' ? {} : []
       ),
       readServerInfo: vi.fn(async () => ({
-        managedProcess: true,
         health: { healthy: true, version: '2.0.7' },
       })),
     });
@@ -178,15 +176,15 @@ describe('SidebarProvider provider refresh', () => {
     await provider.dispose();
   });
 
-  it('preserves a concurrent config refresh after embedded reauthentication', async () => {
+  it('refreshes a watched config edit alongside embedded reauthentication without a reload', async () => {
     vi.useFakeTimers();
     const server = createServer({
       request: vi.fn(async (_method: string, path: string) =>
         path === '/session/status' ? {} : []
       ),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
+    const { posted } = attachTestView(provider);
     const access = provider as unknown as ProviderRefreshAccess;
 
     access.startProviderFileObservation();
@@ -198,7 +196,10 @@ describe('SidebarProvider provider refresh', () => {
 
     await vi.advanceTimersByTimeAsync(1_000);
 
-    expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose');
+    // The shared local service belongs to every OpenCode client; a watched edit only refreshes UI.
+    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
+    expect(posted).toContainEqual({ type: 'providers/refresh', payload: { revalidateAuth: true } });
+    expect(posted).toContainEqual({ type: 'providers/refresh' });
     expect(server.restart).not.toHaveBeenCalled();
     await provider.dispose();
   });
@@ -245,9 +246,7 @@ describe('SidebarProvider provider refresh', () => {
       mtimeMs,
       size: 1024 * 1024 + 1,
     }));
-    const server = createServer({
-      readServerInfo: vi.fn(async () => ({ managedProcess: false })),
-    });
+    const server = createServer({});
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
     const access = provider as unknown as ProviderRefreshAccess;
@@ -294,25 +293,27 @@ describe('SidebarProvider provider refresh', () => {
     await provider.dispose();
   });
 
-  it('invalidates when a watcher event wins the initial signature race', async () => {
+  it('does not reload the shared service when a watcher event wins the initial signature race', async () => {
     const server = createServer({
       request: vi.fn(async (_method: string, path: string) =>
         path === '/session/status' ? {} : []
       ),
     });
     const { provider } = await createSidebarProviderInstance({ server });
+    const { posted } = attachTestView(provider);
 
     await (provider as unknown as ProviderRefreshAccess).providerFileRefresh.refreshState(
       undefined,
       true
     );
 
-    expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose');
+    expect(server.request).not.toHaveBeenCalled();
+    expect(posted).toContainEqual({ type: 'providers/refresh' });
     expect(server.restart).not.toHaveBeenCalled();
     await provider.dispose();
   });
 
-  it('refreshes the UI immediately and defers managed invalidation until work is idle', async () => {
+  it('refreshes the UI immediately and defers an explicit reload until work is idle', async () => {
     vi.useFakeTimers();
     let idle = false;
     const server = createServer({
@@ -321,7 +322,6 @@ describe('SidebarProvider provider refresh', () => {
         if (path === '/session/status') return idle ? {} : { active: { type: 'busy' } };
         return undefined;
       }),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
@@ -453,7 +453,6 @@ describe('SidebarProvider provider refresh', () => {
       request: vi.fn(async (_method: string, path: string) =>
         path === '/session/status' ? { active: { type: 'busy' } } : []
       ),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
@@ -480,7 +479,6 @@ describe('SidebarProvider provider refresh', () => {
       request: vi.fn(async (_method: string, path: string) =>
         path === '/session/status' ? { active: { type: 'busy' } } : []
       ),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const first = await createSidebarProviderInstance({
       server: busyServer,
@@ -507,7 +505,6 @@ describe('SidebarProvider provider refresh', () => {
         if (path === '/session/status') return idle ? {} : { active: { type: 'busy' } };
         return undefined;
       }),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const second = await createSidebarProviderInstance({
       server: restoredServer,
@@ -540,9 +537,8 @@ describe('SidebarProvider provider refresh', () => {
     await second.provider.dispose();
   });
 
-  it('invalidates an unmanaged server without restarting during provider refresh', async () => {
+  it('reloads the shared service without restarting during an explicit provider refresh', async () => {
     const server = createServer({
-      readServerInfo: vi.fn(async () => ({ managedProcess: false })),
       request: vi.fn(async (_method: string, path: string) => {
         if (path === '/session/status') return {};
         if (path === '/question' || path === '/permission') return [];
@@ -557,18 +553,11 @@ describe('SidebarProvider provider refresh', () => {
     expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose');
     expect(server.restart).not.toHaveBeenCalled();
     expect(posted).toContainEqual({ type: 'providers/refresh' });
-
-    const access = provider as unknown as ProviderRefreshAccess;
-    access.setProviderWatchActive(true);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(server.readServerInfo).not.toHaveBeenCalled();
     await provider.dispose();
   });
 
-  it('invalidates a stale unmanaged server when provider watching opens', async () => {
+  it('does not reload the shared service when provider watching opens', async () => {
     const server = createServer({
-      readServerInfo: vi.fn(async () => ({ managedProcess: false })),
       request: vi.fn(async (_method: string, path: string) => {
         if (path === '/session/status') return {};
         if (path === '/question' || path === '/permission') return [];
@@ -576,25 +565,19 @@ describe('SidebarProvider provider refresh', () => {
       }),
     });
     const { provider } = await createSidebarProviderInstance({ server });
+    const { posted } = attachTestView(provider);
     const access = provider as unknown as ProviderRefreshAccess;
     await access.initializeProviderFileSignature();
 
     access.setProviderWatchActive(true);
 
-    await vi.waitFor(() => expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose'));
+    await vi.waitFor(() => expect(posted).toContainEqual({ type: 'providers/refresh' }));
+    expect(server.request).not.toHaveBeenCalled();
     expect(server.restart).not.toHaveBeenCalled();
-
-    access.setProviderWatchActive(false);
-    access.setProviderWatchActive(true);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(server.request.mock.calls.filter(([, path]) => path === '/global/dispose')).toHaveLength(
-      1
-    );
     await provider.dispose();
   });
 
-  it('resumes pending managed invalidation when provider watching is reopened', async () => {
+  it('resumes a pending reload when provider watching is reopened', async () => {
     vi.useFakeTimers();
     let idle = false;
     mockRegularProviderFiles('config', 1);
@@ -604,7 +587,6 @@ describe('SidebarProvider provider refresh', () => {
         if (path === '/session/status') return idle ? {} : { active: { type: 'busy' } };
         return undefined;
       }),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
     const access = provider as unknown as ProviderRefreshAccess;
@@ -646,7 +628,6 @@ describe('SidebarProvider provider refresh', () => {
         }
         return [];
       }),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
@@ -678,18 +659,10 @@ describe('SidebarProvider provider refresh', () => {
     await provider.dispose();
   });
 
-  it('preserves a newer file change while global disposal is in flight', async () => {
+  it('preserves a newer config change while global disposal is in flight', async () => {
     vi.useFakeTimers();
-    let content = 'initial';
     let resolveFirstDispose!: (value: boolean) => void;
     let disposeCount = 0;
-    providerFileSystem.stat.mockImplementation(async () => ({
-      ino: 1,
-      isFile: () => true,
-      mtimeMs: 1,
-      size: content.length,
-    }));
-    providerFileSystem.readFile.mockImplementation(async () => Buffer.from(content));
     const server = createServer({
       request: vi.fn(async (_method: string, path: string) => {
         if (path === '/session/status') return {};
@@ -705,41 +678,39 @@ describe('SidebarProvider provider refresh', () => {
         }
         return undefined;
       }),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
     const access = provider as unknown as ProviderRefreshAccess;
     access.startProviderFileObservation();
     await vi.advanceTimersByTimeAsync(0);
 
-    content = 'first';
-    fireWatcherChange(CONFIG_WATCHER);
-    await vi.advanceTimersByTimeAsync(300);
+    const first = access.providerFileRefresh.refreshState();
+    await vi.advanceTimersByTimeAsync(0);
     expect(disposeCount).toBe(1);
 
-    content = 'second';
-    fireWatcherChange(CONFIG_WATCHER);
-    await vi.advanceTimersByTimeAsync(300);
+    await access.providerFileRefresh.refreshState();
     expect(disposeCount).toBe(1);
 
     resolveFirstDispose(true);
+    await first;
     await vi.advanceTimersByTimeAsync(0);
     expect(disposeCount).toBe(2);
     expect(server.restart).not.toHaveBeenCalled();
     await provider.dispose();
   });
 
-  it('does not continue toward restart fallback after disposal during an ownership check', async () => {
-    let resolveOwnership!: (value: { managedProcess: boolean }) => void;
-    const ownership = new Promise<{ managedProcess: boolean }>((resolve) => {
-      resolveOwnership = resolve;
-    });
+  it('does not reload after the provider is disposed during an idle check', async () => {
+    let resolveIdle!: (count: number) => void;
     const server = createServer({
-      readServerInfo: vi.fn(() => ownership),
+      countBlockingSessions: vi.fn(
+        () =>
+          new Promise<number>((resolve) => {
+            resolveIdle = resolve;
+          })
+      ),
       request: vi.fn(async (_method: string, path: string) => {
         if (path === '/session/status') return {};
         if (path === '/question' || path === '/permission') return [];
-        if (path === '/global/dispose') throw new Error('dispose failed');
         return undefined;
       }),
     });
@@ -747,13 +718,13 @@ describe('SidebarProvider provider refresh', () => {
     const refresh = (
       provider as unknown as ProviderRefreshAccess
     ).providerFileRefresh.refreshState();
-    await vi.waitFor(() => expect(server.readServerInfo).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(server.countBlockingSessions).toHaveBeenCalledOnce());
 
     const dispose = provider.dispose();
-    resolveOwnership({ managedProcess: true });
+    resolveIdle(0);
     await Promise.all([refresh, dispose]);
 
-    expect(server.request).toHaveBeenCalledWith('POST', '/global/dispose');
+    expect(server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
     expect(server.restart).not.toHaveBeenCalled();
   });
 
@@ -779,7 +750,6 @@ describe('SidebarProvider provider refresh', () => {
       request: vi.fn(async (_method: string, path: string) =>
         path === '/session/status' ? {} : []
       ),
-      readServerInfo: vi.fn(async () => ({ managedProcess: true })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
     const access = provider as unknown as ProviderRefreshAccess;
@@ -788,7 +758,7 @@ describe('SidebarProvider provider refresh', () => {
     await access.providerFileRefresh.refreshState();
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(server.readServerInfo).not.toHaveBeenCalled();
+    expect(server.countBlockingSessions).not.toHaveBeenCalled();
     expect(server.restart).not.toHaveBeenCalled();
 
     server.status = { state: 'running', url: 'http://127.0.0.1:4096' };
@@ -810,15 +780,14 @@ describe('SidebarProvider provider refresh', () => {
     access.setProviderWatchActive(false);
     await vi.advanceTimersByTimeAsync(10_000);
 
-    expect(server.readServerInfo).not.toHaveBeenCalled();
+    expect(server.countBlockingSessions).not.toHaveBeenCalled();
     expect(server.restart).not.toHaveBeenCalled();
     await provider.dispose();
   });
 
-  it('bounds retries when server ownership cannot be determined', async () => {
+  it('bounds retries without a restart fallback when global dispose keeps failing', async () => {
     vi.useFakeTimers();
     const server = createServer({
-      readServerInfo: vi.fn(() => Promise.reject(new Error('unavailable'))),
       request: vi.fn(async (_method: string, path: string) => {
         if (path === '/session/status') return {};
         if (path === '/question' || path === '/permission') return [];
@@ -833,7 +802,6 @@ describe('SidebarProvider provider refresh', () => {
     await access.providerFileRefresh.refreshState();
     await vi.advanceTimersByTimeAsync(6_000);
 
-    expect(server.readServerInfo).toHaveBeenCalledTimes(6);
     expect(server.request.mock.calls.filter(([, path]) => path === '/global/dispose')).toHaveLength(
       6
     );

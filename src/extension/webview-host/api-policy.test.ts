@@ -22,6 +22,12 @@ describe('API route policy', () => {
     expect(isAllowedApiRequest('GET', '/skill')).toBe(true);
     expect(isAllowedApiRequest('GET', '/skill?directory=%2Frepo')).toBe(false);
     expect(isAllowedApiRequest('POST', '/skill')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/plugin')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/plugin/check')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/plugin/update')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/plugin/update')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/plugin/update?location=%2Fother')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/plugin/gui')).toBe(false);
     expect(isAllowedApiRequest('GET', '/session')).toBe(true);
     expect(isAllowedApiRequest('GET', '/session?limit=100')).toBe(true);
     expect(isAllowedApiRequest('GET', '/session?limit=30&search=dark+mode&roots=true')).toBe(true);

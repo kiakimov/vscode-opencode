@@ -105,22 +105,31 @@ Verify the project directory and check that `opencode --version` reports a suppo
 
 Install your project's build tools and dependencies inside the sandbox too. The sandbox runs Linux, so host-installed native dependencies may not work there.
 
-## 6. Let Varro start the server
+## 6. Start the server and connect Varro
 
-Varro's default `local` mode only attaches to a running OpenCode service. To let Varro start the server, run **Preferences: Open Remote Settings (JSON)** in the Command Palette and merge these settings into the existing file. Remote Settings override local User settings, and Varro ignores workspace values for these settings.
+Varro never starts OpenCode. Start the server in a dedicated integrated terminal of the remote VS Code window and keep that terminal open:
+
+```sh
+opencode serve --hostname 127.0.0.1 --port 4096
+```
+
+Run **Preferences: Open Remote Settings (JSON)** in the Command Palette and merge these settings into the existing file. Remote Settings override local User settings, and Varro ignores workspace values for the mode.
 
 ```json
 {
-  "varro.server.mode": "managed",
+  "varro.server.mode": "remote",
+  "varro.server.port": 4096,
   "varro.server.command": ""
 }
 ```
 
-Run **Developer: Reload Window** so the new mode takes effect. Open Varro. When it first needs OpenCode, Varro should find the bundled CLI and start the server inside the sandbox. Confirm the connected version in Varro's status bar.
+Run **Developer: Reload Window** so the new mode takes effect. Open Varro. It attaches to the server inside the sandbox. Confirm the connected version in Varro's status bar.
 
-You do not need to run `opencode serve`, publish a Docker port, or create an SSH port forward for this setup. Varro and OpenCode share the sandbox's localhost network.
+You do not need to publish a Docker port or create an SSH port forward for this setup. Varro and OpenCode share the sandbox's localhost network. Remote mode is [attach-only](docker-server.md#feature-availability-in-attach-only-mode): Varro uses only the server API.
 
-If automatic CLI discovery fails or selects another installation, run `command -v opencode` in the remote terminal and put the resulting absolute path in `varro.server.command`. Finish active work and run **Varro: Restart Server** after changing the executable.
+Alternatively, keep the default `local` mode and run `opencode service start` in the remote terminal. A verified local service also enables the features that need OpenCode files, such as configuration editing and terminal provider login. This guide does not verify the OpenCode service inside a Docker sandbox.
+
+If the server stops, start it again. Varro reattaches when the port accepts connections again, or run **Varro: Reconnect to OpenCode**. If `varro.server.command` selects another installation, run `command -v opencode` in the remote terminal and put the resulting absolute path in `varro.server.command`. Varro uses this executable for version checks and terminal actions.
 
 ## 7. Connect a provider and send a first message
 
@@ -181,14 +190,21 @@ The OpenCode version must start with `2.`. Run **Preferences: Open Remote Settin
 
 ```json
 {
-  "varro.server.mode": "managed",
+  "varro.server.mode": "remote",
+  "varro.server.port": 4096,
   "varro.server.command": "/home/agent/.local/opencode-v2/bin/opencode"
 }
 ```
 
 Use an explicit path if the sandbox default executable is incompatible.
 
-Finish active work and restart the managed server. Verify that the status bar shows OpenCode `2.x`.
+Finish active work. Stop the running server with `Ctrl+C` in its terminal, then start it with the V2 executable:
+
+```sh
+"$HOME/.local/opencode-v2/bin/opencode" serve --hostname 127.0.0.1 --port 4096
+```
+
+Run **Varro: Reconnect to OpenCode**. Verify that the status bar shows OpenCode `2.x`.
 
 ## Troubleshooting
 
@@ -197,16 +213,16 @@ Finish active work and restart the managed server. Verify that the status bar sh
 | Sandbox is missing from the SSH picker | Enter `my-app-dev.sbx` manually. The wildcard SSH configuration does not list individual sandboxes. |
 | SSH cannot connect | Run `sbx ls`, then try `ssh my-app-dev.sbx` from the host terminal. Confirm Docker sign-in and rerun `sbx setup ssh` if needed. |
 | VS Code repeatedly reconnects on macOS | Set `"remote.SSH.useLocalServer": false` in local VS Code user settings, as recommended by Docker. |
-| Varro cannot find OpenCode | Check `opencode --version` and `command -v opencode` in the remote terminal and set the absolute executable path if needed. |
+| Varro cannot connect to OpenCode | Check that `opencode serve` still runs in its terminal and listens on the port in `varro.server.port`. Check `opencode --version` and `command -v opencode` in the remote terminal and set the absolute executable path if needed. |
 | Varro opens the wrong project | Check the remote Explorer and selected session folder. Open the mounted project rather than `/home/agent`. |
 | Provider or model is unavailable | Configure authentication inside the sandbox. Check sandbox network rules if provider requests fail. |
 | A build fails despite working on the host | Install the required Linux toolchain and dependencies inside the sandbox. |
 
 ## Why this setup fits Varro
 
-VS Code runs the Varro extension inside the sandbox, alongside OpenCode. Varro can manage the server process, read its configuration, and pass the selected remote folder to its API. Your desktop displays the UI through VS Code's SSH connection.
+VS Code runs the Varro extension inside the sandbox, alongside OpenCode. Both see the same project files at the same paths, so Varro can pass the selected remote folder to the OpenCode API without port forwarding or path mapping. Your desktop displays the UI through VS Code's SSH connection.
 
-Keeping Varro on the host and forwarding only the OpenCode server is a separate, reduced-functionality setup. See [Docker and remote servers](docker-server.md) if you specifically need attach-only mode.
+Keeping Varro on the host and forwarding only the OpenCode server adds a port forward and needs matching workspace paths. See [Docker and remote servers](docker-server.md) if you specifically need that setup.
 
 ## References
 

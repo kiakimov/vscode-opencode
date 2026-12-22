@@ -1,11 +1,9 @@
-/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- Database and API records are untrusted and normalized before use. */
+/* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- API records are untrusted and normalized before use. */
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { realpath } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Worker } from 'node:worker_threads';
 import type { SessionMessagesResponse } from '@opencode/client';
 import { resolveOpenCodeDataDirectory } from './opencode-data-directory';
 import { isAbsolutePath, normalizePath } from '../shared/path-display';
@@ -34,10 +32,8 @@ import {
 import { isGeneratedDependencyPath } from './util/summary-projection';
 
 const STEP_FILES_LIMIT = 500;
-const STEP_FILES_TIMEOUT_MS = 2_000;
-const STEP_FILES_MAX_SESSIONS = 10_000;
 const GIT_TIMEOUT_MS = 5_000;
-// With the local read and the API stop below, a refresh stays under the panel's 35 second timeout.
+// With the API stop below, a refresh stays under the panel's 35 second timeout.
 const GIT_TOTAL_TIMEOUT_MS = 8_000;
 const GIT_MAX_BUFFER_BYTES = 8 * 1024 * 1024;
 // Windows limits a command line to about 32,000 characters.
@@ -46,7 +42,6 @@ const STEP_FILES_PAGE_LIMIT = 100;
 const STEP_FILES_SMALL_PAGE_LIMIT = 10;
 const STEP_FILES_MAX_PAGES = 50;
 const STEP_FILES_MAX_ENTRIES = 50_000;
-const STEP_FILES_MAX_STEPS = 100_000;
 const STEP_FILES_API_TIMEOUT_MS = 10_000;
 /** When reads that already started are abandoned. */
 export const STEP_FILES_API_STOP_MS = 15_000;
@@ -1350,263 +1345,3 @@ async function readForkOrigin(
     return { ...origin, uncertain: true };
   }
 }
-
-/** Returns null when the local database cannot answer, so the caller reads the API instead. */
-export async function readLocalSessionStepRecords(
-  sessionID: string,
-  databasePath = process.env.OPENCODE_DB ?? join(resolveOpenCodeDataDirectory(), 'opencode.db')
-): Promise<SessionStepRecord[] | null> {
-  if (!existsSync(databasePath)) return null;
-  return new Promise((resolve) => {
-    const worker = new Worker(STEP_FILES_WORKER, {
-      eval: true,
-      workerData: {
-        databasePath,
-        sessionID,
-
-        maxSessions: STEP_FILES_MAX_SESSIONS,
-        maxSteps: STEP_FILES_MAX_STEPS,
-        maxFiles: STEP_FILES_MAX_ENTRIES,
-      },
-    });
-    let settled = false;
-    const finish = (records: SessionStepRecord[] | null, reason?: string) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeout);
-      if (reason) {
-        logger.warn(`Local step files unavailable for ${sessionID}; using API: ${reason}`);
-      }
-      void worker
-        .terminate()
-        .catch(() => 0)
-        .then(() => resolve(records));
-    };
-    const timeout = setTimeout(
-      () => finish(null, 'Database worker timed out'),
-      STEP_FILES_TIMEOUT_MS
-    );
-    worker.once('message', (value: unknown) => {
-      const result = asRecord(value);
-      if (!Array.isArray(result?.sessions)) {
-        finish(null, String(result?.fallbackReason ?? 'Worker returned an invalid result'));
-        return;
-      }
-      finish(result.sessions.flatMap(normalizeLocalRecord));
-    });
-    worker.once('error', (error) =>
-      finish(null, error instanceof Error ? error.message : String(error))
-    );
-    worker.once('exit', (code) => finish(null, `Worker exited without a result (code ${code})`));
-  });
-}
-
-function normalizeLocalRecord(value: unknown): SessionStepRecord[] {
-  const row = asRecord(value);
-  if (typeof row?.id !== 'string') return [];
-  const session: StepSession = { id: row.id };
-  if (typeof row.parentID === 'string') session.parentID = row.parentID;
-  if (typeof row.createdAt === 'number') session.createdAt = row.createdAt;
-  session.busySince = getBusySince(row.busy, row.idle);
-  let placement: SessionPlacement | undefined;
-  if (typeof row.directory === 'string') {
-    placement = { directory: row.directory };
-    if (typeof row.projectID === 'string') placement.projectID = row.projectID;
-    if (typeof row.path === 'string') placement.subpath = row.path;
-  }
-  const entries: HistoryEntry[] = (Array.isArray(row.events) ? row.events : []).map((item) => {
-    const event = asRecord(item);
-    return {
-      hidden: event?.hidden === true,
-      event: parseStepEvent(event?.type, event?.data),
-      ...parseRunEvent(event?.type, event?.data),
-    };
-  });
-  // The worker reads these only from visible messages.
-  const tools = Array.isArray(row.tools) ? row.tools : [];
-  const reports = (Array.isArray(row.reports) ? row.reports : []).flatMap((item) => {
-    const [, at, text] = (typeof item === 'string' && /^(\d+) ([^]*)$/.exec(item)) || [];
-    return (text !== undefined && parseReport(text, Number(at))) || [];
-  });
-  entries.push(...reports.map((report) => ({ report })));
-  entries.push({
-    ranShell:
-      row.ranShell === true ||
-      tools.some((tool) => typeof tool === 'string' && getToolKind(tool) === 'terminal'),
-    spawned: [
-      ...(Array.isArray(row.spawned) ? row.spawned.filter((id) => typeof id === 'string') : []),
-      ...reports.map((report) => report.sessionID),
-    ],
-  });
-  const record = createStepRecord(session, placement, entries, row.unread !== true);
-  if (row.truncated === true) record.truncated = true;
-  return [record];
-}
-
-// Only paths, trees and tool names leave SQLite, so a long history never materializes message bodies.
-const STEP_FILES_WORKER = String.raw`
-const { DatabaseSync } = require('node:sqlite');
-const { parentPort, workerData } = require('node:worker_threads');
-const { sessionID, maxSessions, maxSteps, maxFiles } = workerData;
-
-const read = (database) => {
-  const columns = (table) =>
-    new Set(database.prepare('PRAGMA table_info(' + table + ')').all().map((row) => row.name));
-  const has = (table, names) => {
-    const found = columns(table);
-    return names.every((name) => found.has(name));
-  };
-  const sessionTable = 'session_v2';
-  if (!has(sessionTable, ['id', 'parent_id', 'time_created', 'revert']) ||
-    !has('session_v2', ['project_id', 'directory', 'path', 'fork_session_id']) ||
-      !has('session_message', ['id', 'session_id', 'type', 'seq', 'data'])
-  ) {
-    return { fallbackReason: 'Unsupported OpenCode database schema' };
-  }
-  const hasRuns = has(sessionTable, ['time_busy', 'time_idle']);
-  const sessions = database.prepare(
-    'WITH RECURSIVE tree(id) AS (SELECT id FROM ' + sessionTable + ' WHERE id = ?' +
-    ' UNION SELECT s.id FROM ' + sessionTable + ' s JOIN tree ON s.parent_id = tree.id)' +
-    ' SELECT s.id,s.parent_id,s.time_created,s.revert' +
-    ',s.project_id,s.directory,s.path,s.fork_session_id' +
-    (hasRuns ? ',s.time_busy,s.time_idle' : '') +
-    ' FROM ' + sessionTable + ' s JOIN tree ON s.id = tree.id LIMIT ?'
-  ).all(sessionID, maxSessions + 1);
-  if (!sessions.length) return { fallbackReason: 'Session not found in the local database' };
-  if (sessions.length > maxSessions) return { fallbackReason: 'Session tree exceeds the limit' };
-  // A fork can need the folder history of its source, which the API reader resolves.
-  if (sessions.some((session) => session.fork_session_id)) {
-    return { fallbackReason: 'Forked history requires the API' };
-  }
-
-  // Prefer sequence order, falling back to the next ID if the boundary is gone.
-  const boundaries = new Map(sessions.map((session) => {
-    const id = session.revert && JSON.parse(session.revert)?.messageID;
-    if (!id) return [session.id, null];
-    const row = database.prepare(
-      'SELECT seq FROM session_message WHERE session_id = ? AND id = ?' +
-      ' UNION ALL SELECT min(seq) FROM session_message WHERE session_id = ? AND id >= ?'
-    ).get(session.id, id, session.id, id);
-    return [session.id, row ? row.seq : null];
-  }));
-  const isHidden = (id, position) => boundaries.get(id) !== null && position >= boundaries.get(id);
-
-  // A session can move, so its steps keep their order.
-  // Rows are read one at a time without their file lists. A list is read separately once its count
-  // is known to fit, so neither a long history nor huge steps are held in memory beyond the limits.
-  const count = (data, path) =>
-    " CASE json_type(" + data + ", '" + path + "') WHEN 'array' THEN json_array_length(" + data + ", '" + path + "') END AS count";
-  const events = database.prepare(
-    "SELECT seq AS position, type," +
-      " CASE WHEN type = 'location-switched' THEN data ELSE json_object('time', json_extract(data, '$.time')) END AS data," +
-      " json_extract(data, '$.snapshot.start') AS start, json_extract(data, '$.snapshot.end') AS end," +
-      count('data', '$.snapshot.files') + ", rowid AS source" +
-      " FROM session_message WHERE session_id = ? AND type IN ('assistant', 'location-switched', 'idle', 'user') ORDER BY seq DESC");
-  const fileList = database.prepare(
-    "SELECT json_extract(data, '$.snapshot.files') AS files FROM session_message WHERE rowid = ?"
-  );
-  let remaining = maxFiles;
-  let remainingSteps = maxSteps;
-  const readEvents = (id) => {
-    let truncated = false;
-    let unread = false;
-    const read = [];
-    for (const row of events.iterate(id)) {
-      const hidden = isHidden(id, row.position);
-      const data = JSON.parse(row.data);
-        if (remainingSteps <= 0) {
-          unread = true;
-          break;
-        }
-        remainingSteps -= 1;
-        read.push({ position: row.position, type: row.type, hidden, data });
-        if (row.type !== 'assistant') continue;
-        data.snapshot = hidden ? {} : { start: row.start, end: row.end };
-      if (hidden || row.count === null) continue;
-      const snapshot = read.at(-1).data.snapshot;
-      if (row.count > remaining) {
-        // Without its list the step no longer counts as completely recorded.
-        truncated = true;
-        continue;
-      }
-      remaining -= row.count;
-      const files = row.count > 0 ? JSON.parse(fileList.get(row.source).files) : [];
-      snapshot.files = files;
-    }
-    return { events: read, truncated, unread };
-  };
-
-  // Code Mode runs tools inside one execute call and records their names in its metadata. Other
-  // calls can hold large outputs, so do not parse them for fields that they never have.
-  const call = (name, data) => {
-    const tool = "json_extract(" + data + ", '$." + name + "')";
-    return "SELECT DISTINCT " + tool + " AS tool," +
-      " CASE WHEN " + tool + " IN ('subagent', 'task') THEN coalesce(" +
-      "json_extract(" + data + ", '$.state.metadata.sessionID')," +
-      " json_extract(" + data + ", '$.state.metadata.sessionId')) END AS child," +
-      " CASE WHEN call.type = 'object' THEN json_extract(call.value, '$.tool') END AS nested";
-  };
-  const nested = (name, data) =>
-    " LEFT JOIN json_each(CASE WHEN json_extract(" + data + ", '$." + name + "') = 'execute' THEN " + data +
-    " END, '$.state.metadata.toolCalls') call";
-  const readCalls = (id) => {
-    const boundary = boundaries.get(id);
-    const visible = (column) => boundary === null ? "" : " AND " + column + " < ?";
-    const tools = [];
-      // Older v2 rows keep tool calls inline instead of in session_part.
-      tools.push(call('name', 'content.value') +
-        " FROM session_message m JOIN json_each(m.data, '$.content') content" + nested('name', 'content.value') +
-        " WHERE m.session_id = ? AND m.type = 'assistant' AND json_extract(content.value, '$.type') = 'tool'" +
-        visible('m.seq'));
-      if (hasParts) {
-        tools.push(call('name', 'p.data') + " FROM session_part p" +
-          (boundary === null ? "" : " JOIN session_message m ON m.id = p.message_id") + nested('name', 'p.data') +
-          " WHERE p.session_id = ? AND p.type = 'tool'" + visible('m.seq'));
-      }
-    const bound = boundary === null ? [id] : [id, boundary];
-    const rows = tools.flatMap((sql) => database.prepare(sql).all(...bound));
-    const messages = (select, type, limit) => database.prepare(
-      "SELECT " + select + " AS value FROM session_message m WHERE m.session_id = ? AND m.type = '" + type + "'" +
-      visible('m.seq') + " ORDER BY m.seq DESC LIMIT " + limit
-    ).all(...bound).map((row) => row.value);
-    return {
-      tools: rows.flatMap((row) => [row.tool, row.nested]),
-      spawned: rows.map((row) => row.child),
-      // A subagent's report names it, also when a command started it without a tool call.
-      reports: messages("json_extract(m.data, '$.time.created') || ' ' || substr(json_extract(m.data, '$.text'), 1, 500)", 'synthetic', 10000),
-      ranShell: messages('1', 'shell', 1).length > 0,
-    };
-  };
-  const hasParts = has('session_part', ['message_id', 'session_id', 'type', 'data']);
-
-  // Subagents share what the root leaves of the file limit.
-  sessions.sort((a, b) => Number(b.id === sessionID) - Number(a.id === sessionID));
-  const parents = new Set([sessionID, ...sessions.map((session) => session.parent_id)]);
-  return {
-    sessions: sessions.map((session) => ({
-      id: session.id,
-      parentID: session.id === sessionID ? undefined : session.parent_id,
-      createdAt: session.time_created,
-      busy: session.time_busy,
-      idle: session.time_idle,
-      directory: session.directory,
-      path: session.path,
-      projectID: session.project_id,
-      ...readEvents(session.id),
-      ...(parents.has(session.id) ? readCalls(session.id) : undefined),
-    })),
-  };
-};
-
-try {
-  const database = new DatabaseSync(workerData.databasePath, { readOnly: true });
-  try {
-    database.exec('BEGIN');
-    parentPort.postMessage(read(database));
-  } finally {
-    database.close();
-  }
-} catch (error) {
-  parentPort.postMessage({ fallbackReason: error instanceof Error ? error.message : String(error) });
-}
-`;

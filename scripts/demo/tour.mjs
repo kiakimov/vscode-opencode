@@ -82,7 +82,7 @@ async function verifyModelCatalog(panel) {
   );
 }
 
-export async function playTour({ page, workspace, shot, still, checkNarrowWidth, runCommand }) {
+export async function playTour({ page, workspace, shot, still, checkNarrowWidth }) {
   let view = await surface(page, 'sidebar');
   // The side panel stays available after the main chat moves to an editor.
   const sidebarView = view;
@@ -516,7 +516,8 @@ export async function playTour({ page, workspace, shot, still, checkNarrowWidth,
   await page.keyboard.press('F8');
   await expect(sidebar).toBeHidden();
   await shot('09-usage-report', 1.4, async () => {
-    await runCommand('Varro: Usage Stats');
+    await composer().fill('/stats');
+    await pressKey(composer(), 'Enter', '⏎ Enter');
     await expect
       .poll(
         async () => {

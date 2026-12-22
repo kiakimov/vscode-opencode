@@ -2,18 +2,19 @@
 import { ChildProcess } from 'node:child_process';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { completeTestCleanup, IsolatedProcessTree } from './isolated-process.test-support';
+import { isProcessAlive, runProcess } from './process-inspection';
 import {
-  inspectWindowsManagedListener,
-  isProcessAlive,
+  inspectWindowsListenerUnder,
   readWindowsProcessIdentity,
-  runProcess,
-} from './process-inspection';
+} from './process-identity.test-support';
 
 vi.mock('./process-inspection', () => ({
-  inspectWindowsManagedListener: vi.fn(),
   isProcessAlive: vi.fn(),
-  readWindowsProcessIdentity: vi.fn(),
   runProcess: vi.fn(),
+}));
+vi.mock('./process-identity.test-support', () => ({
+  inspectWindowsListenerUnder: vi.fn(),
+  readWindowsProcessIdentity: vi.fn(),
 }));
 
 const platform = process.platform;
@@ -68,12 +69,8 @@ describe('Windows isolated fixture cleanup', () => {
   it('does not adopt a listener if the launch PID was reused during inspection', async () => {
     const child = Object.assign(new ChildProcess(), { pid: 1234 });
     const tree = new IsolatedProcessTree(child);
-    vi.mocked(inspectWindowsManagedListener).mockResolvedValue({
-      ...identity,
-      pid: 5678,
-      hostBirthIdentity: 'win32:100',
-    });
-    vi.mocked(readWindowsProcessIdentity).mockImplementation(async (pid) =>
+    vi.mocked(inspectWindowsListenerUnder).mockResolvedValue({ ...identity, pid: 5678 });
+    vi.mocked(readWindowsProcessIdentity).mockImplementation(async (pid: number) =>
       pid === child.pid ? { ...identity, birthIdentity: 'win32:456' } : identity
     );
     await expect(tree.captureListener(4000)).rejects.toThrow('not a child');

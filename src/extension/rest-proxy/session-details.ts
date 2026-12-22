@@ -2,7 +2,6 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Endpoint assertions follow route-specific runtime validation. */
 import type { SessionDiffSummary, SessionStepFiles } from '../../shared/protocol';
 import { normalizeWorkspaceIdentity } from '../../shared/workspace-path';
-import type { LocalSessionSummaryData } from '../local-session-summary';
 import { sessionSummary } from '../session-summary';
 import { addOwnSteps } from '../session-own-steps';
 import {
@@ -74,14 +73,6 @@ export class SessionDetails {
   ) {}
 
   async readSessionStepFiles(sessionID: string, signal?: AbortSignal): Promise<SessionStepFiles> {
-    const local = await this.callbacks.readLocalSessionStepRecords?.(sessionID);
-    if (local) {
-      // Varro's hidden helper sessions are not subagents of the chat.
-      const visible = local.filter(
-        (record) => record.id === sessionID || !this.catalog.isHiddenSession(record.id)
-      );
-      return addOwnSteps(sessionID, visible, await combineSessionStepFiles(sessionID, visible));
-    }
     const budget = createStepFilesBudget();
     const discovery = reserveDiscoveryBudget(budget);
     const stop = AbortSignal.timeout(STEP_FILES_API_STOP_MS);
@@ -263,22 +254,7 @@ export class SessionDetails {
   }
 
   private async readSessionDiffSummary(sessionID: string): Promise<SessionDiffSummary> {
-    let local: LocalSessionSummaryData | null | undefined;
-    try {
-      local = await this.callbacks.readLocalSessionSummary?.(sessionID);
-    } catch (error) {
-      local = null;
-      logger.warn(
-        `Local session summary failed for ${sessionID}; using API: ${error instanceof Error ? error.message : String(error)}`
-      );
-    }
-    if (local?.messages.length) {
-      logger.info(`Session summary source for ${sessionID}: local database`);
-      return sessionSummary.fromLocal(local, local.metadata);
-    }
-
     const encodedSessionID = encodeURIComponent(sessionID);
-    logger.info(`Session summary source for ${sessionID}: API fallback`);
     const [diffs, messages, sessions, session] = await Promise.all([
       this.scope.request('GET', `/session/${encodedSessionID}/diff`).catch((error: unknown) => {
         // Snapshot objects can disappear while the session's messages remain readable.

@@ -274,10 +274,8 @@ citation, and selected-agent guidance stay in place, and empty parts are dropped
 leaving blank sections. OpenCode enforces permissions in every mode; with `off`, the model may
 try alternatives that each need approval.
 
-Project and inline OpenCode config can override this default. Caller-provided `OPENCODE_CONFIG`
-remains untouched and skips Varro's injection; externally managed servers require their own setting.
-Existing servers must reload runtime config before the default takes effect. Never restart a server
-inside a permission-response transaction.
+Varro adds this guidance to each session prompt. It does not inject OpenCode runtime configuration.
+Never reload or reconnect a server inside a permission-response transaction.
 
 Skipping a question similarly completes its tool with `QuestionRejectedError` and
 `The user dismissed this question`.
@@ -330,7 +328,7 @@ ID and owning session against the server before changing rules.
    restart the server. Never derive or broaden project rules from webview display metadata.
 - V2 manual review may replace the suggested session/project patterns explicitly. Global approval
   writes the reviewed patterns to global OpenCode config and replies `once`, never `always` or a
-  saved-permission PATCH. It requires a locally managed connection. Attach-only connections
+  saved-permission PATCH. It requires a verified local service connection. Attach-only connections
   cannot edit host files. Global config edits preserve unrelated settings and comments, serialize by
   canonical file path across windows, and reject dirty documents and concurrent file changes.
   Native permission-array edits preserve existing entry formatting and comments where possible;
@@ -456,8 +454,8 @@ configured `deny`, `ask`, and unconfigured outcomes skip them.
   asks.
 - Without a readable message agent (no message ID, a failed message read, or a non-assistant
   message), the grant holds only when every listed agent allows every resource. Otherwise Varro asks
-  rather than guessing. Varro's injected Ask agent ends with `* -> deny`, so on managed servers this
-  fallback usually asks.
+  rather than guessing. An Ask agent configured like the [primary agent example](usage.md#configure-primary-agents)
+  denies every unlisted action, so with that agent this fallback usually asks.
 - The agent check only narrows a configured grant. Agent-only allowances never bypass review, and a
   configured `deny` or `ask` still applies when the agent would allow the request.
 - A subagent child request names the child's own assistant message, so its agent is the subagent,

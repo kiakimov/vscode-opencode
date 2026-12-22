@@ -263,7 +263,7 @@ describe('transport connection admission', () => {
     expect(authorizeConnection).toHaveBeenCalledTimes(2);
   });
 
-  it('tracks and drains a cancelled v2 request waiting for admission', async () => {
+  it('does not send a cancelled v2 request after admission', async () => {
     let approve!: () => void;
     const admission = new Promise<void>((resolve) => {
       approve = resolve;
@@ -272,16 +272,10 @@ describe('transport connection admission', () => {
     const request = transport.request('DELETE', '/session/blocked');
     const rejected = expect(request).rejects.toThrow();
     transport.abortRequests();
-    let drained = false;
-    const drain = transport.waitForRequestsToSettle().then(() => {
-      drained = true;
-    });
     await Promise.resolve();
-    expect(drained).toBe(false);
     expect(fetch).not.toHaveBeenCalled();
     approve();
-    await Promise.all([rejected, drain]);
-    expect(drained).toBe(true);
+    await rejected;
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -416,126 +410,6 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
   vi.useRealTimers();
-});
-
-describe('credential recovery', () => {
-  it('shares refresh across REST, health, and event-stream authentication failures', async () => {
-    let authorization = 'Basic old-fixture';
-    let finishRefresh!: () => void;
-    const refreshAuthorization = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finishRefresh = () => {
-            authorization = 'Basic new-fixture';
-            resolve();
-          };
-        })
-    );
-    const transport = createTransport({
-      getAuthorization: () => authorization,
-      refreshAuthorization,
-    });
-    const fetchMock = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      if (new Headers(init?.headers).get('Authorization') !== 'Basic new-fixture')
-        return new Response(null, { status: 401 });
-      const path = new URL(String(input)).pathname;
-      if (path === '/api/event') return createPendingEventResponse(init!.signal!);
-      if (path === '/api/info') return Response.json({ pid: 1234, version: '2.0.31' });
-      return Response.json({
-        data: {
-          id: 'created-session',
-          location: { directory: '/repo' },
-          time: { created: 1, updated: 1 },
-        },
-      });
-    });
-    const request = transport.request('POST', '/session', { title: 'Fixture' });
-    const health = transport.readHealthInfo();
-    const stream = transport.startEventStream();
-    try {
-      await vi.waitFor(() => expect(refreshAuthorization).toHaveBeenCalledOnce());
-      expect(fetchMock).toHaveBeenCalledTimes(3);
-      finishRefresh();
-      await expect(request).resolves.toMatchObject({ id: 'created-session' });
-      await expect(health).resolves.toEqual({ healthy: true, version: '2.0.31' });
-      await vi.waitFor(() => expect(updateEventStreamStateMock).toHaveBeenCalledWith('healthy'));
-      expect(fetchMock).toHaveBeenCalledTimes(6);
-      const sends = fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST');
-      expect(sends).toHaveLength(2);
-      expect(sends[1]?.[1]?.body).toBe(JSON.stringify({ title: 'Fixture' }));
-      expect(sends[1]?.[1]?.signal).toBe(sends[0]?.[1]?.signal);
-      expect(new Headers(fetchMock.mock.calls.at(-1)?.[1]?.headers).get('Authorization')).toBe(
-        'Basic new-fixture'
-      );
-    } finally {
-      transport.stopEventStream();
-      await stream;
-    }
-  });
-
-  it.each([false, true])(
-    'bounds retries when refreshed credentials remain rejected: %s',
-    async (changed) => {
-      let authorization = 'Basic old-fixture';
-      const refreshAuthorization = vi.fn(async () => {
-        if (changed) authorization = 'Basic rejected-fixture';
-      });
-      const transport = createTransport({
-        getAuthorization: () => authorization,
-        refreshAuthorization,
-      });
-      const fetchMock = vi
-        .spyOn(globalThis, 'fetch')
-        .mockResolvedValue(new Response(null, { status: 401 }));
-
-      await expect(transport.request('GET', '/session')).rejects.toThrow('401');
-
-      expect(refreshAuthorization).toHaveBeenCalledOnce();
-      expect(fetchMock).toHaveBeenCalledTimes(changed ? 2 : 1);
-    }
-  );
-
-  it('settles cancellation while credential discovery is still pending', async () => {
-    let finishRefresh!: () => void;
-    const refreshAuthorization = vi.fn(
-      () =>
-        new Promise<void>((resolve) => {
-          finishRefresh = resolve;
-        })
-    );
-    const transport = createTransport({ refreshAuthorization });
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(null, { status: 401 }));
-    const request = transport.request('POST', '/session', {});
-    const rejected = expect(request).rejects.toThrow();
-    await vi.waitFor(() => expect(refreshAuthorization).toHaveBeenCalledOnce());
-
-    transport.abortRequests();
-    await rejected;
-    await transport.waitForRequestsToSettle();
-    finishRefresh();
-    expect(fetchMock).toHaveBeenCalledOnce();
-  });
-
-  it('does not send refreshed credentials to a previous server endpoint', async () => {
-    let url = 'http://localhost:4096';
-    let authorization = 'Basic old-fixture';
-    const transport = createTransport({
-      getUrl: () => url,
-      getAuthorization: () => authorization,
-      refreshAuthorization: async () => {
-        url = 'http://localhost:4097';
-        authorization = 'Basic other-fixture';
-      },
-    });
-    const fetchMock = vi
-      .spyOn(globalThis, 'fetch')
-      .mockResolvedValue(new Response(null, { status: 401 }));
-
-    await expect(transport.request('GET', '/session')).rejects.toThrow('401');
-    expect(fetchMock).toHaveBeenCalledOnce();
-  });
 });
 
 describe('OpenCode version admission', () => {
@@ -753,6 +627,9 @@ describe('OpenCodeTransport request timeouts', () => {
     { method: 'POST', path: '/session/demo/summarize', expected: 35_000 },
     { method: 'POST', path: '/api/session/ses_demo/generate?directory=/repo', expected: 180_000 },
     { method: 'GET', path: '/api/session/ses_demo/generate', expected: 30_000 },
+    { method: 'POST', path: '/api/plugin/update?location[directory]=/repo', expected: 300_000 },
+    { method: 'POST', path: '/api/plugin/check', expected: 300_000 },
+    { method: 'GET', path: '/api/plugin', expected: 30_000 },
     { method: 'GET', path: '/mcp/demo/auth/authenticate', expected: 30_000 },
     { method: 'GET', path: '/provider/openai/oauth/callback', expected: 30_000 },
     { method: 'GET', path: '/session/demo/prompt_async', expected: 30_000 },
@@ -1099,32 +976,6 @@ describe('OpenCodeTransport event stream path', () => {
       '/repo-a',
       '/repo-b',
     ]);
-  });
-
-  it('bounds observed session directories and keeps the most recently observed sessions', () => {
-    const transport = createTransport() as unknown as {
-      observeServerEvent(event: unknown): void;
-      getObservedSessionDirectories(): ReadonlyMap<string, string>;
-    };
-    const observe = (sessionID: string) =>
-      transport.observeServerEvent({
-        type: 'session.status',
-        directory: `/repo-${sessionID}`,
-        properties: { sessionID, status: { type: 'idle' } },
-      });
-
-    observe('session-0');
-    for (let index = 1; index < 4096 + 100; index += 1) {
-      observe(`session-${index}`);
-      if (index === 4000) observe('session-0');
-    }
-
-    const directories = transport.getObservedSessionDirectories();
-    expect(directories.size).toBe(4096);
-    expect(directories.get('session-0')).toBe('/repo-session-0');
-    expect(directories.has('session-100')).toBe(false);
-    expect(directories.get('session-101')).toBe('/repo-session-101');
-    expect(directories.get('session-4195')).toBe('/repo-session-4195');
   });
 
   it('tracks direct v2 permission events from properties payloads', () => {
@@ -1567,26 +1418,6 @@ describe('OpenCodeTransport health', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
-  it('does not probe a public fallback when authentication refresh throws', async () => {
-    const fetchMock = vi.fn(async () => new Response('', { status: 401 }));
-    vi.stubGlobal('fetch', fetchMock);
-    const transport = new OpenCodeTransport({
-      getUrl: () => 'http://localhost:4096',
-      getWorkspaceCwd: () => undefined,
-      getStatus: () => ({ state: 'running', url: 'http://localhost:4096' }),
-      isDisposing: () => false,
-      getAuthorization: () => undefined,
-      refreshAuthorization: async () => {
-        throw new Error('vault timed out');
-      },
-      updateEventStreamState: updateEventStreamStateMock,
-      emitEvent: emitEventMock,
-    });
-    await expect(transport.readHealthInfo()).resolves.toEqual({ healthy: false });
-    expect(fetchMock).toHaveBeenCalledOnce();
-    expect(transport.healthError).toContain('authentication failed');
-  });
-
   it('forgets the preferred endpoint when the server URL changes', async () => {
     let url = 'http://localhost:4096';
     const fetchMock = vi.fn(async (input: string | URL | Request) => {
@@ -1643,44 +1474,6 @@ describe('OpenCodeTransport health', () => {
 });
 
 describe('OpenCodeTransport requests', () => {
-  it('waits for aborted requests to finish settling', async () => {
-    let requestSignal: AbortSignal | undefined;
-    let finishCleanup!: () => void;
-    const cleanup = new Promise<void>((resolve) => {
-      finishCleanup = resolve;
-    });
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (_input, init) => {
-        requestSignal = init?.signal as AbortSignal;
-        await new Promise<void>((resolve) => {
-          requestSignal?.addEventListener('abort', () => resolve(), { once: true });
-        });
-        await cleanup;
-        throw new Error('aborted');
-      }) as unknown as typeof fetch
-    );
-    const transport = createTransport();
-    const request = transport.request('GET', '/session').catch(() => undefined);
-    await Promise.resolve();
-
-    transport.abortRequests();
-    const settlement = transport.waitForRequestsToSettle();
-    let settled = false;
-    void settlement.then(() => {
-      settled = true;
-    });
-    await Promise.resolve();
-
-    expect(requestSignal?.aborted).toBe(true);
-    expect(settled).toBe(false);
-
-    finishCleanup();
-    await request;
-    await settlement;
-    expect(settled).toBe(true);
-  });
-
   it('only sends JSON content type when forwarding a request body', async () => {
     const fetchMock = vi.fn(async (_input: string | URL | Request, _init?: RequestInit) =>
       Response.json({})

@@ -1,6 +1,5 @@
 /* oxlint-disable anti-slop/no-known-value-widening, anti-slop/no-module-mocking, anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type, anti-slop/require-safety-comment-for-type-assertion -- These report tests deliberately model malformed external usage responses and imported adapter boundaries. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { resolve } from 'node:path';
 import type * as vscode from 'vscode';
 
 const mocks = vi.hoisted(() => {
@@ -29,35 +28,6 @@ const mocks = vi.hoisted(() => {
   };
 });
 
-const workerMocks = vi.hoisted(() => {
-  class FakeWorker {
-    readonly listeners = new Map<string, (...args: unknown[]) => void>();
-    readonly terminate = vi.fn(async () => 0);
-
-    constructor() {
-      instances.push(this);
-    }
-
-    once(event: string, listener: (...args: unknown[]) => void): this {
-      this.listeners.set(event, listener);
-      return this;
-    }
-
-    on(event: string, listener: (...args: unknown[]) => void): this {
-      this.listeners.set(event, listener);
-      return this;
-    }
-  }
-
-  const instances: FakeWorker[] = [];
-  return { FakeWorker, instances };
-});
-
-vi.mock('node:worker_threads', () => ({
-  default: { Worker: workerMocks.FakeWorker },
-  Worker: workerMocks.FakeWorker,
-}));
-
 vi.mock('vscode', () => ({
   ProgressLocation: { Notification: 15 },
   commands: { executeCommand: mocks.executeCommand },
@@ -73,17 +43,11 @@ vi.mock('vscode', () => ({
 }));
 
 import type { OpenCodeServer } from './server';
-import {
-  archiveSessionUsage,
-  readAllTimeUsageCsv,
-  readUsageCleanupArtifacts,
-  UsageReportService,
-} from './usage-report-service';
+import { UsageReportService } from './usage-report-service';
 
 type Request = OpenCodeServer['request'];
 
 const NOW = new Date(2026, 7, 3, 12, 0, 0, 0);
-const RECENT_START = NOW.getTime() - 30 * 24 * 60 * 60 * 1000;
 
 function session(id: string, directory: string, updated: number): unknown {
   return { id, directory, time: { updated } };
@@ -115,7 +79,7 @@ function createService(
   ensureServerStarted = vi.fn(async () => undefined)
 ): { service: UsageReportService; ensureServerStarted: typeof ensureServerStarted } {
   return {
-    service: new UsageReportService({ request }, ensureServerStarted, null),
+    service: new UsageReportService({ request }, ensureServerStarted),
     ensureServerStarted,
   };
 }
@@ -130,7 +94,6 @@ function reportSection(content: string, title: string): string {
 }
 
 beforeEach(() => {
-  vi.stubEnv('VARRO_TEST_STATE_ROOT', resolve('artifacts/ai-test-data/usage-report-worker'));
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
   vi.clearAllMocks();
@@ -138,7 +101,6 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  vi.unstubAllEnvs();
   vi.useRealTimers();
 });
 
@@ -171,7 +133,7 @@ describe('UsageReportService', () => {
         .map((event) => `data: ${JSON.stringify(event)}\n\n`)
         .join('');
     });
-    const service = new UsageReportService({ request, isAttachOnly: true }, vi.fn());
+    const service = new UsageReportService({ request }, vi.fn());
     await service.openReport(true);
     expect(reportSection(reportContent(), 'Today')).toContain('| **Total** |  | 0 | 21 | - |');
     expect(reportSection(reportContent(), 'All time')).toContain('| **Total** |  | 0 | 42 | - |');
@@ -212,7 +174,7 @@ describe('UsageReportService', () => {
           .join('');
       throw new Error(`Unexpected path ${path}`);
     });
-    const service = new UsageReportService({ request, isAttachOnly: true }, vi.fn());
+    const service = new UsageReportService({ request }, vi.fn());
     await service.openReport();
     expect(reportSection(reportContent(), 'Today')).toContain('| **Total** |  | 0 | 21 | - |');
     events = [event('side-question'), event('warming')];
@@ -257,7 +219,7 @@ describe('UsageReportService', () => {
           (kind === 'truncated' ? '' : 'data: {"type":"log.synced","aggregateID":"one"}\n\n')
         );
       });
-      await new UsageReportService({ request, isAttachOnly: true }, vi.fn()).openReport();
+      await new UsageReportService({ request }, vi.fn()).openReport();
       expect(reportContent()).toContain('Could not read auxiliary usage');
       expect(reportContent()).not.toContain('| Unattributed |');
       expect(reportSection(reportContent(), 'Today')).toContain('| **Total** |  | 1 | 190 |');
@@ -293,17 +255,11 @@ describe('UsageReportService', () => {
     expect(request.mock.calls.filter(([, path]) => path.includes('/message'))).toHaveLength(2);
   });
 
-  it('uses external API history even when an unrelated local database is available', async () => {
+  it('starts the server and reads the global session list through the API', async () => {
     const request = vi.fn<Request>().mockResolvedValue([]);
-    const readLocalUsage = vi.fn(async () => ({ sessionCount: 99, usage: [] }));
     const ensureServerStarted = vi.fn(async () => undefined);
-    const service = new UsageReportService(
-      { request, isAttachOnly: true },
-      ensureServerStarted,
-      readLocalUsage
-    );
+    const service = new UsageReportService({ request }, ensureServerStarted);
     await service.openReport();
-    expect(readLocalUsage).not.toHaveBeenCalled();
     expect(ensureServerStarted).toHaveBeenCalledOnce();
     expect(request).toHaveBeenCalledWith(
       'GET',
@@ -314,7 +270,7 @@ describe('UsageReportService', () => {
     expect(mocks.openTextDocument).toHaveBeenCalledOnce();
   });
 
-  it('explains the API report limit for attach-only servers', async () => {
+  it('explains the API report session limit', async () => {
     const request = vi
       .fn<Request>()
       .mockResolvedValue(
@@ -322,14 +278,13 @@ describe('UsageReportService', () => {
           session(`remote-${index}`, '/repo', NOW.getTime())
         )
       );
-    const service = new UsageReportService({ request, isAttachOnly: true }, async () => undefined);
+    const service = new UsageReportService({ request }, async () => undefined);
     await expect(service.openReport()).rejects.toThrow(
-      'attach-only mode support up to 250 sessions'
+      'Usage reports support up to 250 sessions through the OpenCode API. This server has more.'
     );
     expect(mocks.showErrorMessage).toHaveBeenCalledWith(
-      expect.stringContaining('Run usage reporting on the server host')
+      expect.stringContaining('support up to 250 sessions through the OpenCode API')
     );
-    expect(workerMocks.instances).toHaveLength(0);
   });
 
   it('opens the report as a named Markdown preview without an explanatory preamble', async () => {
@@ -339,9 +294,8 @@ describe('UsageReportService', () => {
     } as vscode.Uri;
     const openDocument = vi.fn(async () => uri);
     const service = new UsageReportService(
-      { request: vi.fn<Request>() },
+      { request: vi.fn<Request>().mockResolvedValue([]) },
       vi.fn(async () => undefined),
-      async () => ({ sessionCount: 0, usage: [] }),
       openDocument
     );
 
@@ -357,378 +311,52 @@ describe('UsageReportService', () => {
   });
 
   it('shares overlapping equivalent report commands instead of spawning duplicate work', async () => {
-    let resolveUsage!: (value: { sessionCount: number; usage: [] }) => void;
-    const readLocalUsage = vi.fn(
+    let resolveSessions!: (value: unknown) => void;
+    const request = vi.fn<Request>(
       () =>
-        new Promise<{ sessionCount: number; usage: [] }>((resolveResult) => {
-          resolveUsage = resolveResult;
+        new Promise((resolveResult) => {
+          resolveSessions = resolveResult;
         })
     );
-    const service = new UsageReportService(
-      { request: vi.fn<Request>() },
-      vi.fn(async () => undefined),
-      readLocalUsage
-    );
+    const ensureServerStarted = vi.fn(async () => undefined);
+    const service = new UsageReportService({ request }, ensureServerStarted);
 
     const first = service.openReport();
     const second = service.openReport();
 
     expect(second).toBe(first);
-    expect(readLocalUsage).toHaveBeenCalledOnce();
-    resolveUsage({ sessionCount: 0, usage: [] });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
+    resolveSessions([]);
     await Promise.all([first, second]);
+    expect(request).toHaveBeenCalledOnce();
+    expect(ensureServerStarted).toHaveBeenCalledOnce();
   });
 
   it('queues a different report mode behind the active report', async () => {
-    let resolveUsage!: (value: { sessionCount: number; usage: [] }) => void;
-    const readLocalUsage = vi
-      .fn()
+    let resolveSessions!: (value: unknown) => void;
+    const request = vi
+      .fn<Request>()
       .mockImplementationOnce(
         () =>
-          new Promise<{ sessionCount: number; usage: [] }>((resolveResult) => {
-            resolveUsage = resolveResult;
+          new Promise((resolveResult) => {
+            resolveSessions = resolveResult;
           })
       )
-      .mockResolvedValueOnce({ sessionCount: 0, usage: [] });
+      .mockResolvedValueOnce([]);
     const service = new UsageReportService(
-      { request: vi.fn<Request>() },
-      vi.fn(async () => undefined),
-      readLocalUsage
+      { request },
+      vi.fn(async () => undefined)
     );
 
     const recent = service.openReport();
     const allTime = service.openReport(true);
     expect(allTime).not.toBe(recent);
-    expect(readLocalUsage).toHaveBeenCalledOnce();
+    await vi.waitFor(() => expect(request).toHaveBeenCalledOnce());
 
-    resolveUsage({ sessionCount: 0, usage: [] });
+    resolveSessions([]);
     await Promise.all([recent, allTime]);
-    expect(readLocalUsage).toHaveBeenNthCalledWith(2, undefined, NOW.getTime(), true);
-  });
-
-  it('uses local usage metadata without requesting every session history', async () => {
-    const request = vi.fn<Request>();
-    const readLocalUsage = vi.fn(async () => ({
-      sessionCount: 2,
-      usage: [
-        {
-          providerID: 'provider-local',
-          modelID: 'model-local',
-          promptID: 'session-1\u0000prompt-1',
-          created: NOW.getTime(),
-          durationMs: 25 * 60 * 60 * 1_000,
-          tokens: {
-            total: 100,
-            input: 70,
-            output: 20,
-            reasoning: 10,
-            cacheRead: 0,
-            cacheWrite: 0,
-          },
-        },
-      ],
-    }));
-    const service = new UsageReportService(
-      { request },
-      vi.fn(async () => undefined),
-      readLocalUsage
-    );
-
-    await service.openReport();
-
-    expect(readLocalUsage).toHaveBeenCalledWith(RECENT_START, NOW.getTime(), false);
-    expect(request).not.toHaveBeenCalled();
-    expect(reportContent()).toContain('from 2 sessions scanned');
-    expect(reportSection(reportContent(), 'Today')).toContain(
-      '| provider-local | model-local | 1 | 100 | 25h | 70 | 20 | 10 | 0 | 0.0% |'
-    );
-  });
-
-  it('terminates a stalled local database worker without starting a full-history fallback', async () => {
-    const request = vi.fn<Request>(async () => ({ data: [] }));
-    const service = new UsageReportService(
-      { request },
-      vi.fn(async () => undefined)
-    );
-
-    const report = service.openReport();
-    const rejected = expect(report).rejects.toThrow(
-      'Local OpenCode usage query timed out after 30 seconds'
-    );
-    await vi.advanceTimersByTimeAsync(30_000);
-    await rejected;
-
-    expect(workerMocks.instances).toHaveLength(1);
-    expect(workerMocks.instances[0]?.terminate).toHaveBeenCalledOnce();
-    expect(request).not.toHaveBeenCalled();
-  });
-
-  it('forwards archive phase updates without treating them as completion', async () => {
-    const progress = vi.fn();
-    const operation = archiveSessionUsage(
-      [{ id: 'old', directory: '/project', updated: 1 }],
-      progress
-    );
-    const worker = workerMocks.instances.at(-1)!;
-    worker.listeners.get('message')?.({ progress: 'Resolving usage identities' });
-    worker.listeners.get('message')?.({ progress: 'Collecting owned artifacts for old' });
-    expect(progress.mock.calls).toEqual([
-      ['Resolving usage identities'],
-      ['Collecting owned artifacts for old'],
-    ]);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    worker.listeners.get('message')?.({ archived: 1 });
-    await operation;
-    expect(worker.terminate).toHaveBeenCalledOnce();
-  });
-
-  it('keeps the bounded archive timeout and reports its last phase', async () => {
-    const operation = archiveSessionUsage([{ id: 'old', directory: '/project', updated: 1 }]);
-    const worker = workerMocks.instances.at(-1)!;
-    worker.listeners.get('message')?.({ progress: 'Collecting owned artifacts for old' });
-    const rejected = expect(operation).rejects.toThrow(
-      'Last phase: Collecting owned artifacts for old'
-    );
-    await vi.advanceTimersByTimeAsync(30_000);
-    await rejected;
-    expect(worker.terminate).toHaveBeenCalledOnce();
-  });
-
-  it('lets a progressing artifact scan pass 30 seconds and counts more than one million rows', async () => {
-    const operation = readUsageCleanupArtifacts(['old']);
-    const worker = workerMocks.instances.at(-1)!;
-    await vi.advanceTimersByTimeAsync(35_000);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    worker.listeners.get('message')?.({
-      progress: 'Checked artifact references',
-      processed: 2_000_000,
-    });
-    await vi.advanceTimersByTimeAsync(35_000);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    worker.listeners.get('message')?.([{ id: 'old', paths: [] }]);
-    expect(await operation).toEqual(new Map([['old', []]]));
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it.each([100, 50, -1, 100.5, Number.NaN])(
-    'does not extend an artifact scan for repeated or invalid progress %s',
-    async (processed) => {
-      const operation = readUsageCleanupArtifacts(['old']);
-      const rejected = expect(operation).rejects.toThrow(
-        'artifact reference scan made no row progress for 60 seconds'
-      );
-      const worker = workerMocks.instances.at(-1)!;
-      await vi.advanceTimersByTimeAsync(20_000);
-      worker.listeners.get('message')?.({ progress: 'Checked 100 rows', processed: 100 });
-      await vi.advanceTimersByTimeAsync(20_000);
-      worker.listeners.get('message')?.({ progress: 'Still scanning', processed });
-      await vi.advanceTimersByTimeAsync(39_999);
-      expect(worker.terminate).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      await rejected;
-      expect(worker.terminate).toHaveBeenCalledOnce();
-      expect(vi.getTimerCount()).toBe(0);
-    }
-  );
-
-  it('keeps an absolute ten-minute artifact scan deadline despite increasing progress', async () => {
-    const operation = readUsageCleanupArtifacts(['old']);
-    const rejected = expect(operation).rejects.toThrow(
-      'artifact reference scan exceeded the 10-minute scan limit'
-    );
-    const worker = workerMocks.instances.at(-1)!;
-    for (let index = 1; index <= 11; index++) {
-      await vi.advanceTimersByTimeAsync(50_000);
-      worker.listeners.get('message')?.({
-        progress: 'Checking artifact references',
-        processed: index * 1000,
-      });
-    }
-    expect(worker.terminate).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(50_000);
-    await rejected;
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('terminates an artifact scan on cancellation and ignores a late successful reply', async () => {
-    const controller = new AbortController();
-    const progress = vi.fn();
-    const operation = readUsageCleanupArtifacts(['old'], progress, controller.signal);
-    const rejected = expect(operation).rejects.toThrow('cancelled');
-    const worker = workerMocks.instances.at(-1)!;
-    controller.abort();
-    await rejected;
-    worker.listeners.get('message')?.([{ id: 'old', paths: [] }]);
-    worker.listeners.get('message')?.({ progress: 'Late progress', processed: 5000 });
-    expect(progress).not.toHaveBeenCalled();
-    expect(worker.terminate).toHaveBeenCalledOnce();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('lets a progressing CSV export run beyond the interactive 30-second deadline', async () => {
-    const operation = readAllTimeUsageCsv();
-    const outcome = operation.catch((error: unknown) => error);
-    const worker = workerMocks.instances.at(-1)!;
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    worker.listeners.get('message')?.({
-      progress: 'Read 10,000 assistant messages',
-      processed: 10_000,
-    });
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    worker.listeners.get('message')?.({ csv: 'header\r\n', rowCount: 0 });
-    expect(await outcome).toEqual({ csv: 'header\r\n', rowCount: 0 });
-  });
-
-  it('lets an all-time report keep scanning past 30 seconds while rows advance', async () => {
-    const request = vi.fn<Request>();
-    const service = new UsageReportService({ request }, vi.fn());
-    const report = service.openReport(true);
-    const worker = workerMocks.instances.at(-1)!;
-    await vi.advanceTimersByTimeAsync(35_000);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    worker.listeners.get('message')?.({
-      progress: 'Read assistant messages',
-      processed: 1_000_001,
-    });
-    await vi.advanceTimersByTimeAsync(35_000);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    worker.listeners.get('message')?.({
-      sessionCount: 1,
-      windows: Array.from({ length: 6 }, () => ({ totalPromptCount: 0, groups: [] })),
-    });
-    await report;
+    expect(request).toHaveBeenCalledTimes(2);
     expect(reportContent()).toContain('## All time');
-    expect(reportSection(reportContent(), 'Yesterday')).toContain('_No token usage._');
-    expect(worker.terminate).toHaveBeenCalledOnce();
-    expect(request).not.toHaveBeenCalled();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it.each([10_000, 5_000, -1, 100.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1, undefined])(
-    'does not extend an all-time report for invalid or repeated row progress %s',
-    async (processed) => {
-      const request = vi.fn<Request>();
-      const service = new UsageReportService({ request }, vi.fn());
-      const report = service.openReport(true);
-      const rejected = expect(report).rejects.toThrow(
-        'Local OpenCode all-time usage query made no row progress for 60 seconds. Last phase: Still reading.'
-      );
-      const worker = workerMocks.instances.at(-1)!;
-      await vi.advanceTimersByTimeAsync(20_000);
-      worker.listeners.get('message')?.({ progress: 'Read assistant messages', processed: 10_000 });
-      await vi.advanceTimersByTimeAsync(20_000);
-      worker.listeners.get('message')?.({ progress: 'Still reading', processed });
-      await vi.advanceTimersByTimeAsync(39_999);
-      expect(worker.terminate).not.toHaveBeenCalled();
-      await vi.advanceTimersByTimeAsync(1);
-      await rejected;
-      expect(worker.terminate).toHaveBeenCalledOnce();
-      expect(request).not.toHaveBeenCalled();
-      expect(vi.getTimerCount()).toBe(0);
-    }
-  );
-
-  it('keeps an absolute ten-minute all-time report deadline despite row progress', async () => {
-    const service = new UsageReportService({ request: vi.fn<Request>() }, vi.fn());
-    const report = service.openReport(true);
-    const rejected = expect(report).rejects.toThrow(
-      'Local OpenCode all-time usage query exceeded the 10-minute scan limit'
-    );
-    const worker = workerMocks.instances.at(-1)!;
-    for (let index = 1; index <= 11; index++) {
-      await vi.advanceTimersByTimeAsync(50_000);
-      worker.listeners.get('message')?.({ progress: 'Reading usage', processed: index * 10_000 });
-    }
-    expect(worker.terminate).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(50_000);
-    await rejected;
-    expect(worker.terminate).toHaveBeenCalledOnce();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('times out a stalled CSV even if it repeats the same row count or phase messages', async () => {
-    const operation = readAllTimeUsageCsv();
-    const rejected = expect(operation).rejects.toThrow('made no row progress for 60 seconds');
-    const worker = workerMocks.instances.at(-1)!;
-    await vi.advanceTimersByTimeAsync(20_000);
-    worker.listeners.get('message')?.({
-      progress: 'Read 10,000 assistant messages',
-      processed: 10_000,
-    });
-    await vi.advanceTimersByTimeAsync(20_000);
-    worker.listeners.get('message')?.({ progress: 'Still reading', processed: 10_000 });
-    await vi.advanceTimersByTimeAsync(39_999);
-    expect(worker.terminate).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
-    await rejected;
-    expect(worker.terminate).toHaveBeenCalledOnce();
-  });
-
-  it('keeps an absolute ten-minute CSV deadline despite increasing row progress', async () => {
-    const operation = readAllTimeUsageCsv();
-    const rejected = expect(operation).rejects.toThrow('exceeded the 10-minute export limit');
-    const worker = workerMocks.instances.at(-1)!;
-    for (let index = 1; index <= 11; index++) {
-      await vi.advanceTimersByTimeAsync(50_000);
-      worker.listeners.get('message')?.({ progress: 'Reading usage', processed: index * 10_000 });
-    }
-    expect(worker.terminate).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(50_000);
-    await rejected;
-  });
-
-  it('terminates CSV work on cancellation and ignores a late successful reply', async () => {
-    const controller = new AbortController();
-    const operation = readAllTimeUsageCsv(undefined, controller.signal);
-    const rejected = expect(operation).rejects.toThrow('cancelled');
-    const worker = workerMocks.instances.at(-1)!;
-    controller.abort();
-    await rejected;
-    worker.listeners.get('message')?.({ csv: 'late\r\n', rowCount: 0 });
-    expect(worker.terminate).toHaveBeenCalledOnce();
-    expect(vi.getTimerCount()).toBe(0);
-  });
-
-  it('renders compact aggregates returned by the local database worker', async () => {
-    const request = vi.fn<Request>();
-    const service = new UsageReportService(
-      { request },
-      vi.fn(async () => undefined)
-    );
-
-    const report = service.openReport();
-    await Promise.resolve();
-    await Promise.resolve();
-    workerMocks.instances.at(-1)?.listeners.get('message')?.({
-      sessionCount: 2_209,
-      windows: Array.from({ length: 5 }, () => ({
-        totalPromptCount: 9,
-        groups: [
-          {
-            providerID: 'openai',
-            modelID: 'gpt-5.6-sol',
-            prompts: 9,
-            durationMs: 9_000,
-            durationCount: 9,
-            total: 35_101_345,
-            input: 1_734_846,
-            output: 61_048,
-            reasoning: 136_555,
-            cacheRead: 33_168_896,
-            cacheWrite: 0,
-          },
-        ],
-      })),
-    });
-    await report;
-
-    expect(request).not.toHaveBeenCalled();
-    expect(reportContent()).toContain('from 2,209 sessions scanned');
-    expect(reportSection(reportContent(), 'Today')).toContain(
-      '| openai | gpt-5.6-sol | 9 | 35.1M | 9s | 1.7M | 61K | 136.6K | 33.2M | 95.0% |'
-    );
   });
 
   it.each([
@@ -882,7 +510,7 @@ describe('UsageReportService', () => {
     );
   });
 
-  it('refuses an unbounded server fallback when too many sessions need full histories', async () => {
+  it('refuses to fetch full histories when too many sessions exist', async () => {
     const sessions = Array.from({ length: 251 }, (_, index) =>
       session(`session-${index}`, '/repo', index)
     );
@@ -892,17 +520,16 @@ describe('UsageReportService', () => {
     });
     const service = new UsageReportService(
       { request },
-      vi.fn(async () => undefined),
-      async () => null
+      vi.fn(async () => undefined)
     );
 
     await expect(service.openReport()).rejects.toThrow(
-      'Refusing to fetch full history for 251 sessions'
+      'Usage reports support up to 250 sessions through the OpenCode API.'
     );
     expect(request).toHaveBeenCalledOnce();
   });
 
-  it('stops paginating the server fallback as soon as its session limit is exceeded', async () => {
+  it('stops paginating the session list as soon as its limit is exceeded', async () => {
     const request = vi
       .fn<Request>()
       .mockResolvedValueOnce({
@@ -917,12 +544,11 @@ describe('UsageReportService', () => {
       });
     const service = new UsageReportService(
       { request },
-      vi.fn(async () => undefined),
-      async () => null
+      vi.fn(async () => undefined)
     );
 
     await expect(service.openReport()).rejects.toThrow(
-      'Refusing to fetch full history for 251 sessions'
+      'Usage reports support up to 250 sessions through the OpenCode API.'
     );
     expect(request).toHaveBeenCalledTimes(2);
   });
@@ -1030,36 +656,6 @@ describe('UsageReportService', () => {
       throw new Error(`Unexpected request ${method} ${path}`);
     });
     const { service } = createService(request);
-
-    await service.openReport();
-    await service.openReport();
-    await service.openReport();
-
-    expect(
-      request.mock.calls.filter(([, path]) => path.startsWith('/session/session-1/message'))
-    ).toHaveLength(2);
-  });
-
-  it('clears server fallback usage when the local database recovers', async () => {
-    let localReadCount = 0;
-    const readLocalUsage = vi.fn(async () => {
-      localReadCount += 1;
-      return localReadCount === 2 ? { sessionCount: 0, usage: [] } : null;
-    });
-    const request = vi.fn<Request>(async (method, path) => {
-      if (method === 'GET' && path.startsWith('/experimental/session')) {
-        return { data: [session('session-1', '/repo', 10)] };
-      }
-      if (method === 'GET' && path === '/session/session-1/message?directory=%2Frepo') {
-        return [assistant('assistant-1', NOW.getTime())];
-      }
-      throw new Error(`Unexpected request ${method} ${path}`);
-    });
-    const service = new UsageReportService(
-      { request },
-      vi.fn(async () => undefined),
-      readLocalUsage
-    );
 
     await service.openReport();
     await service.openReport();
@@ -1308,7 +904,7 @@ describe('UsageReportService session report', () => {
   it('reports the root session and every nested session by model and by session', async () => {
     const request = sessionRequest();
     const ensureServerStarted = vi.fn(async () => undefined);
-    const service = new UsageReportService({ request }, ensureServerStarted, null);
+    const service = new UsageReportService({ request }, ensureServerStarted);
 
     await service.openSessionReport('nested', '/repo');
 
@@ -1344,7 +940,7 @@ describe('UsageReportService session report', () => {
     'renders session report cache write columns when showCacheWrite=%s',
     async (showCacheWrite, rootTokens) => {
       mocks.settings.showCacheWrite = showCacheWrite;
-      const service = new UsageReportService({ request: sessionRequest() }, vi.fn(), null);
+      const service = new UsageReportService({ request: sessionRequest() }, vi.fn());
 
       await service.openSessionReport('root');
 
@@ -1384,7 +980,7 @@ describe('UsageReportService session report', () => {
         .map((event) => `data: ${JSON.stringify(event)}\n\n`)
         .join('');
     });
-    const service = new UsageReportService({ request, isAttachOnly: true }, vi.fn(), null);
+    const service = new UsageReportService({ request }, vi.fn());
 
     await service.openSessionReport('root');
 
@@ -1397,7 +993,7 @@ describe('UsageReportService session report', () => {
     const request = vi.fn<Request>(async () => {
       throw new Error('404 session not found');
     });
-    const service = new UsageReportService({ request }, vi.fn(), null);
+    const service = new UsageReportService({ request }, vi.fn());
 
     await expect(service.openSessionReport('missing')).rejects.toThrow('404 session not found');
     expect(mocks.showErrorMessage).toHaveBeenCalledWith(

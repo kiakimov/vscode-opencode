@@ -264,8 +264,7 @@ try {
     'update.mode': 'none',
     'telemetry.telemetryLevel': 'off',
     'security.workspace.trust.enabled': false,
-    'varro.server.autoStart': false,
-    'varro.server.autoUpdate': false,
+    'varro.server.mode': 'remote',
     'varro.permissions.defaultMode': 'default',
     'varro.followups.model': edition.routes.followup,
     'varro.commitMessage.model': edition.routes.commit,
@@ -444,7 +443,6 @@ try {
     shot,
     still,
     checkNarrowWidth,
-    runCommand: (label) => executeVscodeCommand(port, label),
   });
   const heroShots = shots.filter((s) => s.hero);
   const heroSeconds = await exportCut('hero', heroShots, (s) => s.hero);

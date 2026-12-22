@@ -13,7 +13,6 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import type { SessionMessageInfo, SessionMessagesResponse } from '@opencode/client';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { MessageFileChangeScan } from '../shared/tool-file-change';
@@ -22,14 +21,13 @@ import { OpenCodeResponseTooLargeError } from './opencode-response-error';
 import {
   combineSessionStepFiles,
   createStepFilesBudget,
-  readLocalSessionStepRecords,
   readV2SessionStepRecord,
   resolveCheckout,
   splitStepFilesBudget,
   type SessionStepRecord,
 } from './session-step-files';
 
-// oxlint-disable-next-line anti-slop/no-module-mocking -- Worker diagnostics must not create a real VS Code output channel in unit tests.
+// oxlint-disable-next-line anti-slop/no-module-mocking -- Diagnostics must not create a real VS Code output channel in unit tests.
 vi.mock('./logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
 const temporaryDirectories: string[] = [];
@@ -39,283 +37,6 @@ afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true });
   }
-});
-
-function createDatabase(schema: string) {
-  const directory = mkdtempSync(join(tmpdir(), 'varro-step-files-'));
-  temporaryDirectories.push(directory);
-  const path = join(directory, 'opencode.db');
-  const database = new DatabaseSync(path);
-  database.exec(schema);
-  return { path, database };
-}
-
-type StoredToolState = {
-  status: string;
-  metadata: { toolCalls: { tool: string; status?: string }[] };
-};
-
-type StoredPlacement = { location: { directory: string }; projectID: string; subpath: string };
-
-type StoredMessageData = Partial<StoredPlacement> & {
-  previous?: StoredPlacement;
-  time?: { created: number };
-};
-
-function createV2Database() {
-  const { path, database } = createDatabase(`
-    CREATE TABLE session_v2 (
-      id TEXT PRIMARY KEY, parent_id TEXT, project_id TEXT, directory TEXT, path TEXT,
-      fork_session_id TEXT, time_created INTEGER, revert TEXT, time_busy INTEGER, time_idle INTEGER
-    );
-    CREATE TABLE session_message (
-      id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, data TEXT
-    );
-    CREATE TABLE session_part (message_id TEXT, session_id TEXT, type TEXT, data TEXT);
-  `);
-  const insertSession = database.prepare(
-    'INSERT INTO session_v2 VALUES (?, ?, ?, ?, ?, NULL, ?, NULL, NULL, NULL)'
-  );
-  const insertMessage = database.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)');
-  const insertPart = database.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?)');
-  return {
-    path,
-    database,
-    session: (id: string, parent: string | null = null, directory = '/repo', subpath = '') =>
-      insertSession.run(id, parent, 'project', directory, subpath, 1),
-    step: (id: string, session: string, files?: string[], content: object[] = []) =>
-      insertMessage.run(
-        id,
-        session,
-        'assistant',
-        Number(id.slice(1)),
-        JSON.stringify({
-          content,
-          time: { created: Number(id.slice(1)), completed: Number(id.slice(1)) + 0.5 },
-          snapshot: files ? { start: `start-${id}`, end: `end-${id}`, files } : undefined,
-        })
-      ),
-    tool: (session: string, name: string, state?: StoredToolState) =>
-      insertPart.run('message', session, 'tool', JSON.stringify({ type: 'tool', name, state })),
-    message: (id: string, session: string, type: string, data: StoredMessageData = {}) =>
-      insertMessage.run(id, session, type, Number(id.slice(1)), JSON.stringify(data)),
-  };
-}
-
-// Each read starts a database worker; cold starts on Windows CI can exceed the default 5s.
-describe('readLocalSessionStepRecords', { timeout: 30_000 }, () => {
-  it('reads v2 step files for nested subagents but not unrelated sessions', async () => {
-    const db = createV2Database();
-    db.session('root');
-    db.session('child', 'root', '/repo/packages/app', 'packages/app');
-    db.session('grandchild', 'child');
-    db.session('unrelated');
-    db.step('m1', 'root');
-    db.database.exec("UPDATE session_v2 SET time_created = 2 WHERE id = 'grandchild'");
-    db.step('m2', 'child', ['src/a.ts', 'node_modules/dep/index.js']);
-    db.step('m3', 'child', ['src/a.ts', 'packages/app/b.ts']);
-    db.step('m4', 'grandchild', ['src/a.ts', 'c.ts']);
-    db.step('m5', 'unrelated', ['other.ts']);
-    db.database.close();
-
-    const records = await readLocalSessionStepRecords('root', db.path);
-
-    const location = { projectID: 'project', directory: '/repo/packages/app', checkout: '/repo' };
-    expect(records).toEqual([
-      {
-        id: 'root',
-        createdAt: 1,
-        ranShell: false,
-        steps: [
-          {
-            location: { projectID: 'project', directory: '/repo', checkout: '/repo' },
-            startedAt: 1,
-            completedAt: 1.5,
-          },
-        ],
-      },
-      {
-        id: 'child',
-        parentID: 'root',
-        createdAt: 1,
-        ranShell: false,
-        steps: [
-          {
-            location,
-            startedAt: 2,
-            completedAt: 2.5,
-            start: 'start-m2',
-            end: 'end-m2',
-            files: ['/repo/src/a.ts'],
-          },
-          {
-            location,
-            startedAt: 3,
-            completedAt: 3.5,
-            start: 'start-m3',
-            end: 'end-m3',
-            files: ['/repo/src/a.ts', '/repo/packages/app/b.ts'],
-          },
-        ],
-      },
-      expect.objectContaining({
-        id: 'grandchild',
-        steps: [expect.objectContaining({ files: ['/repo/src/a.ts', '/repo/c.ts'] })],
-      }),
-    ]);
-  });
-
-  it.each(['stored', 'inline', 'user'] as const)(
-    'uses step files for a chat that ran a %s shell command',
-    async (source) => {
-      const db = createV2Database();
-      db.session('root');
-      db.step(
-        'm1',
-        'root',
-        ['shell.ts'],
-        source === 'inline' ? [{ type: 'tool', name: 'shell' }] : []
-      );
-      if (source === 'stored') db.tool('root', 'shell');
-      if (source === 'user') db.message('m2', 'root', 'shell');
-      db.database.close();
-
-      const records = await readLocalSessionStepRecords('root', db.path);
-
-      expect(records).toEqual([
-        expect.objectContaining({
-          id: 'root',
-          ranShell: true,
-          steps: [expect.objectContaining({ files: ['/repo/shell.ts'] })],
-        }),
-      ]);
-    }
-  );
-
-  it.each([
-    ['stored', 'shell', true],
-    ['inline', 'shell', true],
-    ['stored', 'read', false],
-    ['inline', 'read', false],
-  ] as const)('reads %s Code Mode calls to %s', async (source, nested, ranShell) => {
-    const db = createV2Database();
-    const state = {
-      status: 'completed',
-      input: { code: '' },
-      content: [{ type: 'text', text: '' }],
-      metadata: { toolCalls: [{ tool: 'glob', status: 'completed' }, { tool: nested }] },
-    };
-    db.session('root');
-    db.step(
-      'm1',
-      'root',
-      ['script-output.txt'],
-      source === 'inline' ? [{ type: 'tool', name: 'execute', state }] : []
-    );
-    if (source === 'stored') db.tool('root', 'execute', state);
-    db.database.close();
-
-    const records = await readLocalSessionStepRecords('root', db.path);
-
-    expect(records![0]!.ranShell).toBe(ranShell);
-    await expect(combineSessionStepFiles('root', records!, null)).resolves.toEqual(
-      ranShell
-        ? { applies: true, files: [{ path: '/repo/script-output.txt' }] }
-        : { applies: false, files: [] }
-    );
-  });
-
-  it('resolves each step in the checkout its session had at that time', async () => {
-    const db = createV2Database();
-    db.session('root', null, '/new/app', 'app');
-    db.tool('root', 'shell');
-    db.step('m1', 'root', ['a.ts', '/old/migrated.ts']);
-    db.message('m2', 'root', 'location-switched', {
-      location: { directory: '/new/app' },
-      projectID: 'project',
-      subpath: 'app',
-      previous: { location: { directory: '/old/lib' }, projectID: 'before', subpath: 'lib' },
-      time: { created: 2 },
-    });
-    db.step('m3', 'root', ['a.ts']);
-    db.database.close();
-
-    const records = await readLocalSessionStepRecords('root', db.path);
-
-    expect(records![0]!.steps).toMatchObject([
-      {
-        location: { projectID: 'before', directory: '/old/lib', checkout: '/old' },
-        files: ['/old/a.ts', '/old/migrated.ts'],
-      },
-      {
-        location: { projectID: 'project', directory: '/new/app', checkout: '/new' },
-        files: ['/new/a.ts'],
-      },
-    ]);
-    await expect(combineSessionStepFiles('root', records!, null)).resolves.toEqual({
-      applies: true,
-      files: [{ path: '/old/a.ts' }, { path: '/old/migrated.ts' }, { path: '/new/a.ts' }],
-      placements: [
-        { from: 1, through: 1.5, directory: '/old/lib' },
-        { from: 3, through: 3.5, directory: '/new/app' },
-      ],
-    });
-  });
-
-  it('keeps the root when the tree has more recorded files than the limit', async () => {
-    const db = createV2Database();
-    db.session('child', 'root');
-    db.session('root');
-    db.step('m1', 'root', ['root.ts']);
-    db.step(
-      'm2',
-      'child',
-      Array.from({ length: 50_000 }, (_, index) => `${index}.ts`)
-    );
-    db.database.close();
-
-    const records = await readLocalSessionStepRecords('root', db.path);
-
-    expect(records).toMatchObject([
-      { id: 'root', steps: [{ files: ['/repo/root.ts'] }] },
-      { id: 'child', truncated: true, steps: [{ start: 'start-m2', end: 'end-m2' }] },
-    ]);
-    expect(records![0]!.truncated).toBeUndefined();
-    expect(records![1]!.steps![0]!.files).toBeUndefined();
-  });
-
-  it('does not apply to a chat that only used edit tools', async () => {
-    const db = createV2Database();
-    db.session('root');
-    db.step('m1', 'root', ['edited.ts', 'manual.ts']);
-    db.tool('root', 'edit');
-    db.database.close();
-
-    const records = await readLocalSessionStepRecords('root', db.path);
-
-    await expect(combineSessionStepFiles('root', records!)).resolves.toEqual({
-      applies: false,
-      files: [],
-    });
-  });
-
-  it.each(['fork', 'missing session', 'schema', 'missing file'] as const)(
-    'returns null so the API answers for a %s',
-    async (reason) => {
-      const db = createV2Database();
-      if (reason !== 'missing session') db.session('root');
-      if (reason === 'fork') db.database.exec("UPDATE session_v2 SET fork_session_id = 'source'");
-      if (reason === 'schema') db.database.exec('ALTER TABLE session_v2 DROP COLUMN path');
-      db.database.close();
-
-      await expect(
-        readLocalSessionStepRecords(
-          'root',
-          reason === 'missing file' ? `${db.path}.missing` : db.path
-        )
-      ).resolves.toBeNull();
-    }
-  );
 });
 
 describe('API step records', () => {
@@ -1088,25 +809,33 @@ describe('combineSessionStepFiles', { timeout: 30_000 }, () => {
   it('compares a moved session in the checkout of each step', async () => {
     const old = createSnapshots();
     const next = createSnapshots(old.data, 'next');
-    const db = createV2Database();
-    db.session('root', null, next.root);
-    db.tool('root', 'shell');
+    const messages: SessionMessageInfo[] = [];
     const step = (seq: number, start: string, end: string) =>
-      db.database.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)').run(
-        `m${seq}`,
-        'root',
-        'assistant',
-        seq,
-        JSON.stringify({
-          time: { created: seq, completed: seq + 0.5 },
-          snapshot: { start, end, files: ['a.ts'] },
-        })
-      );
+      messages.unshift({
+        id: `m${seq}`,
+        type: 'assistant',
+        agent: 'build',
+        model: { providerID: 'openai', id: 'model' },
+        time: { created: seq, completed: seq + 0.5 },
+        content: [
+          {
+            type: 'tool',
+            id: 'call',
+            name: 'shell',
+            state: { status: 'streaming', input: '' },
+            time: { created: 0 },
+          },
+        ],
+        snapshot: { start, end, files: ['a.ts'] },
+      });
     old.write('a.ts', 'one\n');
     const oldBefore = old.capture();
     old.write('a.ts', 'one\ntwo\n');
     step(1, oldBefore, old.capture());
-    db.message('m2', 'root', 'location-switched', {
+    messages.unshift({
+      id: 'm2',
+      type: 'location-switched',
+      time: { created: 2 },
       location: { directory: next.root },
       projectID: 'project',
       subpath: '',
@@ -1115,10 +844,12 @@ describe('combineSessionStepFiles', { timeout: 30_000 }, () => {
     const nextBefore = next.capture();
     next.write('a.ts', 'new\n');
     step(3, nextBefore, next.capture());
-    db.database.close();
 
-    const records = await readLocalSessionStepRecords('root', db.path);
-    const result = await combineSessionStepFiles('root', records!, old.data);
+    const record = await readV2SessionStepRecord(
+      { id: 'root', projectID: 'project', directory: next.root },
+      async () => ({ data: messages, cursor: {} })
+    );
+    const result = await combineSessionStepFiles('root', [record], old.data);
 
     expect(result.files).toEqual([
       { path: `${old.root}/a.ts`, status: 'edited', additions: 1, deletions: 0 },
@@ -1591,36 +1322,6 @@ describe('rewound history', { timeout: 30_000 }, () => {
     return { ...store, sessions, rootSession, kept };
   }
 
-  function readLocal(sessions: readonly StoredSession[]) {
-    const db = createV2Database();
-    const insertSession = db.database.prepare(
-      "INSERT INTO session_v2 VALUES (?, ?, 'project', ?, '', NULL, ?, ?, ?, ?)"
-    );
-    const insertMessage = db.database.prepare('INSERT INTO session_message VALUES (?, ?, ?, ?, ?)');
-    const insertPart = db.database.prepare('INSERT INTO session_part VALUES (?, ?, ?, ?)');
-    return async (directory: string) => {
-      for (const { id, parentID, createdAt, revert, busy, messages } of sessions) {
-        insertSession.run(
-          id,
-          parentID ?? null,
-          directory,
-          createdAt,
-          revert ? JSON.stringify(revert) : null,
-          busy ?? 1,
-          busy ? 0 : 2
-        );
-        for (const [seq, { id: storedID, type, ...data }] of messages.entries()) {
-          const { content, ...envelope } = data as { content?: object[] };
-          insertMessage.run(storedID + id, id, type, seq, JSON.stringify(envelope));
-          for (const part of content ?? [])
-            insertPart.run(storedID + id, id, 'tool', JSON.stringify(part));
-        }
-      }
-      db.database.close();
-      return (await readLocalSessionStepRecords('ses_root', db.path))!;
-    };
-  }
-
   const readApi = (sessions: readonly StoredSession[]) => (directory: string) =>
     Promise.all(
       sessions.map(({ id, parentID, createdAt, revert, busy, messages }) =>
@@ -1644,10 +1345,7 @@ describe('rewound history', { timeout: 30_000 }, () => {
       )
     );
 
-  describe.each([
-    ['local database', readLocal],
-    ['API', readApi],
-  ])('read from the %s', (_source, read) => {
+  describe.each([['API', readApi]])('read from the %s', (_source, read) => {
     const combine = async (
       history: Pick<SnapshotStore, 'data' | 'root'> & { sessions: StoredSession[] }
     ) => {
@@ -2029,23 +1727,33 @@ describe('work limits', () => {
   });
 
   it('does not read the files of a step that exceeds the limit', async () => {
-    const db = createV2Database();
-    db.session('root');
-    db.tool('root', 'shell');
-    db.step('m1', 'root', ['small.ts']);
-    db.step(
-      'm2',
-      'root',
-      Array.from({ length: 50_001 }, (_, index) => `${index}.ts`)
+    const step = (id: string, files: string[]): SessionMessageInfo => ({
+      id,
+      type: 'assistant',
+      agent: 'build',
+      model: { providerID: 'openai', id: 'model' },
+      time: { created: Number(id.slice(1)), completed: Number(id.slice(1)) + 0.5 },
+      content: [],
+      snapshot: { start: `start-${id}`, end: `end-${id}`, files },
+    });
+    const record = await readV2SessionStepRecord(
+      { id: 'root', projectID: 'project', directory: '/repo' },
+      async () => ({
+        data: [
+          step(
+            'm2',
+            Array.from({ length: 50_001 }, (_, index) => `${index}.ts`)
+          ),
+          step('m1', ['small.ts']),
+        ],
+        cursor: {},
+      })
     );
-    db.database.close();
-
-    const [record] = (await readLocalSessionStepRecords('root', db.path))!;
 
     expect(record).toMatchObject({
       truncated: true,
       steps: [{ files: ['/repo/small.ts'] }, { start: 'start-m2', end: 'end-m2' }],
     });
-    expect(record!.steps![1]!.files).toBeUndefined();
+    expect(record.steps![1]!.files).toBeUndefined();
   });
 });

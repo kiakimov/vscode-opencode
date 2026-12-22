@@ -16,7 +16,7 @@ import { describeInstallMethod, getUpgradeCommand } from '../shared/opencode-ins
 import { readMaximumTestedOpenCodeVersion } from './extension-manifest';
 import type { SidebarProvider } from './sidebar-provider';
 import type { ContextProvider } from './context-provider';
-import { RestartBlockedError, type OpenCodeServer, type OpenCodeServerInfo } from './server';
+import type { OpenCodeServer, OpenCodeServerInfo } from './server';
 import { getOpenCodeConfigDirectory } from './open-code-process';
 import { openGlobalOpenCodeConfig } from './opencode-config-service';
 import { getRelativePath } from './util/path';
@@ -27,10 +27,6 @@ import { compareVersions, extractVersion, getString } from './server-utils';
 import { openCodeApiVersion } from './opencode-connection';
 import { renderAboutHtml } from './about-view';
 import type { AboutViewData } from './about-view';
-import { AboutDatabase } from './about-database';
-import { DatabaseCompaction } from './database-compaction';
-import type { AboutDatabaseDetails } from './about-database';
-import type { OutdatedServiceMonitor, SharedServiceObservation } from './outdated-service-monitor';
 import { diagnosticTimeline } from './diagnostics';
 import { parseExtensionMessage } from '../shared/extension-message';
 import { toEditorDiagnostic } from './workspace-problems';
@@ -64,35 +60,12 @@ export function registerCommands(
   sidebar: SidebarProvider,
   contextProvider: ContextProvider,
   server: OpenCodeServer,
-  revealSidebar: (options?: SidebarRevealOptions) => PromiseLike<unknown>,
-  outdatedServices?: OutdatedServiceMonitor
+  revealSidebar: (options?: SidebarRevealOptions) => PromiseLike<unknown>
 ) {
   let aboutPanel: vscode.WebviewPanel | undefined;
   let aboutDiagnostics = '';
   let aboutDiagnosticsWithPaths = '';
   let aboutRefreshing = false;
-  const aboutDatabase = new AboutDatabase(server);
-  const readSharedService = async (): Promise<SharedServiceObservation | null> => {
-    if (!outdatedServices) return null;
-    try {
-      return await outdatedServices.refresh();
-    } catch (error) {
-      logger.warn(
-        `Could not check the shared OpenCode service: ${error instanceof Error ? error.message : String(error)}`
-      );
-      return outdatedServices.snapshot();
-    }
-  };
-  const databaseCompaction = new DatabaseCompaction(server);
-  const refreshAboutDatabase = () => {
-    void aboutDatabase
-      .read()
-      .catch((error: unknown) =>
-        logger.warn(
-          `Failed to refresh About database details: ${error instanceof Error ? error.message : String(error)}`
-        )
-      );
-  };
 
   context.subscriptions.push(
     vscode.languages.registerCodeActionsProvider(
@@ -305,15 +278,6 @@ export function registerCommands(
       await sidebar.setSingleChatTab(false);
     }),
 
-    vscode.commands.registerCommand('varro.chat.openStats', async () => {
-      try {
-        await sidebar.generateUsageReport();
-      } catch (err) {
-        // The report service has already displayed the actionable failure.
-        logger.warn(`Usage report failed: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    }),
-
     vscode.commands.registerCommand('varro.chat.openSkillSettings', async () => {
       sidebar.openSkillSettings();
       await revealSidebar();
@@ -324,8 +288,13 @@ export function registerCommands(
       await revealSidebar();
     }),
 
+    vscode.commands.registerCommand('varro.chat.openPluginSettings', async () => {
+      sidebar.openPluginSettings();
+      await revealSidebar();
+    }),
+
     vscode.commands.registerCommand('varro.chat.openOpenCodeConfig', async () => {
-      if (server.isAttachOnly && !server.hasSharedLocalAccess) {
+      if (server.isAttachOnly) {
         await vscode.window.showInformationMessage(
           'Open the OpenCode configuration on the server host. This connection is managed elsewhere.'
         );
@@ -337,24 +306,6 @@ export function registerCommands(
         const message = `Failed to open OpenCode config: ${err instanceof Error ? err.message : String(err)}`;
         logger.error(message);
         void vscode.window.showErrorMessage(message);
-      }
-    }),
-
-    vscode.commands.registerCommand('varro.chat.deleteOldSessions', async () => {
-      try {
-        await sidebar.deleteOldSessions();
-      } finally {
-        aboutDatabase.invalidate();
-        if (aboutPanel) refreshAboutDatabase();
-      }
-    }),
-
-    vscode.commands.registerCommand('varro.database.compact', async () => {
-      try {
-        await databaseCompaction.run();
-      } finally {
-        aboutDatabase.invalidate();
-        if (aboutPanel) refreshAboutDatabase();
       }
     }),
 
@@ -370,15 +321,6 @@ export function registerCommands(
         const message = `Could not open schedules: ${err instanceof Error ? err.message : String(err)}`;
         logger.error(message);
         void vscode.window.showErrorMessage(message);
-      }
-    }),
-
-    vscode.commands.registerCommand('varro.chat.exportUsageCsv', async () => {
-      try {
-        await sidebar.exportUsageCsv();
-      } catch (err) {
-        // The export service has already displayed the actionable failure.
-        logger.warn(`Usage CSV export failed: ${err instanceof Error ? err.message : String(err)}`);
       }
     }),
 
@@ -447,19 +389,9 @@ export function registerCommands(
                 if (aboutRefreshing || !panel.visible || aboutPanel !== panel) return;
                 aboutRefreshing = true;
                 try {
-                  refreshAboutDatabase();
-                  const [updatedInfo, updatedServices] = await Promise.all([
-                    server.readServerInfo(),
-                    readSharedService(),
-                  ]);
-                  const updatedDatabase = aboutDatabase.snapshot();
+                  const updatedInfo = await server.readServerInfo();
                   if (aboutPanel !== panel || !panel.visible) return;
-                  const updatedMarkdown = renderAboutMarkdown(
-                    context,
-                    updatedInfo,
-                    updatedDatabase,
-                    updatedServices
-                  );
+                  const updatedMarkdown = renderAboutMarkdown(context, updatedInfo);
                   aboutDiagnostics = diagnosticTimeline.export(updatedMarkdown);
                   aboutDiagnosticsWithPaths = diagnosticTimeline.export(updatedMarkdown, false);
                   await panel.webview.postMessage({
@@ -467,9 +399,7 @@ export function registerCommands(
                     data: createAboutViewData(
                       readPackageJson(context),
                       updatedInfo,
-                      panel.webview.asWebviewUri(iconPath).toString(),
-                      updatedDatabase,
-                      updatedServices
+                      panel.webview.asWebviewUri(iconPath).toString()
                     ),
                   });
                 } catch (error) {
@@ -479,24 +409,6 @@ export function registerCommands(
                 } finally {
                   if (aboutPanel === panel) aboutRefreshing = false;
                 }
-                return;
-              }
-              if (action === 'compactDatabase') {
-                await vscode.commands.executeCommand('varro.database.compact');
-                return;
-              }
-              if (action === 'stopOutdatedServer') {
-                if (aboutPanel !== panel || !panel.visible || !outdatedServices) return;
-                const observed = outdatedServices.snapshot();
-                if (
-                  observed.state === 'outdated' &&
-                  observed.service.key === asRecord(message)?.key
-                )
-                  await outdatedServices.stopFromUser(observed.service);
-                else
-                  void vscode.window.showInformationMessage(
-                    'The shared OpenCode server has changed. Nothing was stopped.'
-                  );
                 return;
               }
               if (action !== 'copyDiagnostics' && action !== 'saveDiagnostics') return;
@@ -546,23 +458,14 @@ export function registerCommands(
             }
           });
           panel.webview.html = renderAboutHtml(
-            createInitialAboutViewData(
-              pkg,
-              panel.webview.asWebviewUri(iconPath).toString(),
-              aboutDatabase.snapshot()
-            ),
+            createInitialAboutViewData(pkg, panel.webview.asWebviewUri(iconPath).toString()),
             panel.webview.cspSource
           );
         }
 
-        refreshAboutDatabase();
-        const [serverInfo, sharedService] = await Promise.all([
-          server.readServerInfo(),
-          readSharedService(),
-        ]);
+        const serverInfo = await server.readServerInfo();
         if (aboutPanel !== panel || !panel.visible) return;
-        const database = aboutDatabase.snapshot();
-        const markdown = renderAboutMarkdown(context, serverInfo, database, sharedService);
+        const markdown = renderAboutMarkdown(context, serverInfo);
         aboutDiagnostics = diagnosticTimeline.export(markdown);
         aboutDiagnosticsWithPaths = diagnosticTimeline.export(markdown, false);
         await panel.webview.postMessage({
@@ -570,9 +473,7 @@ export function registerCommands(
           data: createAboutViewData(
             pkg,
             serverInfo,
-            panel.webview.asWebviewUri(iconPath).toString(),
-            database,
-            sharedService
+            panel.webview.asWebviewUri(iconPath).toString()
           ),
         });
         const uri = await sidebar.openMarkdownDocument(markdown, 'Varro About', false);
@@ -589,7 +490,6 @@ export function registerCommands(
               openedPanel.webview
                 .asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'assets', 'icon.png'))
                 .toString(),
-              aboutDatabase.snapshot(),
               message
             ),
           });
@@ -688,7 +588,7 @@ export function registerCommands(
 
     vscode.commands.registerCommand('varro.agents.openGlobal', async () => {
       try {
-        if (server.isAttachOnly && !server.hasSharedLocalAccess) {
+        if (server.isAttachOnly) {
           await vscode.window.showInformationMessage(
             'Editing global AGENTS.md is not supported in attach-only mode. Edit it in the OpenCode configuration directory on the server host or inside the container.'
           );
@@ -717,29 +617,21 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand(
-      'varro.server.restart',
-      async (options?: { force?: boolean }) => {
-        try {
-          const url = await server.restart({ force: options?.force === true });
-          sidebar.post({ type: 'providers/refresh' });
-          logger.info(`OpenCode server restarted at ${url}`);
-        } catch (err) {
-          if (err instanceof RestartBlockedError) {
-            await revealSidebar();
-            sidebar.post({ type: 'server/restart-blocked', payload: err.blockers });
-            return;
-          }
-          const message = `Failed to restart server: ${err instanceof Error ? err.message : String(err)}`;
-          // An explicit retry needs feedback even when startup already failed.
-          errorHub.report({
-            code: 'server-start',
-            message,
-            actions: [{ title: 'Show Output', run: () => logger.show() }],
-          });
-        }
+    vscode.commands.registerCommand('varro.server.restart', async () => {
+      try {
+        const url = await server.restart();
+        sidebar.post({ type: 'providers/refresh' });
+        logger.info(`Reconnected to OpenCode at ${url}`);
+      } catch (err) {
+        const message = `Failed to reconnect to OpenCode: ${err instanceof Error ? err.message : String(err)}`;
+        // An explicit retry needs feedback even when startup already failed.
+        errorHub.report({
+          code: 'server-start',
+          message,
+          actions: [{ title: 'Show Output', run: () => logger.show() }],
+        });
       }
-    ),
+    }),
 
     vscode.commands.registerCommand('varro.chat.addTerminalSelectionToContext', async () => {
       const targetViewId = sidebar.captureContextTarget();
@@ -939,93 +831,41 @@ function showAgentsFileError(scope: 'global' | 'project', err: unknown) {
 type OpenCodeUpdateNotice = {
   title: string;
   headline: string;
-  /** Explains what Varro does on its own, so a manual command is not mistaken for a requirement. */
+  /** What to do after the update, so the new version is used. */
   note?: string;
   command?: string;
   instruction?: string;
 };
 
-function isVarroManagedServer(serverInfo: OpenCodeServerInfo) {
-  return (
-    serverInfo.ownership === 'other-host' ||
-    serverInfo.ownership === 'current-host' ||
-    serverInfo.managedProcess
-  );
+/** How Varro reaches the server, for About and diagnostics. */
+function describeConnectionMode(serverInfo: OpenCodeServerInfo) {
+  return serverInfo.mode === 'local' ? 'Local OpenCode service' : 'Remote server';
 }
 
-function describeOpenCodeUpdate(
-  serverInfo: OpenCodeServerInfo,
-  autoUpdate: boolean
-): OpenCodeUpdateNotice | null {
+function describeOpenCodeUpdate(serverInfo: OpenCodeServerInfo): OpenCodeUpdateNotice | null {
   const cliVersion = serverInfo.cliVersion ? extractVersion(serverInfo.cliVersion) : null;
   if (!cliVersion) return null;
   if (openCodeApiVersion(cliVersion) !== 2) return null;
-  const managed = isVarroManagedServer(serverInfo);
-  const serverVersion =
-    serverInfo.health.healthy && serverInfo.health.version
-      ? extractVersion(serverInfo.health.version)
-      : null;
-  // The owning window restarts a managed server on a newer same-family CLI once idle.
-  if (
-    managed &&
-    serverVersion &&
-    openCodeApiVersion(serverVersion) === 2 &&
-    compareVersions(cliVersion, serverVersion) > 0
-  ) {
-    return {
-      title: 'OpenCode update installed',
-      headline: `OpenCode ${cliVersion} is installed.`,
-      note: 'Varro restarts the server on it when no sessions are active.',
-    };
-  }
   const maximumTestedVersion = readMaximumTestedOpenCodeVersion();
   if (compareVersions(cliVersion, maximumTestedVersion) >= 0) return null;
   const command = getUpgradeCommand(serverInfo.installMethod, process.platform);
   const notice: OpenCodeUpdateNotice = {
     title: 'OpenCode update available',
     headline: `OpenCode ${maximumTestedVersion} is available.`,
+    note: 'Restart the OpenCode server after the update, then reconnect Varro.',
   };
-  if (managed && autoUpdate) {
-    notice.note =
-      'Varro installs it automatically and restarts the server when no sessions are active.';
-  }
   if (command) notice.command = command;
   else
-    notice.instruction = `${notice.note ? 'To update now, reinstall' : 'Reinstall'} OpenCode using ${describeInstallMethod(serverInfo.installMethod)}.`;
+    notice.instruction = `To update now, reinstall OpenCode using ${describeInstallMethod(serverInfo.installMethod)}.`;
   return notice;
 }
 
-function describeSharedService(observation: SharedServiceObservation | null): string {
-  if (!observation) return 'Not checked';
-  if (observation.state === 'unchecked') return `Not checked (${observation.reason})`;
-  if (observation.state === 'none') return 'None detected';
-  const { service } = observation;
-  return observation.state === 'outdated'
-    ? `OpenCode ${service.version} · PID ${service.pid} · outdated (installed ${observation.installedVersion})`
-    : `OpenCode ${service.version} · PID ${service.pid} · up to date`;
-}
-
-function describeOutdatedService(observation: SharedServiceObservation | null): string | undefined {
-  if (observation?.state !== 'outdated') return undefined;
-  const { service, installedVersion } = observation;
-  return `OpenCode ${service.version} (PID ${service.pid}) uses this database while the installed OpenCode is ${installedVersion}. Different server versions on one database can conflict.`;
-}
-
-function renderAboutMarkdown(
-  context: vscode.ExtensionContext,
-  serverInfo: OpenCodeServerInfo,
-  database: AboutDatabaseDetails,
-  sharedService: SharedServiceObservation | null = null
-) {
-  const outdatedService = describeOutdatedService(sharedService);
+function renderAboutMarkdown(context: vscode.ExtensionContext, serverInfo: OpenCodeServerInfo) {
   const pkg = readPackageJson(context);
   const name = getString(pkg.displayName) || getString(pkg.name) || 'Varro';
   const description =
     getString(pkg.description) || 'An OpenCode agent workbench built for Visual Studio Code.';
   const version = getString(pkg.version) || 'unknown';
-  const autoUpdate = vscode.workspace
-    .getConfiguration('varro')
-    .get<boolean>('server.autoUpdate', true);
   const cliVersion = serverInfo.cliVersionError
     ? `error: ${serverInfo.cliVersionError}`
     : serverInfo.cliVersion || 'not found';
@@ -1033,7 +873,7 @@ function renderAboutMarkdown(
     ? `error: ${serverInfo.activeAgentError}`
     : String(serverInfo.activeAgentCount ?? 'unknown');
   const installedVersion = serverInfo.cliVersion ? extractVersion(serverInfo.cliVersion) : null;
-  const update = describeOpenCodeUpdate(serverInfo, autoUpdate);
+  const update = describeOpenCodeUpdate(serverInfo);
   const updateNoticeLines = !update
     ? []
     : [
@@ -1052,7 +892,6 @@ function renderAboutMarkdown(
             ]
           : ['', [update.note, update.instruction].filter(Boolean).join(' ')]),
       ];
-  const ownership = isVarroManagedServer(serverInfo) ? 'managed by Varro' : 'unmanaged';
   const serverStatus =
     serverInfo.status.state === 'running'
       ? `running, event stream ${serverInfo.status.eventStream || 'unknown'}`
@@ -1082,27 +921,14 @@ function renderAboutMarkdown(
     `  - **Version:** ${markdownCode(serverInfo.health.version || 'unknown')}`,
     `  - **URL:** [${serverInfo.url}](${serverInfo.url})`,
     `  - **PID:** ${markdownCode(String(serverInfo.processId ?? 'Unknown'))}`,
-    `  - **Ownership:** ${ownership}`,
+    `  - **Connection:** ${describeConnectionMode(serverInfo)}`,
     `  - **Status:** ${markdownCode(serverStatus)}`,
     `  - **Health:** ${serverInfo.health.healthy ? 'healthy' : 'unhealthy'}`,
     `  - **Active sessions:** ${markdownCode(activeAgents)}`,
     `  - **Started on:** ${formatAboutDateTime(serverInfo.connections?.startedAt)}`,
     `  - **VS Code clients:** ${serverInfo.connections?.vscodeClients ?? 'Unknown'} (local connected processes)`,
     `  - **Other clients:** ${serverInfo.connections?.otherClients ?? 'Unknown'} (local connected processes)`,
-    `- **Auto updates:** ${autoUpdate ? 'enabled' : 'disabled'}`,
     ...updateNoticeLines,
-    '',
-    '## OpenCode database',
-    `- **Location:** ${markdownCode(database.location)}`,
-    `- **Size:** ${database.size}`,
-    `- **Reusable space:** ${database.reusable}`,
-    `- **History age:** ${database.age}`,
-    `- **Projects:** ${database.projects}`,
-    `- **Sessions:** ${database.sessions}`,
-    `- **Other servers:** ${describeSharedService(sharedService)}`,
-    ...(outdatedService ? ['', `**Outdated OpenCode server detected.** ${outdatedService}`] : []),
-    '',
-    database.note,
     '',
     '## Runtime',
     `- **VS Code:** ${markdownCode(vscode.version)}`,
@@ -1112,25 +938,13 @@ function renderAboutMarkdown(
   ].join('\n');
 }
 
-function createAboutViewBase(
-  pkg: ExtensionPackageJson,
-  logoUri: string,
-  database: AboutDatabaseDetails
-) {
+function createAboutViewBase(pkg: ExtensionPackageJson, logoUri: string) {
   return {
     name: getString(pkg.displayName) || getString(pkg.name) || 'Varro',
     description:
       'OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.',
     logoUri,
     varroVersion: getString(pkg.version) || 'unknown',
-    databaseLocation: database.location,
-    databaseSize: database.size,
-    databaseReusable: database.reusable,
-    databaseAge: database.age,
-    databaseProjects: database.projects,
-    databaseSessions: database.sessions,
-    databaseNote: database.note,
-    autoUpdate: vscode.workspace.getConfiguration('varro').get<boolean>('server.autoUpdate', true),
     vscodeVersion: vscode.version,
     nodeVersion: process.version,
     platform: `${process.platform} ${process.arch}`,
@@ -1140,12 +954,11 @@ function createAboutViewBase(
 function createInitialAboutViewData(
   pkg: ExtensionPackageJson,
   logoUri: string,
-  database: AboutDatabaseDetails,
   error?: string
 ): AboutViewData {
   const placeholder = error ? 'Unknown' : 'Loading...';
   return {
-    ...createAboutViewBase(pkg, logoUri, database),
+    ...createAboutViewBase(pkg, logoUri),
     cliVersion: placeholder,
     installMethod: placeholder,
     installedOn: placeholder,
@@ -1153,7 +966,7 @@ function createInitialAboutViewData(
     serverVersion: placeholder,
     serverUrl: placeholder,
     serverProcessId: placeholder,
-    ownership: placeholder,
+    connection: placeholder,
     serverStatus: error ?? 'Loading server details...',
     healthy: false,
     loading: !error,
@@ -1161,18 +974,14 @@ function createInitialAboutViewData(
     serverStartedOn: placeholder,
     vscodeClients: placeholder,
     otherClients: '0',
-    otherServers: placeholder,
   };
 }
 
 function createAboutViewData(
   pkg: ExtensionPackageJson,
   serverInfo: OpenCodeServerInfo,
-  logoUri: string,
-  database: AboutDatabaseDetails,
-  sharedService: SharedServiceObservation | null = null
-) {
-  const ownership = isVarroManagedServer(serverInfo) ? 'Managed by Varro' : 'Unmanaged';
+  logoUri: string
+): AboutViewData {
   const serverStatus =
     serverInfo.status.state === 'running'
       ? `Running, event stream ${serverInfo.status.eventStream || 'unknown'}`
@@ -1180,11 +989,10 @@ function createAboutViewData(
         ? `Error: ${serverInfo.status.message}`
         : serverInfo.status.state;
   const cliVersion = serverInfo.cliVersion ? extractVersion(serverInfo.cliVersion) : null;
-  const base = createAboutViewBase(pkg, logoUri, database);
-  const update = describeOpenCodeUpdate(serverInfo, base.autoUpdate);
+  const update = describeOpenCodeUpdate(serverInfo);
 
-  return {
-    ...base,
+  const data: AboutViewData = {
+    ...createAboutViewBase(pkg, logoUri),
     cliVersion: cliVersion || (serverInfo.cliVersionError ? 'Unavailable' : 'Not found'),
     installMethod: describeInstallMethod(serverInfo.installMethod),
     installedOn: formatAboutDateTime(serverInfo.cliInstalledAt),
@@ -1192,7 +1000,7 @@ function createAboutViewData(
     serverVersion: serverInfo.health.version || 'Unknown',
     serverUrl: serverInfo.url,
     serverProcessId: String(serverInfo.processId ?? 'Unknown'),
-    ownership,
+    connection: describeConnectionMode(serverInfo),
     serverStatus,
     healthy: serverInfo.health.healthy,
     loading: false,
@@ -1202,22 +1010,18 @@ function createAboutViewData(
     serverStartedOn: formatAboutDateTime(serverInfo.connections?.startedAt),
     vscodeClients: String(serverInfo.connections?.vscodeClients ?? 'Unknown'),
     otherClients: String(serverInfo.connections?.otherClients ?? 'Unknown'),
-    otherServers: describeSharedService(sharedService),
-    outdatedServerNotice: describeOutdatedService(sharedService),
-    outdatedServerKey: sharedService?.state === 'outdated' ? sharedService.service.key : undefined,
-    updateTitle: update?.title,
-    updateNotice: update
-      ? [
-          update.headline,
-          update.note,
-          update.command
-            ? `${update.note ? 'To update now, run' : 'Install it with'}: ${update.command}`
-            : update.instruction,
-        ]
-          .filter(Boolean)
-          .join(' ')
-      : undefined,
   };
+  if (update) {
+    data.updateTitle = update.title;
+    data.updateNotice = [
+      update.headline,
+      update.note,
+      update.command ? `To update now, run: ${update.command}` : update.instruction,
+    ]
+      .filter(Boolean)
+      .join(' ');
+  }
+  return data;
 }
 
 function formatAboutDateTime(timestamp: number | null | undefined): string {

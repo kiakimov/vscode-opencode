@@ -4,21 +4,19 @@ Varro requires OpenCode V2, starting at 2.0.6. The tested version is 2.5.1.
 
 See the [usage guide](usage.md#choose-and-update-opencode) for installation and updates.
 
+Since 2.0.0, Varro never starts, stops, updates, or restarts OpenCode, and it talks to OpenCode only through the HTTP API. `local` mode attaches to the user's registered OpenCode V2 service, and `remote` mode attaches to a loopback port. Compatibility reviews below that mention managed `serve` or upgrade arguments, launch ownership, runtime config injection, or database reads describe the managed mode and local-database features that 2.0.0 removed.
+
 ## Implementation and verification
 
 - `src/extension/opencode-connection.ts` accepts only V2 version strings and removes startup credentials before logging, including credentials split across process-output chunks.
-- `open-code-process.ts` retains credentials in the private ownership lease for window handoff and reads registered local service credentials. CLI update lookup and recovery commands use the V2 package.
+- `open-code-process.ts` reads the registered local service (`$XDG_STATE_HOME/opencode/service.json`), verifies its loopback URL, password, listener account, and PID, and keeps its credentials bound to that URL. It also resolves the local CLI for version checks and terminal actions.
 - `open-code-transport.ts` authenticates health, REST, and SSE requests and selects the adapter from validated server responses.
 - `opencode/v2/adapter.ts`, `opencode/v2/projection.ts`, and `opencode/v2/events.ts` translate requests, transcript records, catalogs, permissions, forms, and events into the existing Varro contracts.
 - `opencode/v2/session-state.ts` persists Varro-owned metadata and legacy timestamp overrides under `~/Library/Application Support/Varro/opencode-v2/` on macOS, `%LOCALAPPDATA%\Varro\opencode-v2\` on Windows, and `$XDG_STATE_HOME/varro/opencode-v2/` (default `~/.local/state`) on Linux. When a legacy `$XDG_STATE_HOME/varro/opencode-v2/` directory exists at a different path, Varro links the new path to it and keeps using the existing files. Native metadata updates are available from 2.0.15, but Varro still uses local metadata annotations. Archive changes use the native API when the server advertises its archive field; older servers retain local archive annotations.
 - Varro preserves existing configuration keys accepted by the supported server.
 
-Session-info statistics try the local SQLite database before fetching API histories.
-For native v2 sessions, pause metadata comes from the same read-only snapshot and
-Varro's local annotations, without a mandatory session-header API request. The
-session catalog still comes from the API. `Varro: Show Output` reports each summary's
-source and database fallback reasons, including missing paths, unsupported schemas,
-worker errors/timeouts, and fork/revert histories that require API resolution.
+Session-info statistics, step files, and the session catalog come from the OpenCode API.
+Varro does not read the OpenCode SQLite database.
 
 Annotation updates and deletions share a per-session queue within each store instance. A failed
 update does not block later deletion. Cancelled updates check their signal before reading, after
@@ -27,7 +25,7 @@ does not commit that update.
 
 `npm run test:compatibility:adapters` tests the supported floor and tested release in isolated directories.
 
-Fresh VS Code sandbox windows passed `v2-first-run` and the existing `healthy-first-run` scenario. These editor checks verify activation, ownership, health, and event-stream connection. `test:compatibility:ui` additionally exercises the actual composer, successful replies, pre-turn failures, HTTP 401 handling, recovery through a working provider, and reopening history. Full visual streaming performance remains a separate verification task.
+Fresh VS Code sandbox windows passed `v2-first-run` and the existing `healthy-first-run` scenario. These editor checks verify activation, local service attachment, health, and event-stream connection. `test:compatibility:ui` additionally exercises the actual composer, successful replies, pre-turn failures, HTTP 401 handling, recovery through a working provider, and reopening history. Full visual streaming performance remains a separate verification task.
 
 V2 control records such as agent/model selection are excluded from the transcript while their selection context is preserved. A failed execution that never created an assistant turn gets a stable error row derived from the native failure record. Live errors retain the server's diagnostic message; reopened history without that live detail still shows the recorded failure. This prevents a provider authorization error from appearing as a silently unanswered prompt.
 
@@ -80,8 +78,7 @@ config would override a direct local edit, Varro writes the override inside the 
 Released server fixtures verify
 the ancestor and `.opencode` precedence described in the [v2 configuration guide](https://opencode.ai/v2/docs/config).
 
-Startup Ask-agent detection now accepts both `agent` and native `agents` keys in the configuration
-documents it reads. Provider dialogs also cancel pending authentication on unmount, reject duplicate
+Provider dialogs cancel pending authentication on unmount, reject duplicate
 submissions, and prevent a cancelled request from re-enabling controls for a newer request.
 
 Provider forms preserve visible scalar defaults and text placeholders. Boolean fields use Yes/No
@@ -124,8 +121,8 @@ and preservation of Windows separators and casing.
 
 ### Auxiliary usage reporting
 
-Usage reports and CSV exports now include native `session.usage.recorded.1`
-records from the selected V2 session snapshot. `generate` covers side questions
+Usage reports include native `session.usage.recorded.1`
+records from each V2 session log. `generate` covers side questions
 and any cache warming from earlier Varro releases that remains in history; title
 and compaction records are included separately. The event
 timestamp controls date windows independently of the unchanged session update time.
@@ -135,18 +132,15 @@ Default published V2 servers do not persist event rows. Reports also reconcile
 native cumulative counters against messages and retained events. The remainder
 is undated and has unknown source, model, and request count; it can include side
 questions, warming, and other usage no longer represented in history. It appears
-separately from dated windows and contributes to All time. CSV uses an unknown
-day and `unrecorded` source. Cleanup preserves these reconciled counters too.
+separately from dated windows and contributes to All time.
 
 The backend records no provider/model identity for these events. Markdown labels
-them Unattributed, and CSV keeps those identities unknown with separate source and
-request-count columns. Prompt and assistant-duration totals do not increase.
-Explicit cleanup archives auxiliary scalars separately from assistant records.
-Ordinary reports and CSV reads never migrate live history or old archives.
-API-only V2 reports read bounded finite logs, bypass timestamp-only usage caching,
+them Unattributed. Prompt and assistant-duration totals do not increase.
+Reports read bounded finite logs through the API, bypass timestamp-only usage caching,
 and warn if auxiliary coverage cannot be read completely.
 
-Verification passed 292 focused usage, CSV, migration-timing, cleanup, and
+The CSV export, cleanup archives, and local-database reports were removed in 2.0.0.
+The following verification records their earlier state. Verification passed 292 focused usage, CSV, migration-timing, cleanup, and
 transcript-archive tests. The published v2.2.7 fixture also passed a real
 side-question plus keep-alive generation check: no assistant messages were added,
 26 tokens and $0.000088 were retained in CSV from native counters, and the API-only

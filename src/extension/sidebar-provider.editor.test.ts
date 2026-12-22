@@ -3737,10 +3737,9 @@ describe('SidebarProvider editor panels', () => {
     });
 
     await waitFor(() =>
-      expect(getVscodeMock().window.createTerminal).toHaveBeenCalledWith({
-        name: 'OpenCode',
-        cwd: '/repo-b',
-      })
+      expect(getVscodeMock().window.createTerminal).toHaveBeenCalledWith(
+        expect.objectContaining({ name: 'OpenCode', cwd: '/repo-b' })
+      )
     );
   });
 

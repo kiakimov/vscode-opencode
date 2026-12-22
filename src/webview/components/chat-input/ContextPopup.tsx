@@ -28,9 +28,10 @@ import { Tooltip } from '../Tooltip';
 import { UiIcon } from '../UiIcon';
 import { isFunction } from '../../lib/runtime-values';
 import { useSecondClock } from '../../lib/clock';
+import { ContextUsageRing, formatContextUsageTitle, getContextUsageTone } from './ContextUsageRing';
 
-const CONTEXT_USAGE_WARNING_PERCENT = 70;
-const CONTEXT_USAGE_ERROR_PERCENT = 90;
+export { formatContextUsageTitle };
+
 const CONTEXT_COMPACT_ACTION_PERCENT = 30;
 const CACHE_READ_TOOLTIP =
   "Tokens reused from the provider's prompt cache. They count toward the context window but are excluded from session totals.";
@@ -685,30 +686,10 @@ export function ContextUsageButton(props: {
         onClick={props.onClick}
         aria-label={label()}
       >
-        <svg class="circular-progress" viewBox="0 0 36 36">
-          <circle class="progress-bg" cx="18" cy="18" r="14" />
-          <circle
-            class="progress-arc"
-            cx="18"
-            cy="18"
-            r="14"
-            stroke-dasharray="87.96"
-            stroke-dashoffset={`${87.96 - (props.percent / 100) * 87.96}`}
-          />
-        </svg>
+        <ContextUsageRing percent={props.percent} />
       </button>
     </Tooltip>
   );
-}
-
-function getContextUsageTone(percent: number) {
-  if (percent >= CONTEXT_USAGE_ERROR_PERCENT) return 'error';
-  if (percent >= CONTEXT_USAGE_WARNING_PERCENT) return 'warning';
-  return '';
-}
-
-export function formatContextUsageTitle(percent: number, available = true) {
-  return available ? `Context usage (${Math.round(percent)}%)` : 'Context usage unavailable';
 }
 
 function shouldShowContextCompact(percent: number) {

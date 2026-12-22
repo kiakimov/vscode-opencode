@@ -1,7 +1,6 @@
 import type {
   ChatPlanDraft,
   ExternalApp,
-  SetupAction,
   WebviewMessage,
   SessionReadMarker,
 } from '../shared/protocol';
@@ -126,9 +125,7 @@ export interface MessageRouterCallbacks {
     update: Extract<WebviewMessage, { type: 'quota-continuation/update' }>['payload']
   ): Promise<void>;
   openMermaidDiagram(svg: string, background?: string): void;
-  restartServer(force: boolean): Promise<void>;
-  setupServer(action: SetupAction): Promise<void>;
-  checkServerRestart(checkId: number): Promise<void>;
+  restartServer(): Promise<void>;
   handleDroppedPaths(paths: string[]): Promise<void>;
   handleDroppedContent(
     files: DroppedContentFile[],
@@ -390,14 +387,8 @@ export class MessageRouter {
         case 'vscode/open-mermaid':
           this.callbacks.openMermaidDiagram(msg.payload.svg, msg.payload.background);
           break;
-        case 'server/setup':
-          await this.callbacks.setupServer(msg.payload.action);
-          break;
         case 'server/restart':
-          await this.callbacks.restartServer(msg.payload?.force === true);
-          break;
-        case 'server/restart/check':
-          await this.callbacks.checkServerRestart(msg.payload.checkId);
+          await this.callbacks.restartServer();
           break;
         case 'files/drop':
           await this.handleFilesDropMessage(msg);

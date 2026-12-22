@@ -14,7 +14,6 @@ import { connectionInitialized, defaultAppState } from './lib/state';
 import { Chat } from './components/Chat';
 import { ServerStatus } from './components/ServerStatus';
 import { SessionActionFeedback } from './components/chat/SessionActionFeedback';
-import { RestartBlocked } from './components/RestartBlocked';
 import { ralphRunner } from './components/ralph/ralph-runner';
 import { cleanupBridge, postMessage } from './lib/bridge';
 import { logError } from './lib/log';
@@ -126,17 +125,10 @@ export function App() {
   return (
     <div class="relative flex h-full min-h-0 flex-col bg-vscode-sidebar text-vscode-fg">
       <Show when={!isRestoringWorkspace()} fallback={<WorkspaceLoading />}>
-        <Show
-          when={defaultAppState.state.restartBlocked}
-          fallback={
-            <Show when={showChat()} fallback={<ServerStatus />}>
-              <div class="contents" inert={isReconnecting()}>
-                <Chat firstConnection={firstConnection} />
-              </div>
-            </Show>
-          }
-        >
-          <RestartBlocked />
+        <Show when={showChat()} fallback={<ServerStatus />}>
+          <div class="contents" inert={isReconnecting()}>
+            <Chat firstConnection={firstConnection} />
+          </div>
         </Show>
       </Show>
       <Show when={ralphStore.showRalphForm()}>

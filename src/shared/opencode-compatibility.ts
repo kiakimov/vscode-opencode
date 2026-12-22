@@ -28,5 +28,4 @@ export function getMaximumTestedOpenCodeVersion<T>(packageJson: T): string {
   return version;
 }
 
-export const OPENCODE_UPDATE_REQUIRED_PREFIX = 'OpenCode update required.';
 import { asRecord, isString } from './type-utils';

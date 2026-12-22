@@ -1,0 +1,185 @@
+import { flush as flushSolid } from 'solid-js';
+import { storePath } from '@solidjs/signals';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { render } from '@solidjs/web';
+import type { PluginSummary } from '../lib/client';
+import {
+  resetDefaultAppState,
+  setShowPluginSettings,
+  setState,
+  showPluginSettings,
+} from '../lib/state';
+import { PluginSettingsPanel } from './PluginSettingsPanel';
+
+const mocks = vi.hoisted(() => ({
+  list: vi.fn<() => Promise<PluginSummary[]>>(),
+  check: vi.fn<() => Promise<PluginSummary[]>>(),
+  update: vi.fn<(targets: string[]) => Promise<void>>(),
+}));
+
+/* oxlint-disable anti-slop/no-module-mocking -- Exercise plugin settings against the client boundary. */
+vi.mock('../lib/client', () => ({
+  client: { plugin: { list: mocks.list, check: mocks.check, update: mocks.update } },
+}));
+
+let container: HTMLDivElement;
+let cleanup: (() => void) | undefined;
+
+function plugin(name: string, extra: Partial<PluginSummary> = {}): PluginSummary {
+  return { name, source: 'package', outdated: false, updating: false, failed: false, ...extra };
+}
+
+const MEM = plugin('mem', { target: 'opencode-mem@latest', version: '1.0.0' });
+const TOOLS = plugin('tools', { target: 'opencode-tools', version: '2.0.0' });
+const LOCAL = plugin('/repo/.opencode/plugin/local.ts', {
+  source: 'local',
+  path: '/repo/.opencode/plugin/local.ts',
+  failed: true,
+});
+
+async function flush() {
+  for (let index = 0; index < 6; index += 1) await Promise.resolve();
+  flushSolid();
+}
+
+async function renderPanel() {
+  cleanup = render(() => PluginSettingsPanel(), container);
+  flushSolid();
+  await flush();
+}
+
+function rows() {
+  return [...container.querySelectorAll<HTMLElement>('.mcp-settings-server')].map((row) => ({
+    name: row.querySelector('.plugin-settings-name')?.textContent,
+    detail: row.querySelector('.mcp-settings-server-detail')?.textContent,
+    canUpdate: !!row.querySelector('button'),
+  }));
+}
+
+function button(label: string) {
+  const element = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (candidate) =>
+      candidate.textContent?.startsWith(label) || candidate.getAttribute('aria-label') === label
+  );
+  if (!element) throw new Error(`Missing ${label} button`);
+  return element;
+}
+
+beforeEach(() => {
+  flushSolid();
+  resetDefaultAppState();
+  flushSolid();
+  setShowPluginSettings(true);
+  setState(storePath('editorContext', 'workspacePath', '/repo'));
+  flushSolid();
+  mocks.list.mockReset().mockResolvedValue([TOOLS, LOCAL, MEM]);
+  mocks.check.mockReset().mockResolvedValue([{ ...MEM, outdated: true }, TOOLS, LOCAL]);
+  mocks.update.mockReset().mockResolvedValue();
+  container = document.createElement('div');
+  document.body.appendChild(container);
+});
+
+afterEach(() => {
+  cleanup?.();
+  cleanup = undefined;
+  flushSolid();
+  container.remove();
+  resetDefaultAppState();
+  flushSolid();
+});
+
+describe('PluginSettingsPanel', () => {
+  it('lists plugins by name with their source, version, and load state', async () => {
+    await renderPanel();
+
+    expect(rows()).toEqual([
+      {
+        name: '/repo/.opencode/plugin/local.ts',
+        detail: 'Local · Failed to load',
+        canUpdate: false,
+      },
+      { name: 'mem', detail: 'Package · opencode-mem@latest · v1.0.0', canUpdate: true },
+      { name: 'tools', detail: 'Package · opencode-tools · v2.0.0', canUpdate: true },
+    ]);
+    expect(container.textContent).not.toContain('Update all');
+  });
+
+  it('updates one package plugin and reloads the list', async () => {
+    await renderPanel();
+    mocks.list.mockResolvedValueOnce([{ ...MEM, version: '1.1.0' }]);
+
+    button('Update mem').click();
+    await flush();
+
+    expect(mocks.update).toHaveBeenCalledWith(['opencode-mem@latest']);
+    expect(mocks.list).toHaveBeenCalledTimes(2);
+    expect(rows()).toEqual([
+      { name: 'mem', detail: 'Package · opencode-mem@latest · v1.1.0', canUpdate: true },
+    ]);
+  });
+
+  it('checks for updates and updates every outdated plugin at once', async () => {
+    await renderPanel();
+
+    button('Check for updates').click();
+    await flush();
+
+    expect(rows()[1]?.detail).toBe('Package · opencode-mem@latest · v1.0.0 · Update available');
+    button('Update all (1)').click();
+    await flush();
+    expect(mocks.update).toHaveBeenCalledWith(['opencode-mem@latest']);
+  });
+
+  it('disables plugin actions while an update runs', async () => {
+    let finish!: () => void;
+    mocks.update.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    await renderPanel();
+
+    button('Update mem').click();
+    await flush();
+
+    expect(button('Update tools').disabled).toBe(true);
+    expect(button('Check for updates').disabled).toBe(true);
+    expect(rows()[1]?.detail).toContain('Updating');
+    finish();
+    await flush();
+    expect(button('Update tools').disabled).toBe(false);
+  });
+
+  it('enables actions for a new workspace while the old check is still running', async () => {
+    mocks.check.mockReturnValueOnce(new Promise<PluginSummary[]>(() => {}));
+    await renderPanel();
+    button('Check for updates').click();
+    await flush();
+    expect(button('Update tools').disabled).toBe(true);
+
+    setState(storePath('editorContext', 'workspacePath', '/other'));
+    flushSolid();
+    await flush();
+
+    expect(button('Update tools').disabled).toBe(false);
+    expect(button('Check for updates').disabled).toBe(false);
+  });
+
+  it('shows an update failure and keeps the list', async () => {
+    mocks.update.mockRejectedValueOnce(new Error('Failed to update plugin packages: mem'));
+    await renderPanel();
+
+    button('Update mem').click();
+    await flush();
+
+    expect(container.querySelector('[role="alert"]')?.textContent).toContain(
+      'Failed to update plugin packages: mem'
+    );
+    expect(rows()).toHaveLength(3);
+  });
+
+  it('closes from the back button', async () => {
+    await renderPanel();
+
+    button('Back').click();
+    flushSolid();
+
+    expect(showPluginSettings()).toBe(false);
+  });
+});

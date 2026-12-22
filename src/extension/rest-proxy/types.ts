@@ -17,8 +17,6 @@ import type { EditorMcp } from '../editor-mcp';
 import type { DecisionProviders } from '../decision-providers';
 import type { HiddenSessionManager } from '../hidden-session-manager';
 import type { ContextProvider } from '../context-provider';
-import type { LocalSessionSummaryData } from '../local-session-summary';
-import { type SessionStepRecord } from '../session-step-files';
 import type { ProviderLimitService } from '../provider-limits/service';
 import type { PinnedSessionManager } from '../pinned-session-manager';
 import type { ReviewComments } from '../review-comments';
@@ -148,8 +146,6 @@ export interface RestProxyCallbacks {
     SessionTitleFallback,
     'renameIfUntitled' | 'trackUntitledCreation' | 'onExplicitRename'
   >;
-  readLocalSessionSummary?(sessionID: string): Promise<LocalSessionSummaryData | null>;
-  readLocalSessionStepRecords?(sessionID: string): Promise<SessionStepRecord[] | null>;
   simulateNoProviders: boolean;
   getRequestGeneration(): number;
   getStatus(): ServerStatus;

@@ -530,29 +530,12 @@ body.vscode-light .question-custom-input {
   padding: 0;
 }
 
-.setup-flight {
-  width: min(235px, 100%);
-  align-self: center;
-}
-
-.server-status-content:has(> .setup-flight) {
-  gap: 11px;
-}
-
-.setup-example {
-  align-self: flex-end;
-  background: color-mix(in srgb, var(--color-vscode-fg) 7%, transparent);
-  border-radius: 10px;
-  padding: 6px 10px;
-}
-
 .setup-card code {
   color: var(--color-vscode-link);
   font-family: var(--font-mono);
 }
 
-.setup-step,
-.setup-label {
+.setup-step {
   font-size: 10.5px;
   text-transform: uppercase;
   font-weight: 600;
@@ -576,28 +559,6 @@ body.vscode-light .question-custom-input {
   margin-bottom: 7px;
 }
 
-.setup-step span::before {
-  content: '';
-  height: 4px;
-  width: 56px;
-  border-radius: 4px;
-  background: linear-gradient(
-    to right,
-    var(--color-vscode-accent) 45%,
-    transparent 45% 55%,
-    var(--color-vscode-border-default) 55%
-  );
-}
-
-.setup-step[data-step='connect'] span::before {
-  background: linear-gradient(
-    to right,
-    var(--color-vscode-success) 45%,
-    transparent 45% 55%,
-    var(--color-vscode-accent) 55%
-  );
-}
-
 .setup-step button {
   font-size: 12px;
   font-weight: 400;
@@ -616,90 +577,6 @@ body.vscode-light .question-custom-input {
 .setup-step button:hover,
 .server-status-recovery-actions button:hover {
   text-decoration: underline;
-}
-
-.server-status-content details {
-  border-top: 1px solid var(--color-vscode-border-soft);
-  padding-top: 12px;
-  color: var(--color-vscode-muted);
-  font-size: 12px;
-}
-
-.server-status-content summary {
-  cursor: pointer;
-  margin-bottom: 6px;
-}
-
-.server-status-reason {
-  width: 100%;
-  max-height: 160px;
-  padding: 8px 10px;
-  overflow: auto;
-  border: 1px solid var(--color-vscode-border);
-  border-radius: var(--radius-chip);
-  color: var(--color-vscode-muted);
-  font-family: var(--vscode-editor-font-family, monospace);
-  font-size: 11px;
-  line-height: 1.5;
-  text-align: left;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.server-status-command {
-  width: 100%;
-  min-width: 0;
-  text-align: left;
-}
-
-.server-status-command-field {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 1px solid var(--color-vscode-border-default);
-  border-radius: var(--radius-inset);
-  background: color-mix(in srgb, black 14%, var(--color-vscode-list-bg));
-}
-
-.server-status-command-field .server-status-command-text {
-  min-width: 0;
-  flex: 1;
-  margin: 0;
-  padding: 0;
-  background: transparent;
-  color: var(--color-vscode-fg);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 400;
-  line-height: 1.45;
-  /* Wrap instead of truncating: the command must stay readable before it is run or copied. */
-  white-space: pre-wrap;
-  word-break: normal;
-  overflow-wrap: anywhere;
-}
-
-.server-status-command-field .tool-copy-button {
-  opacity: 1;
-  visibility: visible;
-  flex-shrink: 0;
-  display: inline-flex;
-  width: 24px;
-  height: 24px;
-  align-items: center;
-  justify-content: center;
-  border-radius: var(--radius-chip);
-  color: var(--color-vscode-muted);
-}
-
-.server-status-command-field .tool-copy-button:hover {
-  background: var(--color-vscode-hover);
-  color: var(--color-vscode-fg);
-}
-
-.server-status-close {
-  position: absolute;
 }
 
 .server-status-detecting-logo {

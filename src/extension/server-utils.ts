@@ -1,14 +1,7 @@
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- These helpers validate JavaScript and network boundary values. */
-import type { ChildProcess } from 'child_process';
 import type { ServerStatus } from '../shared/protocol';
 
 export { asRecord } from '../shared/type-utils';
-
-export function isPortInUseMessage(text: string): boolean {
-  return /\bEADDRINUSE\b|address already in use|port .* (already )?in use|only one usage of each socket address/i.test(
-    text
-  );
-}
 
 export function normalizeRunningStatus(next: ServerStatus, previous: ServerStatus): ServerStatus {
   if (next.state !== 'running') return next;
@@ -27,32 +20,6 @@ export function findSseChunkBoundary(
   const match = SSE_CHUNK_BOUNDARY_RE.exec(buffer);
   if (!match) return null;
   return { index: match.index, length: match[0].length };
-}
-
-export function waitForProcessExit(proc: ChildProcess, timeoutMs: number): Promise<boolean> {
-  if (proc.exitCode !== null || proc.signalCode !== null) {
-    return Promise.resolve(true);
-  }
-
-  return new Promise((resolve) => {
-    let settled = false;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-
-    const finish = (result: boolean) => {
-      if (settled) return;
-      settled = true;
-      if (timer) {
-        clearTimeout(timer);
-        timer = null;
-      }
-      proc.off('exit', handleExit);
-      resolve(result);
-    };
-
-    const handleExit = () => finish(true);
-    proc.once('exit', handleExit);
-    timer = setTimeout(() => finish(false), timeoutMs);
-  });
 }
 
 export function delay(ms: number): Promise<void> {

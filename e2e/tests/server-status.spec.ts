@@ -294,25 +294,18 @@ test('keeps the transcript while OpenCode recovers, then names OpenCode if it ca
     type: 'server/status',
     payload: {
       state: 'error',
-      message:
-        'OpenCode server stopped unexpectedly (code 134): panic(main thread): Segmentation fault at address 0x0. Varro restarted it 3 times.',
-      detail: { kind: 'server-crashed', retrying: true },
+      message: 'No OpenCode V2 server at http://127.0.0.1:4096. Start it, then reconnect Varro.',
     },
   });
-  await expect(page.getByRole('heading', { name: 'OpenCode stopped' })).toBeVisible();
-  await expect(page.getByText('Trying to restart automatically')).toBeVisible();
-  await expect(page.getByText(/Segmentation fault at address 0x0/)).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'OpenCode is unavailable' })).toBeVisible();
+  await expect(page.getByText(/No OpenCode V2 server at http:\/\/127\.0\.0\.1:4096/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reconnect', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Show Output' })).toBeInViewport();
-  await page.screenshot({ path: test.info().outputPath('crashed.png') });
+  await page.screenshot({ path: test.info().outputPath('unavailable.png') });
 
-  // Waiting for another window replaces every field of the previous status.
-  await postWebviewMessage(page, {
-    type: 'server/status',
-    payload: { state: 'starting', waitingForWindow: true },
-  });
-  await expect(page.getByText('Waiting for another window')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'OpenCode stopped' })).toHaveCount(0);
-  await page.screenshot({ path: test.info().outputPath('waiting.png') });
+  // A new connection attempt replaces every field of the previous status.
+  await postWebviewMessage(page, { type: 'server/status', payload: { state: 'starting' } });
+  await expect(page.getByRole('heading', { name: 'OpenCode is unavailable' })).toHaveCount(0);
 
   await postWebviewMessage(page, {
     type: 'server/status',

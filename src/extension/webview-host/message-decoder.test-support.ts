@@ -143,9 +143,7 @@ export const VALID_WEBVIEW_MESSAGES = {
     type: 'vscode/open-mermaid',
     payload: { svg: '<svg></svg>', background: '#1e1e1e' },
   },
-  'server/restart': { type: 'server/restart', payload: { force: true } },
-  'server/setup': { type: 'server/setup', payload: { action: 'choose' } },
-  'server/restart/check': { type: 'server/restart/check', payload: { checkId: 3 } },
+  'server/restart': { type: 'server/restart' },
   'files/drop': { type: 'files/drop', payload: { paths: ['/workspace/a.ts'] } },
   'files/drop-content': {
     type: 'files/drop-content',

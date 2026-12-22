@@ -145,42 +145,4 @@ describe('ErrorHub', () => {
 
     expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledTimes(2);
   });
-
-  it('opens Varro setup, the OpenCode site, and logs from the CLI missing actions', async () => {
-    const hub = new ErrorHub();
-
-    vscodeMock.window.showErrorMessage.mockResolvedValueOnce('Set up OpenCode');
-    hub.reportCliMissing('CLI not found');
-
-    expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledWith(
-      'CLI not found',
-      'Set up OpenCode',
-      'Install instructions',
-      'Show logs'
-    );
-    await waitFor(() => {
-      expect(vscodeMock.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
-        'varro.chat.focusInput'
-      );
-    });
-
-    hub.clear();
-    vscodeMock.window.showErrorMessage.mockResolvedValueOnce('Install instructions');
-    hub.reportCliMissing('CLI not found');
-
-    await waitFor(() => {
-      expect(vscodeMock.Uri.parse).toHaveBeenCalledWith('https://opencode.ai/v2/docs/');
-      expect(vscodeMock.env.openExternal).toHaveBeenCalledWith({
-        value: 'https://opencode.ai/v2/docs/',
-      });
-    });
-
-    hub.clear();
-    vscodeMock.window.showErrorMessage.mockResolvedValueOnce('Show logs');
-    hub.reportCliMissing('CLI not found');
-
-    await waitFor(() => {
-      expect(loggerMock.show).toHaveBeenCalled();
-    });
-  });
 });

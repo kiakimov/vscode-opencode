@@ -1,6 +1,3 @@
-/* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: The child-process fixtures implement the event and exit fields read by the utility. */
-import { EventEmitter } from 'events';
-import type { ChildProcess } from 'child_process';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   asRecord,
@@ -8,30 +5,15 @@ import {
   extractVersion,
   findSseChunkBoundary,
   getString,
-  isPortInUseMessage,
   normalizeRunningStatus,
-  waitForProcessExit,
 } from './server-utils';
-
-type MutableTestProcess = ChildProcess & {
-  exitCode: number | null;
-  signalCode: NodeJS.Signals | null;
-};
 
 describe('server utils', () => {
   afterEach(() => {
     vi.useRealTimers();
   });
 
-  it('detects port-in-use errors and normalizes running status', () => {
-    expect(isPortInUseMessage('listen EADDRINUSE: address already in use')).toBe(true);
-    expect(
-      isPortInUseMessage(
-        'Only one usage of each socket address (protocol/network address/port) is normally permitted'
-      )
-    ).toBe(true);
-    expect(isPortInUseMessage('different error')).toBe(false);
-
+  it('normalizes running status', () => {
     expect(
       normalizeRunningStatus(
         { state: 'running', url: 'http://127.0.0.1:4096' },
@@ -103,31 +85,5 @@ describe('server utils', () => {
     expect(asRecord(null)).toBeNull();
     expect(getString('value')).toBe('value');
     expect(getString(1)).toBeUndefined();
-  });
-
-  it('waits for process exit or timeout, and does not wait for a process that already exited', async () => {
-    vi.useFakeTimers();
-
-    const exited = new EventEmitter() as MutableTestProcess;
-    exited.exitCode = 0;
-    exited.signalCode = null;
-    const alreadyExited = waitForProcessExit(exited, 1000);
-    // No exit event will come, so a pending timer would mean waiting out the whole timeout.
-    expect(vi.getTimerCount()).toBe(0);
-    await expect(alreadyExited).resolves.toBe(true);
-
-    const proc = new EventEmitter() as MutableTestProcess;
-    proc.exitCode = null;
-    proc.signalCode = null;
-    const exitPromise = waitForProcessExit(proc, 1000);
-    proc.emit('exit', 0, null);
-    await expect(exitPromise).resolves.toBe(true);
-
-    const pendingProc = new EventEmitter() as MutableTestProcess;
-    pendingProc.exitCode = null;
-    pendingProc.signalCode = null;
-    const timeoutPromise = waitForProcessExit(pendingProc, 1000);
-    await vi.advanceTimersByTimeAsync(1000);
-    await expect(timeoutPromise).resolves.toBe(false);
   });
 });

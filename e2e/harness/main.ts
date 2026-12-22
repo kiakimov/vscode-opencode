@@ -7,6 +7,7 @@ import type {
   PermissionMode,
   RecycleBinEntry,
   ServerStatus,
+  SessionDiffSummary,
   WebviewMessage,
   WebviewThemeKind,
 } from '../../src/shared/protocol';
@@ -92,12 +93,7 @@ const SCENARIO_NAMES = [
   'mcp-search',
   'full-access',
   'abort-command',
-  'server-error-missing-cli',
   'server-error-generic',
-  'server-error-cli-path-invalid',
-  'server-error-update-failed-windows-lock',
-  'server-error-update-blocked-sessions',
-  'server-error-update-blocked-setting',
   'question-prompt',
   'native-form-prompt',
   'native-question-prompt',
@@ -2773,86 +2769,15 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     return state;
   }
 
-  if (name === 'server-error-missing-cli') {
-    state.readyStatus = { state: 'error', message: 'OpenCode CLI not found in PATH' } as const;
-    state.providers = [];
-    state.providerDefaults = {};
-    state.nextSequence = 220;
-    return state;
-  }
-
   if (name === 'server-error-generic') {
-    state.readyStatus = { state: 'error', message: 'Failed to bind local server port' } as const;
+    state.readyStatus = {
+      state: 'error',
+      message:
+        'No verified local OpenCode V2 service. Run "opencode service start", then reconnect Varro.',
+    } as const;
     state.providers = [];
     state.providerDefaults = {};
     state.nextSequence = 230;
-    return state;
-  }
-
-  if (name === 'server-error-cli-path-invalid') {
-    state.readyStatus = {
-      state: 'error',
-      message:
-        'OpenCode CLI not found at the configured path: /opt/nope/opencode. Update varro.server.command to point at your OpenCode executable, or clear it to let Varro search PATH.',
-      detail: {
-        kind: 'cli-path-invalid',
-        configuredCommand: '/opt/nope/opencode',
-        settingId: 'varro.server.command',
-      },
-    } as const;
-    state.providers = [];
-    state.providerDefaults = {};
-    state.nextSequence = 231;
-    return state;
-  }
-
-  if (name === 'server-error-update-failed-windows-lock') {
-    state.readyStatus = {
-      state: 'error',
-      message:
-        'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the installed CLI is 2.0.5. The automatic update failed. Windows could not replace opencode.exe because it is still running. Close the OpenCode TUI and any other VS Code window using Varro, then retry. Update it manually with: npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
-      detail: {
-        kind: 'update-failed',
-        installMethod: 'npm',
-        suggestedCommand: 'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
-        cause: 'EPERM: operation not permitted, rename opencode.exe',
-      },
-    } as const;
-    state.providers = [];
-    state.providerDefaults = {};
-    state.nextSequence = 232;
-    return state;
-  }
-
-  if (name === 'server-error-update-blocked-sessions') {
-    state.readyStatus = {
-      state: 'error',
-      message:
-        'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the running server is 2.0.5. The old server has active sessions and was not stopped to avoid interrupting work. Finish or close those sessions, then run "Varro: Restart Server" to update.',
-      detail: { kind: 'update-blocked', blockedBy: 'active-sessions' },
-    } as const;
-    state.providers = [];
-    state.providerDefaults = {};
-    state.nextSequence = 233;
-    return state;
-  }
-
-  if (name === 'server-error-update-blocked-setting') {
-    state.readyStatus = {
-      state: 'error',
-      message:
-        'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the installed CLI is 2.0.5. Automatic updates are disabled. Enable varro.server.autoUpdate, then restart the Varro server.',
-      detail: {
-        kind: 'update-blocked',
-        blockedBy: 'auto-update-disabled',
-        settingId: 'varro.server.autoUpdate',
-        installMethod: 'brew',
-        suggestedCommand: 'brew upgrade opencode',
-      },
-    } as const;
-    state.providers = [];
-    state.providerDefaults = {};
-    state.nextSequence = 234;
     return state;
   }
 
@@ -5920,6 +5845,29 @@ function resolveMessageCursor(state: ScenarioState, sessionId: string, token: st
 
 let startupCatalogBurstAt: number | null = null;
 
+const updatedHarnessPlugins = new Set<unknown>();
+
+function harnessPlugins() {
+  const features = { server: true };
+  const memSource = updatedHarnessPlugins.has('opencode-mem@latest')
+    ? { type: 'package', target: 'opencode-mem@latest', version: '1.3.0' }
+    : { type: 'package', target: 'opencode-mem@latest', version: '1.2.0', outdated: true };
+  return [
+    { id: 'mem', source: memSource, features, state: { status: 'active' } },
+    {
+      id: 'notify',
+      source: { type: 'package', target: 'opencode-notify', version: '0.4.1' },
+      features,
+      state: { status: 'active' },
+    },
+    {
+      source: { type: 'local', path: '/workspace/.opencode/plugin/audit.ts' },
+      features,
+      state: { status: 'failed', error: 'Cannot find module' },
+    },
+  ];
+}
+
 async function handleApiRequest(
   state: ScenarioState,
   method: string,
@@ -5952,6 +5900,33 @@ async function handleApiRequest(
       durationMs: 358_000,
       activeStartedAt: null,
     };
+  }
+
+  // Session rows draw the context ring from the summary: normal, warning, error, then no data.
+  const contextRingMatch = path.match(/^\/varro\/session\/([^/]+)\/diff-summary$/);
+  if (
+    method === 'GET' &&
+    contextRingMatch &&
+    new URLSearchParams(window.location.search).has('contextRing')
+  ) {
+    const sessionId = decodeURIComponent(contextRingMatch[1]!);
+    const fill = [0.35, 0.75, 0.95][state.sessions.findIndex((entry) => entry.id === sessionId)];
+    const summary: SessionDiffSummary = {
+      files: 2,
+      additions: 12,
+      deletions: 3,
+      tokens: 48_000,
+      durationMs: 65_000,
+      activeStartedAt: null,
+    };
+    if (fill !== undefined) {
+      summary.context = {
+        used: Math.round(fill * 128_000),
+        providerID: DEFAULT_PROVIDER_ID,
+        modelID: DEFAULT_MODEL_ID,
+      };
+    }
+    return summary;
   }
 
   if (method === 'POST' && /^\/varro\/session\/[^/]+\/followups$/.test(path) && state.followups) {
@@ -6295,6 +6270,15 @@ async function handleApiRequest(
 
   if (method === 'GET' && path === '/mcp') {
     return state.mcpStatus;
+  }
+
+  // Package plugins report an available update until the panel updates them.
+  if (method === 'GET' && path === '/plugin') return harnessPlugins();
+  if (method === 'POST' && path === '/plugin/check') return harnessPlugins();
+  if (method === 'POST' && path === '/plugin/update') {
+    const targets = asRecord(body).targets;
+    if (Array.isArray(targets)) for (const target of targets) updatedHarnessPlugins.add(target);
+    return true;
   }
 
   if (new URLSearchParams(window.location.search).has('manyIntegrations')) {

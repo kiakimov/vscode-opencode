@@ -5,10 +5,10 @@ This document maps the current Varro codebase to the runtime behavior of the ext
 ## High-Level Flow
 
 1. VS Code activates the extension from `src/extension/extension.ts`.
-2. Activation constructs `OpenCodeServer`, `ContextProvider`, and the `SidebarProvider` composition root, then registers commands. It does not start OpenCode yet.
+2. Activation constructs `OpenCodeServer`, `ContextProvider`, and the `SidebarProvider` composition root, then registers commands. It does not connect to OpenCode yet.
 3. `WebviewSession` resolves the view, shows a static loading document, restores host recovery state, and asks `SidebarProviderBridge` to render the final HTML with inline initial state and separate CSS/JS asset URIs.
 4. `src/webview/index.tsx` mounts `AppRoot`; the runtime installs bridge listeners and sends `ready` to the extension host.
-5. The host replays current context, config, status, recovery, and Ralph state, then lazily attaches to a running OpenCode server or spawns `opencode serve`.
+5. The host replays current context, config, status, recovery, and Ralph state, then lazily attaches to the local OpenCode service or the remote server. Varro never starts OpenCode.
 6. Once the server is running, the webview loads sessions, agents, providers, MCP status, questions, and session statuses through the request bridge.
 7. `RestProxy` handles allowed OpenCode and local `/varro/*` requests, while `ServerEventBridge` forwards workspace-scoped SSE events.
 8. The webview stores transport data and derives higher-level running, attention-needed, failed, and completed UI states.
@@ -54,12 +54,10 @@ Registers the VS Code command surface that surrounds the chat UI.
 - `varro.chat.previousSession`
 - `varro.chat.nextSession`
 - `varro.chat.navigateBack` and `varro.chat.navigateForward` step through the sidebar's browser-style history of opened sessions
-- `varro.chat.openSettings`, `varro.chat.openSkillSettings`, `varro.chat.openMcpSettings`, and `varro.chat.openOpenCodeConfig`
+- `varro.chat.openSettings`, `varro.chat.openSkillSettings`, `varro.chat.openMcpSettings`, `varro.chat.openPluginSettings`, and `varro.chat.openOpenCodeConfig`
 - `varro.chat.showFileDiffs` and `varro.chat.hideFileDiffs`
 - `varro.chat.enableSingleChatTab` and `varro.chat.disableSingleChatTab` store the window's mode in `workspaceState` and mirror it into the `varro:singleChatTab` context key
-- `varro.chat.openStats` and `varro.chat.exportUsageCsv`
-- `varro.chat.deleteOldSessions` and `varro.database.compact`
-- `varro.server.restart`
+- `varro.server.restart` (**Varro: Reconnect to OpenCode**) reconnects, also when a connection is running
 - `varro.about` and `varro.openGitHub`
 - `varro.showOutput`
 - `varro.openSourceControl`
@@ -77,33 +75,32 @@ Chat and context commands route through `SidebarProvider` and `ContextProvider`;
 
 #### `src/extension/server.ts`
 
-- Orchestrates OpenCode startup, compatibility policy, restart safety, and workspace selection
-- Checks health before auto-starting
+- Attaches to an OpenCode server that runs independently of the editor: the user's local service (`local`) or a loopback port (`remote`). Varro never starts, stops, updates, or restarts OpenCode
+- Verifies the local service registration, credentials, listener account, health, and supported version before it publishes a running connection
 - Connects to the OpenCode event stream at `/api/event` and routes detailed events to directory owners while projecting safe session catalog events across open workspace roots
 - Emits `status` and `event` to the rest of the extension
 
-`OpenCodeServer` holds the launch claim through registration, admission and startup cleanup.
-The following modules in `src/extension` share that lifecycle:
+The following modules in `src/extension` share the connection lifecycle:
 
-- `open-code-process.ts` verifies registrations, credentials and ownership leases, and manages the CLI, ports and child processes. Connecting to a listener does not confer permission to stop it.
-- `server-lifecycle.ts` tracks generations and cancellation for starts, restarts and disposal.
-- `server-launch.ts` handles one prepared launch, including bounded health polling, ownership confirmation and cleanup. `server-output.ts` bounds logs and retains crash diagnostics per child.
-- `server-recovery.ts` shares a restart result across waiting callers. It owns retry budgets, deferred exits during restart and background recovery. An uncertain stop blocks a new launch until verified.
-- `server-compatibility.ts` checks the version floor and builds update guidance. `open-code-transport.ts` owns REST and SSE.
+- `open-code-process.ts` selects the endpoint. In `local` mode it reads `$XDG_STATE_HOME/opencode/service.json` and verifies the loopback URL, the password, and that the listener belongs to the same OS user and has the registered PID. It also resolves the local CLI for version checks and terminal actions.
+- `server-connection-admission.ts` and `server-connection-monitor.ts` admit the listener's OS account before protected requests and monitor a confirmed connection in the background.
+- `server-lifecycle.ts` tracks generations and cancellation for connection attempts and disposal.
+- `server-recovery.ts` shares one connection result across waiting callers. It retries transient failures, then reports the error and reattaches when the local service is registered again or the remote port accepts connections again.
+- `server-compatibility.ts` checks the version floor. `open-code-transport.ts` owns REST and SSE.
 
-See [server ownership](server-ownership.md) and [Windows startup](windows-startup.md) before changing these paths.
+`hasSharedLocalAccess` is true only for a verified local service. `isAttachOnly` is its negation. File and configuration features, provider login in a terminal, editor MCP, automatic Recycle Bin cleanup, workspace path aliasing, and provider file observation require shared local access.
+
+See [Windows startup](windows-startup.md) before changing these paths.
 
 The transport delegates to `OpenCodeV2Adapter` in `opencode/v2/adapter.ts`, which maps Varro's existing request paths onto V2 routes. `opencode/v2/events.ts` translates v2 events into Varro's event vocabulary, `opencode/v2/projection.ts` maps v2 sessions, permissions, agents, models, and messages into shared contracts, `opencode/v2/session-state.ts` keeps Varro metadata and fallback state for servers without native archive support, and `opencode/v2/background-work.ts` tracks background tools and jobs. `opencode-api-capabilities.ts` reads the server's OpenAPI document for optional features such as session archiving and saved-permission editing. See [OpenCode V2 support](opencode-v2-support.md).
 
 Important behavior:
 
 - Workspace-sensitive requests carry an authoritative directory through both the request bridge and OpenCode transport. `RestProxy` resolves the persisted session-history preference, aggregates lists and statuses using exact-directory, project, or cross-project catalogs, and filters cross-project catalogs to the selected directory for Nested scope. This includes sessions from nested Git projects without exposing sibling directories. It filters hidden and recycled sessions before global sorting and pagination, then authorizes direct session operations from the validated catalog. Permissions, questions, messages, tools, and diffs remain directory-owned.
-- On macOS and Linux, `OpenCodeTransport` sends managed servers the physical (symlink-resolved) workspace directory, matching a terminal-launched OpenCode TUI, and restores the editor's symlinked spelling in single-line path values from responses and events. The rest of Varro keeps comparing VS Code paths. Windows and attach-only servers receive exact editor paths.
+- On macOS and Linux, `OpenCodeTransport` sends a verified local service the physical (symlink-resolved) workspace directory, matching a terminal-launched OpenCode TUI, and restores the editor's symlinked spelling in single-line path values from responses and events. The rest of Varro keeps comparing VS Code paths. Windows and attach-only servers receive exact editor paths.
 - If the SSE stream drops while the server is running, Varro retries with exponential backoff.
 - If the event stream drops but REST still works, Varro marks the event stream as degraded so the UI can show a reconnecting banner.
-- If the child process exits after startup, Varro attempts a limited restart sequence.
-- If an automatically selected port is already in use by another process during Varro-managed startup, the server layer retries a bounded number of times on another random port in the dynamic range (49152-65535). An explicit `varro.server.port` never changes after a collision.
-- A maintenance loop compares installed CLI and server versions, suggests `opencode upgrade` when a newer CLI exists, and can restart a Varro-managed idle server onto the newer version.
+- If the connection fails, Varro retries transient failures a bounded number of times. Then the chat shows the error with Reconnect, Open Settings, and Show Output, and recovery continues in the background without prompts.
 
 #### `src/extension/context-provider.ts`
 
@@ -138,7 +135,7 @@ Supporting host components define the main boundaries:
 - `src/extension/ralph-host.ts`: persisted Ralph execution independent of webview lifetime
 - `src/extension/commit-message-service.ts` and `usage-report-service.ts`: repository-aware commit generation and retained-history usage reports
 - `src/extension/queued-message-store.ts`: authoritative workspace-state persistence for queued prompts and attachment data
-- `src/extension/provider-file-refresh-controller.ts`: OpenCode config and auth file observation, provider invalidation, server revalidation, and acknowledgement of completed embedded authentication changes, which restarts a managed server after sustained idle
+- `src/extension/provider-file-refresh-controller.ts`: OpenCode config file observation for a verified local service. Observed edits only refresh provider lists. Varro's own configuration changes reload the shared service (`/global/dispose` or `/instance/dispose`) when no session is busy
 - `src/extension/session-diff-document-provider.ts` and `tool-output-document-provider.ts`: read-only editor documents opened from the webview
 - `src/extension/session-transfer-catalog.ts`: persisted links to sessions that moved to another directory, so the origin workspace keeps listing them until the link is hidden
 - Permission review: `auto-approve-judge.ts` evaluates eligible automatic decisions behind `/varro/permission/judge`, using the chat-model judge, direct TypeSafe Jev (`jev-decisions.ts`), or an OpenCode-hosted v2 decision model (`native-decisions.ts`). `decision-providers.ts` owns the TypeSafe credential and the `varro.permissions.decisionModel` selection, `permission-review-policy.ts` holds the prior-decision wording every reviewer shares, `native-permission-rules.ts` evaluates native permission rules and appends non-redundant allow rules, and `server-memory-permission-store.ts` persists server-memory permission rules per server. See [Permission Lifecycle And Safety](permission-lifecycle.md).
@@ -237,7 +234,6 @@ That initial state includes:
 `src/webview/index.tsx` mounts `AppRoot` and preserves a generic reload fallback for bootstrap failures. `src/webview/App.tsx` then shows:
 
 - `WorkspaceLoading` while a running connection restores its initial data
-- `RestartBlocked` when active work prevents a server restart
 - `Chat` when the server is running and providers are available
 - `ServerStatus` otherwise
 
@@ -287,7 +283,7 @@ The runtime keeps a workspace-wide session catalog separate from the active exec
 
 Key components:
 
-- `src/webview/App.tsx`: runtime installation and top-level loading, restart-blocked, server-status, and chat selection
+- `src/webview/App.tsx`: runtime installation and top-level loading, server-status, and chat selection
 - `src/webview/components/Chat.tsx`: session filtering, navigation, responsive layout state, and transport banners
 - `src/webview/components/chat/ChatWorkspace.tsx`: session pane, active-chat shell, composer placement, and Ralph dashboard selection
 - `src/webview/components/chat/ChatHeader.tsx` and `SessionListView.tsx`: headers, status filters, search, and session trees
@@ -350,7 +346,6 @@ The webview sends:
 The extension sends:
 
 - `server/status`
-- `server/restart-blocked`
 - `server/event`
 - `providers/refresh` and `providers/status` for provider invalidation and pending-refresh state
 - `context/update`
@@ -432,6 +427,6 @@ The webview adds more derived states on top of that data.
 - The event stream can be degraded while REST remains healthy, so the UI treats live updates and request availability separately.
 - Provider limits are best-effort metadata; they are not guaranteed for every provider or model.
 - Provider connection management calls OpenCode's `/provider`, `/provider/auth`, provider OAuth, and `/auth/:providerID` endpoints through the existing request bridge. The extension host never receives API keys or authorization codes as dedicated protocol messages.
-- Authentication failures are projected into provider reconnect state. The failed assistant response and Models view can open a provider-locked reauthentication dialog; after success, `providers/auth-changed` lets `ProviderFileRefreshController` coalesce the auth-file event and restart a managed server after sustained idle, because some providers copy saved credentials into process environment state.
+- Authentication failures are projected into provider reconnect state. The failed assistant response and Models view can open a provider-locked reauthentication dialog; after success, `providers/auth-changed` clears cached provider limits and refreshes provider state. OpenCode V2 reloads provider credentials itself.
 - Ralph runs persist in the extension host's workspace Memento and reattach on activation, independent of webview lifetime; runs persisted by older builds in webview localStorage are migrated to the host through `ralph/sync`.
 - Server startup is lazy and workspace-scoped, which keeps activation lightweight and helps multi-project use against a shared OpenCode instance.

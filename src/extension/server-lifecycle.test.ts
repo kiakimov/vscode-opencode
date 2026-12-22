@@ -3,19 +3,18 @@ import { describe, expect, it, vi } from 'vitest';
 import { ServerLifecycleStateMachine } from './server-lifecycle';
 
 describe('ServerLifecycleStateMachine', () => {
-  it('tracks start attempts and cancels stale starts after dispose', () => {
+  it('tracks starts and cancels stale starts after dispose', () => {
     const lifecycle = new ServerLifecycleStateMachine();
     const disposeGeneration = lifecycle.beginStart();
-    const attemptId = lifecycle.beginStartAttempt();
 
     expect(lifecycle.phase).toBe('starting');
-    expect(lifecycle.isCurrentStartAttempt(attemptId, disposeGeneration)).toBe(true);
+    expect(lifecycle.isCurrentGeneration(disposeGeneration)).toBe(true);
 
-    lifecycle.beginDispose();
+    lifecycle.beginDispose('cancelled');
 
     expect(lifecycle.phase).toBe('disposing');
     expect(lifecycle.isDisposing).toBe(true);
-    expect(lifecycle.isCurrentStartAttempt(attemptId, disposeGeneration)).toBe(false);
+    expect(lifecycle.isCurrentGeneration(disposeGeneration)).toBe(false);
     expect(() => lifecycle.throwIfStartCancelled(disposeGeneration, 'cancelled')).toThrow(
       'cancelled'
     );
@@ -72,15 +71,20 @@ describe('ServerLifecycleStateMachine', () => {
     expect(settled).toBe(true);
   });
 
-  it('marks managed restarts explicitly and resets when finished', () => {
+  it('cancels a replaced start without invalidating the generation', async () => {
     const lifecycle = new ServerLifecycleStateMachine();
+    const generation = lifecycle.beginStart();
+    const start = lifecycle.setStartPromise(
+      (signal) =>
+        new Promise<string>((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(signal.reason));
+        })
+    );
 
-    expect(lifecycle.beginManagedRestart()).toBe(1);
-    expect(lifecycle.phase).toBe('restarting');
-    expect(lifecycle.beginManagedRestart()).toBeNull();
+    lifecycle.cancelStart('replaced');
 
-    lifecycle.finishManagedRestart();
-
+    await expect(start).rejects.toThrow('replaced');
+    expect(lifecycle.isCurrentGeneration(generation)).toBe(true);
     expect(lifecycle.phase).toBe('idle');
   });
 });

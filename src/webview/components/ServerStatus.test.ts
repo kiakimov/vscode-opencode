@@ -2,12 +2,12 @@ import { flush as flushSolid } from 'solid-js';
 import { storePath } from '@solidjs/signals';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@solidjs/web';
-import type { ServerErrorDetail, ServerStatus as Status } from '../../shared/protocol';
+import type { ServerStatus as Status } from '../../shared/protocol';
 import { resetDefaultAppState, setState } from '../lib/state';
 import { ServerStatus } from './ServerStatus';
 
 const post = vi.hoisted(() => vi.fn());
-/* oxlint-disable anti-slop/no-module-mocking -- Capture setup and recovery requests without starting an extension host. */
+/* oxlint-disable anti-slop/no-module-mocking -- Capture recovery requests without starting an extension host. */
 vi.mock('../lib/bridge', () => ({ postMessage: post, onMessage: vi.fn() }));
 
 let container: HTMLDivElement;
@@ -17,10 +17,6 @@ function display(status: Status) {
   setState(storePath('serverStatus', status));
   cleanup = render(() => ServerStatus(), container);
   flushSolid();
-}
-
-function failure(message: string, detail?: ServerErrorDetail) {
-  display({ state: 'error', message, detail });
 }
 
 function click(label: string) {
@@ -68,11 +64,7 @@ describe('ServerStatus', () => {
     flushSolid();
     expect(container.textContent).toContain('6 seconds');
     click('Show connection log');
-    expect(post).toHaveBeenCalledWith({ type: 'vscode/show-output' });
-    setState(storePath('serverStatus', { state: 'starting', waitingForWindow: true }));
-    flushSolid();
-    expect(container.textContent).toContain('Check the other window for a prompt');
-    expect(container.textContent).not.toContain('Connecting to OpenCode');
+    expect(post).toHaveBeenCalledExactlyOnceWith({ type: 'vscode/show-output' });
   });
 
   it('shows only detection progress before a startup decision', () => {
@@ -84,293 +76,44 @@ describe('ServerStatus', () => {
     expect(container.querySelector('button')).toBeNull();
   });
 
-  it.each(['server-crashed', 'server-not-starting', 'server-unresponsive'] as const)(
-    'explains %s and offers restart only after retries stop',
-    (kind) => {
-      const message = 'OpenCode server stopped unexpectedly (code 70): fatal: disk is full.';
-      failure(message, { kind, retrying: true });
-      expect(container.querySelector('.server-status-heading')?.textContent).toContain(
-        'Free some space'
-      );
-      expect(container.querySelector('details pre')?.textContent).toBe(message);
-      expect(container.querySelector('[role=status]')?.textContent).toContain(
-        kind === 'server-unresponsive' ? 'reconnect automatically' : 'restart automatically'
-      );
-      expect(container.textContent).not.toContain('Restart OpenCode');
-      setState(
-        storePath('serverStatus', { state: 'error', message, detail: { kind, retrying: false } })
-      );
-      flushSolid();
-      click('Restart OpenCode');
-      expect(post).toHaveBeenCalledWith({ type: 'server/restart' });
-    }
-  );
-
-  it('preserves unknown connection diagnostics and general settings', () => {
-    failure('  Could not connect. The server did not respond.  ');
+  it('shows one error screen with the trimmed message and the recovery actions', () => {
+    display({
+      state: 'error',
+      message: '  No OpenCode V2 server at http://127.0.0.1:4096. Start the server.  ',
+    });
+    expect(container.querySelector('.server-status-heading h2')?.textContent).toBe(
+      'OpenCode is unavailable'
+    );
     expect(container.querySelector('.whitespace-pre-line')?.textContent).toBe(
-      'Could not connect.\nThe server did not respond.'
+      'No OpenCode V2 server at http://127.0.0.1:4096. Start the server.'
     );
+    expect(
+      [...container.querySelectorAll('button')].map((button) => button.textContent?.trim())
+    ).toEqual(['Reconnect', 'Open Settings', 'Show Output']);
+
+    click('Reconnect');
     click('Open Settings');
-    expect(post).toHaveBeenCalledWith({
-      type: 'vscode/open-settings',
-      payload: { query: 'varro.server' },
-    });
-  });
-
-  it('offers the port setting and preserves the exact bind error', () => {
-    failure('Failed to bind local server port');
-    expect(container.querySelector('details pre')?.textContent).toBe(
-      'Failed to bind local server port'
-    );
-    click('Open port setting');
-    expect(post).toHaveBeenCalledWith({
-      type: 'vscode/open-settings',
-      payload: { query: 'varro.server.port' },
-    });
-    click('Retry startup');
-    expect(post).toHaveBeenLastCalledWith({ type: 'server/restart' });
-  });
-
-  it('lets legacy hosts preview and copy the command before running it', async () => {
-    const writeText = vi.fn(async () => {});
-    Object.assign(navigator, { clipboard: { writeText } });
-    failure('OpenCode CLI not found on PATH');
-    expect(container.textContent).toContain('Ask about your code');
-    expect(container.textContent).not.toContain('npm');
-    click('Set up OpenCode');
-    container.querySelector<HTMLButtonElement>('[aria-label^="Copy command:"]')?.click();
-    await Promise.resolve();
-    expect(writeText).toHaveBeenCalledWith('npm i -g --allow-scripts=@opencode/cli @opencode/cli');
-    expect(container.textContent).toContain(
-      '--allow-scripts lets only OpenCode run its setup step'
-    );
-    expect(post).not.toHaveBeenCalled();
-    click('Other ways to install');
-    expect(post).toHaveBeenCalledWith({
-      type: 'vscode/open-external',
-      payload: { url: 'https://opencode.ai/v2/docs/' },
-    });
-  });
-
-  it('checks the WSL host without rerunning the install, and stops when leaving', () => {
-    vi.useFakeTimers();
-    failure('Missing', {
-      kind: 'cli-missing',
-      installHost: {
-        platform: 'linux',
-        arch: 'x64',
-        remote: 'wsl',
-        distribution: 'Ubuntu',
-        hasNpm: true,
-        attachOnly: false,
-      },
-    });
-    click('Set up OpenCode');
-    expect(container.textContent).toContain('WSL · Ubuntu');
-    click('Run install in terminal');
-    expect(post).toHaveBeenCalledExactlyOnceWith({
-      type: 'terminal/run',
-      payload: {
-        command: 'npm i -g --allow-scripts=@opencode/cli @opencode/cli',
-        title: 'OpenCode Install',
-      },
-    });
-    vi.advanceTimersByTime(3000);
-    expect(post).toHaveBeenLastCalledWith({ type: 'server/setup', payload: { action: 'detect' } });
-    click('Show terminal');
-    expect(post).toHaveBeenLastCalledWith({
-      type: 'server/setup',
-      payload: { action: 'show-terminal' },
-    });
-    click('Back');
-    vi.advanceTimersByTime(6000);
-    expect(post).toHaveBeenCalledTimes(3);
-  });
-
-  it('ends automatic detection after two minutes, keeping manual checks available', () => {
-    vi.useFakeTimers();
-    failure('Missing', { kind: 'cli-missing' });
-    click('Set up OpenCode');
-    click('Run install in terminal');
-    vi.advanceTimersByTime(120_000);
-    flushSolid();
-    expect(container.textContent).toContain('Automatic checks have stopped');
-    post.mockClear();
-    vi.advanceTimersByTime(30_000);
-    expect(post).not.toHaveBeenCalled();
-    click('Check again');
-    expect(post).toHaveBeenCalledExactlyOnceWith({
-      type: 'server/setup',
-      payload: { action: 'check' },
-    });
-  });
-
-  it.each(['x64', 'arm64'])(
-    'offers the matching Windows %s ZIP and a native picker, never npm',
-    (arch) => {
-      failure('Missing', {
-        kind: 'cli-missing',
-        installHost: { platform: 'win32', arch, hasNpm: true, attachOnly: false },
-      });
-      click('Set up OpenCode');
-      expect(container.textContent).not.toContain('npm');
-      click('Download OpenCode');
-      expect(post).toHaveBeenCalledWith({
-        type: 'vscode/open-external',
-        payload: {
-          url: `https://opencode.ai/update/api/latest/cli/opencode/opencode-windows-${arch}.zip`,
-        },
-      });
-      click('Choose opencode.exe');
-      expect(post).toHaveBeenLastCalledWith({
-        type: 'server/setup',
-        payload: { action: 'choose' },
-      });
-    }
-  );
-
-  it.each([
-    ['linux', 'I already have OpenCode', 'Varro will use it in this window'],
-    ['win32', 'Set up OpenCode', 'below to use it in this window'],
-  ])('says a %s remote file applies to this window, not saved Settings', (platform, step, text) => {
-    failure('Missing', {
-      kind: 'cli-missing',
-      installHost: {
-        platform,
-        arch: 'x64',
-        remote: 'ssh-remote',
-        hasNpm: false,
-        attachOnly: false,
-      },
-    });
-    click(step);
-    expect(container.textContent).toContain(text);
-    expect(container.textContent).not.toContain('save its location in Settings');
-  });
-
-  it('uses the official script without npm', () => {
-    failure('Missing', {
-      kind: 'cli-missing',
-      installHost: { platform: 'darwin', arch: 'arm64', hasNpm: false, attachOnly: false },
-    });
-    click('Set up OpenCode');
-    expect(container.textContent).toContain('macOS');
-    expect(container.querySelector('pre')?.textContent).toBe(
-      'curl -fsSL https://opencode.ai/v2/install | bash'
-    );
-  });
-
-  it('keeps local installation out of attach-only mode', () => {
-    failure('Missing', {
-      kind: 'cli-missing',
-      installHost: { platform: 'linux', arch: 'x64', hasNpm: true, attachOnly: true },
-    });
-    expect(container.textContent).toContain('server host');
-    expect(container.textContent).not.toContain('Set up OpenCode');
-    expect(container.textContent).not.toContain('Choose OpenCode');
-  });
-
-  it('shows search locations and checks an existing install without running a command', () => {
-    failure('Missing', { kind: 'cli-missing', searchedPaths: ['/usr/bin', '/opt/bin'] });
-    click('I already have OpenCode');
-    expect(container.textContent).toContain('Varro will save its location in Settings.');
-    expect(container.querySelector('details pre')?.textContent).toBe('/usr/bin\n/opt/bin');
-    click('Check again');
-    expect(post).toHaveBeenCalledExactlyOnceWith({
-      type: 'server/setup',
-      payload: { action: 'check' },
-    });
-  });
-
-  it('lets users copy, replace or clear the saved path without offering installation', async () => {
-    const writeText = vi.fn(async () => {});
-    Object.assign(navigator, { clipboard: { writeText } });
-    const configuredCommand = '/a/very/long/path/that/must/remain/readable/opencode';
-    failure('Missing file', { kind: 'cli-path-invalid', configuredCommand });
-    expect(container.querySelector('.server-status-command-text')?.textContent).toBe(
-      configuredCommand
-    );
-    expect(container.textContent).not.toContain('npm');
-    container.querySelector<HTMLButtonElement>('[aria-label^="Copy path:"]')?.click();
-    await Promise.resolve();
-    expect(writeText).toHaveBeenCalledWith(configuredCommand);
-    click('Choose OpenCode file');
-    click('Use automatic detection');
+    click('Show Output');
     expect(post.mock.calls).toEqual([
-      [{ type: 'server/setup', payload: { action: 'choose' } }],
-      [{ type: 'server/setup', payload: { action: 'automatic' } }],
+      [{ type: 'server/restart' }],
+      [{ type: 'vscode/open-settings', payload: { query: 'varro.server' } }],
+      [{ type: 'vscode/show-output' }],
     ]);
   });
 
-  it('retains the legacy upgrade command before any failure', () => {
-    failure(
-      'OpenCode update required. Varro requires OpenCode 2.0.6 or newer, but the running server is 2.0.5.'
-    );
-    expect(container.querySelector('.server-status-heading')?.textContent).toContain(
-      'Varro requires OpenCode 2.0.6 or newer.'
-    );
-    expect(container.querySelector('.server-status-command-text')?.textContent).toBe(
-      'opencode upgrade'
-    );
+  it('does not offer local installation, update, or terminal commands', () => {
+    display({ state: 'error', message: 'OpenCode CLI not found on PATH' });
+    expect(container.textContent).not.toMatch(/Set up OpenCode|Run update|Restart OpenCode|npm/);
+    expect(container.querySelector('pre')).toBeNull();
+    click('Reconnect');
+    expect(post).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'terminal/run' }));
   });
 
-  it('explains the Windows lock and offers only the install-specific recovery', () => {
-    const command = 'npm install -g @opencode/cli@latest';
-    failure('The automatic update failed.', {
-      kind: 'update-failed',
-      cause: 'windows-file-locked',
-      installMethod: 'npm',
-      suggestedCommand: command,
-    });
-    expect(container.querySelector('.server-status-heading')?.textContent).toContain(
-      'Windows could not replace opencode.exe'
-    );
-    expect(container.textContent).toContain('Close the update terminal');
-    click('Run update in terminal');
-    expect(post).toHaveBeenCalledExactlyOnceWith({
-      type: 'terminal/run',
-      payload: { command, title: 'OpenCode Update' },
-    });
-  });
-
-  it.each(['active-sessions', 'foreign-owner', 'verify-failed', 'auto-start-disabled'] as const)(
-    'does not offer local commands when blocked by %s',
-    (blockedBy) => {
-      failure('Update blocked', {
-        kind: 'update-blocked',
-        blockedBy,
-        suggestedCommand: 'opencode upgrade',
-      });
-      expect(container.textContent).not.toContain('Run update');
-      if (blockedBy === 'active-sessions') {
-        expect(container.textContent).not.toContain('Restart');
-        click('Check again');
-      } else click('Restart OpenCode');
-      expect(post).toHaveBeenCalledExactlyOnceWith({ type: 'server/restart' });
-    }
-  );
-
-  it('offers a one-time manual update separately from preferences', () => {
-    failure('Update required', {
-      kind: 'update-blocked',
-      blockedBy: 'auto-update-disabled',
-      required: '2.0.6',
-      settingId: 'varro.server.autoUpdate',
-      installMethod: 'brew',
-      suggestedCommand: 'brew upgrade anomalyco/tap/opencode-v2',
-    });
-    expect(container.textContent).toContain('keep automatic updates off');
-    expect(container.textContent).toContain('Homebrew');
-    click('Open Settings');
-    expect(post).toHaveBeenCalledWith({
-      type: 'vscode/open-settings',
-      payload: { query: 'varro.server.autoUpdate' },
-    });
-    click('Run update in terminal');
-    expect(post).toHaveBeenLastCalledWith({
-      type: 'terminal/run',
-      payload: { command: 'brew upgrade anomalyco/tap/opencode-v2', title: 'OpenCode Update' },
-    });
+  it('replaces the error screen when the connection starts again', () => {
+    display({ state: 'error', message: 'Connection refused' });
+    setState(storePath('serverStatus', { state: 'starting' }));
+    flushSolid();
+    expect(container.textContent).not.toContain('OpenCode is unavailable');
+    expect(container.textContent).toContain('Connecting to OpenCode...');
   });
 });

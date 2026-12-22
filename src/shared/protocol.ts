@@ -1,4 +1,3 @@
-import type { OpenCodeInstallMethod } from './opencode-install';
 import type { DroppedContentDirectory } from './dropped-content-policy';
 import type { ExtensionContext } from './extension-context';
 import type { FileReference } from './file-reference';
@@ -348,6 +347,11 @@ export type SessionDiffSummary = {
   models?: SessionModelRoute[];
   tokenBreakdown?: SessionTokenBreakdown;
   nestedContextBreakdown?: ContextBreakdownSegment[];
+  /**
+   * Context tokens of the latest measured response and its model, as the composer measures them.
+   * Absent when a later compaction has no measured response yet or history is incomplete.
+   */
+  context?: { used: number; providerID: string; modelID: string };
   durationMs: number;
   activeStartedAt: number | null;
 };
@@ -537,63 +541,8 @@ export type McpStatus = {
   error?: string;
 };
 
-/**
- * Why a startup failure happened, in a form the webview can branch on.
- *
- * `message` stays the human-readable summary and remains the only required
- * field: `detail` is optional so older payloads (and the e2e harness scenarios
- * that predate it) keep rendering through the generic states.
- */
-export type ServerErrorKind =
-  | 'cli-missing'
-  | 'cli-path-invalid'
-  | 'update-required'
-  | 'update-blocked'
-  | 'update-failed'
-  /** A running OpenCode process stopped. */
-  | 'server-crashed'
-  /** A launched OpenCode process exited or never became ready. */
-  | 'server-not-starting'
-  /** A registered OpenCode process is alive but does not answer. */
-  | 'server-unresponsive'
-  | 'generic';
-
-export type ServerErrorBlockedBy =
-  | 'active-sessions'
-  | 'auto-update-disabled'
-  | 'auto-start-disabled'
-  | 'foreign-owner'
-  | 'verify-failed';
-
-export type SetupAction = 'choose' | 'automatic' | 'detect' | 'check' | 'show-terminal';
-
 /** Desktop apps that can open a session folder through their command-line launcher. */
 export type ExternalApp = 'idea' | 'smerge';
-
-export type ServerErrorDetail = {
-  kind: ServerErrorKind;
-  installHost?: {
-    platform: string;
-    arch: string;
-    remote?: string;
-    distribution?: string;
-    hasNpm: boolean;
-    attachOnly: boolean;
-  };
-  installMethod?: OpenCodeInstallMethod;
-  /** Command that repairs this specific install; never `opencode upgrade` after a failure. */
-  suggestedCommand?: string;
-  blockedBy?: ServerErrorBlockedBy;
-  /** Settings id to deep-link, e.g. `varro.server.autoUpdate`. */
-  settingId?: string;
-  configuredCommand?: string;
-  searchedPaths?: string[];
-  observed?: string;
-  required?: string;
-  cause?: string;
-  /** Varro keeps trying to restart OpenCode while this error is shown. */
-  retrying?: boolean;
-};
 
 export type SchedulesSummary = { count: number; running: number };
 
@@ -616,25 +565,10 @@ export type SessionReadMarker = { sessionId: string; seenAt: number };
 export const MAX_SESSION_READ_BATCH = 10_000;
 
 export type ServerStatus =
-  | {
-      state: 'starting';
-      /** Another Varro window holds the launch claim. */
-      waitingForWindow?: boolean;
-    }
+  | { state: 'starting' }
   | { state: 'running'; url: string; eventStream?: 'healthy' | 'degraded' }
   | { state: 'stopped' }
-  | { state: 'error'; message: string; detail?: ServerErrorDetail };
-
-export type RestartBlockedDirectory = {
-  directory: string | null;
-  sessionCount: number;
-};
-
-export type RestartBlockedState = {
-  totalSessionCount: number;
-  directories: RestartBlockedDirectory[];
-  checkId?: number;
-};
+  | { state: 'error'; message: string };
 
 export type RecycleBinSession = {
   id: string;
@@ -1208,7 +1142,6 @@ export type ExtensionMessage =
       payload: DictationStatus & { requestId: string };
     }
   | { type: 'server/status'; payload: ServerStatus }
-  | { type: 'server/restart-blocked'; payload: RestartBlockedState }
   | { type: 'server/event'; payload: ServerEvent }
   | { type: 'providers/refresh'; payload?: { revalidateAuth: true } }
   | { type: 'provider-limit/updated'; payload: ProviderLimitUpdate }
@@ -1356,6 +1289,7 @@ export type ExtensionMessage =
   | { type: 'command/open-completed-sessions' }
   | { type: 'command/open-skill-settings' }
   | { type: 'command/open-mcp-settings' }
+  | { type: 'command/open-plugin-settings' }
   | { type: 'command/switch-session'; payload: { direction: 'previous' | 'next' } }
   | { type: 'command/switch-agent'; payload: { direction: 'previous' | 'next' } }
   | { type: 'command/navigate-history'; payload: { direction: 'back' | 'forward' } }
@@ -1483,9 +1417,7 @@ export type WebviewMessage =
       /** `background` is the chat background the diagram colors were rendered against. */
       payload: { svg: string; background?: string };
     }
-  | { type: 'server/restart'; payload?: { force: true } }
-  | { type: 'server/setup'; payload: { action: SetupAction } }
-  | { type: 'server/restart/check'; payload: { checkId: number } }
+  | { type: 'server/restart' }
   | { type: 'files/drop'; payload: { paths: string[] } }
   | {
       type: 'files/drop-content';

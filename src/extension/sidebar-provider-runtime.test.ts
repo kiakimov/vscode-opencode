@@ -4,7 +4,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   errorHub: {
     report: vi.fn(),
-    reportCliMissing: vi.fn(),
   },
   logger: {
     error: vi.fn(),
@@ -15,7 +14,6 @@ vi.mock('./error-hub', () => ({ errorHub: mocks.errorHub }));
 vi.mock('./logger', () => ({ logger: mocks.logger }));
 
 import type { RecycleBinEntry, ServerEvent, ServerStatus } from '../shared/protocol';
-import { OpenCodeDownError } from './server-crash';
 import { SidebarProviderRuntime } from './sidebar-provider-runtime';
 
 const RUNNING_STATUS: ServerStatus = { state: 'running', url: 'http://127.0.0.1:4096' };
@@ -55,7 +53,6 @@ function createRecycleBinEntry(rootID: string, sessionIDs: string[]): RecycleBin
 }
 
 function createRuntime(options?: {
-  isChatVisible?: () => boolean;
   serverStatus?: ServerStatus;
   cleanupExpired?: (
     callback: (session: { id: string; directory?: string }) => Promise<unknown>
@@ -81,13 +78,7 @@ function createRuntime(options?: {
   };
 
   return {
-    runtime: new SidebarProviderRuntime(
-      server,
-      sessionState,
-      sessionTrash,
-      1_000,
-      options?.isChatVisible
-    ),
+    runtime: new SidebarProviderRuntime(server, sessionState, sessionTrash, 1_000),
     server,
     sessionState,
     sessionTrash,
@@ -120,7 +111,7 @@ describe('SidebarProviderRuntime', () => {
     await expect(runtime.ensureServerStarted()).rejects.toThrow(startError.message);
     expect(mocks.errorHub.report).toHaveBeenCalledWith({
       code: 'server-start',
-      message: 'Failed to start OpenCode server: socket busy',
+      message: 'Failed to connect to OpenCode: socket busy',
     });
 
     server.status = RUNNING_STATUS;
@@ -170,17 +161,6 @@ describe('SidebarProviderRuntime', () => {
     expect(mocks.errorHub.report).not.toHaveBeenCalled();
   });
 
-  it('leaves a crash with automatic restart off to the chat view', async () => {
-    const { runtime } = createRuntime({
-      start: () => Promise.reject(new OpenCodeDownError('OpenCode stopped')),
-    });
-
-    await expect(runtime.ensureServerStarted()).rejects.toThrow('OpenCode stopped');
-
-    expect(mocks.errorHub.report).not.toHaveBeenCalled();
-    expect(mocks.logger.error).not.toHaveBeenCalled();
-  });
-
   it('does not report a start that a closing window cancelled', async () => {
     const { runtime } = createRuntime({
       start: () => Promise.reject(new Error('Server start was cancelled')),
@@ -192,22 +172,8 @@ describe('SidebarProviderRuntime', () => {
     expect(mocks.logger.error).not.toHaveBeenCalled();
   });
 
-  it('skips the missing CLI alert while setup is visible but reports a later background failure', async () => {
-    let visible = true;
-    const error = new Error('OpenCode CLI not found.');
-    const { runtime } = createRuntime({
-      start: () => Promise.reject(error),
-      isChatVisible: () => visible,
-    });
-    await expect(runtime.ensureServerStarted()).rejects.toThrow(error);
-    expect(mocks.errorHub.reportCliMissing).not.toHaveBeenCalled();
-    visible = false;
-    await expect(runtime.ensureServerStarted()).rejects.toThrow(error);
-    expect(mocks.errorHub.reportCliMissing).toHaveBeenCalledExactlyOnceWith(error.message);
-  });
-
-  it('reports cli-missing failures once and logs repeated identical failures', async () => {
-    const startError = new Error('OpenCode CLI not found in PATH');
+  it('reports a repeated connection failure once and logs the repeats', async () => {
+    const startError = new Error('No OpenCode V2 server at http://127.0.0.1:4096');
     const { runtime } = createRuntime({
       start: vi.fn(() => Promise.reject(startError)),
     });
@@ -215,11 +181,12 @@ describe('SidebarProviderRuntime', () => {
     await expect(runtime.ensureServerStarted()).rejects.toThrow(startError.message);
     await expect(runtime.ensureServerStarted()).rejects.toThrow(startError.message);
 
-    expect(mocks.errorHub.reportCliMissing).toHaveBeenCalledOnce();
-    expect(mocks.errorHub.reportCliMissing).toHaveBeenCalledWith(startError.message);
-    expect(mocks.errorHub.report).not.toHaveBeenCalled();
+    expect(mocks.errorHub.report).toHaveBeenCalledExactlyOnceWith({
+      code: 'server-start',
+      message: 'Failed to connect to OpenCode: No OpenCode V2 server at http://127.0.0.1:4096',
+    });
     expect(mocks.logger.error).toHaveBeenCalledWith(
-      'Failed to start OpenCode server: OpenCode CLI not found in PATH'
+      'Failed to connect to OpenCode: No OpenCode V2 server at http://127.0.0.1:4096'
     );
   });
 

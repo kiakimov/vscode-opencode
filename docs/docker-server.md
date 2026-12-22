@@ -1,23 +1,23 @@
 # Docker and remote OpenCode servers
 
-For Docker Sandboxes with Varro running inside a VS Code Remote SSH workspace, use the [Docker Sandboxes guide](docker-sandboxes.md). That setup lets Varro manage OpenCode inside the sandbox; this page covers attaching to a separately managed server.
+For Docker Sandboxes with Varro running inside a VS Code Remote SSH workspace, use the [Docker Sandboxes guide](docker-sandboxes.md). That setup runs Varro and OpenCode together inside the sandbox; this page covers attaching to a separate server, such as a Docker container, from another extension host.
 
 > [!IMPORTANT]
-> This is an advanced, reduced-functionality setup. We do not recommend Docker or a separately managed remote OpenCode server for general Varro use. Use this mode only if you have a specific requirement and understand how to manage the server's networking, authentication, workspace paths, tools, storage, and updates yourself. Read the unsupported and limited features below before following the setup instructions.
+> This is an advanced, reduced-functionality setup. We do not recommend Docker or a separate remote OpenCode server for general Varro use. Use this mode only if you have a specific requirement and understand how to manage the server's networking, authentication, workspace paths, tools, storage, and updates yourself. Read the unsupported and limited features below before following the setup instructions.
 
 ## Recommended setup: install OpenCode on the machine
 
-Docker is usually unnecessary. Install OpenCode V2 on the VS Code extension host and use the default local mode or select managed mode. See the [usage guide](usage.md).
+Docker is usually unnecessary. Install OpenCode V2 on the VS Code extension host, start it with `opencode service start`, and use the default local mode. See the [usage guide](usage.md).
 
-A direct installation can use your existing project tools, dependencies, credentials, and workspace files without port forwarding or matching container mounts. It also supports local CLI session export and terminal access, file-based configuration editing, and server restart and update management. A separate Docker server uses attach-only mode, which limits these integrations as described in [Feature availability in attach-only mode](#feature-availability-in-attach-only-mode).
+A direct installation can use your existing project tools, dependencies, credentials, and workspace files without port forwarding or matching container mounts. A verified local service also supports opening sessions in a terminal, terminal provider login, and file-based configuration editing. A separate Docker server uses attach-only mode, which limits these integrations as described in [Feature availability in attach-only mode](#feature-availability-in-attach-only-mode).
 
 Consider Docker only when a containerized toolchain, isolation, or an existing container-hosted OpenCode service is a requirement. If you do not have such a requirement, use the direct installation.
 
-With WSL, Remote SSH, or Dev Containers, the recommended setup is still to install OpenCode alongside Varro's extension host and let Varro manage it. A remote VS Code workspace does not itself require attach-only mode. The restrictions below apply when you disable Varro's server management and connect to a separately managed server.
+With WSL, Remote SSH, or Dev Containers, the recommended setup is still to install OpenCode alongside Varro's extension host and run its service there in local mode. A remote VS Code workspace does not itself require attach-only mode. The restrictions below apply when you select remote mode and connect to a separate server.
 
 ## Feature availability in attach-only mode
 
-Use `varro.server.mode: "remote"` for a forwarded OpenCode V2 server. A loopback address alone does not establish that the service runs on the extension host. Use `"local"` for the host's verified OpenCode service and `"managed"` if Varro should start its own service.
+Use `varro.server.mode: "remote"` for a forwarded OpenCode V2 server. A loopback address alone does not establish that the service runs on the extension host, so remote mode uses only the server API. Use `"local"` for the host's verified OpenCode service. Varro refuses a local registration that it cannot verify and shows a connection error.
 
 Chat, tools, session history, and embedded provider connection use the connected server's API. Workspace paths, tools, dependencies, and provider credentials must be valid on that server. Session permission rules, pending approvals, and server-memory approvals remain available through the API.
 
@@ -25,16 +25,16 @@ The following functionality is unsupported or limited in this mode:
 
 | Feature | Limitation and required action |
 | --- | --- |
-| Server startup, restart, and automatic CLI updates | Varro does not start, restart, or update the external server. Manage its lifecycle yourself. Retrying a connection reconnects to the existing server. |
+| Server startup, restart, and updates | Varro does not start, restart, or update any OpenCode server. Manage its lifecycle yourself. **Reconnect** attaches to the existing server again. |
 | Terminal provider login/logout and local installation commands | Unavailable through Varro's local CLI integration. Run the commands on the server host or inside the container. |
-| Open session in Terminal and CLI session export | Unsupported. Use OpenCode on the server host or inside the container. Varro will not launch an unrelated local CLI. |
+| Open session in Terminal | Unsupported. Use OpenCode on the server host or inside the container. Varro will not launch an unrelated local CLI. Session export uses the server API and stays available. |
 | Edit global AGENTS.md | Unsupported through Varro in this mode. Perform these operations on the server host. Project AGENTS.md remains available through the shared workspace. |
 | File-based model routing and provider disabling | Varro can read model routing from the API, but cannot edit the server's configuration files. Edit those files on the server host. |
 | Project permission configuration and `Allow always > For this project` | Unsupported because these operations write configuration files. Edit the server's project configuration directly, or use Allow once, session-scoped approval, or approval until server restart. An unsupported project approval leaves the request pending and displays an explanation. |
-| Provider quota checks | Unavailable because Varro cannot read server-side provider credentials. Session token and cost information reported by OpenCode remains available. |
-| Usage report | Uses the server API instead of a local database. Reports support up to 250 sessions; larger reports show an explanatory error. |
-| Global configuration and credential-file watching | Local changes are not watched or applied to the external server. Refresh providers after server-side changes and restart the server externally when needed. |
-| Injected Ask agent | Varro cannot inject startup configuration into an external process. Configure the agent on the OpenCode server. |
+| Provider quota checks | Limited to the server's active OpenAI account and quota data that the server reports itself. Varro reads no other server credentials. Session token and cost information reported by OpenCode remains available. |
+| Usage report | Uses the server API, as in local mode. Reports support up to 250 sessions; larger reports show an explanatory error. |
+| Configuration file watching | Local configuration files are not watched. Refresh providers after server-side changes and restart the server externally when needed. |
+| Skill and MCP default edits, automatic Recycle Bin cleanup, and editor MCP | Unavailable because they need the server's files or a verified local service. Change skill and MCP settings on the server host. |
 | Custom server hostname, URL, or HTTPS endpoint | No direct setting is available. Forward the server to `http://127.0.0.1:<port>` as seen by the VS Code extension host. |
 | Workspace path translation and file synchronization | Unsupported. Both environments need the same files at identical absolute paths. A port forward does not synchronize files, and native Windows paths do not map to Linux container paths. |
 | Provider authentication that needs a server-side browser callback | May require additional forwarding or login inside the container. Host provider credentials are not automatically shared. |
@@ -43,13 +43,13 @@ File opening, diffs, and project context still use the VS Code workspace. Files 
 
 ## Docker setup overview
 
-Varro can attach to a separately managed OpenCode V2 server through `http://127.0.0.1:<port>` in remote mode. The extension does not launch a server in this mode.
+Varro can attach to a separate OpenCode V2 server through `http://127.0.0.1:<port>` in remote mode. Varro never launches a server.
 
 The sample runs OpenCode V2 in Docker and publishes the server on the host loopback interface.
 
 ## Connection requirements
 
-- Varro supports a configurable port, but no custom server hostname, URL, or HTTPS setting. Set `varro.server.port` explicitly to Docker's published host port; when it is empty, Varro selects a port automatically.
+- Varro supports a configurable port, but no custom server hostname, URL, or HTTPS setting. Set `varro.server.port` to Docker's published host port; when it is empty, Varro uses port `4096`.
 - The address is relative to the **VS Code extension host**. With Remote SSH, WSL, or Dev Containers, this can be a different machine or container from the desktop running VS Code.
 - OpenCode must listen on `0.0.0.0` inside the container for Docker port forwarding to reach it.
 - The workspace must be available at the same absolute path in VS Code and the OpenCode container. Varro sends the workspace path to the API and has no host-to-container path mapping setting.
@@ -147,9 +147,9 @@ Add these settings to VS Code:
 }
 ```
 
-With auto-start disabled and no Varro-managed process, Varro uses attach-only mode and does not assume the server shares its CLI, database, or global configuration. Changing the port requires a window reload. `varro.server.command` selects a local executable; it does not set an API address or Docker command.
+In remote mode, Varro uses attach-only mode and does not assume the server shares its CLI, database, or global configuration. Changing the mode or the port requires a window reload. `varro.server.command` selects a local executable; it does not set an API address or Docker command.
 
-Varro reads server authentication from `OPENCODE_SERVER_PASSWORD` and optional `OPENCODE_SERVER_USERNAME` in the extension host's environment. These must match the container. They are separate from model-provider API keys.
+Varro reads server authentication from `OPENCODE_SERVER_PASSWORD` and optional `OPENCODE_SERVER_USERNAME` in the extension host's environment. These must match the container. They are separate from model-provider API keys. If the server rejects these credentials, or none are set, Varro asks for a username and password. It saves verified credentials in VS Code secret storage for this server address.
 
 For local VS Code, fully quit existing VS Code processes, then launch it from the terminal where you exported the credentials:
 
@@ -213,7 +213,7 @@ Native Windows workspace paths do not map directly to Linux container paths. Use
 
 | Symptom | What to check |
 | --- | --- |
-| `No server at http://127.0.0.1:...` | Confirm the container is running, OpenCode listens on `0.0.0.0`, and the published host port matches `varro.server.port`. Run the API check from the extension host's environment. |
+| `No OpenCode V2 server at http://127.0.0.1:...` | Confirm the container is running, OpenCode listens on `0.0.0.0`, and the published host port matches `varro.server.port`. Run the API check from the extension host's environment. |
 | Authentication failed or HTTP 401/403 | Check that the extension host inherited the same server credentials as Docker. Fully restart local VS Code after changing its environment. |
 | API check succeeds, but sessions fail to open or files are missing | Check that the exact workspace path exists inside the container and contains the expected files. |
 | Provider is missing or requests fail | Configure the provider inside the container or through Varro. Host-side provider credentials are not automatically shared. |
@@ -224,6 +224,6 @@ If the connection still fails, include your Varro and OpenCode versions, Docker 
 
 ## Manage the server
 
-Docker owns this server's lifecycle. Use `docker stop varro-opencode`, `docker start varro-opencode`, or `docker restart varro-opencode` to manage it. Varro's restart command only restarts a server it manages.
+Docker owns this server's lifecycle. Use `docker stop varro-opencode`, `docker start varro-opencode`, or `docker restart varro-opencode` to manage it. Varro reattaches automatically when the port accepts connections again. Run `Varro: Reconnect to OpenCode` to reconnect at once.
 
 To update OpenCode, rebuild the image with a supported version and recreate the container with the same mounts and credentials. Varro does not update the OpenCode installation inside this container. Configure automatic compaction in OpenCode; Varro's on-demand compaction action remains available.

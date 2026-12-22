@@ -744,12 +744,12 @@ describe('mount bridge helpers', () => {
     });
     operations.handleExtensionMessage({
       type: 'server/status',
-      payload: { state: 'starting', waitingForWindow: true },
+      payload: { state: 'error', message: 'Connection refused' },
     });
     flushSolid();
     operations.handleExtensionMessage({ type: 'server/status', payload: { state: 'starting' } });
     flushSolid();
-    // Each status replaces the previous one, including its optional fields.
+    // Each status replaces the previous one, including fields of another state.
     expect({ ...state.serverStatus }).toEqual({ state: 'starting' });
     setError.mockClear();
     operations.handleExtensionMessage({

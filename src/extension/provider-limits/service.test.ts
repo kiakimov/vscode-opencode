@@ -7,15 +7,11 @@ import type { ProviderLimitStatus } from '../../shared/protocol';
 
 const mocks = vi.hoisted(() => ({
   readFileMock: vi.fn(),
-  readV2AuthStoreMock: vi.fn(),
+  credentialsMock: vi.fn(),
   extractOpenCodeConsoleLimitMock: vi.fn(),
   extractOpenCodeProviderLimitMock: vi.fn(),
   fetchProviderLimitFromAdapterMock: vi.fn(),
   parseProviderAuthStoreMock: vi.fn((_raw: string) => ({})),
-}));
-
-vi.mock('./auth-store', () => ({
-  readOpenCodeV2AuthStore: mocks.readV2AuthStoreMock,
 }));
 
 vi.mock('fs/promises', async () => {
@@ -70,6 +66,7 @@ function createServer() {
         if (path === '/experimental/console') {
           throw new Error('console unavailable');
         }
+        if (path === '/api/credential') return mocks.credentialsMock();
         throw new Error(`Unexpected path: ${path}`);
       }
     ),
@@ -87,6 +84,7 @@ function createProviderServer(providers: Array<{ id: string; models: Record<stri
         if (path === '/experimental/console') {
           throw new Error('console unavailable');
         }
+        if (path === '/api/credential') return mocks.credentialsMock();
         throw new Error(`Unexpected path: ${path}`);
       }
     ),
@@ -141,7 +139,12 @@ describe('ProviderLimitService', () => {
       note: expect.stringContaining('attach-only mode'),
     });
     expect(mocks.readFileMock).not.toHaveBeenCalled();
-    expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
+    expect(server.request).not.toHaveBeenCalledWith(
+      'GET',
+      '/api/credential',
+      undefined,
+      expect.anything()
+    );
     expect(mocks.fetchProviderLimitFromAdapterMock).not.toHaveBeenCalled();
     expect(server.request).toHaveBeenCalledWith(
       'GET',
@@ -157,9 +160,7 @@ describe('ProviderLimitService', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-04-30T00:00:00.000Z'));
     mocks.readFileMock.mockResolvedValue('{}');
-    mocks.readV2AuthStoreMock.mockImplementation(async () =>
-      mocks.parseProviderAuthStoreMock(await mocks.readFileMock())
-    );
+    mocks.credentialsMock.mockResolvedValue({ data: [] });
     mocks.extractOpenCodeProviderLimitMock.mockReturnValue(null);
     mocks.extractOpenCodeConsoleLimitMock.mockReturnValue(null);
     mocks.fetchProviderLimitFromAdapterMock.mockResolvedValue(null);
@@ -203,7 +204,12 @@ describe('ProviderLimitService', () => {
           { id: 'monthly', remaining: 75 },
         ],
       });
-      expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
+      expect(server.request).not.toHaveBeenCalledWith(
+        'GET',
+        '/api/credential',
+        undefined,
+        expect.anything()
+      );
       expect(mocks.readFileMock).not.toHaveBeenCalled();
       expect(mocks.fetchProviderLimitFromAdapterMock).not.toHaveBeenCalled();
       expect(server.request).toHaveBeenCalledWith(
@@ -237,7 +243,12 @@ describe('ProviderLimitService', () => {
     expect(await service.get('opencode', null)).toMatchObject({
       status: failure === 'signed-out' ? 'unsupported' : 'error',
     });
-    expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
+    expect(server.request).not.toHaveBeenCalledWith(
+      'GET',
+      '/api/credential',
+      undefined,
+      expect.anything()
+    );
     expect(mocks.fetchProviderLimitFromAdapterMock).not.toHaveBeenCalled();
     service.dispose();
   });
@@ -249,6 +260,7 @@ describe('ProviderLimitService', () => {
     };
     server.request.mockImplementation(async (_method, path) => {
       if (path === '/config/providers') return { providers: [{ id: 'opencode-go', models: {} }] };
+      if (path === '/api/credential') return { data: [] };
       throw new Error('404 Not found');
     });
     mocks.fetchProviderLimitFromAdapterMock.mockResolvedValue({
@@ -257,7 +269,12 @@ describe('ProviderLimitService', () => {
     });
     const service = new ProviderLimitService(server);
     expect(await service.get('opencode-go', null)).toMatchObject({ status: 'available' });
-    expect(mocks.readV2AuthStoreMock).toHaveBeenCalled();
+    expect(server.request).toHaveBeenCalledWith(
+      'GET',
+      '/api/credential',
+      undefined,
+      expect.anything()
+    );
     expect(mocks.fetchProviderLimitFromAdapterMock).toHaveBeenCalled();
     service.dispose();
   });
@@ -314,7 +331,6 @@ describe('ProviderLimitService', () => {
       })
     );
     expect(mocks.readFileMock).not.toHaveBeenCalled();
-    expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
     expect(server.isAttachOnly).toBe(true);
     service.dispose();
   });
@@ -381,7 +397,6 @@ describe('ProviderLimitService', () => {
       });
       expect(mocks.fetchProviderLimitFromAdapterMock).not.toHaveBeenCalled();
       expect(mocks.readFileMock).not.toHaveBeenCalled();
-      expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
       service.dispose();
     }
   );
@@ -391,8 +406,43 @@ describe('ProviderLimitService', () => {
       ...createProviderServer([{ id: 'xai', models: { grok: {} } }]),
       url: 'http://127.0.0.1:4096',
     };
-    const auth = { xai: { type: 'oauth', access: 'active-v2-token', refresh: 'v2-refresh' } };
-    mocks.readV2AuthStoreMock.mockResolvedValue(auth);
+    mocks.credentialsMock.mockResolvedValue({
+      data: [
+        {
+          id: 'xai-stale',
+          integrationID: 'xai',
+          active: false,
+          value: { type: 'oauth', methodID: 'browser', access: 'stale-token', refresh: 'old' },
+        },
+        {
+          id: 'xai-active',
+          integrationID: 'xai',
+          active: true,
+          value: {
+            type: 'oauth',
+            methodID: 'browser',
+            access: 'active-v2-token',
+            refresh: 'v2-refresh',
+            expires: 1,
+          },
+        },
+        {
+          id: 'openrouter-key',
+          integrationID: 'openrouter',
+          active: true,
+          value: { type: 'key', key: 'openrouter-key' },
+        },
+        {
+          id: 'external',
+          integrationID: 'external',
+          active: true,
+          value: { type: 'external', methodID: 'cli' },
+        },
+      ],
+    });
+    const { parseProviderAuthStore } =
+      await vi.importActual<typeof ProviderLimitModule>('./provider-metadata');
+    mocks.parseProviderAuthStoreMock.mockImplementation(parseProviderAuthStore);
     mocks.fetchProviderLimitFromAdapterMock.mockResolvedValue({
       status: 'available',
       providerID: 'xai',
@@ -404,7 +454,19 @@ describe('ProviderLimitService', () => {
     const service = new ProviderLimitService(server);
     await expect(service.get('xai', 'grok')).resolves.toMatchObject({ status: 'available' });
     expect(mocks.fetchProviderLimitFromAdapterMock).toHaveBeenCalledWith(
-      expect.objectContaining({ authStore: auth })
+      expect.objectContaining({
+        authStore: {
+          xai: {
+            type: 'oauth',
+            methodID: 'browser',
+            access: 'active-v2-token',
+            refresh: 'v2-refresh',
+            expires: 1,
+            credentialID: 'xai-active',
+          },
+          openrouter: { type: 'api', key: 'openrouter-key' },
+        },
+      })
     );
     // OpenCode V2 rotates OAuth tokens itself, so adapters get no way to replace credentials.
     expect(mocks.fetchProviderLimitFromAdapterMock.mock.calls[0]?.[0]).not.toHaveProperty(
@@ -414,19 +476,58 @@ describe('ProviderLimitService', () => {
     service.dispose();
   });
 
-  it.each(['missing database', 'remote server'])(
-    'does not fall back to file credentials for V2 with a %s',
+  it('reads only the OpenAI account of a remote server', async () => {
+    const server = { ...createServer(), isAttachOnly: true };
+    mocks.credentialsMock.mockResolvedValue({
+      data: [
+        {
+          id: 'openai-active',
+          integrationID: 'openai',
+          active: true,
+          value: { type: 'oauth', methodID: 'browser', access: 'openai-token', refresh: 'r' },
+        },
+        {
+          id: 'openrouter-key',
+          integrationID: 'openrouter',
+          active: true,
+          value: { type: 'key', key: 'openrouter-key' },
+        },
+      ],
+    });
+    const { parseProviderAuthStore } =
+      await vi.importActual<typeof ProviderLimitModule>('./provider-metadata');
+    mocks.parseProviderAuthStoreMock.mockImplementation(parseProviderAuthStore);
+    mocks.fetchProviderLimitFromAdapterMock.mockResolvedValue({
+      status: 'available',
+      providerID: 'openai',
+      source: 'provider',
+      checkedAt: Date.now(),
+      windows: [{ id: 'requests', remaining: 9, limit: 10 }],
+    });
+
+    const service = new ProviderLimitService(server);
+    await service.get('openai', 'gpt-5.4');
+    const authStore = mocks.fetchProviderLimitFromAdapterMock.mock.calls[0]?.[0]?.authStore;
+    expect(Object.keys(authStore ?? {})).toEqual(['openai']);
+    service.dispose();
+  });
+
+  it.each(['unavailable', 'malformed'])(
+    'does not fall back to file credentials when the V2 credential API is %s',
     async (failure) => {
       const server = {
         ...createProviderServer([{ id: 'xai', models: { grok: {} } }]),
-        url: failure === 'remote server' ? 'https://remote.example' : 'http://localhost:4096',
+        url: 'https://remote.example',
       };
-      mocks.readV2AuthStoreMock.mockRejectedValue(new Error('Database unavailable'));
+      if (failure === 'unavailable') {
+        mocks.credentialsMock.mockRejectedValue(new Error('Credential API unavailable'));
+      } else {
+        mocks.credentialsMock.mockResolvedValue({});
+      }
       const service = new ProviderLimitService(server);
       await expect(service.get('xai', 'grok')).resolves.toMatchObject({ status: 'error' });
       expect(mocks.readFileMock).not.toHaveBeenCalled();
       expect(mocks.fetchProviderLimitFromAdapterMock).not.toHaveBeenCalled();
-      if (failure === 'remote server') expect(mocks.readV2AuthStoreMock).not.toHaveBeenCalled();
       service.dispose();
     }
   );
@@ -438,6 +539,7 @@ describe('ProviderLimitService', () => {
     }>();
     server.request.mockImplementation(async (_method: string, path: string, _body?: unknown) => {
       if (path === '/config/providers') return configRequest.promise;
+      if (path === '/api/credential') return { data: [] };
       throw new Error(`Unexpected path: ${path}`);
     });
     const service = new ProviderLimitService(server);
@@ -544,31 +646,34 @@ describe('ProviderLimitService', () => {
   });
 
   it('invalidates an in-flight auth snapshot and retains the newer replacement', async () => {
-    const firstAuth = deferred<string>();
-    const secondAuth = deferred<string>();
-    mocks.readFileMock.mockReset();
-    mocks.readFileMock
+    const firstAuth = deferred<unknown>();
+    const secondAuth = deferred<unknown>();
+    mocks.credentialsMock.mockReset();
+    mocks.credentialsMock
       .mockReturnValueOnce(firstAuth.promise)
       .mockReturnValueOnce(secondAuth.promise);
     mocks.parseProviderAuthStoreMock.mockImplementation((raw: string) => ({
-      local: { type: 'oauth', access: raw },
+      local: { type: 'oauth', access: JSON.parse(raw).local.key },
     }));
+    const credentials = (key: string) => ({
+      data: [{ id: key, integrationID: 'local', active: true, value: { type: 'key', key } }],
+    });
     const server = createProviderServer([{ id: 'local', models: {} }]);
     const service = new ProviderLimitService(server);
 
     const stale = service.get('local', null);
-    await settle(() => expect(mocks.readFileMock).toHaveBeenCalledTimes(1));
+    await settle(() => expect(mocks.credentialsMock).toHaveBeenCalledTimes(1));
     service.clearCache();
     const fresh = service.get('local', null);
-    await settle(() => expect(mocks.readFileMock).toHaveBeenCalledTimes(2));
+    await settle(() => expect(mocks.credentialsMock).toHaveBeenCalledTimes(2));
 
-    secondAuth.resolve('new-token');
+    secondAuth.resolve(credentials('new-token'));
     await fresh;
-    firstAuth.resolve('old-token');
+    firstAuth.resolve(credentials('old-token'));
     await stale;
 
     await service.get('local', 'another-model');
-    expect(mocks.readFileMock).toHaveBeenCalledTimes(2);
+    expect(mocks.credentialsMock).toHaveBeenCalledTimes(2);
     expect(mocks.fetchProviderLimitFromAdapterMock).toHaveBeenLastCalledWith(
       expect.objectContaining({
         authStore: { local: { type: 'oauth', access: 'new-token' } },
@@ -1122,19 +1227,19 @@ describe('ProviderLimitService', () => {
       expect(await service.get(providerID, modelID)).toMatchObject({ status: 'error' });
     });
 
-    it('shows the last known quotas when the credential store cannot be read', async () => {
+    it('shows the last known quotas when the credential API cannot be read', async () => {
       const v2Service = new ProviderLimitService({
         ...server,
         url: 'http://127.0.0.1:4096',
       });
-      mocks.readV2AuthStoreMock.mockResolvedValueOnce({
+      mocks.parseProviderAuthStoreMock.mockReturnValueOnce({
         [providerID]: { type: 'api', key: 'original-token' },
       });
       const snapshot = available();
       mocks.fetchProviderLimitFromAdapterMock.mockResolvedValueOnce(snapshot);
       await v2Service.get(providerID, modelID);
       await vi.advanceTimersByTimeAsync(30_000);
-      mocks.readV2AuthStoreMock.mockRejectedValueOnce(new Error('database is locked'));
+      mocks.credentialsMock.mockRejectedValueOnce(new Error('credential API unavailable'));
       await expect(v2Service.get(providerID, modelID)).resolves.toMatchObject({
         stale: true,
         windows: snapshot.windows,

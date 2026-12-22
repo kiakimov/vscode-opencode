@@ -15,19 +15,29 @@ vi.mock('os', async () => {
   const actual = await vi.importActual<typeof OsModule>('os');
   return { ...actual, homedir: () => auth.home, default: { ...actual, homedir: () => auth.home } };
 });
-vi.mock('./auth-store', () => ({
-  readOpenCodeV2AuthStore: async () => {
-    try {
-      return JSON.parse(await fs.readFile(auth.path, 'utf8'));
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};
-      throw error;
-    }
-  },
-}));
 vi.mock('./provider-metadata', async () => ({
   ...(await vi.importActual<typeof ProviderLimitModule>('./provider-metadata')),
 }));
+/** Serves the fixture auth store through OpenCode's credential API, as an active credential per integration. */
+async function credentialResponse() {
+  let store: Record<string, { type: string; key?: string; accountId?: string }>;
+  try {
+    store = JSON.parse(await fs.readFile(auth.path, 'utf8'));
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+    store = {};
+  }
+  return {
+    data: Object.entries(store).map(([integrationID, { type, key, accountId, ...value }]) => ({
+      integrationID,
+      active: true,
+      value:
+        type === 'oauth'
+          ? { ...value, type, metadata: { accountID: accountId } }
+          : { type: 'key', key },
+    })),
+  };
+}
 
 describe.skipIf(process.platform === 'win32')('shared quota observation', () => {
   let root: string;
@@ -75,11 +85,15 @@ describe.skipIf(process.platform === 'win32')('shared quota observation', () => 
   ) {
     const server = {
       url: 'http://127.0.0.1:4096',
-      request: vi.fn(async () => ({
-        providers: [
-          { id: providerID, models: {}, options: { apiKey: 'opencode-oauth-dummy-key' } },
-        ],
-      })),
+      request: vi.fn(async (_method: string, path: string) =>
+        path === '/api/credential'
+          ? credentialResponse()
+          : {
+              providers: [
+                { id: providerID, models: {}, options: { apiKey: 'opencode-oauth-dummy-key' } },
+              ],
+            }
+      ),
     };
     const result = new ProviderLimitService(server, coordinator, undefined, onUpdate);
     services.push(result);
@@ -170,7 +184,10 @@ describe.skipIf(process.platform === 'win32')('shared quota observation', () => 
       await vi.advanceTimersByTimeAsync(2_000);
       await settle(() => expect(notify).toHaveBeenCalledOnce());
       expect(fetchMock).toHaveBeenCalledTimes(2);
-      expect(first.server.request).toHaveBeenCalledOnce();
+      // Delivery rereads credentials through the API, but not the provider catalog.
+      expect(
+        first.server.request.mock.calls.filter(([, target]) => target === '/config/providers')
+      ).toHaveLength(1);
     }
   );
 
@@ -266,7 +283,10 @@ describe.skipIf(process.platform === 'win32')('shared quota observation', () => 
       async () => new Response(JSON.stringify({ data: { limit: 10, usage: 7 } }))
     );
     await second.service.get('openrouter', 'remote', '/repo');
-    const requests = first.server.request.mock.calls.length;
+    // Delivery rereads credentials through the API, but not the provider catalog.
+    const catalogRequests = () =>
+      first.server.request.mock.calls.filter(([, target]) => target === '/config/providers').length;
+    const requests = catalogRequests();
     await vi.advanceTimersByTimeAsync(2_000);
     await settle(() => expect(notify).toHaveBeenCalledTimes(2));
     expect(notify.mock.calls.map(([update]) => update)).toEqual([
@@ -287,7 +307,7 @@ describe.skipIf(process.platform === 'win32')('shared quota observation', () => 
         }),
       },
     ]);
-    expect(first.server.request).toHaveBeenCalledTimes(requests);
+    expect(catalogRequests()).toBe(requests);
     expect(fetchMock).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(4_000);
     expect(notify).toHaveBeenCalledTimes(2);

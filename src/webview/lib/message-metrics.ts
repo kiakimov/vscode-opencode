@@ -1,4 +1,5 @@
 import type { AssistantMessage, Message, MessageEntry, Part, Provider } from '../types';
+import { getContextTokens } from '../../shared/context-window';
 
 export { formatDuration, formatTurnDuration, formatRelativeAge } from './time-format';
 
@@ -84,17 +85,20 @@ export function getAssistantTotalTokens(message: AssistantMessage): number {
 }
 
 export function getContextWindow(message: AssistantMessage, providers: Provider[]) {
-  const provider = providers.find((item) => item.id === message.providerID);
-  const model = provider?.models[message.modelID];
+  return getModelContextWindow(message, getContextTokens(message), providers);
+}
+
+/** Fill of a model's context window, or null when the model's limit is unknown. */
+export function getModelContextWindow(
+  route: { providerID: string; modelID: string },
+  used: number,
+  providers: Provider[]
+) {
+  const provider = providers.find((item) => item.id === route.providerID);
+  const model = provider?.models[route.modelID];
   const contextLimit = model?.limit?.context;
   if (!contextLimit) return null;
 
-  const used =
-    (message.tokens.input || 0) +
-    (message.tokens.output || 0) +
-    (message.tokens.reasoning || 0) +
-    (message.tokens.cache?.read || 0) +
-    (message.tokens.cache?.write || 0);
   return {
     used,
     limit: contextLimit,

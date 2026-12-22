@@ -1,10 +1,8 @@
 /* oxlint-disable anti-slop/no-unsafe-dictionary-type -- Action dispatch carries protocol payload records that each handler validates. */
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Action payloads are parsed by the webview decoder before dispatch. */
-import { access, constants, stat } from 'node:fs/promises';
-import { basename, isAbsolute, resolve } from 'node:path';
+import { isAbsolute, resolve } from 'node:path';
 import * as vscode from 'vscode';
 import type {
-  SetupAction,
   ChatModelSelection,
   ExtensionMessage,
   TerminalSelection,
@@ -12,7 +10,6 @@ import type {
 } from '../shared/protocol';
 import type { ContextProvider } from './context-provider';
 import type { SessionGrouping } from '../shared/session-list-options';
-import { readServerCommand } from './extension-config';
 import { openInExternalApp } from './external-apps';
 import { logger } from './logger';
 import type { DictationIntegration } from './dictation-integration';
@@ -118,152 +115,9 @@ export interface SidebarProviderActionDeps {
   openMermaidDiagram: MessageRouterCallbacks['openMermaidDiagram'];
 }
 
-/** Extensions cannot write Remote Settings, so the user saves the remote choice there. */
-async function offerRemoteServerCommand(command: string) {
-  try {
-    const open = command ? 'Copy Path and Open Remote Settings' : 'Open Remote Settings';
-    const choice = await vscode.window.showInformationMessage(
-      command
-        ? `Varro is using ${command} in this window. To keep it after a reload, paste it into varro.server.command in Remote Settings.`
-        : 'Varro is searching for OpenCode automatically in this window. To keep this after a reload, set varro.server.command to "" in Remote Settings.',
-      open
-    );
-    if (choice !== open) return;
-    if (command) {
-      await vscode.env.clipboard.writeText(command);
-      await vscode.commands.executeCommand('workbench.action.openRemoteSettings', {
-        query: '@id:varro.server.command',
-      });
-    } else {
-      // VS Code inserts the empty default when the key is missing. Saving it there overrides a
-      // path from local user settings in this remote only.
-      await vscode.commands.executeCommand('workbench.action.openRemoteSettingsFile', {
-        revealSetting: { key: 'varro.server.command', edit: true },
-      });
-    }
-  } catch (error) {
-    void vscode.window.showErrorMessage(
-      `Couldn't open Remote Settings: ${error instanceof Error ? error.message : String(error)}. Set varro.server.command there to keep this choice.`
-    );
-  }
-}
-
-async function setupServer(server: OpenCodeServer, action: SetupAction) {
-  const status = server.status;
-  if (
-    server.isAttachOnly ||
-    status.state !== 'error' ||
-    (status.detail?.kind !== 'cli-missing' && status.detail?.kind !== 'cli-path-invalid')
-  )
-    return;
-  if (action === 'show-terminal') {
-    const terminal = vscode.window.terminals.findLast((item) => item.name === 'OpenCode Install');
-    if (terminal) terminal.show(false);
-    else
-      await vscode.window.showInformationMessage(
-        'The OpenCode Install terminal is closed. Check again or return to the install instructions.'
-      );
-    return;
-  }
-  if (action === 'choose' || action === 'automatic') {
-    // In a remote window, a Global write goes to local user settings unless Remote Settings
-    // already has this key. That would change native and other remote windows too.
-    const remote = !!vscode.env.remoteName;
-    let command = '';
-    if (action === 'choose') {
-      const [file] =
-        (await vscode.window.showOpenDialog({
-          title: 'Choose the OpenCode executable on this host',
-          openLabel: 'Use this OpenCode file',
-          canSelectMany: false,
-          canSelectFiles: true,
-          canSelectFolders: false,
-        })) ?? [];
-      if (!file) return;
-      // Only a native picker can supply the executable. Never accept a path from the webview.
-      command = file.fsPath;
-      const validName =
-        process.platform === 'win32' ? /^opencode2?\.(exe|cmd|bat)$/i : /^opencode2?$/;
-      if (
-        (file.scheme !== 'file' && !(vscode.env.remoteName && file.scheme === 'vscode-remote')) ||
-        !isAbsolute(command) ||
-        !validName.test(basename(command)) ||
-        !(await stat(command)).isFile()
-      ) {
-        throw new Error(
-          'Choose the opencode or opencode2 executable on the machine running Varro.'
-        );
-      }
-      await access(command, constants.X_OK);
-    } else {
-      if (status.detail.kind !== 'cli-path-invalid') return;
-      const confirm = remote ? 'Search automatically' : 'Clear path';
-      const choice = await vscode.window.showWarningMessage(
-        remote
-          ? 'Search for OpenCode automatically in this window? Your saved path stays unchanged.'
-          : 'Clear the saved OpenCode path and search for OpenCode automatically?',
-        { modal: true },
-        confirm
-      );
-      if (choice !== confirm) return;
-    }
-    if (server.status !== status || server.isAttachOnly) return;
-    if (!remote) {
-      await vscode.workspace
-        .getConfiguration('varro')
-        .update('server.command', command || undefined, vscode.ConfigurationTarget.Global);
-    }
-    const config = vscode.workspace.getConfiguration('varro');
-    if (!remote && readServerCommand(config) !== command)
-      throw new Error('Check the OpenCode path in your user or remote settings.');
-    server.updateLaunchSettings({ command, autoStart: server.mode === 'managed' });
-    if (remote) void offerRemoteServerCommand(command);
-  } else {
-    // npm links the command before postinstall replaces its temporary executable.
-    // A failed version probe during installation is retried by the next visible poll.
-    const found = server.detectInstalledCli();
-    const ready = found && (await server.readInstalledCliVersion().catch(() => null));
-    if (!ready) {
-      if (action === 'check' && server.status === status && !server.isAttachOnly)
-        await vscode.window.showInformationMessage(
-          found
-            ? 'OpenCode is not ready yet. Check the OpenCode Install terminal for errors.'
-            : 'OpenCode was not found yet. Check the terminal or choose the installed file.'
-        );
-      return;
-    }
-  }
-  if (server.status === status && !server.isAttachOnly) {
-    await vscode.commands.executeCommand('varro.server.restart');
-  }
-}
-
 export function createSidebarProviderActions(
   deps: SidebarProviderActionDeps
 ): MessageRouterCallbacks {
-  let checkingInstall = false;
-  let restartCheckOperation: Promise<void> | null = null;
-  const checkServerRestart = (checkId: number) => {
-    if (restartCheckOperation) return restartCheckOperation;
-    const operation = (async () => {
-      if (deps.server.isAttachOnly) {
-        await vscode.commands.executeCommand('varro.server.restart');
-        return;
-      }
-      const blockers = await deps.server.readRestartBlockers();
-      if (blockers.totalSessionCount > 0) {
-        deps.post({ type: 'server/restart-blocked', payload: { ...blockers, checkId } });
-        return;
-      }
-      await vscode.commands.executeCommand('varro.server.restart');
-    })();
-    restartCheckOperation = operation;
-    const finish = () => {
-      if (restartCheckOperation === operation) restartCheckOperation = null;
-    };
-    void operation.then(finish, finish);
-    return operation;
-  };
   const getAuthorizedSessionDirectory = async (sessionId: string, directory?: string) => {
     if (!directory) return undefined;
     if (!(await deps.restProxy.authorizeSessionDirectory(sessionId, directory))) {
@@ -477,26 +331,8 @@ export function createSidebarProviderActions(
         directory: deps.getWorkspaceDirectory(),
       });
     },
-    restartServer: async (force) => {
-      await vscode.commands.executeCommand(
-        'varro.server.restart',
-        force ? { force: true } : undefined
-      );
-    },
-    checkServerRestart,
-    setupServer: async (action) => {
-      const checking = action === 'detect' || action === 'check';
-      if (checking && checkingInstall) return;
-      if (checking) checkingInstall = true;
-      try {
-        await setupServer(deps.server, action);
-      } catch (error) {
-        await vscode.window.showErrorMessage(
-          `OpenCode setup failed: ${error instanceof Error ? error.message : String(error)}`
-        );
-      } finally {
-        if (checking) checkingInstall = false;
-      }
+    restartServer: async () => {
+      await vscode.commands.executeCommand('varro.server.restart');
     },
     handleDroppedPaths: (paths) => deps.handleDroppedPaths(paths),
     handleDroppedContent: (files, directory) =>

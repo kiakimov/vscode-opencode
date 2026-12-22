@@ -6,12 +6,8 @@ describe('paused session duration', () => {
   const prompt = { info: { id: 'prompt', role: 'user', time: { created: 1_000 } }, parts: [] };
   const paused = { info: { id: 'paused', role: 'assistant', time: { created: 2_000 } }, parts: [] };
 
-  it('retains work before a pause and closes the live duration in local and remote summaries', async () => {
+  it('retains work before a pause and closes the live duration', async () => {
     const messages = [prompt, paused];
-    expect(sessionSummary.fromLocal({ messages, descendants: [] }, metadata)).toMatchObject({
-      durationMs: 10_000,
-      activeStartedAt: null,
-    });
     expect(
       await sessionSummary.fromRemote([], messages, [], async () => [], metadata)
     ).toMatchObject({
@@ -48,14 +44,16 @@ describe('paused session duration', () => {
     }
   );
 
-  it('starts the resumed live timer at the new work period and clamps late completions', () => {
+  it('starts the resumed live timer at the new work period and clamps late completions', async () => {
     const messages = [
       prompt,
       { ...paused, info: { ...paused.info, time: { created: 2_000, completed: 3_600_000 } } },
       { info: { id: 'resume', role: 'user', time: { created: 3_611_000 } }, parts: [] },
       { info: { id: 'answer', role: 'assistant', time: { created: 3_612_000 } }, parts: [] },
     ];
-    expect(sessionSummary.fromLocal({ messages, descendants: [] }, metadata)).toMatchObject({
+    expect(
+      await sessionSummary.fromRemote([], messages, [], async () => [], metadata)
+    ).toMatchObject({
       durationMs: 10_000,
       activeStartedAt: 3_611_000,
     });
@@ -72,15 +70,92 @@ describe('session summary costs', () => {
         messages: [{ info: { role: 'assistant', cost: 0.066, tokens: { input: 800 } } }],
       },
     ];
-    const local = sessionSummary.fromLocal({ messages, descendants });
-    const remote = await sessionSummary.fromRemote([], messages, descendants, async () =>
+    const summary = await sessionSummary.fromRemote([], messages, descendants, async () =>
       descendants.map((child) => child.messages)
     );
-    for (const summary of [local, remote]) {
-      expect(summary.tokenBreakdown?.session.cost).toBe(0.004);
-      expect(summary.tokenBreakdown?.subagents.cost).toBe(0.066);
-      expect(summary.tokenBreakdown?.subagents.input).toBe(900);
-    }
+    expect(summary.tokenBreakdown?.session.cost).toBe(0.004);
+    expect(summary.tokenBreakdown?.subagents.cost).toBe(0.066);
+    expect(summary.tokenBreakdown?.subagents.input).toBe(900);
+  });
+});
+
+describe('session summary context', () => {
+  type HistoryTokens = {
+    input?: number | string;
+    output?: number;
+    reasoning?: number;
+    cache?: { read: number; write: number };
+  };
+  type HistoryRoute = { mode?: string; providerID?: string; modelID?: string };
+  const assistant = (id: string, tokens: HistoryTokens | undefined, route: HistoryRoute = {}) => ({
+    info: { id, role: 'assistant', providerID: 'openai', modelID: 'gpt', tokens, ...route },
+    parts: [],
+  });
+  const compaction = (status: 'running' | 'completed') => ({
+    info: { id: 'compact', role: 'user', time: { created: 1 } },
+    parts: [{ type: 'compaction', status }],
+  });
+  const summarize = (messages: unknown[]) =>
+    sessionSummary.fromRemote([], messages, [], async () => []);
+
+  it('measures the latest response with the composer token sum', async () => {
+    const summary = await summarize([
+      assistant('old', { input: 1, output: 1 }),
+      assistant('latest', {
+        input: 100,
+        output: 20,
+        reasoning: 5,
+        cache: { read: 1_000, write: 50 },
+      }),
+      assistant('failed', { input: 0, output: 0 }),
+    ]);
+    expect(summary.context).toEqual({ used: 1_175, providerID: 'openai', modelID: 'gpt' });
+  });
+
+  it('includes subagent-mode responses in the session', async () => {
+    const summary = await summarize([
+      assistant('primary', { input: 10 }),
+      assistant('subagent', { input: 40 }, { mode: 'subagent', modelID: 'mini' }),
+    ]);
+    expect(summary.context).toEqual({ used: 40, providerID: 'openai', modelID: 'mini' });
+  });
+
+  it('omits the context after a settled compaction until a response measures it', async () => {
+    const before = assistant('before', { input: 500 });
+    expect((await summarize([before, compaction('completed')])).context).toBeUndefined();
+    expect((await summarize([before, compaction('running')])).context).toEqual({
+      used: 500,
+      providerID: 'openai',
+      modelID: 'gpt',
+    });
+    expect(
+      (await summarize([before, compaction('completed'), assistant('after', { input: 30 })]))
+        .context
+    ).toEqual({ used: 30, providerID: 'openai', modelID: 'gpt' });
+  });
+
+  it('reads a nested model route', async () => {
+    const summary = await summarize([
+      {
+        info: {
+          id: 'v2',
+          role: 'assistant',
+          model: { providerID: 'local', modelID: 'v2' },
+          tokens: { input: 7 },
+        },
+        parts: [],
+      },
+    ]);
+    expect(summary.context).toEqual({ used: 7, providerID: 'local', modelID: 'v2' });
+  });
+
+  it.each([
+    ['missing tokens', [assistant('none', undefined)]],
+    ['malformed tokens', [assistant('bad', { input: '5' })]],
+    ['no model route', [assistant('route', { input: 5 }, { providerID: undefined })]],
+    ['incomplete history', [sessionSummary.omittedHistory()[0], assistant('a', { input: 5 })]],
+  ])('omits the context with %s', async (_label, messages) => {
+    expect((await summarize(messages)).context).toBeUndefined();
   });
 });
 
@@ -107,16 +182,13 @@ describe('session summary models', () => {
         ],
       },
     ];
-    const local = sessionSummary.fromLocal({ messages, descendants });
-    const remote = await sessionSummary.fromRemote([], messages, descendants, async () =>
+    const summary = await sessionSummary.fromRemote([], messages, descendants, async () =>
       descendants.map((child) => child.messages)
     );
-    for (const summary of [local, remote]) {
-      expect(summary.models).toEqual([
-        { providerID: 'openai', modelID: 'gpt' },
-        { providerID: 'anthropic', modelID: 'opus' },
-        { providerID: 'local', modelID: 'v2' },
-      ]);
-    }
+    expect(summary.models).toEqual([
+      { providerID: 'openai', modelID: 'gpt' },
+      { providerID: 'anthropic', modelID: 'opus' },
+      { providerID: 'local', modelID: 'v2' },
+    ]);
   });
 });

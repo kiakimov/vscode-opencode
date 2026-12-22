@@ -105,45 +105,6 @@ const { configInspectMock, configUpdateMock, registeredCommands, vscodeMock } = 
 });
 
 vi.mock('vscode', () => vscodeMock);
-const { databaseDetails, readAboutDatabaseMock, invalidateAboutDatabaseMock } = vi.hoisted(() => {
-  const details = () => ({
-    location: '/Users/alex/.local/share/opencode/opencode.db',
-    size: '1.2 GB',
-    reusable: '300.0 MB',
-    age: '9 months',
-    projects: '12',
-    sessions: '345',
-    note: 'Stored OpenCode V2 records. Size includes the SQLite WAL.',
-  });
-  return {
-    databaseDetails: details,
-    invalidateAboutDatabaseMock: vi.fn(),
-    readAboutDatabaseMock: vi.fn(async () => details()),
-  };
-});
-vi.mock('./about-database', () => ({
-  AboutDatabase: class {
-    private details = databaseDetails();
-    async read() {
-      this.details = await readAboutDatabaseMock();
-      return this.details;
-    }
-    snapshot() {
-      return this.details;
-    }
-    invalidate() {
-      invalidateAboutDatabaseMock();
-    }
-  },
-}));
-const maintenance = vi.hoisted(() => ({ run: vi.fn(async () => {}) }));
-vi.mock('./database-compaction', () => ({
-  DatabaseCompaction: class {
-    run() {
-      return maintenance.run();
-    }
-  },
-}));
 vi.mock('./open-code-process', () => ({
   getOpenCodeConfigDirectory: () => '/config/opencode',
   getOpenCodeConfigPaths: () =>
@@ -161,15 +122,13 @@ vi.mock('./external-apps', () => ({ openInExternalApp: openInExternalAppMock }))
 
 import { registerCommands } from './commands';
 import { readMaximumTestedOpenCodeVersion } from './extension-manifest';
-import { RestartBlockedError } from './server';
 
 const MAXIMUM_TESTED_OPENCODE_VERSION = readMaximumTestedOpenCodeVersion();
 
 function register(
   workspacePath: string | null = '/repo',
   server: unknown = {},
-  viewContainerCommand: string | (() => Promise<unknown>) = 'workbench.view.extension.varro',
-  outdatedServices?: unknown
+  viewContainerCommand: string | (() => Promise<unknown>) = 'workbench.view.extension.varro'
 ) {
   registeredCommands.clear();
   const sidebar = {
@@ -183,6 +142,7 @@ function register(
     requestInputFocus: vi.fn(),
     searchSessions: vi.fn(),
     openSkillSettings: vi.fn(),
+    openPluginSettings: vi.fn(),
     openMcpSettings: vi.fn(),
     switchSession: vi.fn(),
     navigateHistory: vi.fn(),
@@ -208,9 +168,6 @@ function register(
     revealContextTarget: vi.fn(async (_target: string, reveal: () => Promise<unknown>) => reveal()),
     generateCommitMessage: vi.fn(() => Promise.resolve()),
     cancelCommitMessage: vi.fn(() => Promise.resolve()),
-    generateUsageReport: vi.fn(() => Promise.resolve()),
-    exportUsageCsv: vi.fn(() => Promise.resolve()),
-    deleteOldSessions: vi.fn(() => Promise.resolve()),
     openMarkdownDocument: vi.fn(async (content: string, title: string, _show?: boolean) => {
       await vscodeMock.workspace.openTextDocument({
         language: 'markdown',
@@ -239,10 +196,9 @@ function register(
       sidebar: unknown,
       contextProvider: unknown,
       server: unknown,
-      revealSidebar: () => Promise<unknown>,
-      outdatedServices?: unknown
+      revealSidebar: () => Promise<unknown>
     ) => void
-  )(context, sidebar, contextProvider, server, revealSidebar, outdatedServices);
+  )(context, sidebar, contextProvider, server, revealSidebar);
   return { contextProvider, sidebar };
 }
 
@@ -495,75 +451,32 @@ describe('About command', () => {
     vi.clearAllMocks();
   });
 
-  it('dispatches About compaction through the registered command and invalidates database details', async () => {
-    register('/repo', {
-      readServerInfo: vi.fn(async () => ({
-        status: { state: 'running' },
-        url: 'http://localhost:4096',
-      })),
+  it.each([
+    ['local', 'Local OpenCode service'],
+    ['remote', 'Remote server'],
+  ] as const)('describes a %s connection in the page and the report', async (mode, label) => {
+    const { sidebar } = register('/repo', {
+      readServerInfo: vi.fn(async () => ({ ...runningServerInfo(), mode })),
     });
     await runCommand('varro.about');
-    const { receive } = aboutPanel();
-    await receive({ action: 'compactDatabase' });
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith('varro.database.compact');
-    await runCommand('varro.database.compact');
-    expect(maintenance.run).toHaveBeenCalledOnce();
-    expect(invalidateAboutDatabaseMock).toHaveBeenCalledOnce();
+    const { panel } = aboutPanel();
+    expect(renderedAbout(panel).querySelector('[data-about-field="connection"]')?.textContent).toBe(
+      label
+    );
+    const markdown = sidebar.openMarkdownDocument.mock.calls[0]?.[0] ?? '';
+    expect(markdown).toContain(`  - **Connection:** ${label}`);
+    expect(markdown).not.toMatch(/Ownership|Auto updates|OpenCode database/);
   });
 
-  it('shows an outdated shared server and stops it only through the monitor', async () => {
-    const service = {
-      key: 'service-id',
-      version: '2.4.6',
-      pid: 30965,
-      url: 'http://127.0.0.1:49374',
-    };
-    const outdatedServices = {
-      refresh: vi.fn(async () => ({
-        state: 'outdated',
-        installedVersion: '2.5.1',
-        service,
-      })),
-      snapshot: vi.fn(() => ({ state: 'outdated', service })),
-      stopFromUser: vi.fn(async () => ({ kind: 'busy' })),
-    };
-    register(
-      '/repo',
-      { readServerInfo: vi.fn(async () => runningServerInfo()) },
-      undefined,
-      outdatedServices
-    );
+  it('ignores removed database and outdated-server page actions', async () => {
+    register('/repo', { readServerInfo: vi.fn(async () => runningServerInfo()) });
     await runCommand('varro.about');
-    const { panel, receive } = aboutPanel();
-    expect(panel.webview.postMessage).toHaveBeenLastCalledWith({
-      type: 'about-update',
-      data: expect.objectContaining({
-        otherServers: 'OpenCode 2.4.6 · PID 30965 · outdated (installed 2.5.1)',
-        outdatedServerKey: service.key,
-        outdatedServerNotice: expect.stringContaining(
-          'OpenCode 2.4.6 (PID 30965) uses this database while the installed OpenCode is 2.5.1'
-        ),
-      }),
-    });
-    await receive({ action: 'copyDiagnostics' });
-    expect(vscodeMock.env.clipboard.writeText).toHaveBeenLastCalledWith(
-      expect.stringContaining(
-        '- **Other servers:** OpenCode 2.4.6 · PID 30965 · outdated (installed 2.5.1)'
-      )
-    );
-
-    await receive({ action: 'stopOutdatedServer', key: 'previous-service' });
-    expect(outdatedServices.stopFromUser).not.toHaveBeenCalled();
-    await receive({ action: 'stopOutdatedServer', key: service.key });
-    expect(outdatedServices.stopFromUser).toHaveBeenCalledExactlyOnceWith(service);
-
-    outdatedServices.refresh.mockRejectedValueOnce(new Error('registry unreadable'));
-    outdatedServices.snapshot.mockReturnValueOnce({ state: 'none', service });
-    await receive({ action: 'refresh' });
-    expect(panel.webview.postMessage).toHaveBeenLastCalledWith({
-      type: 'about-update',
-      data: expect.objectContaining({ otherServers: 'None detected' }),
-    });
+    const { receive } = aboutPanel();
+    vscodeMock.commands.executeCommand.mockClear();
+    await receive({ action: 'compactDatabase' });
+    await receive({ action: 'stopOutdatedServer', key: 'service-id' });
+    expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalled();
+    expect(registeredCommands.has('varro.database.compact')).toBe(false);
   });
 
   it('renders the page synchronously before server reads or report creation finish', async () => {
@@ -582,7 +495,6 @@ describe('About command', () => {
       const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)!.value;
       const initialHtml = panel.webview.html;
       expect(initialHtml).toContain('Loading details...');
-      expect(initialHtml).toContain('OpenCode database');
       expect(sidebar.openMarkdownDocument).not.toHaveBeenCalled();
       await panel.webview.onDidReceiveMessage.mock.calls[0]![0]({ action: 'refresh' });
       expect(readServerInfo).toHaveBeenCalledOnce();
@@ -595,43 +507,6 @@ describe('About command', () => {
     } finally {
       finishServer(info);
       await opening;
-    }
-  });
-
-  it('opens and refreshes About while database counts are still pending', async () => {
-    const info = runningServerInfo();
-    let finishDatabase!: (details: Awaited<ReturnType<typeof readAboutDatabaseMock>>) => void;
-    const databaseRead = new Promise<Awaited<ReturnType<typeof readAboutDatabaseMock>>>(
-      (resolve) => {
-        finishDatabase = resolve;
-      }
-    );
-    readAboutDatabaseMock.mockReturnValueOnce(databaseRead).mockReturnValueOnce(databaseRead);
-    register('/repo', { readServerInfo: vi.fn().mockResolvedValue(info) });
-    const opening = runCommand('varro.about');
-    try {
-      await vi.waitFor(() => expect(vscodeMock.window.createWebviewPanel).toHaveBeenCalledOnce(), {
-        timeout: 200,
-      });
-      await opening;
-      const { panel, receive } = aboutPanel();
-      await receive({ action: 'refresh' });
-      expect(panel.webview.postMessage).toHaveBeenCalledWith(
-        expect.objectContaining({ type: 'about-update' })
-      );
-    } finally {
-      finishDatabase({
-        location: '/data/opencode.db',
-        size: '2.0 GB',
-        reusable: '0.5 GB',
-        age: '10 months',
-        projects: '2',
-        sessions: '3',
-        note: 'Complete',
-      });
-      await opening;
-      readAboutDatabaseMock.mockReset();
-      readAboutDatabaseMock.mockResolvedValue(databaseDetails());
     }
   });
 
@@ -666,19 +541,6 @@ describe('About command', () => {
     expect(root.querySelector('[data-about-field="vscodeClients"]')?.textContent).toBe('1');
     expect(root.querySelector('[data-about-field="otherClients"]')?.textContent).toBe('0');
     expect(root.querySelector('[data-about-field="serverProcessId"]')?.textContent).toBe('1234');
-    expect(root.querySelector('[data-about-field="databaseLocation"]')?.textContent).toBe(
-      '/Users/alex/.local/share/opencode/opencode.db'
-    );
-    expect(root.querySelector('[data-about-field="databaseSize"]')?.textContent).toBe('1.2 GB');
-    expect(root.querySelector('[data-about-field="databaseAge"]')?.textContent).toBe('9 months');
-    expect(root.querySelector('[data-about-field="databaseProjects"]')?.textContent).toBe('12');
-    expect(root.querySelector('[data-about-field="databaseSessions"]')?.textContent).toBe('345');
-    expect(root.querySelector('[data-about-field="databaseTurns"]')).toBeNull();
-    expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
-      expect.stringContaining('## OpenCode database'),
-      'Varro About',
-      false
-    );
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
       expect.stringContaining('  - **PID:** `1234`'),
       'Varro About',
@@ -705,16 +567,6 @@ describe('About command', () => {
       },
     });
 
-    readAboutDatabaseMock.mockResolvedValueOnce({
-      location: '/Users/alex/.local/share/opencode/opencode.db',
-      size: '1.3 GB',
-      reusable: '0.4 GB',
-      age: '10 months',
-      projects: '13',
-      sessions: '346',
-      note: 'Updated database details.',
-    });
-
     await receive({ action: 'refresh' });
 
     expect(readServerInfo).toHaveBeenCalledTimes(2);
@@ -728,10 +580,6 @@ describe('About command', () => {
         vscodeClients: '2',
         otherClients: '1',
         serverProcessId: 'Unknown',
-        databaseSize: '1.3 GB',
-        databaseAge: '10 months',
-        databaseProjects: '13',
-        databaseSessions: '346',
       }),
     });
     expect(panel.webview.html).toBe(html);
@@ -842,8 +690,7 @@ describe('About command', () => {
     const report = vscodeMock.env.clipboard.writeText.mock.calls.at(-1)![0];
     expect(report).toContain('Recent diagnostic events');
     expect(report).not.toContain('/Users/alex');
-    expect(report).toContain('## OpenCode database');
-    expect(report).toContain('- **Location:** `[local path]`');
+    expect(report).toContain('  - **Binary:** `[local path]`');
     expect(report).not.toContain('secret-credential');
     expect(panel.webview.postMessage).toHaveBeenLastCalledWith({
       type: 'diagnostics-result',
@@ -904,8 +751,9 @@ describe('About command', () => {
       '- **CLI:**\n  - **Version:** `2.0.14`\n  - **Install method:** bun\n  - **Binary:** `/home/me/.bun/bin/opencode`'
     );
     expect(aboutMarkdown).toContain(
-      '- **Server:**\n  - **Version:** `2.0.14`\n  - **URL:** [http://127.0.0.1:4096](http://127.0.0.1:4096)\n  - **PID:** `Unknown`\n  - **Ownership:** managed by Varro\n  - **Status:** `running, event stream unknown`\n  - **Health:** healthy\n  - **Active sessions:** `1`\n  - **Started on:** Unknown\n  - **VS Code clients:** Unknown (local connected processes)\n  - **Other clients:** Unknown (local connected processes)\n- **Auto updates:** enabled'
+      '- **Server:**\n  - **Version:** `2.0.14`\n  - **URL:** [http://127.0.0.1:4096](http://127.0.0.1:4096)\n  - **PID:** `Unknown`\n  - **Connection:** Local OpenCode service\n  - **Status:** `running, event stream unknown`\n  - **Health:** healthy\n  - **Active sessions:** `1`\n  - **Started on:** Unknown\n  - **VS Code clients:** Unknown (local connected processes)\n  - **Other clients:** Unknown (local connected processes)\n'
     );
+    expect(aboutMarkdown).not.toMatch(/Auto updates|Ownership|OpenCode database/);
     expect(aboutMarkdown).not.toContain('## Diagnostics');
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
       expect.stringContaining('[GitHub](https://github.com/kiakimov/vscode-opencode)'),
@@ -958,9 +806,7 @@ describe('About command', () => {
       })
     );
     const updateInstruction =
-      process.platform === 'win32'
-        ? 'Run this command to install the update:'
-        : 'Varro installs it automatically and restarts the server when no sessions are active. To update now, run:';
+      'Restart the OpenCode server after the update, then reconnect Varro. To update now, run:';
     expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         content: expect.stringContaining(
@@ -976,33 +822,29 @@ describe('About command', () => {
     );
   });
 
-  it('shows the manual update command for a server Varro does not manage', async () => {
+  it('shows the manual update command and asks to reconnect after the update', async () => {
     const { sidebar } = register('/repo', {
-      readServerInfo: vi
-        .fn()
-        .mockResolvedValue({ ...localServerInfo(), managedProcess: false, ownership: 'unmanaged' }),
+      readServerInfo: vi.fn().mockResolvedValue({ ...localServerInfo(), mode: 'remote' }),
     });
 
     await runCommand('varro.about');
 
     const aboutMarkdown = sidebar.openMarkdownDocument.mock.calls[0]?.[0] ?? '';
     expect(aboutMarkdown).toContain(
-      `**OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available.**\n\nRun this command to install the update:`
+      `**OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available.**\n\nRestart the OpenCode server after the update, then reconnect Varro. To update now, run:`
     );
     expect(aboutMarkdown).not.toContain('Varro installs it automatically');
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)?.value;
     expect(renderedAbout(panel!).documentElement.outerHTML).toContain(
-      `OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available. Install it with: bun add -g --trust @opencode/cli@latest`
+      `OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available. Restart the OpenCode server after the update, then reconnect Varro. To update now, run: bun add -g --trust @opencode/cli@latest`
     );
   });
 
-  it('reports a managed restart pending after a newer CLI is installed', async () => {
+  it('does not claim that Varro restarts the server on a newer installed CLI', async () => {
     const { sidebar } = register('/repo', {
       readServerInfo: vi.fn().mockResolvedValue({
         ...localServerInfo(),
         command: 'opencode2',
-        managedProcess: false,
-        ownership: 'other-host',
         cliVersion: '2.0.99',
         resolvedCommand: '/home/me/.bun/bin/opencode2',
         activeAgentCount: 1,
@@ -1013,33 +855,10 @@ describe('About command', () => {
     await runCommand('varro.about');
 
     const aboutMarkdown = sidebar.openMarkdownDocument.mock.calls[0]?.[0] ?? '';
-    expect(aboutMarkdown).toContain(
-      '**OpenCode 2.0.99 is installed.**\n\nVarro restarts the server on it when no sessions are active.'
-    );
+    expect(aboutMarkdown).not.toContain('Varro restarts the server');
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)?.value;
-    expect(renderedAbout(panel!).documentElement.outerHTML).toContain('OpenCode update installed');
-    expect(renderedAbout(panel!).documentElement.outerHTML).not.toContain('Install it with');
-  });
-
-  it('does not distinguish which Varro window manages the server', async () => {
-    register('/repo', {
-      readServerInfo: vi.fn().mockResolvedValue({
-        ...localServerInfo(),
-        managedProcess: false,
-        ownership: 'other-host',
-        cliVersion: '2.0.19',
-        installMethod: 'curl',
-        resolvedCommand: '/home/me/.opencode/bin/opencode',
-        health: { healthy: true, version: '2.0.19' },
-      }),
-    });
-
-    await runCommand('varro.about');
-
-    expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(
-      expect.objectContaining({
-        content: expect.stringContaining('  - **Ownership:** managed by Varro'),
-      })
+    expect(renderedAbout(panel!).documentElement.outerHTML).not.toContain(
+      'OpenCode update installed'
     );
   });
 
@@ -1073,14 +892,14 @@ function runningServerInfo() {
   };
 }
 
-/** Complete server details for a Bun-installed CLI managed by this Varro host. */
+/** Complete server details for a Bun-installed CLI and the local OpenCode service. */
 function localServerInfo() {
   return {
     status: { state: 'running', url: 'http://127.0.0.1:4096' },
     url: 'http://127.0.0.1:4096',
     port: 4096,
+    mode: 'local',
     command: 'opencode',
-    managedProcess: true,
     cliVersion: '2.0.14',
     cliVersionError: null,
     installMethod: 'bun',
@@ -1684,14 +1503,6 @@ describe('sidebar navigation commands', () => {
     expect(configUpdateMock).not.toHaveBeenCalled();
   });
 
-  it('opens the same usage report as the stats slash command', async () => {
-    const { sidebar } = register();
-
-    await runCommand('varro.chat.openStats');
-
-    expect(sidebar.generateUsageReport).toHaveBeenCalledOnce();
-  });
-
   it('opens skill settings in the revealed view', async () => {
     const { sidebar } = register();
 
@@ -1714,38 +1525,25 @@ describe('sidebar navigation commands', () => {
     );
   });
 
-  it('runs the global session cleanup command', async () => {
+  it('opens plugin settings in the revealed view', async () => {
     const { sidebar } = register();
-    await runCommand('varro.chat.deleteOldSessions');
-    expect(sidebar.deleteOldSessions).toHaveBeenCalledOnce();
-    expect(invalidateAboutDatabaseMock).toHaveBeenCalledOnce();
+
+    await runCommand('varro.chat.openPluginSettings');
+
+    expect(sidebar.openPluginSettings).toHaveBeenCalledOnce();
+    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
+      'workbench.view.extension.varro'
+    );
   });
 
-  it('invalidates database details even if cleanup stops after a partial run', async () => {
-    const { sidebar } = register();
-    sidebar.deleteOldSessions.mockRejectedValueOnce(new Error('Cleanup stopped'));
-    await expect(runCommand('varro.chat.deleteOldSessions')).rejects.toThrow('Cleanup stopped');
-    expect(invalidateAboutDatabaseMock).toHaveBeenCalledOnce();
-  });
-
-  it('exports all-time usage as CSV through the report service', async () => {
-    const { sidebar } = register();
-    await runCommand('varro.chat.exportUsageCsv');
-    expect(sidebar.exportUsageCsv).toHaveBeenCalledOnce();
-  });
-
-  it('contains a CSV export rejection after the service displays its error', async () => {
-    const { sidebar } = register();
-    sidebar.exportUsageCsv.mockRejectedValueOnce(new Error('Export failed'));
-    await expect(runCommand('varro.chat.exportUsageCsv')).resolves.toBeUndefined();
-    expect(loggerMock.warn).toHaveBeenCalledWith('Usage CSV export failed: Export failed');
-  });
-
-  it('contains a usage-report rejection after the service displays its error', async () => {
-    const { sidebar } = register();
-    sidebar.generateUsageReport.mockRejectedValueOnce(new Error('API report limit exceeded'));
-    await expect(runCommand('varro.chat.openStats')).resolves.toBeUndefined();
-    expect(loggerMock.warn).toHaveBeenCalledWith('Usage report failed: API report limit exceeded');
+  it('does not register removed database maintenance and usage export commands', () => {
+    register();
+    for (const command of [
+      'varro.chat.deleteOldSessions',
+      'varro.chat.exportUsageCsv',
+      'varro.database.compact',
+    ])
+      expect(registeredCommands.has(command)).toBe(false);
   });
 
   it('opens the Varro GitHub repository', async () => {
@@ -2062,45 +1860,18 @@ describe('varro.server.restart', () => {
     expect(sidebar.post).toHaveBeenCalledWith({ type: 'providers/refresh' });
   });
 
-  it('opens the sidebar with blocker details when active sessions prevent restart', async () => {
-    const blockers = {
-      totalSessionCount: 2,
-      directories: [{ directory: '/repo', sessionCount: 2 }],
-    };
-    const { sidebar } = register(
-      '/repo',
-      {
-        restart: vi.fn().mockRejectedValue(new RestartBlockedError(blockers)),
-        status: { state: 'running' },
-      },
-      'workbench.view.extension.varro-primary'
-    );
-
-    await runCommand('varro.server.restart');
-
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro-primary'
-    );
-    expect(sidebar.post).toHaveBeenCalledWith({
-      type: 'server/restart-blocked',
-      payload: blockers,
-    });
-    expect(errorHubMock.report).not.toHaveBeenCalled();
-    expect(vscodeMock.window.showErrorMessage).not.toHaveBeenCalled();
-  });
-
-  it('passes the force option to the server', async () => {
+  it('reconnects without lifecycle options, even when a caller passes them', async () => {
     const restart = vi.fn().mockResolvedValue('http://127.0.0.1:4096');
     register('/repo', { restart, status: { state: 'running' } });
 
     await runCommand('varro.server.restart', { force: true });
 
-    expect(restart).toHaveBeenCalledWith({ force: true });
+    expect(restart).toHaveBeenCalledExactlyOnceWith();
   });
 
-  it('reports a restart failure through the error hub when the server is not already errored', async () => {
+  it('reports a reconnect failure through the error hub when the server is not already errored', async () => {
     const { sidebar } = register('/repo', {
-      restart: vi.fn().mockRejectedValue(new Error('port busy')),
+      restart: vi.fn().mockRejectedValue(new Error('server unreachable')),
       status: { state: 'running' },
     });
 
@@ -2108,15 +1879,15 @@ describe('varro.server.restart', () => {
 
     expect(errorHubMock.report).toHaveBeenCalledWith({
       code: 'server-start',
-      message: 'Failed to restart server: port busy',
+      message: 'Failed to reconnect to OpenCode: server unreachable',
       actions: [{ title: 'Show Output', run: expect.any(Function) }],
     });
     expect(sidebar.post).not.toHaveBeenCalled();
   });
 
-  it('reports an explicit restart failure even when startup already reported an error', async () => {
+  it('reports an explicit reconnect failure even when startup already reported an error', async () => {
     register('/repo', {
-      restart: vi.fn().mockRejectedValue(new Error('port busy')),
+      restart: vi.fn().mockRejectedValue(new Error('server unreachable')),
       status: { state: 'error' },
     });
 
@@ -2124,7 +1895,7 @@ describe('varro.server.restart', () => {
 
     expect(errorHubMock.report).toHaveBeenCalledExactlyOnceWith({
       code: 'server-start',
-      message: 'Failed to restart server: port busy',
+      message: 'Failed to reconnect to OpenCode: server unreachable',
       actions: [{ title: 'Show Output', run: expect.any(Function) }],
     });
     const [report] = errorHubMock.report.mock.calls[0]!;

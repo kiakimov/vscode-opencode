@@ -2,15 +2,17 @@ import type { ChildProcess } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   findListeningPids,
-  inspectWindowsManagedListener,
   isProcessAlive,
-  isProcessOrDescendant,
   readProcessBirthIdentity,
+  runProcess,
+} from './process-inspection';
+import {
+  inspectWindowsListenerUnder,
+  isProcessOrDescendant,
   readProcessExecutable,
   readProcessGroupId,
   readWindowsProcessIdentity,
-  runProcess,
-} from './process-inspection';
+} from './process-identity.test-support';
 
 type ProcessIdentity = { pid: number; birth: string; executable: string };
 
@@ -60,7 +62,7 @@ export class IsolatedProcessTree {
       // Check the whole chain in one inspection. Walking an unrelated listener's
       // ancestry one PowerShell process at a time can outlive the fixture.
       const launch = this.identities.get(this.child.pid);
-      const listener = await inspectWindowsManagedListener(port, this.child.pid);
+      const listener = await inspectWindowsListenerUnder(port, this.child.pid);
       if (!listener || !launch || !(await this.matches(launch)))
         throw new Error(`Fixture listener on port ${port} is not a child of its launch`);
       this.identities.set(listener.pid, {

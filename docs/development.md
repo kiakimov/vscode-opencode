@@ -230,7 +230,7 @@ At activation time, `src/extension/extension.ts`:
 - Creates and registers `SidebarProvider`
 - Registers commands
 
-The OpenCode server itself is not started at activation. `WebviewSession` and request handlers call `SidebarProviderRuntime.ensureServerStarted()` only when the UI needs it, which either attaches to an already running server or spawns `opencode serve`.
+Varro does not connect at activation. `WebviewSession` and request handlers call `SidebarProviderRuntime.ensureServerStarted()` only when the UI needs it. It attaches to the local OpenCode service or the remote server. Varro never spawns OpenCode.
 
 See [architecture.md](architecture.md) for a deeper component-by-component breakdown.
 
@@ -238,23 +238,22 @@ See [architecture.md](architecture.md) for a deeper component-by-component break
 
 ### `OpenCodeServer`
 
-`src/extension/server.ts` orchestrates the bridge to the local OpenCode HTTP server. Process, update, and port behavior lives in `open-code-process.ts`; REST and SSE transport lives in `open-code-transport.ts`; and `server-lifecycle.ts` coordinates lifecycle state.
+`src/extension/server.ts` orchestrates the bridge to an OpenCode HTTP server that runs independently of the editor. Endpoint selection, local service registration, and CLI lookup live in `open-code-process.ts`; REST and SSE transport lives in `open-code-transport.ts`; `server-lifecycle.ts` coordinates lifecycle state; and `server-recovery.ts` shares connection attempts and recovery.
 
-- Detects the server through `/api/info` or `/api/status` before spawning anything
-- Starts `opencode serve --service --port <port>` only when Varro first needs the server and the server mode lets Varro start it
+- In `local` mode, reads `$XDG_STATE_HOME/opencode/service.json` and verifies the loopback URL, the password, and that the listener belongs to the same OS user and has the registered PID
+- In `remote` mode, attaches to `http://127.0.0.1:<varro.server.port>` (default `4096`) and uses only the server API
+- Verifies the server through `/api/info` or `/api/status`
 - Scopes workspace-sensitive requests and filters deliberately unscoped responses
 - Opens an SSE connection to `/api/event` and normalizes events for workspace-scoped endpoints
 - Reconnects the event stream with backoff
-- Restarts the child process a limited number of times if it exits unexpectedly
+- Retries transient connection failures, then reports the error and reattaches when the local service is registered again or the remote port accepts connections again
 
 Important behavior:
 
 - The extension-host adapter maps Varro's internal request paths onto V2 routes and normalizes V2 data into Varro's shared contracts. V2 uses authenticated requests and location-scoped APIs. The directory query/header behavior below describes Varro's internal request paths before the adapter maps them. See [OpenCode V2 support](opencode-v2-support.md).
 
 - Workspace-sensitive non-global requests carry both a `directory` query param and `x-opencode-directory` header. Global paths omit the `directory` query param; health checks and the event stream are explicitly unscoped, while generic global REST calls can still carry the directory header. Session status and most session-child routes are deliberately unscoped; Windows leaves additional session reads unscoped to avoid path casing and separator regressions. Aggregate session lists, statuses, permissions, and questions are filtered locally to the active workspace. Direct session-child routes remain ID-addressed and are normally reached through IDs from filtered session state.
-- If the spawned server reports that an automatically selected port is already in use, Varro retries a bounded number of times on another random port in the dynamic range (49152-65535). An explicit `varro.server.port` never changes after a collision.
 - If the SSE stream drops while REST is still available, Varro keeps the chat usable and reports the event stream as degraded.
-- A background maintenance loop checks the installed OpenCode CLI version, can suggest `opencode upgrade`, and can restart a Varro-managed server when the CLI is newer and no sessions are active.
 
 ### `ContextProvider`
 
@@ -323,11 +322,9 @@ Drag and drop also has a fallback path for environments that do not expose local
 - Start a new session, a chat editor, a compact chat window, or a terminal editor
 - Search, move to the previous session, or move to the next session, and step back or forward through session history
 - Abort the active session
-- Restart the OpenCode server
-- Open Varro settings, skill and MCP settings, or the global OpenCode config, and show or hide file diffs
+- Reconnect to OpenCode
+- Open Varro settings, skill, MCP, and plugin settings, or the global OpenCode config, and show or hide file diffs
 - Switch this window between one shared chat tab and separate chat tabs
-- Open usage stats or export all-time usage to CSV
-- Delete old OpenCode sessions or compact the OpenCode database
 - Open About details, GitHub, output, Source Control, or global/project `AGENTS.md`
 - Generate or cancel a commit message from staged changes, or walk through changes
 - Add Explorer files, editor selections, terminal selections, or problems to context
@@ -371,7 +368,7 @@ Permission handling is governed by the lifecycle, inheritance, timeout, and visi
 - `src/webview/lib/bridge.ts` wraps `postMessage` and API request/response correlation.
 - `src/webview/lib/client.ts` exposes typed helpers for OpenCode endpoints such as `/session`, `/agent`, `/config/providers`, `/provider`, `/provider/auth`, provider OAuth, `/auth/:providerID`, `/question`, `/mcp`, and Varro pseudo-endpoints.
 
-Provider credentials are submitted from the webview directly through the existing `api/request` proxy to OpenCode. `ProviderConnectionDialog` supports API-key and OAuth methods advertised by OpenCode, while `ProviderDisconnectionDialog` removes saved credentials. Terminal login and logout remain fallback paths. On a successful embedded authentication change, the webview sends `providers/auth-changed` so `ProviderFileRefreshController` can coalesce the auth-file event and restart a managed server after sustained idle. The process restart is required for providers such as Amazon Bedrock that copy saved credentials into process environment state. Configuration-only changes continue to use deferred instance invalidation.
+Provider credentials are submitted from the webview directly through the existing `api/request` proxy to OpenCode. `ProviderConnectionDialog` supports API-key and OAuth methods advertised by OpenCode, while `ProviderDisconnectionDialog` removes saved credentials. Terminal login and logout remain fallback paths. On a successful embedded authentication change, the webview sends `providers/auth-changed`. The host clears cached provider limits and refreshes provider state; OpenCode V2 reloads provider credentials itself. Varro's own configuration changes use deferred instance invalidation when no session is busy.
 
 ## Context Semantics
 
@@ -421,7 +418,7 @@ The service and adapters in `src/extension/provider-limits/` try these sources i
 
 Results are cached briefly in the extension host before being shown in the composer toolbar.
 
-Adapters may read OpenCode and provider-specific local credentials, inspect local provider metadata, and make authenticated quota requests. The Anthropic adapter can refresh and atomically update `~/.claude/.credentials.json` when credentials from that file are rejected. Commit-message generation and the auto-approve judge can also make a one-off OpenAI quota lookup for GPT Luna Fast eligibility when neither their VS Code model setting nor a valid `small_model` is configured and an OpenAI GPT Luna Fast model is available. See [Provider-Limit Polling And Credentials](usage.md#provider-limit-polling-and-credentials) for the user-facing disclosure.
+Adapters may read OpenCode credentials through the OpenCode API (`GET /api/credential`) and provider-specific local credentials, inspect local provider metadata, and make authenticated quota requests. The Anthropic adapter can refresh and atomically update `~/.claude/.credentials.json` when credentials from that file are rejected. Commit-message generation and the auto-approve judge can also make a one-off OpenAI quota lookup for GPT Luna Fast eligibility when neither their VS Code model setting nor a valid `small_model` is configured and an OpenAI GPT Luna Fast model is available. See [Provider-Limit Polling And Credentials](usage.md#provider-limit-polling-and-credentials) for the user-facing disclosure.
 
 ## MCP And Plan Flows
 
@@ -454,11 +451,15 @@ The chat UI runs inside a VS Code webview.
 
 The browser preview serves source through Vite, but the built webview has `sourcemap: false` and does not emit `dist/webview/webview.mjs.map`. Extension-host watch builds emit a source map; non-watch extension builds do not.
 
-## Connect To An Existing OpenCode Server
+## Connect To OpenCode
 
-By default, Varro selects and remembers an automatic loopback port. You can connect to an already running server instead.
+Varro never starts OpenCode. In the default `local` mode, start the OpenCode V2 service once:
 
-Start OpenCode manually:
+```sh
+opencode service start
+```
+
+Varro reads the service registration and uses its port and password. To connect to another server, start it on a loopback port:
 
 ```sh
 opencode serve --port 4096
@@ -466,13 +467,11 @@ opencode serve --port 4096
 
 Then configure these VS Code settings as needed:
 
-- `varro.server.port` (set an integer from 1 through 65535 for a manually managed endpoint; leave it empty to select a port automatically)
-- `varro.server.mode` (set `"remote"` for a separately managed server)
-- `varro.server.command`
+- `varro.server.mode` (set `"remote"` for a server that is not the registered local service)
+- `varro.server.port` (the forwarded port of a remote server; leave it empty to use port 4096)
+- `varro.server.command` (the local CLI for version checks and terminal actions)
 
-Varro checks `/api/info` or `/api/status` at `http://127.0.0.1:<port>` to verify the server.
-
-Automatic launches use random ports in the dynamic range with bounded collision retries. An explicit port never changes after a collision. The existing default lease remains the coordination key for automatic mode so legacy windows and rollback can discover its recorded actual port. See [server ownership](server-ownership.md) for migration and admission checks.
+Varro checks `/api/info` or `/api/status` at `http://127.0.0.1:<port>` to verify the server. Reload the window after you change the mode or the port. See [Windows startup](windows-startup.md) for registration and admission checks.
 
 ## Project Structure
 
@@ -527,7 +526,7 @@ docs/
 | `npm run test:coverage` | Run tests with coverage output |
 | `npm run test:compatibility` | Test the declared OpenCode compatibility range with Docker |
 | `npm run test:compatibility:adapters` | Install the declared V2 floor and tested CLI versions and run the adapter integration tests against them |
-| `npm run test:compatibility:ui` | Build, then run the real-editor V2 chat check against `VARRO_OPENCODE_TEST_BINARY` |
+| `npm run test:compatibility:ui` | Build, start `VARRO_OPENCODE_TEST_BINARY` as an isolated local service (`serve --service`), and run the real-editor V2 chat check in local mode |
 | `npm run compatibility:discover` | Probe selected published OpenCode versions with Docker |
 | `npm run typecheck` | Check all TypeScript source, test, E2E, tooling, and `scripts/**/*.mjs` code |
 | `npm run typecheck:suggestions` | Fail on TypeScript editor suggestion diagnostics that `tsc` does not report |

@@ -1071,8 +1071,6 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
     // The launcher writes the executable path to the profile's user settings; Varro ignores it here.
     await json(path.join(workspace, '.vscode/settings.json'), {
       'varro.server.port': proxy.port,
-      'varro.server.autoUpdate': false,
-      'varro.server.autoStart': false,
       'security.workspace.trust.enabled': false,
       'telemetry.telemetryLevel': 'off',
       'update.mode': 'none',

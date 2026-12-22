@@ -7,13 +7,11 @@ function setup(account: LocalServerAccount = { kind: 'same-user', identity: 'fir
   let url = 'http://127.0.0.1:4096';
   const inspect = vi.fn(async (): Promise<LocalServerAccount> => account);
   const confirm = vi.fn(async () => true);
-  const verifyManaged = vi.fn(async () => false);
-  const admission = new ServerConnectionAdmission(() => url, inspect, confirm, verifyManaged);
+  const admission = new ServerConnectionAdmission(() => url, inspect, confirm);
   return {
     admission,
     inspect,
     confirm,
-    verifyManaged,
     setUrl: (value: string) => {
       url = value;
     },
@@ -34,73 +32,30 @@ describe('server connection admission', () => {
     await admission.admit();
     await admission.verify();
     expect(confirm).not.toHaveBeenCalled();
-    expect(admission.isExternal).toBe(false);
+    expect(admission.confirmedAccount?.kind).toBe('same-user');
   });
 
-  it('quietly admits a verified Varro process without inventing same-user evidence', async () => {
-    const { admission, inspect, confirm, verifyManaged } = setup({ kind: 'unknown' });
-    verifyManaged.mockResolvedValue(true);
-    await admission.admit();
-    await admission.verify(true);
-    expect(inspect).toHaveBeenCalledTimes(2);
-    expect(verifyManaged).toHaveBeenCalledOnce();
-    expect(confirm).not.toHaveBeenCalled();
-    expect(admission.confirmedAccount).toEqual({ kind: 'unknown' });
-    expect(admission.isExternal).toBe(false);
-    await admission.verify(true);
-    expect(verifyManaged).toHaveBeenCalledTimes(2);
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it('revalidates managed provenance on expired requests and never treats it as consent', async () => {
-    vi.useFakeTimers();
-    const { admission, confirm, verifyManaged } = setup({ kind: 'unknown' });
-    verifyManaged.mockResolvedValue(true);
-    await admission.admit();
-    vi.advanceTimersByTime(1001);
-    await admission.verify();
-    expect(verifyManaged).toHaveBeenCalledTimes(2);
-    expect(confirm).not.toHaveBeenCalled();
-    verifyManaged.mockResolvedValue(false);
-    confirm.mockResolvedValue(false);
-    vi.advanceTimersByTime(1001);
-    await expect(admission.verify()).rejects.toThrow('left untouched');
-    expect(confirm).toHaveBeenCalledOnce();
-    await expect(admission.verify()).rejects.toThrow('not been approved');
-  });
-
-  it('blocks changed managed identities without asking to connect anyway', async () => {
-    const { admission, confirm, verifyManaged } = setup({ kind: 'unknown' });
-    verifyManaged.mockRejectedValue(new Error('managed listener changed'));
-    await expect(admission.admit()).rejects.toThrow('managed listener changed');
-    await expect(admission.verify()).rejects.toThrow('not been approved');
-    expect(confirm).not.toHaveBeenCalled();
-  });
-
-  it('does not suppress a positively identified foreign-account warning for a managed record', async () => {
-    const { admission, confirm, verifyManaged } = setup({
+  it('asks before using a positively identified foreign-account listener', async () => {
+    const { admission, confirm } = setup({
       kind: 'different-user',
       identity: 'foreign-process',
     });
-    verifyManaged.mockResolvedValue(true);
     await admission.admit();
     expect(confirm).toHaveBeenCalledOnce();
-    expect(verifyManaged).not.toHaveBeenCalled();
-    expect(admission.isExternal).toBe(true);
+    expect(admission.confirmedAccount?.kind).not.toBe('same-user');
   });
 
   it.each(['reset', 'endpoint'] as const)(
-    'discards managed verification after %s changes',
+    'discards a pending consent after %s changes',
     async (change) => {
-      const { admission, confirm, verifyManaged, setUrl } = setup({ kind: 'unknown' });
-      verifyManaged.mockImplementation(async () => {
+      const { admission, confirm, setUrl } = setup({ kind: 'unknown' });
+      confirm.mockImplementation(async () => {
         if (change === 'reset') admission.reset();
         else setUrl('http://127.0.0.1:50000');
         return true;
       });
       await expect(admission.admit()).rejects.toThrow('connection changed');
       expect(admission.confirmedAccount).toBeUndefined();
-      expect(confirm).not.toHaveBeenCalled();
     }
   );
 
@@ -123,7 +78,7 @@ describe('server connection admission', () => {
     await admission.admit();
     expect(inspect).toHaveBeenCalledTimes(3);
     expect(confirm).toHaveBeenCalledOnce();
-    expect(admission.isExternal).toBe(true);
+    expect(admission.confirmedAccount?.kind).not.toBe('same-user');
   });
 
   it('shares one pending confirmation and blocks use until it completes', async () => {
@@ -151,7 +106,7 @@ describe('server connection admission', () => {
     answer(true);
     await Promise.all([first, second, use]);
     expect(inspect).toHaveBeenCalledTimes(2);
-    expect(admission.isExternal).toBe(true);
+    expect(admission.confirmedAccount?.kind).not.toBe('same-user');
   });
 
   it('retries transient uncertainty with fresh evidence before prompting', async () => {
@@ -160,7 +115,7 @@ describe('server connection admission', () => {
     await admission.admit();
     expect(inspect).toHaveBeenCalledTimes(2);
     expect(confirm).not.toHaveBeenCalled();
-    expect(admission.isExternal).toBe(false);
+    expect(admission.confirmedAccount?.kind).toBe('same-user');
   });
 
   it('reuses uncertainty consent for ordinary requests, while still inspecting every second', async () => {
@@ -173,7 +128,7 @@ describe('server connection admission', () => {
     }
     expect(inspect).toHaveBeenCalledTimes(6);
     expect(confirm).toHaveBeenCalledOnce();
-    expect(admission.isExternal).toBe(true);
+    expect(admission.confirmedAccount?.kind).not.toBe('same-user');
     await admission.verify(true);
     await admission.verify(true);
     expect(confirm).toHaveBeenCalledTimes(2);
@@ -187,7 +142,7 @@ describe('server connection admission', () => {
     });
     await admission.admit();
     expect(confirm).toHaveBeenCalledOnce();
-    expect(admission.isExternal).toBe(false);
+    expect(admission.confirmedAccount?.kind).toBe('same-user');
     await admission.verify(true);
     await admission.verify(true);
     expect(confirm).toHaveBeenCalledOnce();
@@ -220,7 +175,7 @@ describe('server connection admission', () => {
     vi.advanceTimersByTime(1001);
     await admission.verify();
     expect(confirm).toHaveBeenCalledOnce();
-    expect(admission.isExternal).toBe(true);
+    expect(admission.confirmedAccount?.kind).not.toBe('same-user');
   });
 
   it('does not transfer uncertainty consent to a newly identified foreign listener', async () => {
@@ -363,7 +318,7 @@ describe('server connection admission', () => {
     vi.advanceTimersByTime(1001);
     await admission.verify();
     expect(confirm).toHaveBeenCalledOnce();
-    expect(admission.isExternal).toBe(true);
+    expect(admission.confirmedAccount?.kind).not.toBe('same-user');
   });
 
   it('invalidates an outstanding answer when disposed', async () => {

@@ -474,3 +474,15 @@
   padding-block: 0;
   font-size: 11px;
 }
+
+.plugin-settings-name {
+  min-width: 0;
+  padding-block: 8px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+}
+
+/* Plugin rows have no checkbox, so their details start at the name. */
+.plugin-settings-panel .mcp-settings-content .mcp-settings-server-detail {
+  padding-left: 0;
+}

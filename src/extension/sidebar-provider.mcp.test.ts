@@ -123,13 +123,7 @@ describe('MCP defaults configuration', () => {
     const files = new Map([[path, contents]]);
     mockConfigFiles(files);
     const server = createServer({});
-    server.readRestartBlockers.mockResolvedValue({
-      totalSessionCount: 2,
-      directories: [
-        { directory: '/repo', sessionCount: 1 },
-        { directory: '/other', sessionCount: 1 },
-      ],
-    });
+    server.countBlockingSessions.mockResolvedValue(2);
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
     // SAFETY: The provider fixture owns this private SessionStateManager; the test drives it
@@ -162,7 +156,7 @@ describe('MCP defaults configuration', () => {
     });
     expect(vscodeMock.workspace.fs.writeFile).toHaveBeenCalledOnce();
     expect(files.get(path)).not.toBe(contents);
-    expect(server.readRestartBlockers).not.toHaveBeenCalled();
+    expect(server.countBlockingSessions).not.toHaveBeenCalled();
     expect(sessionState.busy.has('running-here')).toBe(true);
   });
 

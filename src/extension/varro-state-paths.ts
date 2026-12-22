@@ -1,4 +1,3 @@
-import { lstatSync, realpathSync } from 'node:fs';
 import { lstat, mkdir, realpath, symlink } from 'node:fs/promises';
 import { homedir } from 'os';
 import { dirname, isAbsolute, join } from 'node:path';
@@ -41,17 +40,6 @@ export function getLegacyVarroStateDirectory(
       ? join(process.env.XDG_STATE_HOME || join(home, '.local', 'state'), 'varro', kind)
       : join(home, '.varro-provider-quota-v2');
   return legacy === getVarroStateDirectory(kind) ? undefined : legacy;
-}
-
-/** Usage workers remain read-only, including before a compatibility link exists. */
-export function getVarroStateReadDirectory(kind: 'opencode-v2'): string {
-  const directory = getVarroStateDirectory(kind);
-  const legacy = getLegacyVarroStateDirectory(kind);
-  if (!legacy || !pathExistsSync(legacy)) return directory;
-  if (!pathExistsSync(directory)) return legacy;
-  if (realpathSync(directory) !== realpathSync(legacy))
-    throw conflictingDirectories(directory, legacy);
-  return directory;
 }
 
 /** Keep legacy writers on the same files, including locks and atomic replacements. */
@@ -111,16 +99,6 @@ function conflictingDirectories(directory: string, legacyDirectory: string): Err
   return new Error(
     `Conflicting Varro state directories: ${directory} and ${legacyDirectory}. Close all editors and reconcile them before continuing.`
   );
-}
-
-function pathExistsSync(path: string): boolean {
-  try {
-    lstatSync(path);
-    return true;
-  } catch (error) {
-    if (asRecord(error)?.code === 'ENOENT') return false;
-    throw error;
-  }
 }
 
 function absoluteEnvironmentPath(name: 'LOCALAPPDATA' | 'XDG_STATE_HOME'): string | undefined {

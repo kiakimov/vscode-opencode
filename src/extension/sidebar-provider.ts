@@ -3,7 +3,6 @@
 import * as vscode from 'vscode';
 import { randomUUID } from 'node:crypto';
 import { basename, isAbsolute, join } from 'node:path';
-import { replacesOpenCodeBinary } from '../shared/opencode-install';
 import { MAX_NATIVE_PDF_TOTAL_BYTES } from '../shared/native-pdf';
 import { assertSessionInCurrentWorkspace } from './session-workspace';
 import {
@@ -127,7 +126,6 @@ import {
   readExtensionConfigState,
 } from './extension-config';
 import { readMaximumTestedOpenCodeVersion } from './extension-manifest';
-import { runWindowsCliUpdate } from './util/windows-cli-update';
 import { FileSearchService } from './file-search-service';
 import { GeneratedDependencyTreeGuard } from './generated-dependency-tree-guard';
 import { HiddenSessionManager } from './hidden-session-manager';
@@ -138,9 +136,6 @@ import {
 } from './server-memory-permission-store';
 import { SessionTransferCatalog } from './session-transfer-catalog';
 import { StreamingTextCache } from './streaming-text-cache';
-import { readLocalSessionSummary } from './local-session-summary';
-import { readLocalSessionStepRecords } from './session-step-files';
-import { OpenCodeV2SessionState } from './opencode/v2/session-state';
 import { logger } from './logger';
 import { openMermaidDiagramPanel } from './mermaid-diagram-panel';
 import { MessageRouter } from './message-router';
@@ -190,7 +185,6 @@ import { WorkspaceSessionStatusCoordinator } from './workspace-session-status-co
 import { UsageReportService } from './usage-report-service';
 import { ContextInspector } from './context-inspector';
 import { EditorMcp } from './editor-mcp';
-import { SessionCleanupService } from './session-cleanup-service';
 import { getWorkspaceSessionIdsForEvent } from './sidebar-provider-utils';
 import { resolveServerLaunch } from './util/server-launch';
 
@@ -716,7 +710,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.usageReportService = new UsageReportService(
       server,
       () => this.runtime.ensureServerStarted(),
-      undefined,
       async (content, title) => {
         const uri = await this.openMarkdownDocument(content, title, false);
         if (!uri) throw new Error('Could not open the generated usage report.');
@@ -727,8 +720,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       server,
       this.sessionState,
       this.sessionTrash,
-      SidebarProvider.RECYCLE_BIN_CLEANUP_INTERVAL_MS,
-      () => this.isAnyChatVisible()
+      SidebarProvider.RECYCLE_BIN_CLEANUP_INTERVAL_MS
     );
     this.commitMessageService = new CommitMessageService(
       server,
@@ -869,20 +861,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         event.affectsConfiguration('workbench.preferredHighContrastLightColorTheme')
       ) {
         for (const endpoint of this.endpoints) endpoint.webviewSession.postThemeUpdate();
-      }
-      if (event.affectsConfiguration('varro.server.autoUpdate')) {
-        this.updateStatusBarItem();
-      }
-      if (event.affectsConfiguration('varro.server.mode')) {
-        // Activation's configuration listener applies launch settings after this listener.
-        queueMicrotask(() => {
-          if (this.disposing) return;
-          this.providerLimitService.clearCache();
-          this.providerFileRefresh.setActive(!this.server.isAttachOnly);
-          this.openCodeVersionGeneration += 1;
-          this.openCodeVersionCheck = 'idle';
-          this.updateStatusBarItem();
-        });
       }
       if (
         event.affectsConfiguration('varro.chat.showFileDiffs') ||
@@ -1108,12 +1086,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       autoApproveJudge: this.autoApproveJudge,
       decisionProviders: this.decisionProviders,
       sessionTitleFallback: this.sessionTitleFallback,
-      readLocalSessionSummary: (sessionId) =>
-        this.server.isAttachOnly
-          ? Promise.resolve(null)
-          : readLocalSessionSummary(sessionId, undefined, new OpenCodeV2SessionState()),
-      readLocalSessionStepRecords: (sessionId) =>
-        this.server.isAttachOnly ? Promise.resolve(null) : readLocalSessionStepRecords(sessionId),
       simulateNoProviders: this.simulateNoProviders,
       getRequestGeneration: () => webviewSession.getRequestGeneration(),
       getStatus: () => this.serverEventBridge.getStatus(),
@@ -4547,6 +4519,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.webviewSession.queueCommand({ type: 'command/open-mcp-settings' });
   }
 
+  openPluginSettings() {
+    this.webviewSession.queueCommand({ type: 'command/open-plugin-settings' });
+  }
+
   switchSession(direction: 'previous' | 'next') {
     this.webviewSession.queueCommand({
       type: 'command/switch-session',
@@ -4587,18 +4563,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   async cancelCommitMessage(sourceControl?: vscode.SourceControl) {
     await this.commitMessageService.cancel(sourceControl);
-  }
-
-  async generateUsageReport() {
-    await this.usageReportService.openReport(false);
-  }
-
-  async exportUsageCsv() {
-    await this.usageReportService.exportCsv();
-  }
-
-  async deleteOldSessions() {
-    await new SessionCleanupService(this.server, () => this.runtime.ensureServerStarted()).run();
   }
 
   async openMarkdownDocument(content: string, title: string, show = true) {
@@ -5014,49 +4978,46 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (!text) return;
     if (this.server.isAttachOnly) {
       await vscode.window.showInformationMessage(
-        'Local OpenCode setup commands are not supported in attach-only mode. Run installation, updates, and provider login on the server host or inside the OpenCode container.'
+        'Provider login runs on the server host. Run it there or inside the OpenCode container.'
       );
       return;
     }
-    const replacesBinary = replacesOpenCodeBinary(text);
-
-    // Same prerequisite as Varro's own upgrade path: on Windows a managed
-    // server holds opencode.exe open, and the install or update the user just
-    // asked for cannot replace a running binary.
-    if (replacesBinary) {
-      await this.server.prepareForWindowsCliUpgrade();
+    // OpenCode commands run the CLI Varro resolved, such as `opencode2` or a configured path.
+    if (text.startsWith('opencode ')) {
+      const launch = resolveServerLaunch(this.server.resolveCommand(), text.split(' ').slice(1));
+      vscode.window
+        .createTerminal({
+          name: title,
+          cwd: workspacePath,
+          shellPath: launch.command,
+          shellArgs: launch.args,
+        })
+        .show(false);
+      return;
     }
-
-    try {
-      if (replacesBinary && process.platform === 'win32') {
-        await runWindowsCliUpdate(text, title, workspacePath, () =>
-          this.server.finishWindowsCliUpgrade()
-        );
-        return;
-      }
-      const terminal = vscode.window.createTerminal({ name: title, cwd: workspacePath });
-      terminal.show(false);
-      terminal.sendText(text, true);
-    } catch (err) {
-      if (replacesBinary) await this.server.finishWindowsCliUpgrade();
-      throw err;
-    }
+    const terminal = vscode.window.createTerminal({ name: title, cwd: workspacePath });
+    terminal.show(false);
+    terminal.sendText(text, true);
   }
 
   private async openSessionInTerminal(
     sessionId: string,
     workspacePath = this.contextProvider.context.workspacePath || undefined
   ) {
-    if (this.server.isAttachOnly && !this.server.hasSharedLocalAccess) {
+    if (this.server.isAttachOnly) {
       void vscode.window.showInformationMessage(
         'Opening a session with the local CLI is not supported in attach-only mode. Open it using OpenCode on the server host or inside the container.'
       );
       return;
     }
-    const local =
-      this.server.mode === 'local' ? await this.server.localTerminalConnection() : undefined;
-    const args = local ? ['--server', local.url, '--session', sessionId] : ['--session', sessionId];
-    const launch = resolveServerLaunch(this.server.resolveCommand(), args);
+    // Only a verified local service reaches this point; remote connections are attach-only.
+    const local = await this.server.localTerminalConnection();
+    const launch = resolveServerLaunch(this.server.resolveCommand(), [
+      '--server',
+      local.url,
+      '--session',
+      sessionId,
+    ]);
     const options: vscode.TerminalOptions = {
       name: 'OpenCode Session',
       location: { viewColumn: vscode.ViewColumn.Active },
@@ -5064,7 +5025,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       shellPath: launch.command,
       shellArgs: launch.args,
     };
-    if (local) options.env = { OPENCODE_PASSWORD: local.password };
+    options.env = { OPENCODE_PASSWORD: local.password };
     vscode.window.createTerminal(options).show(false);
   }
 
@@ -5192,9 +5153,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const updateMarker = !attachOnly && this.openCodeUpdateAvailable ? '*' : '';
     const displayedVersion = this.openCodeServerVersion ?? cliVersion;
     const maximumTestedOpenCodeVersion = readMaximumTestedOpenCodeVersion();
-    const autoUpdatesEnabled = vscode.workspace
-      .getConfiguration('varro')
-      .get<boolean>('server.autoUpdate', true);
     const versionLines = [
       ...(attachOnly
         ? [`Server address: ${this.server.url}`, `Server IP: ${serverUrl.hostname}`]
@@ -5217,8 +5175,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (cliVersion && compareVersions(cliVersion, maximumTestedOpenCodeVersion) < 0) {
       versionLines.push(
         '',
-        `New CLI version: OpenCode ${maximumTestedOpenCodeVersion} is not installed yet.`,
-        `Auto-updates are ${autoUpdatesEnabled ? 'on' : 'off'}.`
+        `New CLI version: OpenCode ${maximumTestedOpenCodeVersion} is not installed yet.`
       );
     }
     if (
@@ -5228,7 +5185,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     ) {
       versionLines.push(
         '',
-        `CLI updated to OpenCode ${cliVersion}; server ${this.openCodeServerVersion} is stale.`
+        `CLI updated to OpenCode ${cliVersion}; restart the OpenCode server ${this.openCodeServerVersion} to use it.`
       );
     }
     if (versionLines.length > 2) versionLines.push('');

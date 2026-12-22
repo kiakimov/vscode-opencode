@@ -7,43 +7,31 @@ const DEFAULT_WAIT_TIMEOUT_MS = process.platform === 'win32' ? 60_000 : 25_000;
 
 const EXPECTATIONS = {
   'single-chat-tab': [],
-  'clean-install-missing-cli': [
-    '  - **Version:** `not found`',
-    '  - **Status:** `error: OpenCode CLI not found.',
+  'local-service-missing': [
+    '  - **Connection:** Local OpenCode service',
+    '  - **Status:** `error: No verified local OpenCode V2 service.',
     '  - **Health:** unhealthy',
   ],
-  'empty-window-missing-cli': [
-    '  - **Version:** `not found`',
-    '  - **Status:** `error: OpenCode CLI not found.',
+  'empty-window-local-service-missing': [
+    '  - **Connection:** Local OpenCode service',
+    '  - **Status:** `error: No verified local OpenCode V2 service.',
     '  - **Health:** unhealthy',
   ],
-  'invalid-cli-path': [
-    '  - **Binary:**',
-    '  - **Status:** `error: OpenCode CLI not found at the configured path:',
+  'remote-unreachable': [
+    '  - **Connection:** Remote server',
+    '  - **Status:** `error: No OpenCode V2 server at http://127.0.0.1:',
     '  - **Health:** unhealthy',
   ],
-  'auto-start-disabled': [
-    '- **Auto updates:** enabled',
-    '  - **Status:** `error: No server at http://127.0.0.1:',
-    '  - **Health:** unhealthy',
-  ],
-  // Startup fails closed when it cannot confirm that the CLI is OpenCode V2.
-  'version-command-failure': [
-    '  - **Version:** `error:',
-    '  - **Status:** `error: Could not verify the OpenCode V2 CLI: Simulated OpenCode version lookup failure.',
-    '  - **Health:** unhealthy',
-  ],
-  'malformed-cli-version': [
-    '  - **Status:** `error: Could not verify the OpenCode V2 CLI: its --version output is not a recognized version.',
-    '  - **Health:** unhealthy',
-  ],
-  'startup-process-exit': [
+  'remote-healthy': [
     '  - **Version:** `2.1.15`',
-    '  - **Status:** `error: OpenCode server exited during startup (code 1)',
-    '  - **Health:** unhealthy',
+    '  - **Connection:** Remote server',
+    '  - **Status:** `running, event stream healthy`',
+    '  - **Health:** healthy',
   ],
-  'runtime-crash-recovery': [
+  // The local service stops once; Varro reattaches when it is registered again.
+  'local-service-restart': [
     '  - **Version:** `2.1.15`',
+    '  - **Connection:** Local OpenCode service',
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
   ],
@@ -51,30 +39,6 @@ const EXPECTATIONS = {
     '  - **Version:** `2.1.15`',
     '  - **Status:** `running, event stream degraded`',
     '  - **Health:** healthy',
-  ],
-  'explicit-port-conflict': [
-    '  - **Version:** `2.1.15`',
-    'Explicit ports never fall back.',
-    'Clear varro.server.port to select a port automatically, or set an available integer between 1 and 65535.',
-    '  - **Health:** unhealthy',
-  ],
-  'required-update-disabled': [
-    '  - **Version:** `2.0.5`',
-    '  - **Status:** `error: OpenCode update required.',
-    '  - **Health:** unhealthy',
-    'Automatic updates are disabled.',
-  ],
-  'required-update-failure': [
-    '  - **Version:** `2.0.5`',
-    '  - **Status:** `error: OpenCode update required.',
-    '  - **Health:** unhealthy',
-    'The automatic update failed.',
-  ],
-  'required-update-no-change': [
-    '  - **Version:** `2.0.5`',
-    '  - **Status:** `error: OpenCode update required.',
-    '  - **Health:** unhealthy',
-    'The automatic update did not install a compatible CLI (found 2.0.5)',
   ],
   'file-link-open': [
     '  - **Version:** `2.1.15`',
@@ -84,13 +48,13 @@ const EXPECTATIONS = {
   'healthy-first-run': [
     '- **Version:** `2.1.15`',
     '- **Install method:** a path configured in varro.server.command',
-    '- **Ownership:** managed by Varro',
+    '  - **Connection:** Local OpenCode service',
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
   ],
   'v2-first-run': [
     `- **Version:** \`${process.env.VARRO_SANDBOX_V2_VERSION}\``,
-    '- **Ownership:** managed by Varro',
+    '  - **Connection:** Local OpenCode service',
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
   ],
@@ -158,19 +122,12 @@ async function run() {
     '- **Server:**',
     '  - **URL:**',
     '  - **Status:**',
-    '  - **Health:**',
-    '- **Auto updates:**'
+    '  - **Health:**'
   );
-  if (scenario === 'explicit-port-conflict') {
-    const originalPort = Number(process.env.VARRO_SANDBOX_PORT);
-    assert.ok(Number.isInteger(originalPort), 'Sandbox port was not provided');
-    expected.push(`  - **URL:** [http://127.0.0.1:${String(originalPort)}]`);
-    expected.push(`  - **Status:** \`error: Port ${String(originalPort)} is already in use.`);
-  }
 
   const extension = vscode.extensions.getExtension('koltyakov.varro');
   assert.ok(extension, 'Varro extension was not loaded in the Extension Development Host');
-  if (scenario === 'empty-window-missing-cli') {
+  if (scenario === 'empty-window-local-service-missing') {
     assert.equal(vscode.workspace.workspaceFolders, undefined, 'Sandbox must have no folder open');
   }
   let activationTimer;
@@ -219,7 +176,7 @@ async function run() {
     assert.ok(chat?.input instanceof vscode.TabInputWebview, 'Expected the chat before the file');
     assert.ok(chat.isPinned, 'The first chat tab must be pinned');
     try {
-      // The editor webview can attach after the tab is pinned. Ignore the sidebar's setup screen.
+      // The editor webview can attach after the tab is pinned. Ignore the sidebar's status screen.
       const rendered = async () => {
         for (const frame of page.frames()) {
           if (frame.parentFrame()?.parentFrame()?.parentFrame() !== page.mainFrame()) continue;
@@ -229,7 +186,7 @@ async function run() {
       };
       while (Date.now() < deadline && !(await rendered())) await delay(100);
       const frame = await rendered();
-      assert.ok(frame, 'The chat iframe did not render the setup screen');
+      assert.ok(frame, 'The chat iframe did not render the connection status screen');
       const server = require('node:http').createServer((_request, response) => {
         response.setHeader('Content-Type', 'text/html');
         response.end('<title>Varro link target</title>');
@@ -305,16 +262,8 @@ async function run() {
   // A fresh profile should reveal the view and start onboarding without a
   // command from the test. The About status therefore verifies first-run
   // activation as well as the host-side outcome for each scenario.
-  if (scenario === 'runtime-crash-recovery') await waitForLaunchCount(2);
+  if (scenario === 'local-service-restart') await waitForLaunchCount(2);
   const about = await waitForExpectedAboutText(expected);
-  if (scenario === 'explicit-port-conflict') {
-    const launches = await waitForLaunchCount(1);
-    assert.equal(launches.length, 1, 'An explicit port conflict must not launch a fallback server');
-  }
-  if (scenario === 'startup-process-exit') {
-    const launches = await waitForLaunchCount(4);
-    assert.equal(launches.length, 4, 'Varro did not exhaust all three startup retries');
-  }
   assert.match(about, /- \*\*VS Code:\*\* `\d+\.\d+\.\d+`/);
   assert.match(about, /- \*\*Platform:\*\* `(darwin|linux|win32) /);
   if (scenario === 'file-link-open') {

@@ -86,6 +86,4 @@ export const WEBVIEW_MESSAGE_TYPES = {
   'promptCache/samples': true,
   log: true,
   'server/restart': true,
-  'server/setup': true,
-  'server/restart/check': true,
 } as const satisfies Record<WebviewMessage['type'], true>;

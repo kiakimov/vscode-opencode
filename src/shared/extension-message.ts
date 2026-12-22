@@ -20,7 +20,6 @@ import {
   type ExtensionMessage,
   type ProviderLimitStatus,
   type RalphStatePayload,
-  type RestartBlockedState,
   type ServerStatus,
   type SiblingWorkspaceAlert,
   type WebviewThemeKind,
@@ -35,7 +34,6 @@ import type { UnknownRecord } from './type-utils';
 const KNOWN_TYPES = new Set<string>([
   'dictation/result',
   'server/status',
-  'server/restart-blocked',
   'server/event',
   'providers/refresh',
   'providers/status',
@@ -88,6 +86,7 @@ const KNOWN_TYPES = new Set<string>([
   'command/open-completed-sessions',
   'command/open-skill-settings',
   'command/open-mcp-settings',
+  'command/open-plugin-settings',
   'command/switch-session',
   'command/switch-agent',
   'command/navigate-history',
@@ -218,6 +217,7 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
     case 'command/open-completed-sessions':
     case 'command/open-skill-settings':
     case 'command/open-mcp-settings':
+    case 'command/open-plugin-settings':
     case 'command/abort':
       return { type };
 
@@ -262,11 +262,6 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
     case 'server/status': {
       const payload = asRecord(record.payload);
       return isServerStatus(payload) ? { type, payload } : null;
-    }
-
-    case 'server/restart-blocked': {
-      const payload = parseRestartBlockedState(record.payload);
-      return payload ? { type, payload } : null;
     }
 
     case 'server/event': {
@@ -951,51 +946,6 @@ function isChatFontSize<T>(value: T): value is T & number {
   return isNumber(value) && Number.isFinite(value) && value >= 6 && value <= 100;
 }
 
-function parseRestartBlockedState<T>(value: T): RestartBlockedState | null {
-  const payload = asRecord(value);
-  if (
-    !payload ||
-    !isNumber(payload.totalSessionCount) ||
-    !Number.isSafeInteger(payload.totalSessionCount) ||
-    payload.totalSessionCount <= 0 ||
-    !Array.isArray(payload.directories)
-  ) {
-    return null;
-  }
-  const directories = payload.directories.map((directoryValue) => {
-    const row = asRecord(directoryValue);
-    if (
-      !row ||
-      (row.directory !== null && !isString(row.directory)) ||
-      !isNumber(row.sessionCount) ||
-      !Number.isSafeInteger(row.sessionCount) ||
-      row.sessionCount <= 0
-    ) {
-      return null;
-    }
-    return {
-      directory: row.directory,
-      sessionCount: row.sessionCount,
-    };
-  });
-  if (directories.some((row) => row === null)) return null;
-  const typedDirectories = directories.filter((row) => row !== null);
-  if (
-    typedDirectories.reduce((total, row) => total + row.sessionCount, 0) !==
-    payload.totalSessionCount
-  ) {
-    return null;
-  }
-  const result: RestartBlockedState = {
-    totalSessionCount: payload.totalSessionCount,
-    directories: typedDirectories,
-  };
-  if (isNumber(payload.checkId) && Number.isSafeInteger(payload.checkId) && payload.checkId >= 0) {
-    result.checkId = payload.checkId;
-  }
-  return result;
-}
-
 function isProviderLimitStatus(value: UnknownRecord | null): value is ProviderLimitStatus {
   if (
     !value ||
@@ -1071,7 +1021,6 @@ function isServerStatus(value: UnknownRecord | null): value is ServerStatus {
   if (!value) return false;
   switch (value.state) {
     case 'starting':
-      return value.waitingForWindow === undefined || isBoolean(value.waitingForWindow);
     case 'stopped':
       return true;
     case 'running':

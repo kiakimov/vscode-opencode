@@ -1,5 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
-import { access, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { randomBytes } from 'node:crypto';
+import { access, mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
@@ -17,22 +18,32 @@ const keepSandboxes = process.env.VARRO_KEEP_VSCODE_SANDBOX === '1';
 const OPTIONAL_SCENARIOS = ['v2-first-run', 'single-chat-tab'];
 
 const SCENARIOS = [
-  'clean-install-missing-cli',
-  'empty-window-missing-cli',
-  'invalid-cli-path',
-  'auto-start-disabled',
-  'version-command-failure',
-  'malformed-cli-version',
-  'startup-process-exit',
-  'runtime-crash-recovery',
+  'local-service-missing',
+  'empty-window-local-service-missing',
+  'remote-unreachable',
+  'remote-healthy',
+  'local-service-restart',
   'event-stream-failure',
-  'explicit-port-conflict',
-  'required-update-disabled',
-  'required-update-failure',
-  'required-update-no-change',
   'file-link-open',
   'healthy-first-run',
 ];
+
+/** Which server the runner starts before VS Code: none, the fake local service, or a fake remote. */
+function getScenarioServer(scenario) {
+  switch (scenario) {
+    case 'local-service-missing':
+    case 'empty-window-local-service-missing':
+    case 'remote-unreachable':
+    case 'single-chat-tab':
+      return null;
+    case 'remote-healthy':
+      return 'remote';
+    case 'v2-first-run':
+      return 'real-service';
+    default:
+      return 'service';
+  }
+}
 
 function selectScenarios(args) {
   const requested = args.filter((arg) => !arg.startsWith('-'));
@@ -67,17 +78,6 @@ function reservePort() {
   });
 }
 
-function occupyPort(port) {
-  return new Promise((resolve, reject) => {
-    const server = http.createServer((_request, response) => {
-      response.writeHead(404);
-      response.end();
-    });
-    server.once('error', reject);
-    server.listen(port, '127.0.0.1', () => resolve(server));
-  });
-}
-
 function quoteShellArgument(value) {
   return `'${value.replaceAll("'", "'\\''")}'`;
 }
@@ -98,92 +98,82 @@ async function createFakeCliLauncher(root) {
   return launcher;
 }
 
-function getScenarioSettings(scenario, port, fakeCommand, missingCommand) {
+function getScenarioSettings(scenario, port, command) {
   const common = {
     'security.workspace.trust.enabled': false,
     'telemetry.telemetryLevel': 'off',
     'update.mode': 'none',
     'workbench.startupEditor': 'none',
-    'varro.server.port': port,
-    'varro.server.mode': 'managed',
+    'varro.server.command': command,
+    'varro.server.mode': 'local',
   };
-
-  switch (scenario) {
-    case 'single-chat-tab':
-      return {
-        ...common,
-        'varro.debug.simulateMissingCli': true,
-        'workbench.browser.openLocalhostLinks': false,
-        'workbench.externalUriOpeners': { '*': 'workbench.integratedBrowser' },
-      };
-    case 'clean-install-missing-cli':
-    case 'empty-window-missing-cli':
-      return { ...common, 'varro.debug.simulateMissingCli': true };
-    case 'invalid-cli-path':
-      return { ...common, 'varro.server.command': missingCommand };
-    case 'auto-start-disabled':
-      return { ...common, 'varro.server.mode': 'remote' };
-    case 'required-update-disabled':
-    case 'v2-first-run':
-      return {
-        ...common,
-        'varro.server.autoUpdate': false,
-        'varro.server.command': fakeCommand,
-      };
-    case 'required-update-failure':
-      return {
-        ...common,
-        'varro.debug.simulateUpgradeFailure': 'network request failed while downloading OpenCode',
-        'varro.server.command': fakeCommand,
-      };
-    default:
-      return { ...common, 'varro.server.command': fakeCommand };
-  }
+  if (scenario === 'remote-unreachable' || scenario === 'remote-healthy')
+    return { ...common, 'varro.server.mode': 'remote', 'varro.server.port': port };
+  if (scenario === 'single-chat-tab')
+    return {
+      ...common,
+      'workbench.browser.openLocalhostLinks': false,
+      'workbench.externalUriOpeners': { '*': 'workbench.integratedBrowser' },
+    };
+  return common;
 }
 
-function getScenarioEnvironment(scenario, root) {
-  if (scenario === 'clean-install-missing-cli' || scenario === 'empty-window-missing-cli') {
-    const home = path.join(root, 'home');
-    if (process.platform === 'win32') {
-      const cleanPath = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32');
-      return {
-        APPDATA: path.join(home, 'AppData/Roaming'),
-        HOME: home,
-        LOCALAPPDATA: path.join(home, 'AppData/Local'),
-        PATH: cleanPath,
-        Path: cleanPath,
-        USERPROFILE: home,
-      };
-    }
-    return { HOME: home, PATH: '/usr/bin:/bin' };
+function getScenarioFakeMode(scenario) {
+  if (scenario === 'local-service-restart') return 'crash-once';
+  if (scenario === 'event-stream-failure') return 'event-error';
+  return 'healthy';
+}
+
+async function waitForServer(port, password, timeoutMs = 20_000) {
+  const deadline = Date.now() + timeoutMs;
+  const authorization = `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}`;
+  while (Date.now() < deadline) {
+    try {
+      const response = await fetch(`http://127.0.0.1:${String(port)}/api/info`, {
+        headers: { authorization },
+        signal: AbortSignal.timeout(1000),
+      });
+      if (response.ok) return;
+    } catch {}
+    await new Promise((resolve) => setTimeout(resolve, 100));
   }
-  if (scenario === 'version-command-failure') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'version-error', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
-  }
-  if (scenario === 'malformed-cli-version') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'malformed-version', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
-  }
-  if (scenario === 'startup-process-exit') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'startup-exit', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
-  }
-  if (scenario === 'runtime-crash-recovery') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'crash-once', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
-  }
-  if (scenario === 'event-stream-failure') {
-    return { VARRO_SANDBOX_FAKE_MODE: 'event-error', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
-  }
-  if (
-    scenario === 'required-update-disabled' ||
-    scenario === 'required-update-failure' ||
-    scenario === 'required-update-no-change'
-  ) {
-    return {
-      VARRO_SANDBOX_FAKE_MODE:
-        scenario === 'required-update-no-change' ? 'upgrade-no-change' : 'healthy',
-      VARRO_SANDBOX_FAKE_VERSION: '2.0.5',
-    };
-  }
-  return { VARRO_SANDBOX_FAKE_MODE: 'healthy', VARRO_SANDBOX_FAKE_VERSION: '2.1.15' };
+  throw new Error(`The sandbox OpenCode server on port ${String(port)} did not become ready`);
+}
+
+/**
+ * Starts the server that VS Code attaches to. The fake local service exits once in the restart
+ * scenario, and the runner starts it again like a service manager would.
+ */
+function startServer(kind, command, port, environment, restartOnce) {
+  const args = ['serve', '--hostname', '127.0.0.1', '--port', String(port)];
+  if (kind !== 'remote') args.splice(1, 0, '--service');
+  let restarted = false;
+  let stopped = false;
+  let child;
+  const spawnServer = () => {
+    child =
+      kind === 'real-service'
+        ? spawn(command, args, { env: environment, stdio: 'ignore', windowsHide: true })
+        : spawn(process.execPath, [fakeCliPath, ...args], {
+            env: environment,
+            stdio: 'ignore',
+            windowsHide: true,
+          });
+    child.once('exit', () => {
+      if (stopped || !restartOnce || restarted) return;
+      restarted = true;
+      setTimeout(() => {
+        if (!stopped) spawnServer();
+      }, 1000);
+    });
+  };
+  spawnServer();
+  return {
+    stop() {
+      stopped = true;
+      child.kill();
+    },
+  };
 }
 
 function runCode(executable, args, env, launchDetails) {
@@ -227,33 +217,6 @@ function runCode(executable, args, env, launchDetails) {
   });
 }
 
-async function stopFakeCli(pidFile) {
-  let pid;
-  try {
-    pid = Number((await readFile(pidFile, 'utf8')).trim());
-  } catch {
-    return;
-  }
-  if (!Number.isInteger(pid) || pid < 1) return;
-
-  try {
-    process.kill(pid, 'SIGTERM');
-  } catch {
-    return;
-  }
-  for (let attempt = 0; attempt < 20; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 50));
-    try {
-      process.kill(pid, 0);
-    } catch {
-      return;
-    }
-  }
-  try {
-    process.kill(pid, 'SIGKILL');
-  } catch {}
-}
-
 async function runScenario(scenario, vscodeExecutable) {
   // Keep this short: macOS limits local IPC socket paths to roughly 103 bytes.
   const root = await mkdtemp(path.join(os.tmpdir(), 'vr-'));
@@ -263,7 +226,7 @@ async function runScenario(scenario, vscodeExecutable) {
     await mkdir(parent, { recursive: true });
     dataRoot = await mkdtemp(path.join(parent, 'vscode-v2-'));
   }
-  const emptyWindow = scenario === 'empty-window-missing-cli';
+  const emptyWindow = scenario === 'empty-window-local-service-missing';
   const workspace = emptyWindow ? undefined : path.join(root, 'w');
   const userData = path.join(root, 'u');
   // Varro reads its executable path from user settings only, so every scenario configures the
@@ -271,8 +234,7 @@ async function runScenario(scenario, vscodeExecutable) {
   const settingsDirectory = path.join(userData, 'User');
   const extensions = path.join(root, 'e');
   const launchFile = path.join(root, 'launches.log');
-  const pidFile = path.join(root, 'fake.pid');
-  let conflictServer;
+  let server;
 
   try {
     await mkdir(settingsDirectory, { recursive: true });
@@ -294,28 +256,37 @@ async function runScenario(scenario, vscodeExecutable) {
     }
     const port = await reservePort();
     const inspectPort = scenario === 'single-chat-tab' ? await reservePort() : undefined;
-    const fakeCommand =
+    const command =
       scenario === 'v2-first-run'
         ? process.env.VARRO_SANDBOX_V2_COMMAND
         : await createFakeCliLauncher(root);
-    if (!fakeCommand) throw new Error('Set VARRO_SANDBOX_V2_COMMAND to a released v2 binary');
-    await access(fakeCommand);
-    const missingCommand = path.join(root, 'missing-opencode');
-    const settings = getScenarioSettings(scenario, port, fakeCommand, missingCommand);
-    const environment = { ...process.env, ...getScenarioEnvironment(scenario, root) };
+    if (!command) throw new Error('Set VARRO_SANDBOX_V2_COMMAND to a released v2 binary');
+    await access(command);
+    const settings = getScenarioSettings(scenario, port, command);
+    const password = randomBytes(24).toString('hex');
+    const environment = { ...process.env };
     await isolateVarroTestState(environment, root);
+    Object.assign(environment, {
+      XDG_DATA_HOME: path.join(dataRoot, 'data'),
+      XDG_STATE_HOME: path.join(dataRoot, 'state'),
+      XDG_CACHE_HOME: path.join(dataRoot, 'cache'),
+      XDG_CONFIG_HOME: path.join(dataRoot, 'config'),
+      OPENCODE_DB: path.join(dataRoot, 'opencode.db'),
+      OPENCODE_PID: '',
+      VARRO_SANDBOX_LAUNCH_FILE: launchFile,
+      VARRO_SANDBOX_FAKE_MODE: getScenarioFakeMode(scenario),
+      VARRO_SANDBOX_FAKE_VERSION: '2.1.15',
+    });
     if (scenario === 'v2-first-run') {
       for (const key of Object.keys(environment)) {
         if (/^OPENCODE_|_API_KEY$|_TOKEN$|^AWS_|^AZURE_|^GOOGLE_|^ANTHROPIC_/.test(key))
           delete environment[key];
       }
-      environment.HOME = path.join(root, 'home');
-      environment.USERPROFILE = path.join(root, 'home');
+      environment.OPENCODE_DB = path.join(dataRoot, 'opencode.db');
       environment.OPENCODE_TEST_HOME = path.join(root, 'home');
-      environment.VARRO_TEST_SERVER_URL = `http://127.0.0.1:${port}`;
       environment.OPENCODE_CONFIG = path.join(dataRoot, 'opencode.json');
       await writeFile(environment.OPENCODE_CONFIG, JSON.stringify({ enabled_providers: [] }));
-      const { stdout } = await promisify(execFile)(fakeCommand, ['--version'], {
+      const { stdout } = await promisify(execFile)(command, ['--version'], {
         env: environment,
         timeout: 10_000,
         windowsHide: true,
@@ -323,13 +294,41 @@ async function runScenario(scenario, vscodeExecutable) {
       const version = /^(?:opencode\s+v?)?(2\.\d+\.\d+(?:-[\w.-]+)?)\s*$/.exec(stdout.trim())?.[1];
       if (!version) throw new Error(`Expected a released v2 executable, got ${stdout.trim()}`);
       environment.VARRO_SANDBOX_V2_VERSION = version;
+      // The real service reads its password from its configuration directory.
+      await mkdir(path.join(environment.XDG_CONFIG_HOME, 'opencode'), { recursive: true });
+      await writeFile(
+        path.join(environment.XDG_CONFIG_HOME, 'opencode', 'service.json'),
+        JSON.stringify({ password }),
+        { mode: 0o600 }
+      );
     }
     await writeFile(
       path.join(settingsDirectory, 'settings.json'),
       `${JSON.stringify(settings, null, 2)}\n`
     );
 
-    if (scenario === 'explicit-port-conflict') conflictServer = await occupyPort(port);
+    const serverKind = getScenarioServer(scenario);
+    if (serverKind) {
+      server = startServer(
+        serverKind,
+        command,
+        port,
+        { ...environment, OPENCODE_SERVER_PASSWORD: password },
+        scenario === 'local-service-restart'
+      );
+      await waitForServer(port, password);
+    }
+
+    const editorEnvironment = {
+      ...environment,
+      VARRO_SANDBOX_PORT: String(port),
+      VARRO_SANDBOX_INSPECT_PORT: inspectPort?.toString(),
+      VARRO_SANDBOX_SCENARIO: scenario,
+      VARRO_SANDBOX_FILE_LINK_ROOT: fileLinkRoot,
+      VARRO_SANDBOX_FILE_LINK_TARGET: fileLinkTarget,
+    };
+    // Only the remote server takes its credentials from the editor environment.
+    if (serverKind === 'remote') editorEnvironment.OPENCODE_SERVER_PASSWORD = password;
 
     process.stdout.write(`\nRunning VS Code sandbox scenario: ${scenario}\n`);
     await runCode(
@@ -355,22 +354,7 @@ async function runScenario(scenario, vscodeExecutable) {
         `--extensionTestsPath=${suitePath}`,
         ...(workspace ? [workspace] : []),
       ],
-      {
-        ...environment,
-        XDG_DATA_HOME: path.join(dataRoot, 'data'),
-        XDG_STATE_HOME: path.join(dataRoot, 'state'),
-        XDG_CACHE_HOME: path.join(dataRoot, 'cache'),
-        XDG_CONFIG_HOME: path.join(dataRoot, 'config'),
-        OPENCODE_DB: path.join(dataRoot, 'opencode.db'),
-        OPENCODE_PID: '',
-        VARRO_SANDBOX_LAUNCH_FILE: launchFile,
-        VARRO_SANDBOX_PID_FILE: pidFile,
-        VARRO_SANDBOX_PORT: String(port),
-        VARRO_SANDBOX_INSPECT_PORT: inspectPort?.toString(),
-        VARRO_SANDBOX_SCENARIO: scenario,
-        VARRO_SANDBOX_FILE_LINK_ROOT: fileLinkRoot,
-        VARRO_SANDBOX_FILE_LINK_TARGET: fileLinkTarget,
-      },
+      editorEnvironment,
       {
         metadataPath: path.join(root, 'launch.json'),
         profileRoot: root,
@@ -384,19 +368,13 @@ async function runScenario(scenario, vscodeExecutable) {
       await writeFile(
         path.join(dataRoot, 'result.json'),
         JSON.stringify(
-          {
-            scenario,
-            passed: true,
-            command: fakeCommand,
-            database: path.join(dataRoot, 'opencode.db'),
-          },
+          { scenario, passed: true, command, database: path.join(dataRoot, 'opencode.db') },
           null,
           2
         )
       );
   } finally {
-    await stopFakeCli(pidFile);
-    if (conflictServer) await new Promise((resolve) => conflictServer.close(resolve));
+    server?.stop();
     if (keepSandboxes) process.stdout.write(`Kept VS Code sandbox: ${root}\n`);
     else await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }

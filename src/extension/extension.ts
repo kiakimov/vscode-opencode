@@ -1,19 +1,16 @@
-import { basename, dirname, join } from 'node:path';
 import * as vscode from 'vscode';
-import type { ServerStatus } from '../shared/protocol';
 import type { VarroApi } from '../shared/review-comments';
 import type { SidebarRevealOptions } from './commands';
-import { OutdatedServiceMonitor } from './outdated-service-monitor';
 import { OpenCodeServer } from './server';
 import { SidebarProvider } from './sidebar-provider';
 import { ContextProvider } from './context-provider';
 import { registerCommands } from './commands';
 import { logger } from './logger';
-import { readServerPortSetting, sweepStaleInjectedConfigDirectories } from './open-code-process';
+import { readServerPortSetting } from './open-code-process';
 import { disposeProcessInspection, prepareProcessInspection } from './process-inspection';
 import { diagnosticTimeline } from './diagnostics';
 import { measureStartupPhase } from '../shared/startup';
-import { getVarroStateDirectory, prepareVarroScratchDirectory } from './varro-state-paths';
+import { prepareVarroScratchDirectory } from './varro-state-paths';
 import {
   hasIgnoredWorkspaceServerCommand,
   readPromptTrace,
@@ -23,8 +20,6 @@ import {
 import { migrateRenamedSettings } from './renamed-settings';
 import { configurePromptTrace } from './prompt-trace';
 
-const CONTEXT_RESCOPE_RETRY_MS = 50;
-const CONTEXT_RESTART_GRACE_MS = 3000;
 const INITIAL_SIDEBAR_REVEAL_KEY = 'layout.initialSidebarReveal.v1';
 const PRIMARY_SIDEBAR_MIGRATION_KEY = 'layout.cursorPrimarySidebar.v1';
 const SECONDARY_SIDEBAR_REGISTRATION_KEY = 'layout.secondarySidebarRegistration.v2';
@@ -44,7 +39,6 @@ function syncShowFileDiffsContext(config: vscode.WorkspaceConfiguration): void {
 let server: OpenCodeServer | null = null;
 let contextProvider: ContextProvider | null = null;
 let sidebarProvider: SidebarProvider | null = null;
-let outdatedServices: OutdatedServiceMonitor | null = null;
 let contextUpdateGeneration = 0;
 
 async function disposeSafe(fn: () => PromiseLike<void> | void, label: string) {
@@ -230,50 +224,6 @@ export async function activate(context: vscode.ExtensionContext) {
   );
 }
 
-function createOutdatedServiceMonitor(openCode: OpenCodeServer): OutdatedServiceMonitor {
-  const setting = 'server.warnAboutOutdatedServices';
-  return new OutdatedServiceMonitor({
-    readInstalledCliVersion: () => openCode.readInstalledCliVersion(),
-    connectedServer: () => ({
-      url: openCode.url,
-      pid: openCode.connectedProcessId,
-      attachOnly: openCode.isAttachOnly,
-    }),
-    onServerRunning: (listener) => {
-      let running = openCode.status.state === 'running';
-      const handler = (status: ServerStatus) => {
-        const wasRunning = running;
-        running = status.state === 'running';
-        if (running && !wasRunning) listener();
-      };
-      openCode.on('status', handler);
-      return () => openCode.off('status', handler);
-    },
-    isServerRunning: () => openCode.status.state === 'running',
-    warningsEnabled: () => vscode.workspace.getConfiguration('varro').get<boolean>(setting, true),
-    disableWarnings: () =>
-      vscode.workspace
-        .getConfiguration('varro')
-        .update(setting, false, vscode.ConfigurationTarget.Global),
-    showWarning: (message, ...items) => vscode.window.showWarningMessage(message, ...items),
-    showInformation: (message, ...items) => vscode.window.showInformationMessage(message, ...items),
-    showError: (message) => vscode.window.showErrorMessage(message),
-    openDetails: async () => {
-      await vscode.commands.executeCommand('varro.about');
-    },
-    watchRegistry: (file, onChange) => {
-      const watcher = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(vscode.Uri.file(dirname(file)), basename(file))
-      );
-      watcher.onDidCreate(onChange);
-      watcher.onDidChange(onChange);
-      watcher.onDidDelete(onChange);
-      return watcher;
-    },
-    noticeDirectory: join(getVarroStateDirectory('servers'), 'outdated-service-notices'),
-  });
-}
-
 function warnAboutIgnoredWorkspaceServerCommand(config: vscode.WorkspaceConfiguration) {
   if (!hasIgnoredWorkspaceServerCommand(config)) return;
   logger.warn(
@@ -297,22 +247,15 @@ async function activateExtension(context: vscode.ExtensionContext) {
 
   const config = vscode.workspace.getConfiguration('varro');
   const mode = readServerMode(config);
-  const port = readServerPortSetting(config.get<unknown>('server.port'));
+  // Local mode follows the service registration, so a stale port setting cannot block it.
+  const port =
+    mode === 'remote' ? readServerPortSetting(config.get<unknown>('server.port')) : 'auto';
   const command = readServerCommand(config);
   warnAboutIgnoredWorkspaceServerCommand(config);
-  const simulateMissingCli = config.get<boolean>('debug.simulateMissingCli', false);
   const simulateNoProviders = config.get<boolean>('debug.simulateNoProviders', false);
   syncShowFileDiffsContext(config);
 
-  server = new OpenCodeServer(
-    mode === 'local' || (mode === 'remote' && port === 'auto') ? 4096 : port,
-    mode === 'managed',
-    command,
-    simulateMissingCli,
-    undefined,
-    context.secrets,
-    mode
-  );
+  server = new OpenCodeServer(port, mode, command, context.secrets);
   let scopedWorkspacePath: string | null | undefined;
   contextProvider = new ContextProvider((ctx) => {
     if (scopedWorkspacePath === ctx.workspacePath) {
@@ -322,38 +265,20 @@ async function activateExtension(context: vscode.ExtensionContext) {
     scopedWorkspacePath = ctx.workspacePath;
     const generation = ++contextUpdateGeneration;
     void (async () => {
-      let restartGraceDeadline = 0;
-      for (;;) {
-        if (generation !== contextUpdateGeneration) return;
-        try {
-          if (ctx.workspaceFolders?.length === 0) {
-            await prepareVarroScratchDirectory();
-            if (generation !== contextUpdateGeneration) return;
-          }
-          const result = await server?.rescopeEventStream(ctx.workspacePath || undefined);
-          if (generation !== contextUpdateGeneration || result?.state === 'superseded') return;
-          if (result?.state === 'cancelled') {
-            restartGraceDeadline ||= Date.now() + CONTEXT_RESTART_GRACE_MS;
-            await new Promise((resolve) => setTimeout(resolve, CONTEXT_RESCOPE_RETRY_MS));
-            continue;
-          }
-          if (
-            result?.state === 'inactive' &&
-            restartGraceDeadline > 0 &&
-            Date.now() < restartGraceDeadline
-          ) {
-            await new Promise((resolve) => setTimeout(resolve, CONTEXT_RESCOPE_RETRY_MS));
-            continue;
-          }
-        } catch (err) {
-          logger.warn(
-            `Failed to rescope OpenCode event stream: ${err instanceof Error ? err.message : String(err)}`
-          );
-          return;
+      try {
+        if (ctx.workspaceFolders?.length === 0) {
+          await prepareVarroScratchDirectory();
+          if (generation !== contextUpdateGeneration) return;
         }
-        sidebarProvider?.post({ type: 'context/update', payload: ctx });
+        await server?.rescopeEventStream(ctx.workspacePath || undefined);
+        if (generation !== contextUpdateGeneration) return;
+      } catch (err) {
+        logger.warn(
+          `Failed to rescope OpenCode event stream: ${err instanceof Error ? err.message : String(err)}`
+        );
         return;
       }
+      sidebarProvider?.post({ type: 'context/update', payload: ctx });
     })();
   }, context.workspaceState);
   if (process.env.VARRO_SANDBOX_SCENARIO === 'file-link-open') {
@@ -394,7 +319,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       const portChanged =
-        event.affectsConfiguration('varro.server.port') ||
+        (mode === 'remote' && event.affectsConfiguration('varro.server.port')) ||
         event.affectsConfiguration('varro.server.mode') ||
         event.affectsConfiguration('varro.server.autoStart');
       const launchSettingsChanged = event.affectsConfiguration('varro.server.command');
@@ -420,34 +345,14 @@ async function activateExtension(context: vscode.ExtensionContext) {
       }
       if (launchSettingsChanged) {
         warnAboutIgnoredWorkspaceServerCommand(nextConfig);
-        server?.updateLaunchSettings({
-          autoStart: mode === 'managed',
-          command: readServerCommand(nextConfig),
-        });
+        server?.updateCommand(readServerCommand(nextConfig));
       }
     })
   );
 
-  // Background only: it waits for a running connection and never gates startup.
-  outdatedServices = createOutdatedServiceMonitor(server);
-  try {
-    outdatedServices.start();
-  } catch (err) {
-    logger.warn(
-      `Could not start the outdated OpenCode server check: ${err instanceof Error ? err.message : String(err)}`
-    );
-  }
-
   const primarySidebarFallback = usesPrimarySidebarForExtensions();
   const revealSidebar = createSidebarRevealer(sidebarProvider, primarySidebarFallback);
-  registerCommands(
-    context,
-    sidebarProvider!,
-    contextProvider!,
-    server!,
-    revealSidebar,
-    outdatedServices
-  );
+  registerCommands(context, sidebarProvider!, contextProvider!, server!, revealSidebar);
   // View commands can wait for this extension's activation before resolving.
   // Do not make activation wait for its own first-run reveal or placement.
   void (async () => {
@@ -464,15 +369,6 @@ async function activateExtension(context: vscode.ExtensionContext) {
 
   void vscode.commands.executeCommand('setContext', 'varro:activated', true);
   sidebarProvider.startProviderFileObservation();
-  void (async () => {
-    try {
-      await sweepStaleInjectedConfigDirectories();
-    } catch (err) {
-      logger.warn(
-        `Failed to clean up stale temporary config directories: ${err instanceof Error ? err.message : String(err)}`
-      );
-    }
-  })();
   logger.info('Varro extension activated; server startup is deferred until the chat view is used');
   return {
     apiVersion: 1,
@@ -483,11 +379,9 @@ async function activateExtension(context: vscode.ExtensionContext) {
 export async function deactivate() {
   configurePromptTrace(() => false);
   contextUpdateGeneration += 1;
-  await disposeSafe(() => outdatedServices?.dispose(), 'outdated service monitor dispose');
-  outdatedServices = null;
   await disposeSafe(() => sidebarProvider?.dispose(), 'sidebarProvider dispose');
   await disposeSafe(() => contextProvider?.dispose(), 'contextProvider dispose');
-  await disposeSafe(() => server?.disconnect(), 'server disconnect');
+  await disposeSafe(() => server?.dispose(), 'server disconnect');
   disposeProcessInspection();
   server = null;
   contextProvider = null;

@@ -2,7 +2,7 @@ import type { ServerEvent, ServerStatus } from '../shared/protocol';
 import { errorHub } from './error-hub';
 import { logger } from './logger';
 import type { OpenCodeServer } from './server';
-import { OpenCodeDownError, START_CANCELLED_MESSAGE } from './server-crash';
+import { START_CANCELLED_MESSAGE } from './server-crash';
 import type { SessionStateManager } from './session-state-manager';
 import type { SessionTrashManager } from './session-trash-manager';
 import { getSessionIdsForEvent } from './sidebar-provider-utils';
@@ -19,8 +19,7 @@ export class SidebarProviderRuntime {
       SessionTrashManager,
       'cleanupExpired' | 'isHidden' | 'list'
     >,
-    private readonly recycleBinCleanupIntervalMs: number,
-    private readonly isChatVisible: () => boolean = () => false
+    private readonly recycleBinCleanupIntervalMs: number
   ) {}
 
   async ensureServerStarted() {
@@ -38,24 +37,12 @@ export class SidebarProviderRuntime {
       this.serverStartErrorMessage = null;
       return url;
     } catch (err) {
-      // The chat view already shows this state. Implicit starts must not repeat it as an error.
-      if (err instanceof OpenCodeDownError) throw err;
       const rawMessage = err instanceof Error ? err.message : String(err);
       if (rawMessage === START_CANCELLED_MESSAGE) throw err;
-      const message = `Failed to start OpenCode server: ${rawMessage}`;
-      const missingCli = /OpenCode CLI not found/i.test(rawMessage);
-      // The visible chat already provides host-specific setup or path recovery.
-      if (missingCli && this.isChatVisible()) {
-        logger.error(message);
-        throw err;
-      }
+      const message = `Failed to connect to OpenCode: ${rawMessage}`;
       if (this.serverStartErrorMessage !== message) {
         this.serverStartErrorMessage = message;
-        if (missingCli) {
-          errorHub.reportCliMissing(rawMessage);
-        } else {
-          errorHub.report({ code: 'server-start', message });
-        }
+        errorHub.report({ code: 'server-start', message });
       } else {
         logger.error(message);
       }

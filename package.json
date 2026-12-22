@@ -263,11 +263,6 @@
         "icon": "$(pinned)"
       },
       {
-        "command": "varro.chat.openStats",
-        "title": "Varro: Usage Stats",
-        "shortTitle": "Usage Stats"
-      },
-      {
         "command": "varro.chat.openSkillSettings",
         "title": "Varro: Manage Skills",
         "shortTitle": "Manage Skills"
@@ -278,21 +273,14 @@
         "shortTitle": "Manage MCPs"
       },
       {
+        "command": "varro.chat.openPluginSettings",
+        "title": "Varro: Manage Plugins",
+        "shortTitle": "Manage Plugins"
+      },
+      {
         "command": "varro.chat.openOpenCodeConfig",
         "title": "Varro: Open Global OpenCode Config",
         "shortTitle": "OpenCode.json"
-      },
-      {
-        "command": "varro.chat.exportUsageCsv",
-        "title": "Varro: Export All-Time Usage to CSV"
-      },
-      {
-        "command": "varro.chat.deleteOldSessions",
-        "title": "Varro: Delete Old OpenCode Sessions"
-      },
-      {
-        "command": "varro.database.compact",
-        "title": "Varro: Compact OpenCode Database"
       },
       {
         "command": "varro.chat.abort",
@@ -331,7 +319,7 @@
       },
       {
         "command": "varro.server.restart",
-        "title": "Varro: Restart Server"
+        "title": "Varro: Reconnect to OpenCode"
       },
       {
         "command": "varro.schedules.open",
@@ -555,32 +543,32 @@
       ],
       "varro.viewActions": [
         {
-          "command": "varro.about",
+          "command": "varro.chat.openSettings",
           "group": "1_main@1"
         },
         {
-          "command": "varro.chat.openStats",
+          "command": "varro.chat.openSkillSettings",
           "group": "1_main@2"
         },
         {
-          "command": "varro.chat.openSettings",
+          "command": "varro.chat.openMcpSettings",
           "group": "1_main@3"
         },
         {
-          "command": "varro.chat.openSkillSettings",
+          "command": "varro.chat.openPluginSettings",
           "group": "1_main@4"
         },
         {
-          "command": "varro.chat.openMcpSettings",
+          "command": "varro.chat.openOpenCodeConfig",
           "group": "1_main@5"
         },
         {
-          "command": "varro.chat.openOpenCodeConfig",
-          "group": "1_main@6"
+          "command": "varro.openGitHub",
+          "group": "9_info@1"
         },
         {
-          "command": "varro.openGitHub",
-          "group": "1_main@7"
+          "command": "varro.about",
+          "group": "9_info@2"
         }
       ],
       "commandPalette": [
@@ -1104,39 +1092,20 @@
             "default": "",
             "description": "Path to the OpenCode V2 CLI. Leave empty to find opencode2, then opencode. Only user and remote settings apply."
           },
-          "varro.server.autoUpdate": {
-            "order": 2,
-            "type": "boolean",
-            "default": true,
-            "description": "Keep the OpenCode V2 CLI up to date in managed mode only."
-          },
           "varro.server.mode": {
-            "order": 3,
+            "order": 2,
             "type": "string",
             "scope": "machine",
-            "enum": ["local", "managed", "remote"],
+            "enum": ["local", "remote"],
             "enumDescriptions": [
-              "Connect to the running local OpenCode V2 service without starting or stopping it.",
-              "Let Varro start and manage its own OpenCode V2 service.",
+              "Connect to the running local OpenCode V2 service (`opencode service start`) without starting or stopping it.",
               "Attach to an external server through a local port without local CLI or configuration access."
             ],
             "default": "local",
             "description": "OpenCode server mode. Reload the window after changing it."
           },
-          "varro.server.autoRestart": {
-            "order": 4,
-            "type": "boolean",
-            "default": true,
-            "description": "Restart a managed OpenCode server if it stops unexpectedly."
-          },
-          "varro.server.warnAboutOutdatedServices": {
-            "order": 5,
-            "type": "boolean",
-            "default": true,
-            "description": "Warn when an OpenCode server started by a terminal or desktop client is older than the installed OpenCode CLI and uses the same database as Varro. About always shows it."
-          },
           "varro.server.port": {
-            "order": 6,
+            "order": 3,
             "type": [
               "integer",
               "null"
@@ -1144,7 +1113,7 @@
             "minimum": 1,
             "maximum": 65535,
             "default": null,
-            "markdownDescription": "Managed service port (automatic by default) or forwarded remote port (default 4096). Local mode follows the service registration. Reload the window after changing it."
+            "markdownDescription": "Forwarded port of a remote server (default 4096). Local mode follows the service registration. Reload the window after changing it."
           }
         }
       },
@@ -1153,17 +1122,8 @@
         "order": 7,
         "title": "Debug",
         "properties": {
-          "varro.debug.simulateMissingCli": {
-            "order": 1,
-            "type": "boolean",
-            "default": false,
-            "tags": [
-              "advanced"
-            ],
-            "description": "Debug only: act as if the OpenCode CLI is not installed."
-          },
           "varro.debug.simulateNoProviders": {
-            "order": 2,
+            "order": 1,
             "type": "boolean",
             "default": false,
             "tags": [
@@ -1171,17 +1131,8 @@
             ],
             "description": "Debug only: act as if no providers are configured."
           },
-          "varro.debug.simulateUpgradeFailure": {
-            "order": 3,
-            "type": "string",
-            "default": "",
-            "tags": [
-              "advanced"
-            ],
-            "description": "Debug only: make OpenCode CLI updates fail with this error text, for example \"EPERM: operation not permitted\"."
-          },
           "varro.debug.showQuotaWarning": {
-            "order": 4,
+            "order": 2,
             "type": "boolean",
             "default": false,
             "tags": [
@@ -1190,7 +1141,7 @@
             "description": "Debug only: always show the quota warning, ignoring remaining allowance and dismissals. Closing it here is not saved."
           },
           "varro.debug.resetWarningDays": {
-            "order": 5,
+            "order": 3,
             "type": "integer",
             "minimum": 5,
             "default": 5,
@@ -1200,7 +1151,7 @@
             "markdownDescription": "Debug only: show a usage reset warning this many days before the reset. Dismissed warnings stay hidden unless `#varro.debug.showQuotaWarning#` is on."
           },
           "varro.debug.showDecisionModels": {
-            "order": 6,
+            "order": 4,
             "type": "boolean",
             "scope": "application",
             "default": false,

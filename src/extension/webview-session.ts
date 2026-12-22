@@ -69,6 +69,7 @@ type QueuedCommand = Extract<
       | 'command/abort'
       | 'command/open-skill-settings'
       | 'command/open-mcp-settings'
+      | 'command/open-plugin-settings'
       | 'command/switch-session'
       | 'command/navigate-history'
       | 'command/open-session'

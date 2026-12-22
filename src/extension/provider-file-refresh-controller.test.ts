@@ -78,8 +78,6 @@ function createFileSystemMock(initialFiles: Record<string, string> = {}) {
 function createHarness(
   options: {
     files?: Record<string, string>;
-    managedProcess?: boolean;
-    serverOwnership?: 'current-host' | 'other-host' | 'unmanaged';
     persisted?: unknown;
     workspaceDirectories?: string[];
   } = {}
@@ -87,25 +85,12 @@ function createHarness(
   const fileSystem = createFileSystemMock(options.files);
   let idle = true;
   const server = {
+    // A verified local service, so provider files on this machine belong to the server.
     isAttachOnly: false,
-    serverOwnership: options.serverOwnership,
     status: { state: 'running', url: 'http://127.0.0.1:4096' } as ServerStatus,
     on: vi.fn(),
     off: vi.fn(),
-    restart: vi.fn(async () => 'http://127.0.0.1:4096'),
-    readRestartBlockers: vi.fn(
-      async (): Promise<{
-        totalSessionCount: number;
-        directories: Array<{ directory: string | null; sessionCount: number }>;
-      }> =>
-        idle
-          ? { totalSessionCount: 0, directories: [] }
-          : {
-              totalSessionCount: 1,
-              directories: [{ directory: '/repo', sessionCount: 1 }],
-            }
-    ),
-    readServerInfo: vi.fn(async () => ({ managedProcess: options.managedProcess ?? true })),
+    countBlockingSessions: vi.fn(async (): Promise<number> => (idle ? 0 : 1)),
     request: vi.fn(async (_method: string, path: string) => {
       if (path === '/session/status') return idle ? {} : { active: { type: 'busy' } };
       if (path === '/question' || path === '/permission') return [];
@@ -188,10 +173,8 @@ async function activateWatching(h: Harness) {
 }
 
 function resetCalls(h: Harness) {
-  h.server.restart.mockClear();
-  h.server.readRestartBlockers.mockClear();
+  h.server.countBlockingSessions.mockClear();
   h.server.request.mockClear();
-  h.server.readServerInfo.mockClear();
   h.persistence.set.mockClear();
   h.persistence.remove.mockClear();
   h.clearProviderLimitCache.mockClear();
@@ -220,7 +203,6 @@ describe('ProviderFileRefreshController', () => {
     expect(h.fileSystem.stat).not.toHaveBeenCalled();
     expect(h.fileSystem.readFile).not.toHaveBeenCalled();
     expect(h.server.request).not.toHaveBeenCalled();
-    expect(h.server.restart).not.toHaveBeenCalled();
     h.controller.dispose();
   });
 
@@ -255,7 +237,6 @@ describe('ProviderFileRefreshController', () => {
       });
       h.controller.postStatus();
       expect(h.postPendingStatus).toHaveBeenCalledWith(false);
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
     });
 
@@ -288,8 +269,6 @@ describe('ProviderFileRefreshController', () => {
 
       emitStatusEvent(h.server, { state: 'running', url: 'http://127.0.0.1:4096' });
       await vi.advanceTimersByTimeAsync(0);
-
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.persistence.set).not.toHaveBeenCalled();
     });
   });
@@ -325,36 +304,18 @@ describe('ProviderFileRefreshController', () => {
       expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(3);
     });
 
-    it('activates without invalidation when the signature is unchanged and the server is managed', async () => {
+    it('activates without invalidation when the signature is unchanged', async () => {
       const h = createHarness();
 
       await activateWatching(h);
 
       expect(h.postRefresh).toHaveBeenCalledTimes(1);
-      expect(h.server.readServerInfo).toHaveBeenCalledOnce();
-      expect(h.server.readServerInfo).toHaveBeenCalledWith({ includeActiveAgentCount: false });
-      expect(h.server.restart).not.toHaveBeenCalled();
+      expect(h.server.request).not.toHaveBeenCalled();
+      expect(h.server.countBlockingSessions).not.toHaveBeenCalled();
       expect(h.persistence.set).not.toHaveBeenCalled();
     });
 
-    it('invalidates a stale unmanaged server when watching opens', async () => {
-      const h = createHarness({ managedProcess: false });
-
-      await activateWatching(h);
-
-      expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.persistence.set).toHaveBeenCalledWith(PENDING_STATE_KEY, {
-        version: 3,
-        scope: 'global',
-        revalidateAuth: false,
-        source: 'config',
-      });
-      expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
-      expect(h.postRefresh).toHaveBeenCalledTimes(2);
-    });
-
-    it('marks a pending refresh when files changed while watching was inactive', async () => {
+    it('refreshes the UI without reloading the shared service when files changed while watching was inactive', async () => {
       const h = createHarness({ files: { [CONFIG_PATHS[2]]: 'v1' } });
       await h.controller.initializeSignature();
       h.fileSystem.files.set(CONFIG_PATHS[2], 'v2');
@@ -362,12 +323,10 @@ describe('ProviderFileRefreshController', () => {
       h.controller.setActive(true);
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.persistence.set).toHaveBeenCalledWith(
-        PENDING_STATE_KEY,
-        expect.objectContaining({ scope: 'global' })
-      );
+      expect(h.clearProviderLimitCache).toHaveBeenCalledOnce();
+      expect(h.postRefresh).toHaveBeenCalledOnce();
+      expect(globalDisposeCallCount(h)).toBe(0);
+      expect(h.persistence.set).not.toHaveBeenCalled();
     });
 
     it('logs a warning when activation cannot read provider files', async () => {
@@ -386,33 +345,8 @@ describe('ProviderFileRefreshController', () => {
       );
     });
 
-    it('leaves a watched file change to the Varro window that owns the shared server', async () => {
-      const h = createHarness({
-        files: { [CONFIG_PATHS[0]]: 'v1' },
-        managedProcess: false,
-        serverOwnership: 'other-host',
-      });
-      await activateWatching(h);
-      resetCalls(h);
-      h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-
-      expect(globalDisposeCallCount(h)).toBe(0);
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.persistence.set).not.toHaveBeenCalled();
-      expect(h.clearProviderLimitCache).toHaveBeenCalledOnce();
-      expect(h.postRefresh).toHaveBeenCalledOnce();
-      expect(loggerMock.info).toHaveBeenCalledWith(
-        expect.stringContaining('the Varro window that owns the shared server reloads it')
-      );
-    });
-
-    it('reloads the shared server once from the owning window and logs why', async () => {
-      const h = createHarness({
-        files: { [CONFIG_PATHS[0]]: 'v1' },
-        serverOwnership: 'current-host',
-      });
+    it('refreshes the UI after a watched edit without reloading the shared service', async () => {
+      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
       await activateWatching(h);
       resetCalls(h);
       loggerMock.info.mockClear();
@@ -420,23 +354,89 @@ describe('ProviderFileRefreshController', () => {
       fireWatcherEvent(0);
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
 
-      expect(globalDisposeCallCount(h)).toBe(1);
+      expect(globalDisposeCallCount(h)).toBe(0);
+      expect(h.server.request).not.toHaveBeenCalled();
+      expect(h.persistence.set).not.toHaveBeenCalled();
+      expect(h.clearProviderLimitCache).toHaveBeenCalledOnce();
+      expect(h.postRefresh).toHaveBeenCalledOnce();
+      expect(h.postPendingStatus).not.toHaveBeenCalled();
       expect(loggerMock.info).toHaveBeenCalledWith(
-        expect.stringMatching(/^Reloading OpenCode provider state \(.+ changed\)$/)
+        'OpenCode provider files changed (config.json); refreshing provider state'
       );
     });
 
-    it('deactivating disposes watchers and stops deferred restart retries', async () => {
+    it('observes provider files only while the server is a verified local connection', async () => {
+      const h = createHarness();
+      h.server.isAttachOnly = true;
+      h.server.status = { state: 'starting' };
+      h.controller.setActive(true);
+      expect(vscodeMock.workspace.createFileSystemWatcher).not.toHaveBeenCalled();
+
+      h.server.isAttachOnly = false;
+      h.server.status = { state: 'running', url: 'http://127.0.0.1:4096' };
+      emitStatusEvent(h.server, h.server.status);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(3);
+      expect(h.postRefresh).toHaveBeenCalledOnce();
+
+      const watchers = watcherMocks();
+      h.server.isAttachOnly = true;
+      h.server.status = { state: 'error', message: 'Local OpenCode service changed.' };
+      emitStatusEvent(h.server, h.server.status);
+      for (const watcher of watchers) expect(watcher.dispose).toHaveBeenCalledOnce();
+
+      // A repeated status without a change in access keeps the current observation.
+      emitStatusEvent(h.server, h.server.status);
+      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(3);
+
+      h.server.isAttachOnly = false;
+      h.server.status = { state: 'running', url: 'http://127.0.0.1:4096' };
+      emitStatusEvent(h.server, h.server.status);
+      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(6);
+
+      h.controller.setActive(false);
+      emitStatusEvent(h.server, h.server.status);
+      expect(vscodeMock.workspace.createFileSystemWatcher).toHaveBeenCalledTimes(6);
+      h.controller.dispose();
+    });
+
+    it('keeps a pending reload notice while the connection is lost', async () => {
       const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
       await activateWatching(h);
       resetCalls(h);
       h.setIdle(false);
       h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+      await h.controller.refreshState();
+      expect(h.postPendingStatus).toHaveBeenCalledWith(true);
+
+      // Without a connection the server reports attach-only until it verifies local access.
+      h.server.isAttachOnly = true;
+      h.server.status = { state: 'error', message: 'lost' };
+      emitStatusEvent(h.server, h.server.status);
+      h.setIdle(true);
+      await h.controller.retryPendingRefresh();
+      await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+
+      expect(h.postPendingStatus).not.toHaveBeenCalledWith(false);
+      expect(globalDisposeCallCount(h)).toBe(0);
+
+      h.server.isAttachOnly = false;
+      h.server.status = { state: 'running', url: 'http://127.0.0.1:4096' };
+      emitStatusEvent(h.server, h.server.status);
+      await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
+      expect(globalDisposeCallCount(h)).toBe(1);
+      h.controller.dispose();
+    });
+
+    it('deactivating disposes watchers and stops deferred reload retries', async () => {
+      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
+      await activateWatching(h);
+      resetCalls(h);
+      h.setIdle(false);
+      h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
+      await h.controller.refreshState();
 
       expect(h.postPendingStatus).toHaveBeenCalledWith(true);
-      expect(h.server.restart).not.toHaveBeenCalled();
 
       const watchers = watcherMocks();
       h.controller.setActive(false);
@@ -445,7 +445,8 @@ describe('ProviderFileRefreshController', () => {
 
       h.setIdle(true);
       await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
-      expect(h.server.restart).not.toHaveBeenCalled();
+      expect(globalDisposeCallCount(h)).toBe(0);
+      expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
     });
   });
 
@@ -458,21 +459,14 @@ describe('ProviderFileRefreshController', () => {
       fireWatcherEvent(0);
 
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS - 1);
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postRefresh).not.toHaveBeenCalled();
       expect(h.clearProviderLimitCache).not.toHaveBeenCalled();
 
       await vi.advanceTimersByTimeAsync(1);
-      expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.clearProviderLimitCache).toHaveBeenCalled();
-      expect(h.postRefresh).toHaveBeenCalled();
-      expect(h.persistence.set).toHaveBeenCalledWith(PENDING_STATE_KEY, {
-        version: 3,
-        scope: 'global',
-        revalidateAuth: false,
-        source: 'config',
-      });
+      expect(h.clearProviderLimitCache).toHaveBeenCalledOnce();
+      expect(h.postRefresh).toHaveBeenCalledOnce();
+      expect(globalDisposeCallCount(h)).toBe(0);
+      expect(h.persistence.set).not.toHaveBeenCalled();
     });
 
     it('coalesces rapid changes into a single refresh', async () => {
@@ -486,9 +480,9 @@ describe('ProviderFileRefreshController', () => {
 
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
 
-      expect(globalDisposeCallCount(h)).toBe(1);
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.persistence.set).toHaveBeenCalledTimes(1);
+      expect(h.postRefresh).toHaveBeenCalledOnce();
+      expect(h.clearProviderLimitCache).toHaveBeenCalledOnce();
+      expect(globalDisposeCallCount(h)).toBe(0);
     });
 
     it('ignores events when the signature is unchanged', async () => {
@@ -499,7 +493,6 @@ describe('ProviderFileRefreshController', () => {
 
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + 50);
 
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postRefresh).not.toHaveBeenCalled();
       expect(h.persistence.set).not.toHaveBeenCalled();
       expect(h.clearProviderLimitCache).not.toHaveBeenCalled();
@@ -515,28 +508,41 @@ describe('ProviderFileRefreshController', () => {
       h.fileSystem.files.set(CONFIG_PATHS[1], 'v2');
       fireWatcherEvent(1, 'onDidCreate');
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-      expect(globalDisposeCallCount(h)).toBe(1);
-      expect(h.server.restart).not.toHaveBeenCalled();
+      expect(h.postRefresh).toHaveBeenCalledTimes(1);
 
       h.fileSystem.files.delete(CONFIG_PATHS[1]);
       fireWatcherEvent(1, 'onDidDelete');
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-      expect(globalDisposeCallCount(h)).toBe(2);
-      expect(h.server.restart).not.toHaveBeenCalled();
+      expect(h.postRefresh).toHaveBeenCalledTimes(2);
+      expect(globalDisposeCallCount(h)).toBe(0);
     });
 
-    it('invalidates immediately when a watcher event wins the initial signature race', async () => {
+    it('lets a watched edit continue a reload that Varro already requested', async () => {
+      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
+      await activateWatching(h);
+      resetCalls(h);
+      h.setIdle(false);
+      h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
+      await h.controller.refreshState();
+      expect(globalDisposeCallCount(h)).toBe(0);
+
+      h.setIdle(true);
+      h.fileSystem.files.set(CONFIG_PATHS[0], 'v3');
+      fireWatcherEvent(0);
+      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+
+      expect(globalDisposeCallCount(h)).toBe(1);
+      expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
+    });
+
+    it('does not reload the shared service when a watcher event wins the initial signature race', async () => {
       const h = createHarness();
 
       await h.controller.refreshState(undefined, true);
 
-      expect(h.persistence.set).toHaveBeenCalledWith(
-        PENDING_STATE_KEY,
-        expect.objectContaining({ scope: 'global' })
-      );
-      expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.postRefresh).toHaveBeenCalled();
+      expect(h.persistence.set).not.toHaveBeenCalled();
+      expect(h.server.request).not.toHaveBeenCalled();
+      expect(h.postRefresh).toHaveBeenCalledOnce();
     });
 
     it('preserves a concurrent config change while global dispose is in flight', async () => {
@@ -556,24 +562,23 @@ describe('ProviderFileRefreshController', () => {
       });
 
       h.fileSystem.files.set(CONFIG_PATHS[0], 'c2');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+      const first = h.controller.refreshState();
+      await vi.advanceTimersByTimeAsync(0);
       expect(globalDisposeCallCount(h)).toBe(1);
 
       h.fileSystem.files.set(CONFIG_PATHS[0], 'c3');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+      await h.controller.refreshState();
       expect(globalDisposeCallCount(h)).toBe(1);
       expect(h.persistence.set).toHaveBeenCalledTimes(2);
       expect(h.persistence.remove).not.toHaveBeenCalled();
 
       resolveFirstDispose();
+      await first;
       await vi.advanceTimersByTimeAsync(0);
 
       expect(globalDisposeCallCount(h)).toBe(2);
       expect(h.persistence.remove).toHaveBeenCalledOnce();
       expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
-      expect(h.server.restart).not.toHaveBeenCalled();
     });
 
     it('orders pending-state writes before a newer refresh clears them', async () => {
@@ -589,17 +594,18 @@ describe('ProviderFileRefreshController', () => {
       });
 
       h.fileSystem.files.set(CONFIG_PATHS[0], 'c2');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+      const first = h.controller.refreshState();
+      await vi.advanceTimersByTimeAsync(0);
       expect(h.persistence.set).toHaveBeenCalledOnce();
 
       h.fileSystem.files.set(CONFIG_PATHS[0], 'c3');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+      const second = h.controller.refreshState();
+      await vi.advanceTimersByTimeAsync(0);
       expect(h.persistence.set).toHaveBeenCalledOnce();
       expect(h.persistence.remove).not.toHaveBeenCalled();
 
       releaseFirstWrite();
+      await Promise.all([first, second]);
       await vi.advanceTimersByTimeAsync(0);
 
       expect(h.persistence.set).toHaveBeenCalledTimes(2);
@@ -614,12 +620,12 @@ describe('ProviderFileRefreshController', () => {
       const h = createHarness({
         persisted: { version: 3, scope: 'global', revalidateAuth: false, source: 'config' },
       });
-      h.server.readRestartBlockers.mockRejectedValue(new Error('status temporarily unavailable'));
+      h.server.countBlockingSessions.mockRejectedValue(new Error('status temporarily unavailable'));
       h.controller.postStatus();
       await activateWatching(h);
       await vi.advanceTimersByTimeAsync(5 * RETRY_MS);
 
-      expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(6);
+      expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(6);
       expect(globalDisposeCallCount(h)).toBe(0);
       expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
       expect(h.postPendingStatus).not.toHaveBeenCalledWith(false);
@@ -627,15 +633,14 @@ describe('ProviderFileRefreshController', () => {
         'Provider refresh global idle check failed: status temporarily unavailable'
       );
 
-      h.server.readRestartBlockers.mockResolvedValue({ totalSessionCount: 0, directories: [] });
+      h.server.countBlockingSessions.mockResolvedValue(0);
       await vi.advanceTimersByTimeAsync(29_999);
-      expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(6);
+      expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(6);
       await vi.advanceTimersByTimeAsync(1);
 
       expect(globalDisposeCallCount(h)).toBe(1);
       expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
       expect(h.postPendingStatus).toHaveBeenLastCalledWith(false);
-      expect(h.server.restart).not.toHaveBeenCalled();
       h.controller.dispose();
     });
 
@@ -644,7 +649,7 @@ describe('ProviderFileRefreshController', () => {
       async (action) => {
         const h = createHarness();
         await activateWatching(h);
-        h.server.readRestartBlockers.mockRejectedValue(new Error('unavailable'));
+        h.server.countBlockingSessions.mockRejectedValue(new Error('unavailable'));
         await h.controller.refreshState();
         await vi.advanceTimersByTimeAsync(5 * RETRY_MS);
         resetCalls(h);
@@ -653,7 +658,7 @@ describe('ProviderFileRefreshController', () => {
         else h.controller.dispose();
         await vi.advanceTimersByTimeAsync(60_000);
 
-        expect(h.server.readRestartBlockers).not.toHaveBeenCalled();
+        expect(h.server.countBlockingSessions).not.toHaveBeenCalled();
         expect(h.server.request).not.toHaveBeenCalled();
         expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
         h.controller.dispose();
@@ -670,9 +675,8 @@ describe('ProviderFileRefreshController', () => {
 
       await h.controller.retryPendingRefresh();
 
-      expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
+      expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
       expect(globalDisposeCallCount(h)).toBe(0);
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
       expect(h.postPendingStatus).not.toHaveBeenCalledWith(false);
 
@@ -722,21 +726,21 @@ describe('ProviderFileRefreshController', () => {
     it('retries a newer refresh generation after an older idle probe completes', async () => {
       const h = createHarness({ persisted: { version: 1, revalidateAuth: false } });
       let resolveProbe!: () => void;
-      h.server.readRestartBlockers.mockImplementationOnce(async () => {
+      h.server.countBlockingSessions.mockImplementationOnce(async () => {
         await new Promise<void>((resolve) => {
           resolveProbe = resolve;
         });
-        return { totalSessionCount: 0, directories: [] };
+        return 0;
       });
       emitStatusEvent(h.server, h.server.status);
       await h.controller.refreshState();
-      expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
+      expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
       expect(globalDisposeCallCount(h)).toBe(0);
 
       resolveProbe();
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(2);
+      expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(2);
       expect(globalDisposeCallCount(h)).toBe(1);
       expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
     });
@@ -751,11 +755,10 @@ describe('ProviderFileRefreshController', () => {
       let checks = 1;
       for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 30_000, 30_000]) {
         await vi.advanceTimersByTimeAsync(delay - 1);
-        expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(checks);
+        expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(checks);
         await vi.advanceTimersByTimeAsync(1);
-        expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(++checks);
+        expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(++checks);
         expect(globalDisposeCallCount(h)).toBe(0);
-        expect(h.server.restart).not.toHaveBeenCalled();
         expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
         expect(h.postPendingStatus).not.toHaveBeenCalledWith(false);
       }
@@ -766,7 +769,7 @@ describe('ProviderFileRefreshController', () => {
       expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
       expect(h.postPendingStatus).toHaveBeenLastCalledWith(false);
       await vi.advanceTimersByTimeAsync(60_000);
-      expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(checks + 1);
+      expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(checks + 1);
     });
 
     it.each(['config', 'workspace'] as const)(
@@ -780,22 +783,71 @@ describe('ProviderFileRefreshController', () => {
         resetCalls(h);
 
         if (source === 'config') {
+          // Varro's own configuration change is a new request; a watcher event is not.
           h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
-          fireWatcherEvent(0);
-          await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+          await h.controller.refreshState();
         } else {
           await h.controller.refreshWorkspaceState(routing('old'), routing('new'), '/repo');
         }
 
-        expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
+        expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
         await vi.advanceTimersByTimeAsync(RETRY_MS - 1);
-        expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
+        expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
         await vi.advanceTimersByTimeAsync(1);
-        expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(2);
+        expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(2);
         expect(globalDisposeCallCount(h)).toBe(0);
-        expect(h.server.restart).not.toHaveBeenCalled();
       }
     );
+
+    it('does not show a restored pending reload on a running remote connection', () => {
+      const h = createHarness({
+        persisted: { version: 3, scope: 'global', revalidateAuth: false, source: 'config' },
+      });
+      h.controller.postStatus();
+      expect(h.postPendingStatus).toHaveBeenLastCalledWith(true);
+
+      h.server.isAttachOnly = true;
+      h.controller.postStatus();
+
+      expect(h.postPendingStatus).toHaveBeenLastCalledWith(false);
+      h.controller.dispose();
+    });
+
+    it('keeps a pending workspace reload scoped when a watcher sees an external edit', async () => {
+      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
+      await activateWatching(h);
+      h.setIdle(false);
+      await h.controller.refreshWorkspaceState(routing('old'), routing('new'), '/repo');
+      resetCalls(h);
+
+      h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
+      fireWatcherEvent(0);
+      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+      h.setIdle(true);
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(globalDisposeCallCount(h)).toBe(0);
+      expect(h.server.request.mock.calls.some(([, path]) => path === '/instance/dispose')).toBe(
+        true
+      );
+      h.controller.dispose();
+    });
+
+    it('reloads after its own write even when the watcher reports it first', async () => {
+      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
+      await activateWatching(h);
+      resetCalls(h);
+
+      h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
+      const refresh = h.controller.refreshState();
+      // The watcher event of the same write arrives while the signature is read.
+      fireWatcherEvent(0);
+      await refresh;
+      await vi.advanceTimersByTimeAsync(60_000);
+
+      expect(globalDisposeCallCount(h)).toBe(1);
+      h.controller.dispose();
+    });
 
     it('does not reset busy backoff for an unchanged watcher event', async () => {
       const h = createHarness();
@@ -807,12 +859,12 @@ describe('ProviderFileRefreshController', () => {
 
       fireWatcherEvent(0);
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
-      expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
+      expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
       expect(h.persistence.set).not.toHaveBeenCalled();
       await vi.advanceTimersByTimeAsync(16_000 - 1);
-      expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
+      expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
       await vi.advanceTimersByTimeAsync(1);
-      expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(2);
+      expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(2);
     });
 
     it.each(['deactivate', 'dispose'] as const)(
@@ -830,9 +882,8 @@ describe('ProviderFileRefreshController', () => {
         h.setIdle(true);
         await vi.advanceTimersByTimeAsync(60_000);
 
-        expect(h.server.readRestartBlockers).not.toHaveBeenCalled();
+        expect(h.server.countBlockingSessions).not.toHaveBeenCalled();
         expect(h.server.request).not.toHaveBeenCalled();
-        expect(h.server.restart).not.toHaveBeenCalled();
         expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
       }
     );
@@ -853,8 +904,7 @@ describe('ProviderFileRefreshController', () => {
         });
         await h.controller.refreshState();
         await vi.advanceTimersByTimeAsync(61_000);
-        expect(h.server.readRestartBlockers).toHaveBeenCalledTimes(7);
-        expect(h.server.restart).not.toHaveBeenCalled();
+        expect(h.server.countBlockingSessions).toHaveBeenCalledTimes(7);
         expect(globalDisposeCallCount(h)).toBe(0);
         expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
         expect(h.postPendingStatus).not.toHaveBeenCalledWith(false);
@@ -862,7 +912,6 @@ describe('ProviderFileRefreshController', () => {
         pending = false;
         await vi.advanceTimersByTimeAsync(30_000);
         expect(globalDisposeCallCount(h)).toBe(1);
-        expect(h.server.restart).not.toHaveBeenCalled();
         expect(h.values.has(PENDING_STATE_KEY)).toBe(false);
       }
     );
@@ -873,38 +922,33 @@ describe('ProviderFileRefreshController', () => {
         workspaceDirectories: ['/repo'],
       });
       await h.controller.initializeSignature();
-      h.server.readRestartBlockers.mockResolvedValue({
-        totalSessionCount: 1,
-        directories: [{ directory: '/repo/packages/app', sessionCount: 1 }],
-      });
+      // A session in a nested location, which the workspace idle probe does not see.
+      h.server.countBlockingSessions.mockResolvedValue(1);
       h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
 
       await h.controller.refreshState();
 
-      expect(h.server.readRestartBlockers).toHaveBeenCalledOnce();
+      expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
       expect(h.server.request).not.toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
     });
 
-    it('refreshes the UI immediately and defers invalidation until the server is idle', async () => {
+    it('refreshes the UI immediately and defers an explicit reload until the server is idle', async () => {
       const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
       await activateWatching(h);
       resetCalls(h);
       h.setIdle(false);
       h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
-      fireWatcherEvent(0);
-      await vi.advanceTimersByTimeAsync(DEBOUNCE_MS);
+      await h.controller.refreshState();
 
       expect(h.postRefresh).toHaveBeenCalled();
       expect(h.postPendingStatus).toHaveBeenCalledWith(true);
-      expect(h.server.restart).not.toHaveBeenCalled();
+      expect(globalDisposeCallCount(h)).toBe(0);
 
       h.setIdle(true);
       await vi.advanceTimersByTimeAsync(RETRY_MS);
 
       expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postPendingStatus).toHaveBeenCalledWith(false);
       expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
     });
@@ -919,14 +963,13 @@ describe('ProviderFileRefreshController', () => {
       await h.controller.refreshState();
       await vi.advanceTimersByTimeAsync(2 * RETRY_MS);
 
-      expect(h.server.readServerInfo).not.toHaveBeenCalled();
-      expect(h.server.restart).not.toHaveBeenCalled();
+      expect(h.server.countBlockingSessions).not.toHaveBeenCalled();
+      expect(h.server.request).not.toHaveBeenCalled();
 
       h.server.status = { state: 'running', url: 'http://127.0.0.1:4096' };
       await vi.advanceTimersByTimeAsync(RETRY_MS);
 
       expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
     });
 
     it('does not schedule retries while the server is stopped', async () => {
@@ -938,18 +981,16 @@ describe('ProviderFileRefreshController', () => {
       await h.controller.refreshState();
       await vi.advanceTimersByTimeAsync(5 * RETRY_MS);
 
-      expect(h.server.readServerInfo).not.toHaveBeenCalled();
-      expect(h.server.restart).not.toHaveBeenCalled();
+      expect(h.server.countBlockingSessions).not.toHaveBeenCalled();
       expect(h.server.request).not.toHaveBeenCalled();
       expect(h.postRefresh).toHaveBeenCalled();
     });
 
-    it('slows retries when server ownership cannot be determined', async () => {
+    it('keeps a reload pending without a restart fallback when global dispose fails', async () => {
       const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
       await activateWatching(h);
       resetCalls(h);
       h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
-      h.server.readServerInfo.mockRejectedValue(new Error('unavailable'));
       h.server.request.mockImplementation(async (_method: string, path: string) => {
         if (path === '/session/status') return {};
         if (path === '/question' || path === '/permission') return [];
@@ -958,83 +999,33 @@ describe('ProviderFileRefreshController', () => {
       });
 
       await h.controller.refreshState();
+      expect(globalDisposeCallCount(h)).toBe(1);
+      expect(loggerMock.warn).toHaveBeenCalledWith(
+        'Provider refresh invalidation failed: dispose unavailable'
+      );
+      expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
       await vi.advanceTimersByTimeAsync(10 * RETRY_MS);
 
-      expect(h.server.readServerInfo).toHaveBeenCalledTimes(6);
       expect(globalDisposeCallCount(h)).toBe(6);
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
+      expect(h.postPendingStatus).not.toHaveBeenCalledWith(false);
       expect(loggerMock.info).toHaveBeenCalledWith(
         'Provider refresh remains pending; continuing recovery checks every 30 seconds'
       );
       await vi.advanceTimersByTimeAsync(25_000);
       expect(globalDisposeCallCount(h)).toBe(7);
-      expect(h.server.restart).not.toHaveBeenCalled();
       h.controller.dispose();
     });
 
-    it('restarts a managed server when global dispose fails', async () => {
+    it('reloads through global dispose after an explicit refresh', async () => {
       const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
-      await h.controller.initializeSignature();
-      h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
-      h.server.request.mockImplementation(async (_method: string, path: string) => {
-        if (path === '/session/status') return {};
-        if (path === '/question' || path === '/permission') return [];
-        if (path === '/global/dispose') throw new Error('dispose failed');
-        return undefined;
-      });
-
-      await h.controller.refreshState();
-
-      expect(loggerMock.warn).toHaveBeenCalledWith(
-        'Provider global dispose failed; restarting managed server: dispose failed'
-      );
-      expect(h.server.readServerInfo).toHaveBeenCalledOnce();
-      expect(
-        h.server.request.mock.invocationCallOrder.find(
-          (_, index) => h.server.request.mock.calls[index]?.[1] === '/global/dispose'
-        )
-      ).toBeLessThan(
-        h.server.readServerInfo.mock.invocationCallOrder[0] ?? Number.MAX_SAFE_INTEGER
-      );
-      expect(h.server.restart).toHaveBeenCalledOnce();
-      expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
-    });
-
-    it('keeps an unmanaged failed dispose pending without restarting', async () => {
-      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
-      await activateWatching(h);
-      resetCalls(h);
-      h.server.readServerInfo.mockResolvedValue({ managedProcess: false });
-      h.server.request.mockImplementation(async (_method: string, path: string) => {
-        if (path === '/session/status') return {};
-        if (path === '/question' || path === '/permission') return [];
-        if (path === '/global/dispose') throw new Error('dispose failed');
-        return undefined;
-      });
-      h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
-
-      await h.controller.refreshState();
-
-      expect(globalDisposeCallCount(h)).toBe(1);
-      expect(h.server.readServerInfo).toHaveBeenCalledOnce();
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
-
-      await vi.advanceTimersByTimeAsync(RETRY_MS);
-      expect(globalDisposeCallCount(h)).toBe(2);
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.values.has(PENDING_STATE_KEY)).toBe(true);
-    });
-
-    it('invalidates a managed server through global dispose without restarting', async () => {
-      const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' }, managedProcess: true });
       await h.controller.initializeSignature();
       h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
 
       await h.controller.refreshState();
       await vi.advanceTimersByTimeAsync(0);
 
+      expect(h.server.countBlockingSessions).toHaveBeenCalledOnce();
       expect(h.server.request.mock.calls.slice(0, 4).map(([, path]) => path)).toEqual([
         '/session/status',
         '/question',
@@ -1042,8 +1033,6 @@ describe('ProviderFileRefreshController', () => {
         '/global/dispose',
       ]);
       expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.readServerInfo).not.toHaveBeenCalled();
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
       expect(h.postRefresh).toHaveBeenCalled();
     });
@@ -1061,7 +1050,6 @@ describe('ProviderFileRefreshController', () => {
         'Failed to persist provider refresh state: disk full'
       );
       expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postRefresh).toHaveBeenCalled();
     });
 
@@ -1078,7 +1066,6 @@ describe('ProviderFileRefreshController', () => {
         'Failed to clear provider refresh state: locked'
       );
       expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postRefresh).toHaveBeenCalled();
     });
   });
@@ -1116,15 +1103,12 @@ describe('ProviderFileRefreshController', () => {
       });
       expect(h.postRefresh).toHaveBeenCalled();
       expect(h.postPendingStatus).toHaveBeenCalledWith(true);
-      expect(h.server.readServerInfo).not.toHaveBeenCalled();
       expect(h.server.request).not.toHaveBeenCalledWith('POST', '/instance/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
 
       h.setIdle(true);
       await vi.advanceTimersByTimeAsync(RETRY_MS);
 
       expect(h.server.request).toHaveBeenCalledWith('POST', '/instance/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postPendingStatus).toHaveBeenCalledWith(false);
       expect(h.persistence.remove).toHaveBeenCalledWith(PENDING_STATE_KEY);
     });
@@ -1147,7 +1131,6 @@ describe('ProviderFileRefreshController', () => {
       await vi.advanceTimersByTimeAsync(RETRY_MS);
 
       expect(h.server.request).not.toHaveBeenCalledWith('POST', '/instance/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
     });
 
     it('cancels a scoped workspace reload when that folder routing is reverted', async () => {
@@ -1207,7 +1190,6 @@ describe('ProviderFileRefreshController', () => {
       expect(h.persistence.set).not.toHaveBeenCalled();
       expect(h.postRefresh).toHaveBeenCalledOnce();
       expect(h.postPendingStatus).not.toHaveBeenCalled();
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.server.request).not.toHaveBeenCalled();
     });
   });
@@ -1227,8 +1209,6 @@ describe('ProviderFileRefreshController', () => {
       expect(h.server.off).toHaveBeenCalledWith('status', registered?.[1]);
 
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + RETRY_MS);
-
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postRefresh).not.toHaveBeenCalled();
       expect(h.clearProviderLimitCache).not.toHaveBeenCalled();
     });
@@ -1242,8 +1222,6 @@ describe('ProviderFileRefreshController', () => {
 
       h.controller.beginDispose();
       await vi.advanceTimersByTimeAsync(DEBOUNCE_MS + RETRY_MS);
-
-      expect(h.server.restart).not.toHaveBeenCalled();
       expect(h.postRefresh).not.toHaveBeenCalled();
       expect(h.clearProviderLimitCache).not.toHaveBeenCalled();
     });
@@ -1377,12 +1355,9 @@ describe('ProviderFileRefreshController', () => {
       h.controller.setActive(true);
       await vi.advanceTimersByTimeAsync(0);
 
-      expect(h.server.request).toHaveBeenCalledWith('POST', '/global/dispose');
-      expect(h.server.restart).not.toHaveBeenCalled();
-      expect(h.persistence.set).toHaveBeenCalledWith(
-        PENDING_STATE_KEY,
-        expect.objectContaining({ scope: 'global' })
-      );
+      // The second capture was ignored, so activation sees the edit and refreshes the UI.
+      expect(h.clearProviderLimitCache).toHaveBeenCalledOnce();
+      expect(h.postRefresh).toHaveBeenCalledOnce();
     });
 
     it('ignores signature reads that complete after disposal', async () => {

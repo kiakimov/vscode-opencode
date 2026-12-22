@@ -372,6 +372,86 @@ test('keeps session row geometry unchanged with empty and hover-only metadata', 
   expect(await geometry()).toEqual(populated);
 });
 
+for (const theme of ['dark', 'light'] as const) {
+  test(`draws the context ring around the session age without moving rows in ${theme}`, async ({
+    page,
+  }, testInfo) => {
+    const layout = async (width: number, contextRing: boolean) => {
+      await page.setViewportSize({ width, height: 600 });
+      await page.goto(
+        `/e2e/harness/index.html?scenario=status-filters&theme=${theme}${contextRing ? '&contextRing' : ''}`
+      );
+      const rows = page.locator('.session-item:visible');
+      await expect(rows).toHaveCount(5);
+      if (contextRing) await expect(page.locator('.session-item-age-ring')).toHaveCount(3);
+      await page.mouse.move(0, 0);
+      return rows.evaluateAll((elements) =>
+        elements.map((element) => {
+          const row = element.getBoundingClientRect();
+          const age = element.querySelector('.session-item-age')!.getBoundingClientRect();
+          const title = element.querySelector('.session-item-title')!.getBoundingClientRect();
+          return {
+            row: [row.top, row.height],
+            age: [age.left, age.top, age.width, age.height],
+            titleWidth: title.width,
+          };
+        })
+      );
+    };
+
+    for (const width of [260, 450]) {
+      const plain = await layout(width, false);
+      const ringed = await layout(width, true);
+      expect(ringed).toEqual(plain);
+
+      // Tones follow the composer: normal, warning at 70%, error at 90%; no data, no ring.
+      const tones = await page
+        .locator('.session-item:visible .session-item-age')
+        .evaluateAll((elements) =>
+          elements.map((element) =>
+            element.querySelector('.session-item-age-ring')
+              ? ['warning', 'error'].find((tone) => element.classList.contains(tone)) || 'normal'
+              : 'none'
+          )
+        );
+      expect(tones).toEqual(['normal', 'warning', 'error', 'none', 'none']);
+
+      // The ring is centered on the age text and stays inside the row.
+      const ringBounds = await page
+        .locator('.session-item:visible')
+        .first()
+        .evaluate((element) => {
+          const row = element.getBoundingClientRect();
+          const ring = element.querySelector('.session-item-age-ring')!.getBoundingClientRect();
+          const text = element.querySelector('.session-item-age-text')!.getBoundingClientRect();
+          return {
+            centerOffset: [
+              ring.left + ring.width / 2 - (text.left + text.width / 2),
+              ring.top + ring.height / 2 - (text.top + text.height / 2),
+            ],
+            inside:
+              ring.top >= row.top &&
+              ring.bottom <= row.bottom &&
+              ring.left >= row.left &&
+              ring.right <= row.right,
+          };
+        });
+      expect(Math.abs(ringBounds.centerOffset[0]!)).toBeLessThan(0.5);
+      expect(Math.abs(ringBounds.centerOffset[1]!)).toBeLessThan(0.5);
+      expect(ringBounds.inside).toBe(true);
+      await page
+        .locator('.session-list-view')
+        .screenshot({ path: testInfo.outputPath(`context-ring-${theme}-${width}.png`) });
+    }
+
+    // Hover swaps the age and its ring for the row action, as before.
+    const first = page.locator('.session-item:visible').first();
+    await first.hover();
+    await expect(first.locator('.session-item-working-action')).toBeVisible();
+    await expect(first.locator('.session-item-age')).toBeHidden();
+  });
+}
+
 test('uses duty-cycled animations only for persistent session statuses', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=status-filters');
 

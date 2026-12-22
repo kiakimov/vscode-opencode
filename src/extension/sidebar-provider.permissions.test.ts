@@ -1504,7 +1504,6 @@ describe('SidebarProvider permission replay', () => {
       url: 'http://127.0.0.1:4097',
       status: { state: 'stopped' },
       readServerInfo: vi.fn(async () => ({
-        managedProcess: false,
         cliVersion: '0.0.1',
         health: { healthy: true, version },
       })),
@@ -1537,7 +1536,6 @@ describe('SidebarProvider permission replay', () => {
         isAttachOnly: testCase.isAttachOnly,
         url: testCase.url,
         readServerInfo: vi.fn(async () => ({
-          managedProcess: !testCase.isAttachOnly,
           cliVersion: version,
           health: { healthy: true, version },
         })),
@@ -1561,7 +1559,6 @@ describe('SidebarProvider permission replay', () => {
   it('marks the OpenCode version when the running server trails the installed CLI', async () => {
     const server = createServer({
       readServerInfo: vi.fn(async () => ({
-        managedProcess: true,
         cliVersion: readMaximumTestedOpenCodeVersion(),
         health: { healthy: true, version: '2.0.6' },
       })),
@@ -1573,7 +1570,7 @@ describe('SidebarProvider permission replay', () => {
     const item = getStatusBarItem('varro.opencode-version');
     await waitFor(() => expect(item.text).toBe('$(robot) OpenCode 2.0.6*'));
     expect(item.tooltip).toBe(
-      `OpenCode CLI: ${readMaximumTestedOpenCodeVersion()}\nOpenCode Server: 2.0.6\nServer port: 4096\n\nCLI updated to OpenCode ${readMaximumTestedOpenCodeVersion()}; server 2.0.6 is stale.\n\nVarro extension: 0.26.4\nVerified w/ OpenCode ${readMaximumTestedOpenCodeVersion()}`
+      `OpenCode CLI: ${readMaximumTestedOpenCodeVersion()}\nOpenCode Server: 2.0.6\nServer port: 4096\n\nCLI updated to OpenCode ${readMaximumTestedOpenCodeVersion()}; restart the OpenCode server 2.0.6 to use it.\n\nVarro extension: 0.26.4\nVerified w/ OpenCode ${readMaximumTestedOpenCodeVersion()}`
     );
   });
 
@@ -1591,12 +1588,10 @@ describe('SidebarProvider permission replay', () => {
       const readServerInfo = vi
         .fn()
         .mockResolvedValueOnce({
-          managedProcess: true,
           cliVersion: previousVersion,
           health: { healthy: true, version: previousVersion },
         })
         .mockResolvedValueOnce({
-          managedProcess: true,
           cliVersion: updatedVersion,
           health: { healthy: true, version: updatedVersion },
         });
@@ -1652,7 +1647,6 @@ describe('SidebarProvider permission replay', () => {
   });
 
   it('describes an uninstalled patch update without repeating the verified version', async () => {
-    await getVscodeMock().workspace.getConfiguration().update('server.autoUpdate', false);
     const maximumTestedVersion = '2.5.1';
     const installedVersion = '2.5.0';
     const extensionManifest = await import('./extension-manifest');
@@ -1662,7 +1656,6 @@ describe('SidebarProvider permission replay', () => {
     onTestFinished(() => testedVersion.mockRestore());
     const server = createServer({
       readServerInfo: vi.fn(async () => ({
-        managedProcess: true,
         cliVersion: installedVersion,
         health: { healthy: true, version: installedVersion },
       })),
@@ -1674,7 +1667,7 @@ describe('SidebarProvider permission replay', () => {
     const item = getStatusBarItem('varro.opencode-version');
     await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${installedVersion}*`));
     expect(item.tooltip).toBe(
-      `OpenCode CLI: ${installedVersion}\nOpenCode Server: ${installedVersion}\nServer port: 4096\n\nNew CLI version: OpenCode ${maximumTestedVersion} is not installed yet.\nAuto-updates are off.\n\nVarro extension: 0.26.4`
+      `OpenCode CLI: ${installedVersion}\nOpenCode Server: ${installedVersion}\nServer port: 4096\n\nNew CLI version: OpenCode ${maximumTestedVersion} is not installed yet.\n\nVarro extension: 0.26.4`
     );
   });
 

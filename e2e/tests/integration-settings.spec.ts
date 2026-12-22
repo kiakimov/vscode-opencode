@@ -238,3 +238,41 @@ test('Skill settings lists many skills with search, hide disabled, and Add', asy
     animations: 'disabled',
   });
 });
+
+test('Plugin settings lists plugins and updates an outdated package', async ({
+  page,
+}, testInfo) => {
+  await openPage(page);
+  await postWebviewMessage(page, { type: 'command/open-plugin-settings' });
+  const panel = page.getByRole('region', { name: 'Plugin settings' });
+  const rows = panel.locator('.mcp-settings-server');
+  await expect(rows).toHaveCount(3);
+  await expect(rows.nth(0)).toContainText('/workspace/.opencode/plugin/audit.ts');
+  await expect(rows.nth(0)).toContainText('Local · Failed to load');
+  await expect(rows.nth(0)).not.toContainText('Cannot find module');
+  await expect(rows.nth(1)).toContainText('v1.2.0 · Update available');
+  await expect(rows.nth(2)).toContainText('Package · opencode-notify · v0.4.1');
+  await page.screenshot({
+    path: testInfo.outputPath('11-plugin-settings.png'),
+    animations: 'disabled',
+  });
+
+  await panel.getByRole('button', { name: 'Update all (1)' }).click();
+  await expect(rows.nth(1)).toContainText('v1.3.0');
+  await expect(rows.nth(1)).not.toContainText('Update available');
+  await expect(panel.getByRole('button', { name: /Update all/ })).toHaveCount(0);
+  const updates = await page.evaluate(() =>
+    // SAFETY: The isolated harness exposes its request log.
+    (
+      window as typeof window & {
+        __varroE2E: { requests: Array<{ method: string; path: string; body: unknown }> };
+      }
+    ).__varroE2E.requests.filter((request) => request.path === '/plugin/update')
+  );
+  expect(updates).toEqual([
+    { method: 'POST', path: '/plugin/update', body: { targets: ['opencode-mem@latest'] } },
+  ]);
+
+  await page.keyboard.press('Escape');
+  await expect(panel).toHaveCount(0);
+});

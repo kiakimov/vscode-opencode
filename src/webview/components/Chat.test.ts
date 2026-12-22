@@ -51,6 +51,8 @@ import {
   showMcpSettings,
   setShowSkillSettings,
   showSkillSettings,
+  setShowPluginSettings,
+  showPluginSettings,
   setShowSessionPicker,
   showSessionPicker,
   setSessionListCovered,
@@ -439,6 +441,8 @@ afterEach(() => {
   setShowMcpSettings(false);
   flushSolid();
   setShowSkillSettings(false);
+  flushSolid();
+  setShowPluginSettings(false);
   flushSolid();
   setConnectionInitialized(false);
   flushSolid();
@@ -2068,6 +2072,32 @@ describe('header status badges', () => {
     flushSolid();
     expect(showSkillSettings()).toBe(false);
     expect(container?.querySelector('.skill-settings-panel')).toBeNull();
+  });
+
+  it('opens plugin settings from the extension command and closes them with Escape', async () => {
+    vi.spyOn(client.plugin, 'list').mockResolvedValue([]);
+    renderChat();
+    setShowSkillSettings(true);
+    flushSolid();
+
+    window.dispatchEvent(
+      new MessageEvent('message', { data: { type: 'command/open-plugin-settings' } })
+    );
+    flushSolid();
+    await vi.dynamicImportSettled();
+    flushSolid();
+    await Promise.resolve();
+    flushSolid();
+
+    expect(showSkillSettings()).toBe(false);
+    expect(showPluginSettings()).toBe(true);
+    expect(container?.querySelector('h1')?.textContent).toBe('Plugin settings');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    flushSolid();
+    await Promise.resolve();
+    flushSolid();
+    expect(showPluginSettings()).toBe(false);
+    expect(container?.querySelector('.plugin-settings-panel')).toBeNull();
   });
 
   it('leaves Escape to nested chat controls that consume it', async () => {

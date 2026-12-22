@@ -38,8 +38,8 @@ Varro has three relevant verification environments:
 | Playwright harness | Webview DOM, animation frames, fixtures, and measurable geometry | Extension Host lifecycle or the exact VS Code container |
 | VS Code sandbox or Extension Development Host | Real editor chrome, webview container, desktop mouse/wheel/keyboard event ordering, focus, reload, and live OpenCode streaming | Deterministic internal geometry unless separately instrumented |
 
-`npm run test:vscode-sandbox` currently covers disposable host startup, recovery, and file-link
-opening. It does not inspect the webview DOM. Do not report it as a real-editor virtualization pass.
+`npm run test:vscode-sandbox` currently covers disposable host connection in local and remote modes,
+recovery after a local service restart, and file-link opening. It does not inspect the webview DOM. Do not report it as a real-editor virtualization pass.
 
 Read [Message List Virtualization](message-list-virtualization.md) before running or interpreting
 message-list scenarios. Visible row position is the user-facing truth; a changed `scrollTop` alone is
@@ -242,7 +242,7 @@ Set `VARRO_AI_HOST_USER_DATA` to use a different VS Code user-data directory.
 Stop the server PID recorded in launch metadata during cleanup and remove its test credential copies.
 An explicit server URL and replay servers retain their supplied configuration.
 
-For a manually managed server, start it in a tracked terminal, for example with an available port:
+For a manually started server, start it in a tracked terminal, for example with an available port:
 
 ```sh
 XDG_DATA_HOME="$PWD/artifacts/ai-test-data/data" \
@@ -364,7 +364,7 @@ this order:
 
 `npm run test:vscode-sandbox -- healthy-first-run` is not a fallback for these steps. It launches a
 real disposable Extension Host, performs host-side assertions through `--extensionTestsPath`, and exits
-by design. A passing sandbox proves startup and recovery only; it does not provide the persistent,
+by design. A passing sandbox proves connection and recovery only; it does not provide the persistent,
 interactable window needed by AI scenarios.
 
 ## Reproducible Fuzzing

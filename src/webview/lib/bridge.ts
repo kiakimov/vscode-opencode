@@ -238,6 +238,8 @@ const pendingRetries = new Set<PendingRetry>();
 const API_CALL_TIMEOUT_MS = 35_000;
 const API_CALL_LONG_TIMEOUT_MS = 40_000;
 const API_CALL_MCP_AUTH_TIMEOUT_MS = 315_000;
+// The host allows plugin package checks and updates five minutes.
+const API_CALL_PLUGIN_PACKAGE_TIMEOUT_MS = 305_000;
 const API_CALL_RETRY_DELAY_MS = 150;
 export const SLOW_API_REQUEST_THRESHOLD_MS = 15_000;
 
@@ -350,7 +352,7 @@ function sendApiCall<T>(
       finish(() => reject(new Error(`API call timed out: ${method} ${path}`)));
     }, options.timeoutMs);
     const slowTimer = setTimeout(() => {
-      if (!pending.has(id)) return;
+      if (!pending.has(id) || isPluginPackageRequest(method, path)) return;
       slowApiRequests.set(id, {
         id,
         method: method.toUpperCase(),
@@ -479,11 +481,19 @@ function notifySlowApiRequestsChanged() {
   for (const handler of slowApiRequestHandlers) handler(requests);
 }
 
+/** Plugin package checks and updates are expected to be slow; the plugin panel shows progress. */
+function isPluginPackageRequest(method: string, path: string) {
+  return (
+    method.toUpperCase() === 'POST' && /^\/plugin\/(?:check|update)$/.test(parsePathname(path))
+  );
+}
+
 function defaultTimeoutForRequest(method: string, path: string) {
   const pathname = parsePathname(path);
   if (method.toUpperCase() === 'POST' && /^\/mcp\/[^/]+\/auth\/authenticate$/.test(pathname)) {
     return API_CALL_MCP_AUTH_TIMEOUT_MS;
   }
+  if (isPluginPackageRequest(method, path)) return API_CALL_PLUGIN_PACKAGE_TIMEOUT_MS;
   return /\/prompt_async$|\/summarize$/.test(pathname)
     ? API_CALL_LONG_TIMEOUT_MS
     : API_CALL_TIMEOUT_MS;

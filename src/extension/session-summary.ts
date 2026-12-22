@@ -1,14 +1,10 @@
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters, anti-slop/no-unknown-returns, anti-slop/no-unsafe-dictionary-type -- Session history payloads are untrusted and normalized before aggregation. */
+import { estimateNestedContextBreakdown } from '../shared/context-breakdown';
+import type { ContextMessageEntry } from '../shared/context-breakdown';
 import {
-  estimateContextBreakdownFromCharacters,
-  estimateNestedContextBreakdown,
-  hasSettledCompaction,
-} from '../shared/context-breakdown';
-import type {
-  ContextCharacterCounts,
-  ContextBreakdownKey,
-  ContextMessageEntry,
-} from '../shared/context-breakdown';
+  getContextTokens,
+  getLatestAssistantMessageInfoWithTokens,
+} from '../shared/context-window';
 import type { Message, Part } from '../shared/opencode-types';
 import { pauseCompletedAt, readSessionPauses } from '../shared/session-pauses';
 import type { SessionPauseBoundary } from '../shared/session-pauses';
@@ -18,7 +14,6 @@ import type {
   SessionTokenBreakdown,
   SessionTokenUsage,
 } from '../shared/protocol';
-import type { LocalSessionSummaryData } from './local-session-summary';
 import { asRecord } from './sidebar-provider-utils';
 import {
   isGeneratedDependencyPath,
@@ -51,10 +46,12 @@ async function summarizeRemoteSession(
     subagents,
     subagentCount: descendants.length,
   } satisfies SessionTokenBreakdown;
+  const contextMessages = normalizeContextMessages(messages);
   const nestedContextBreakdown = estimateNestedContextBreakdown([
-    normalizeContextMessages(messages),
+    contextMessages,
     ...messageLists.map(normalizeContextMessages),
   ]);
+  const context = summarizeSessionContext(contextMessages);
   const model = summarizeSessionModel(messages);
   const models = summarizeSessionModels([messages, ...messageLists]);
   const result: SessionDiffSummary = {
@@ -71,7 +68,23 @@ async function summarizeRemoteSession(
   if (!historyStatsUnavailable && nestedContextBreakdown.length > 0) {
     result.nestedContextBreakdown = nestedContextBreakdown;
   }
+  if (!historyStatsUnavailable && context) result.context = context;
   return result;
+}
+
+/** Measures the session's current context with the composer's rule for the session list ring. */
+function summarizeSessionContext(messages: ContextMessageEntry[]): SessionDiffSummary['context'] {
+  const message = getLatestAssistantMessageInfoWithTokens(messages, { includeSubagents: true });
+  if (!message) return undefined;
+  // V2 records may carry the route only as a nested model.
+  const route = asRecord(asRecord(message)?.model);
+  const providerID = message.providerID ?? route?.providerID;
+  const modelID = message.modelID ?? route?.modelID;
+  if (typeof providerID !== 'string' || !providerID) return undefined;
+  if (typeof modelID !== 'string' || !modelID) return undefined;
+  const used = getContextTokens(message);
+  // Malformed token fields can add up to strings or fractions; those rows show no ring.
+  return isTokenCount(used) && used > 0 ? { used, providerID, modelID } : undefined;
 }
 
 function summarizeSessionDiff(
@@ -309,104 +322,6 @@ function summarizeSessionTokenUsage(value: unknown): SessionTokenUsage {
   return usage;
 }
 
-function summarizeLocalSession(
-  data: LocalSessionSummaryData,
-  metadata?: unknown
-): SessionDiffSummary {
-  const messages = projectMessageHistory(data.messages);
-  const editStats = summarizeSessionMessageEdits(messages);
-  const session = summarizeSessionTokenUsage(messages);
-  const subagents = emptySessionTokenUsage();
-  const modelLists: unknown[] = [messages];
-  const contextSessions = [
-    {
-      messages,
-      characters: data.contextCharacters,
-      inputTokens: data.contextInputTokens,
-    },
-  ];
-
-  for (const descendant of data.descendants) {
-    const descendantMessages = projectMessageHistory(descendant.messages);
-    const snapshot = summarizeTokenUsageRecord(asRecord(descendant.tokens));
-    const messageUsage = summarizeSessionTokenUsage(descendantMessages);
-    if (messageUsage.cost) snapshot.cost = messageUsage.cost;
-    addSessionTokenUsage(subagents, snapshot.total > 0 ? snapshot : messageUsage);
-    modelLists.push(descendantMessages);
-    contextSessions.push({
-      messages: descendantMessages,
-      characters: descendant.contextCharacters,
-      inputTokens: descendant.contextInputTokens,
-    });
-  }
-
-  const tokenBreakdown = {
-    session,
-    subagents,
-    subagentCount: data.descendants.length,
-  } satisfies SessionTokenBreakdown;
-  const result: SessionDiffSummary = {
-    ...editStats,
-    tokens:
-      getSessionTokensExcludingCacheReads(session) + getSessionTokensExcludingCacheReads(subagents),
-    tokenBreakdown,
-    ...summarizeSessionDuration(messages, readSessionPauses(metadata)),
-  };
-  const model = summarizeSessionModel(messages);
-  const models = summarizeSessionModels(modelLists);
-  const nestedContextBreakdown = estimateLocalContextBreakdown(contextSessions);
-  if (model) result.model = model;
-  if (models.length > 0) result.models = models;
-  if (nestedContextBreakdown.length > 0) result.nestedContextBreakdown = nestedContextBreakdown;
-  return result;
-}
-
-function estimateLocalContextBreakdown(
-  sessions: Array<{
-    messages: unknown;
-    characters?: ContextCharacterCounts;
-    inputTokens?: number;
-  }>
-) {
-  const totals = {
-    system: 0,
-    user: 0,
-    assistant: 0,
-    tool: 0,
-    other: 0,
-  } satisfies Record<ContextBreakdownKey, number>;
-
-  for (const session of sessions) {
-    const messages = normalizeContextMessages(session.messages);
-    let inputTokens = session.inputTokens ?? 0;
-    if (session.inputTokens === undefined) {
-      for (let index = messages.length - 1; index >= 0; index -= 1) {
-        const info = messages[index]?.info;
-        if (info?.role === 'user' && hasSettledCompaction(messages[index]?.parts)) break;
-        const input = info?.role === 'assistant' ? info.tokens?.input : 0;
-        if (!input || input <= 0) continue;
-        inputTokens = input;
-        break;
-      }
-    }
-    const breakdown = session.characters
-      ? estimateContextBreakdownFromCharacters(session.characters, inputTokens)
-      : estimateNestedContextBreakdown([messages]);
-    for (const segment of breakdown) totals[segment.key] += segment.tokens;
-  }
-
-  const total = Object.values(totals).reduce((sum, value) => sum + value, 0);
-  if (total <= 0) return [];
-  const keys: ContextBreakdownKey[] = ['system', 'user', 'assistant', 'tool', 'other'];
-  return keys
-    .filter((key) => totals[key] > 0)
-    .map((key) => ({
-      key,
-      tokens: totals[key],
-      percent: Math.round((totals[key] / total) * 1_000) / 10,
-    }));
-}
-
 function normalizeContextMessages(value: unknown): ContextMessageEntry[] {
   if (!Array.isArray(value)) return [];
   const messages: ContextMessageEntry[] = [];
@@ -590,7 +505,6 @@ function isDiffLineCount(value: unknown): value is number {
 }
 
 export const sessionSummary = {
-  fromLocal: summarizeLocalSession,
   fromRemote: summarizeRemoteSession,
   projectHistory: projectMessageHistory,
   omittedHistory: omittedMessageHistory,

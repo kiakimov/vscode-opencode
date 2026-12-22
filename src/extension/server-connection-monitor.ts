@@ -1,11 +1,4 @@
 import type { LocalServerAccount } from './process-inspection';
-import type { ManagedServerOwnershipLease } from '../shared/server-ownership';
-import { ManagedServerConnectionChangedError } from './process-inspection-error';
-
-type ManagedConnectionIdentity = Pick<
-  ManagedServerOwnershipLease,
-  'port' | 'pid' | 'birthIdentity' | 'executable'
->;
 
 function hasProcessIdentity(
   account: LocalServerAccount | undefined
@@ -23,20 +16,17 @@ function hasProcessIdentity(
 type ConfirmedConnection = {
   url: string;
   account: LocalServerAccount & { kind: 'same-user'; pid: number; birthIdentity: string };
-  managedIdentity: string | undefined;
 };
 
 interface ConnectionMonitorOptions {
   getUrl(): string;
-  getManagedIdentity(): ManagedConnectionIdentity | undefined;
   getAccount(): LocalServerAccount | undefined;
   isProcessAlive(pid: number): boolean;
   inspectAccount(): Promise<LocalServerAccount>;
-  verifyManagedConnection(): Promise<void>;
   reportDiagnostic(message: string): void;
 }
 
-/** Established attachment is separate from the authority to stop or adopt a server. */
+/** Rechecks in the background that a confirmed same-user listener has not changed. */
 export class ServerConnectionMonitor {
   private static readonly CHECK_INTERVAL_MS = 30_000;
   private confirmation: ConfirmedConnection | undefined;
@@ -61,7 +51,6 @@ export class ServerConnectionMonitor {
     const account = this.options.getAccount();
     if (
       confirmation.url !== this.options.getUrl() ||
-      confirmation.managedIdentity !== this.managedIdentityKey() ||
       account?.kind !== 'same-user' ||
       confirmation.account.identity !== account.identity ||
       !this.options.isProcessAlive(confirmation.account.pid)
@@ -73,12 +62,10 @@ export class ServerConnectionMonitor {
   }
 
   confirm(account: LocalServerAccount | undefined, generation: number): void {
-    const managed = this.options.getManagedIdentity();
     if (
       generation !== this.currentGeneration ||
       account?.kind !== 'same-user' ||
-      !hasProcessIdentity(account) ||
-      (managed && (managed.pid !== account.pid || managed.birthIdentity !== account.birthIdentity))
+      !hasProcessIdentity(account)
     )
       return;
     this.clearTimer();
@@ -90,7 +77,6 @@ export class ServerConnectionMonitor {
         pid: account.pid,
         birthIdentity: account.birthIdentity,
       },
-      managedIdentity: this.managedIdentityKey(),
     };
     this.needsVerification = false;
     this.diagnosticReported = false;
@@ -115,13 +101,6 @@ export class ServerConnectionMonitor {
     this.timer = undefined;
   }
 
-  private managedIdentityKey(): string | undefined {
-    const identity = this.options.getManagedIdentity();
-    return identity
-      ? JSON.stringify([identity.port, identity.pid, identity.birthIdentity, identity.executable])
-      : undefined;
-  }
-
   private scheduleCheck(): void {
     const generation = this.currentGeneration;
     this.timer = setTimeout(() => {
@@ -134,12 +113,8 @@ export class ServerConnectionMonitor {
   private async check(generation: number): Promise<void> {
     const confirmation = this.confirmation;
     if (!confirmation || generation !== this.currentGeneration || !this.canReuse()) return;
-    // Background reads never call admission's consent flow and never hold up a
-    // request. Wait for both observations so one failed read cannot hide a change.
-    const [managed, account] = await Promise.allSettled([
-      this.options.verifyManagedConnection(),
-      this.options.inspectAccount(),
-    ]);
+    // Background reads never call admission's consent flow and never hold up a request.
+    const [account] = await Promise.allSettled([this.options.inspectAccount()]);
     if (
       generation !== this.currentGeneration ||
       this.confirmation !== confirmation ||
@@ -148,30 +123,22 @@ export class ServerConnectionMonitor {
       return;
     const observed = account.status === 'fulfilled' ? account.value : undefined;
     if (
-      (managed.status === 'rejected' &&
-        managed.reason instanceof ManagedServerConnectionChangedError) ||
-      (hasProcessIdentity(observed) &&
-        observed.kind !== 'unknown' &&
-        (observed.kind !== 'same-user' || observed.identity !== confirmation.account.identity))
+      hasProcessIdentity(observed) &&
+      observed.kind !== 'unknown' &&
+      (observed.kind !== 'same-user' || observed.identity !== confirmation.account.identity)
     ) {
       this.options.reportDiagnostic(
-        `OpenCode process identity changed; fresh connection verification is required${managed.status === 'rejected' && managed.reason instanceof Error ? `: ${managed.reason.message}` : ''}`
+        'OpenCode process identity changed; fresh connection verification is required'
       );
       this.invalidate();
       return;
     }
-    if (
-      managed.status === 'rejected' ||
-      !hasProcessIdentity(observed) ||
-      observed.kind === 'unknown'
-    ) {
+    if (!hasProcessIdentity(observed) || observed.kind === 'unknown') {
       if (!this.diagnosticReported) {
         const reason: unknown =
-          managed.status === 'rejected'
-            ? managed.reason
-            : account.status === 'rejected'
-              ? account.reason
-              : 'local account inspection was inconclusive';
+          account.status === 'rejected'
+            ? account.reason
+            : 'local account inspection was inconclusive';
         this.options.reportDiagnostic(
           `Background OpenCode ownership inspection was inconclusive; retaining the confirmed connection: ${reason instanceof Error ? reason.message : String(reason)}`
         );

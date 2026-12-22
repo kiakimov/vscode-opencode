@@ -1297,6 +1297,25 @@ export const client = {
     },
   },
 
+  plugin: {
+    async list(): Promise<PluginSummary[]> {
+      return requireArray<unknown>(await apiCall('GET', '/plugin'), '/plugin').flatMap(
+        parsePluginSummary
+      );
+    },
+    /** Asks the package registry for newer versions; the result marks outdated plugins. */
+    async check(): Promise<PluginSummary[]> {
+      return requireArray<unknown>(
+        await apiCall('POST', '/plugin/check', {}),
+        '/plugin/check'
+      ).flatMap(parsePluginSummary);
+    },
+    /** Updates package plugins. OpenCode reloads them in active locations before it responds. */
+    async update(targets: string[]): Promise<void> {
+      await apiCall('POST', '/plugin/update', { targets });
+    },
+  },
+
   question: {
     async list(): Promise<PendingAttentionSnapshot<QuestionRequest>> {
       // Each reconciliation captures its own baseline and needs a fresh snapshot.
@@ -1366,6 +1385,50 @@ export type SkillSummary = {
   /** SKILL.md location; absent for skills served on demand, such as MCP skills. */
   path?: string;
 };
+
+/** An OpenCode server plugin and where it comes from. */
+export type PluginSummary = {
+  /** Display name: the plugin ID, or the package spec or path when the plugin has no ID. */
+  name: string;
+  source: 'builtin' | 'package' | 'local' | 'sdk';
+  /** Package spec from the config, such as `opencode-mem@latest`; only package plugins can update. */
+  target?: string;
+  /** Installed package version. */
+  version?: string;
+  /** Local plugin location. */
+  path?: string;
+  /** A newer package version is available. */
+  outdated: boolean;
+  /** OpenCode is updating the package now. */
+  updating: boolean;
+  /** The plugin failed to load. */
+  failed: boolean;
+};
+
+/* oxlint-disable anti-slop/no-unknown-parameters -- Validate untrusted plugin entries at the client boundary. */
+function parsePluginSummary(value: unknown): PluginSummary[] {
+  const record = asRecord(value);
+  const source = asRecord(record?.source);
+  const type = source?.type;
+  if (!record || !source) return [];
+  if (type !== 'builtin' && type !== 'package' && type !== 'local' && type !== 'sdk') return [];
+  const target = type === 'package' && isString(source.target) ? source.target : undefined;
+  const path = type === 'local' && isString(source.path) ? source.path : undefined;
+  const name = (isString(record.id) && record.id) || target || path;
+  if (!name || (type === 'package' && !target)) return [];
+  const plugin: PluginSummary = {
+    name,
+    source: type,
+    outdated: source.outdated === true,
+    updating: source.updating === true,
+    failed: asRecord(record.state)?.status === 'failed',
+  };
+  if (target) plugin.target = target;
+  if (isString(source.version) && source.version) plugin.version = source.version;
+  if (path) plugin.path = path;
+  return [plugin];
+}
+/* oxlint-enable anti-slop/no-unknown-parameters */
 
 /* oxlint-disable anti-slop/no-unknown-parameters -- Validate untrusted skill entries at the client boundary. */
 function parseSkillSummary(value: unknown): SkillSummary[] {

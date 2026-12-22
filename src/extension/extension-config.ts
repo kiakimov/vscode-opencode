@@ -16,16 +16,18 @@ import { parseRemoteImageMode } from '../shared/remote-images';
 import { readRenamedString } from './renamed-settings';
 
 const DEFAULT_CHAT_FONT_SIZE = 13;
-export type ServerMode = 'local' | 'managed' | 'remote';
+/** `local` attaches to the user's own OpenCode service; `remote` to a server on a loopback port. */
+export type ServerMode = 'local' | 'remote';
 
 export function readServerMode(config: {
   inspect?(key: string): { globalValue?: unknown } | undefined;
 }): ServerMode {
   // Only an explicit user setting may change which process we trust.
   const mode = config.inspect?.('server.mode')?.globalValue;
-  if (mode === 'local' || mode === 'remote' || mode === 'managed') return mode;
-  const legacy = config.inspect?.('server.autoStart')?.globalValue;
-  return legacy === false ? 'remote' : legacy === true ? 'managed' : 'local';
+  if (mode === 'remote') return 'remote';
+  // The removed `managed` mode ran OpenCode on this machine, which the local service replaces.
+  if (mode === 'local' || mode === 'managed') return 'local';
+  return config.inspect?.('server.autoStart')?.globalValue === false ? 'remote' : 'local';
 }
 const DEFAULT_CHAT_EDITOR_FONT_SIZE = 12;
 const DEFAULT_CHAT_FONT_FAMILY = 'default';

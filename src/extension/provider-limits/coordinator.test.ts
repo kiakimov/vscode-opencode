@@ -28,19 +28,29 @@ vi.mock('os', async () => ({
   default: { ...(await vi.importActual<typeof OsModule>('os')), homedir: () => auth.home },
   homedir: () => auth.home,
 }));
-vi.mock('./auth-store', () => ({
-  readOpenCodeV2AuthStore: async () => {
-    try {
-      return JSON.parse(await fs.readFile(auth.path, 'utf8'));
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return {};
-      throw error;
-    }
-  },
-}));
 vi.mock('./provider-metadata', async () => ({
   ...(await vi.importActual<typeof ProviderLimitModule>('./provider-metadata')),
 }));
+/** Serves the fixture auth store through OpenCode's credential API, as an active credential per integration. */
+async function credentialResponse() {
+  let store: Record<string, { type: string; key?: string; accountId?: string }>;
+  try {
+    store = JSON.parse(await fs.readFile(auth.path, 'utf8'));
+  } catch (error) {
+    if (!(error instanceof Error && 'code' in error && error.code === 'ENOENT')) throw error;
+    store = {};
+  }
+  return {
+    data: Object.entries(store).map(([integrationID, { type, key, accountId, ...value }]) => ({
+      integrationID,
+      active: true,
+      value:
+        type === 'oauth'
+          ? { ...value, type, metadata: { accountID: accountId } }
+          : { type: 'key', key },
+    })),
+  };
+}
 
 let root: string;
 let now: number;
@@ -77,18 +87,23 @@ function server() {
     request: vi.fn(
       async (
         _method: string,
-        _path: string,
+        path: string,
         _body?: Parameters<OpenCodeServer['request']>[2],
         options?: { directory?: string }
-      ) => ({
-        providers: [
-          {
-            id: 'openrouter',
-            options: { apiKey: options?.directory === '/other' ? 'other-secret' : 'same-secret' },
-            models: {},
-          },
-        ],
-      })
+      ) =>
+        path === '/api/credential'
+          ? credentialResponse()
+          : {
+              providers: [
+                {
+                  id: 'openrouter',
+                  options: {
+                    apiKey: options?.directory === '/other' ? 'other-secret' : 'same-secret',
+                  },
+                  models: {},
+                },
+              ],
+            }
     ),
   };
 }
@@ -215,7 +230,9 @@ describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => 
       }
       const backend = {
         url: 'http://127.0.0.1:4096',
-        request: vi.fn(async () => ({ providers: [provider] })),
+        request: vi.fn(async (_method: string, path: string) =>
+          path === '/api/credential' ? credentialResponse() : { providers: [provider] }
+        ),
       };
       const payload =
         providerID === 'openai'

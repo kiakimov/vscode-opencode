@@ -18,7 +18,6 @@ import { OpenCodeV2SessionState } from './opencode/v2/session-state';
 import {
   getLegacyVarroStateDirectory,
   getVarroStateDirectory,
-  getVarroStateReadDirectory,
   prepareVarroStateDirectory,
   prepareVarroScratchDirectory,
 } from './varro-state-paths';
@@ -155,21 +154,6 @@ describe('Varro state directories', () => {
     );
     await expect(prepareVarroScratchDirectory()).rejects.toThrow(
       'Expected a real Varro scratch directory'
-    );
-  });
-
-  it('reads legacy annotations without creating directories or compatibility links', async () => {
-    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true });
-    const directory = getVarroStateDirectory('opencode-v2');
-    expect(getVarroStateReadDirectory('opencode-v2')).toBe(directory);
-    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' });
-    const legacy = getLegacyVarroStateDirectory('opencode-v2')!;
-    await mkdir(legacy, { recursive: true });
-    expect(getVarroStateReadDirectory('opencode-v2')).toBe(legacy);
-    await expect(stat(directory)).rejects.toMatchObject({ code: 'ENOENT' });
-    await mkdir(directory, { recursive: true });
-    expect(() => getVarroStateReadDirectory('opencode-v2')).toThrow(
-      'Conflicting Varro state directories'
     );
   });
 

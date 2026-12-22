@@ -19,7 +19,7 @@ import { reloadVscodeWindow, reserveLoopbackPort } from './vscode-launch-process
 const binary = process.env.VARRO_OPENCODE_TEST_BINARY;
 
 test(
-  'restart continuity against an isolated native managed V2 service',
+  'restart continuity against an isolated native V2 service',
   {
     skip: !binary,
     timeout: 240_000,
@@ -788,12 +788,12 @@ test(
       result.claimAfter = claim(session.id);
       assert.equal(result.claimAfter.time_suspended, null);
       if (cdp) {
-        // The editor attaches to an external port with autoStart disabled. If it
-        // observed the closed listener between replacements, it cannot follow a
-        // Varro registration. Reattach once, only to the verified final service.
+        // The editor attaches to an external port in remote mode. If it observed the
+        // closed listener between replacements, it may still show the connection error.
+        // Reattach once, only to the verified final service.
         if (
           await cdp.evaluate(
-            `document.querySelector('.server-status-content')?.innerText.includes('No OpenCode server is listening on port ${port}')`
+            `(document.querySelector('.server-status-content')?.innerText ?? '').match(/No OpenCode server is listening on port ${port}|No OpenCode V2 server at http:\\/\\/127\\.0\\.0\\.1:${port}/) !== null`
           )
         ) {
           await verify();

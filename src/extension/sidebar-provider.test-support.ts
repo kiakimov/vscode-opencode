@@ -271,11 +271,10 @@ export function createServer(
     request: ReturnType<typeof vi.fn>;
     restart: ReturnType<typeof vi.fn>;
     readServerInfo: ReturnType<typeof vi.fn>;
-    readRestartBlockers: ReturnType<typeof vi.fn>;
+    countBlockingSessions: ReturnType<typeof vi.fn>;
     getWorkspaceCwd: ReturnType<typeof vi.fn>;
     resolveCommand: ReturnType<typeof vi.fn>;
-    prepareForWindowsCliUpgrade: ReturnType<typeof vi.fn>;
-    finishWindowsCliUpgrade: ReturnType<typeof vi.fn>;
+    localTerminalConnection: ReturnType<typeof vi.fn>;
   }> = {}
 ) {
   return {
@@ -287,12 +286,13 @@ export function createServer(
     start: vi.fn(() => Promise.resolve('http://127.0.0.1:4096')),
     request: vi.fn(),
     restart: vi.fn(() => Promise.resolve('http://127.0.0.1:4096')),
-    readServerInfo: vi.fn(() => Promise.resolve({ managedProcess: true })),
-    readRestartBlockers: vi.fn(() => Promise.resolve({ totalSessionCount: 0, directories: [] })),
+    readServerInfo: vi.fn(() => Promise.resolve({ mode: 'local' })),
+    countBlockingSessions: vi.fn(() => Promise.resolve(0)),
     getWorkspaceCwd: vi.fn(() => '/repo'),
     resolveCommand: vi.fn(() => 'opencode'),
-    prepareForWindowsCliUpgrade: vi.fn(() => Promise.resolve()),
-    finishWindowsCliUpgrade: vi.fn(),
+    localTerminalConnection: vi.fn(() =>
+      Promise.resolve({ url: 'http://127.0.0.1:4096', password: 'service-password' })
+    ),
     ...overrides,
   };
 }

@@ -5,9 +5,9 @@ Connection recovery and execution recovery are different. Varro reattaches to a 
 ## Who continues work
 
 - OpenCode V2 owns durable execution recovery. Varro does not submit an automatic restart-continuation prompt, even if the active-session snapshot is empty. That snapshot describes process-local execution, not all durable claims waiting for recovery. A pending native input is not evidence that its session needs another prompt.
-- Explicit user sends and native Stop/Resume controls are unchanged. On older V2 versions or unmanaged services without native recovery, inspect the restored conversation and explicitly send the next instruction if needed. Varro does not infer recovery support from the installed client package.
+- Explicit user sends and native Stop/Resume controls are unchanged. On older V2 versions or servers without native recovery, inspect the restored conversation and explicitly send the next instruction if needed. Varro does not infer recovery support from the installed client package.
 
-OpenCode's managed service recovers interrupted durable claims. A standalone server need not perform the same recovery sweep. Reconnecting successfully does not prove an execution resumed or that an external operation happened only once.
+The OpenCode service (`opencode serve --service`) recovers interrupted durable claims. A standalone server need not perform the same recovery sweep. Varro never restarts OpenCode. It only reattaches after the service or server runs again. Reconnecting successfully does not prove an execution resumed or that an external operation happened only once.
 
 ## What survives
 
@@ -36,9 +36,8 @@ The recovery entry points remain separate:
 
 | Responsibility | Implementation |
 | --- | --- |
-| Endpoint discovery, credentials, listener identity, restart authority | `src/extension/open-code-process.ts`, `docs/server-ownership.md` |
-| Managed launch, health polling and launch cleanup | `src/extension/server-launch.ts` |
-| Outage tracking, shared retry budgets and restart takeover | `src/extension/server-recovery.ts` |
+| Endpoint selection, local service registration, credentials | `src/extension/open-code-process.ts`, `docs/windows-startup.md` |
+| Outage tracking, shared retry budgets, reattachment, and explicit reconnect | `src/extension/server-recovery.ts` |
 | Stream attachment and generation-bound request admission | `src/extension/open-code-transport.ts`, `src/extension/server-connection-admission.ts` |
 | Reconnect snapshots and missed terminal-event reconciliation | `src/webview/hooks/session/session-event-handlers.ts`, `src/webview/hooks/session/session-watchdog.ts` |
 | Essential startup readiness and legacy continuation | `src/webview/hooks/connection-bootstrap.ts` |
@@ -50,7 +49,7 @@ The public V2 active-session snapshot does not expose suspended durable claims. 
 
 Diagnostic exports include connection and stream transitions, startup timings, and bounded `interrupted-recovery` decisions.
 
-Run the isolated managed-service fixture with an explicit V2 executable:
+Run the isolated service fixture with an explicit V2 executable:
 
 ```sh
 VARRO_OPENCODE_TEST_BINARY=/absolute/path/to/opencode node --test scripts/restart-recovery.integration.test.mjs
@@ -60,6 +59,6 @@ Build first, then add `VARRO_AI_TEST_EDITOR=1` for real VS Code verification. On
 
 The fixture uses a deterministic local provider, a separate database under `artifacts/ai-test-data/`, private service registration, and the existing isolated editor launcher. It verifies the listener and database owner before signalling only its own process. Graceful termination, abrupt death, native pending input, missed terminal events, lost shells, actual native child approvals, and the unchanged native retry budget have separate checks.
 
-The editor sees an external endpoint with auto-start disabled. If it reports that exact listener closed during retry exhaustion, the fixture verifies the replacement and reloads the window once. `reattachedAfterListenerLoss` distinguishes this path from automatic reconnect. Counts use the exact user prompt so a follow-up suggestion quoting it does not count as a retry. Provider requests and canonical histories are retained as fixture evidence. These checks do not establish live subscription-model or cross-platform parity.
+The editor attaches to the fixture's port in remote mode. If it reports that exact listener closed during retry exhaustion, the fixture verifies the replacement and reloads the window once. `reattachedAfterListenerLoss` distinguishes this path from automatic reconnect. Counts use the exact user prompt so a follow-up suggestion quoting it does not count as a retry. Provider requests and canonical histories are retained as fixture evidence. These checks do not establish live subscription-model or cross-platform parity.
 
 Rollback of the Varro checks changes no native claims or pending input. No extra recovery loop or durable recovery state is introduced.

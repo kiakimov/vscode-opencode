@@ -9,31 +9,15 @@ import {
   renameSync,
   unlinkSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 
 const args = process.argv.slice(2);
 const mode = process.env.VARRO_SANDBOX_FAKE_MODE || 'healthy';
 const version = process.env.VARRO_SANDBOX_FAKE_VERSION || '2.1.15';
 
-if (args.includes('--version') && mode === 'version-error') {
-  process.stderr.write('Simulated OpenCode version lookup failure.\n');
-  process.exit(3);
-}
-
-if (args.includes('--version') && mode === 'malformed-version') {
-  process.stdout.write('OpenCode development build\n');
-  process.exit(0);
-}
-
 if (args.includes('--version')) {
   process.stdout.write(`${version}\n`);
   process.exit(0);
-}
-
-if (args[0] === 'upgrade' || args[0] === 'update') {
-  if (mode === 'upgrade-no-change') process.exit(0);
-  process.stderr.write('The fake OpenCode CLI does not perform upgrades.\n');
-  process.exit(1);
 }
 
 if (args[0] !== 'serve') {
@@ -47,11 +31,6 @@ const launchCount = launchFile
   ? readFileSync(launchFile, 'utf8').trim().split(/\r?\n/).filter(Boolean).length
   : 1;
 
-if (mode === 'startup-exit') {
-  process.stderr.write('Simulated OpenCode startup failure.\n');
-  process.exit(1);
-}
-
 const portIndex = args.indexOf('--port');
 const port = Number(portIndex >= 0 ? args[portIndex + 1] : 4096);
 if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -63,18 +42,11 @@ const pidFile = process.env.VARRO_SANDBOX_PID_FILE;
 if (pidFile) writeFileSync(pidFile, `${String(process.pid)}\n`);
 const password = process.env.OPENCODE_SERVER_PASSWORD;
 const home = process.env.XDG_STATE_HOME;
-const sandbox = process.env.VARRO_TEST_STATE_ROOT;
-if (
-  !args.includes('--service') ||
-  !password ||
-  !home ||
-  !launchFile ||
-  !sandbox ||
-  resolve(home) !== resolve(sandbox, 'servers', 'opencode-service')
-) {
-  throw new Error('Managed sandbox requires private service state and credentials');
+if (!password || !home || !launchFile) {
+  throw new Error('The sandbox server requires isolated state and credentials');
 }
-const registration = join(home, 'opencode', 'service.json');
+// A `--service` server registers itself like the local OpenCode service; a plain one is remote.
+const registration = args.includes('--service') ? join(home, 'opencode', 'service.json') : null;
 const authorization = `Basic ${Buffer.from(`${process.env.OPENCODE_SERVER_USERNAME || 'opencode'}:${password}`).toString('base64')}`;
 
 function sendJson(response, value, statusCode = 200) {
@@ -128,22 +100,24 @@ server.on('error', (error) => {
 });
 
 server.listen(port, '127.0.0.1', () => {
-  mkdirSync(dirname(registration), { recursive: true, mode: 0o700 });
-  const temporary = `${registration}.${process.pid}.tmp`;
-  writeFileSync(
-    temporary,
-    JSON.stringify({ url: `http://127.0.0.1:${port}`, pid: process.pid, version, password }),
-    { flag: 'wx', mode: 0o600 }
-  );
-  renameSync(temporary, registration);
-  process.on('exit', () => {
-    try {
-      if (JSON.parse(readFileSync(registration, 'utf8')).pid === process.pid)
-        unlinkSync(registration);
-    } catch (error) {
-      if (error.code !== 'ENOENT') throw error;
-    }
-  });
+  if (registration) {
+    mkdirSync(dirname(registration), { recursive: true, mode: 0o700 });
+    const temporary = `${registration}.${process.pid}.tmp`;
+    writeFileSync(
+      temporary,
+      JSON.stringify({ url: `http://127.0.0.1:${port}`, pid: process.pid, version, password }),
+      { flag: 'wx', mode: 0o600 }
+    );
+    renameSync(temporary, registration);
+    process.on('exit', () => {
+      try {
+        if (JSON.parse(readFileSync(registration, 'utf8')).pid === process.pid)
+          unlinkSync(registration);
+      } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+      }
+    });
+  }
   process.stdout.write(`Fake OpenCode listening on http://127.0.0.1:${port}\n`);
   if (mode === 'crash-once' && launchCount === 1) {
     const crashDelayMs = process.platform === 'win32' ? 8_000 : 1_500;

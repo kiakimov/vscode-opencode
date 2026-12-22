@@ -69,17 +69,25 @@ describe('readExtensionConfigState', () => {
 
   it.each([
     [false, 'remote'],
-    [true, 'managed'],
+    [true, 'local'],
   ] as const)(
-    'preserves explicit autoStart=%s until the user selects a mode',
+    'maps legacy autoStart=%s to a mode until the user selects one',
     (autoStart, mode) => {
       const config = mocks.getConfiguration('varro');
       mocks.values.set('varro.server.autoStart', autoStart);
       expect(readServerMode(config)).toBe(mode);
+      mocks.values.set('varro.server.mode', 'remote');
+      expect(readServerMode(config)).toBe('remote');
       mocks.values.set('varro.server.mode', 'local');
       expect(readServerMode(config)).toBe('local');
     }
   );
+
+  it('moves the removed managed mode to the local service', () => {
+    mocks.values.set('varro.server.mode', 'managed');
+    mocks.values.set('varro.server.autoStart', false);
+    expect(readServerMode(mocks.getConfiguration('varro'))).toBe('local');
+  });
 
   it('defaults to Plain even when old user and workspace grouping settings exist', () => {
     mocks.values.set('varro.chat.sessionGrouping', 'day');

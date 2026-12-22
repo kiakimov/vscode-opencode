@@ -105,8 +105,8 @@ If discovery is unavailable or ambiguous, supply `--server-url http://127.0.0.1:
 `--server-url 'http://[::1]:<port>'`. Explicit URLs require a numeric loopback address and exactly one
 listener owner, discovered by port and address; that PID must also hold the source database open.
 An authenticated source server returns HTTP 401 until `OPENCODE_SERVER_PASSWORD` (and
-`OPENCODE_SERVER_USERNAME` when it is not `opencode`) is exported for `prepare`. A Varro-managed server
-keeps these in its private `.credentials` companion ([server ownership](server-ownership.md)); ask the
+`OPENCODE_SERVER_USERNAME` when it is not `opencode`) is exported for `prepare`. A local OpenCode service
+keeps its password in its registration (`$XDG_STATE_HOME/opencode/service.json`); ask the
 user before reading it, and otherwise use retained captures. There is no operator-assertion bypass. Missing `lsof` on macOS/Linux, inaccessible process metadata, an unheld
 database, or ambiguous ownership blocks preparation before SQLite opens. Status failures also block preparation;
 no fallback treats completed stored history as proof of inactivity. Busy and retry sessions are

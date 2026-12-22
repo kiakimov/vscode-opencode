@@ -9,7 +9,6 @@ import {
   isSafeDroppedRelativePath,
 } from '../../shared/dropped-content-policy';
 import type { DroppedContentDirectory } from '../../shared/dropped-content-policy';
-import { OPENCODE_TERMINAL_COMMANDS } from '../../shared/opencode-install';
 import { parseQuotaContinuation } from '../../shared/quota-continuation';
 import { fileFragmentKind } from '../../shared/file-reference';
 import {
@@ -68,16 +67,14 @@ import { sanitizeQueuedMessages, sanitizeClipboardImages } from './queued-messag
 import { isAllowedExternalUrl } from './external-url-policy';
 import { isSafeCssColor } from '../mermaid-diagram-html';
 
-// The webview may only ask for commands Varro itself authored: the auth flows
-// plus the install and update commands the server-status recovery states offer.
-// Anything else is dropped, so a compromised webview cannot run arbitrary
+// The webview may only ask for the provider authentication commands Varro itself
+// authored. Anything else is dropped, so a compromised webview cannot run arbitrary
 // shell text in the user's terminal.
 const ALLOWED_TERMINAL_COMMANDS = new Set<string>([
   'opencode auth login',
   'claude auth login',
   'opencode auth',
   'opencode auth logout',
-  ...OPENCODE_TERMINAL_COMMANDS,
 ]);
 const MAX_LOG_FIELD_LENGTH = 10_000;
 const MAX_SEARCH_QUERY_LENGTH = 200;
@@ -254,23 +251,8 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
         : { type, payload: { svg } };
     }
 
-    case 'server/setup': {
-      const action = asRecord(message?.payload)?.action;
-      switch (action) {
-        case 'choose':
-        case 'automatic':
-        case 'detect':
-        case 'check':
-        case 'show-terminal':
-          return { type, payload: { action } };
-        default:
-          return null;
-      }
-    }
-    case 'server/restart': {
-      const payload = asRecord(message?.payload);
-      return payload?.force === true ? { type, payload: { force: true } } : { type };
-    }
+    case 'server/restart':
+      return { type };
 
     case 'quota-continuation/update': {
       const payload = parseQuotaContinuation(message?.payload);
@@ -485,13 +467,6 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
         samples.push({ providerID, modelID, at: Number(at), gapMs: Number(gapMs), hit });
       }
       return { type, payload: { sessionId, samples } };
-    }
-
-    case 'server/restart/check': {
-      const payload = asRecord(message?.payload);
-      return Number.isSafeInteger(payload?.checkId) && (payload?.checkId as number) >= 0
-        ? { type, payload: { checkId: payload?.checkId as number } }
-        : null;
     }
 
     case 'session/open-in-editor': {

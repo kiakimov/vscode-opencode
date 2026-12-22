@@ -1,8 +1,12 @@
 # Windows startup: engineering and AI refactoring notes
 
 Read this before changing startup, health probes, transport authorization, credential
-restoration, or webview bootstrap. These notes complement [server ownership](server-ownership.md),
+restoration, or webview bootstrap. These notes complement [restart continuity](restart-recovery.md),
 [permission lifecycle](permission-lifecycle.md), and [message-list virtualization](message-list-virtualization.md).
+
+Varro never starts, stops, updates, or restarts OpenCode. In `local` mode it attaches to the
+user's registered OpenCode V2 service. In `remote` mode it attaches to a loopback port. The
+checks below decide only whether Varro may attach and send requests.
 
 ## Why Windows needs an explicit contract
 
@@ -23,7 +27,7 @@ the profile. Windows can resolve the synthetic profile's known-folder cache root
 to an empty string; PowerShell otherwise writes `Microsoft/Windows/PowerShell`
 relative to the fixture and invalidates its clean baseline.
 Starting PowerShell
-can cost hundreds of milliseconds or multiple seconds under load. Serial ownership
+can cost hundreds of milliseconds or multiple seconds under load. Serial listener
 and account verification can expire each other's independent one-second caches;
 logical API operations can also authorize again for each underlying wire request.
 Concurrent callers already share in-flight inspection. Do not assume every concurrent
@@ -34,16 +38,10 @@ host, compiling its Windows API bridge once. Warm reads use process handles and 
 SIDs, not CIM/WMI. Concurrent executable/account reads share only the in-flight result;
 the next read obtains a new observation. Handles are closed on every path, the process
 must remain alive through observation, and creation ticks retain CIM's microsecond
-precision for existing leases. Missing token evidence is never same-user proof.
+precision. Missing token evidence is never same-user proof.
 The helper has a five-second request bound, is retired after 60 idle seconds, and exits
 on stdin EOF when the host disappears. Failed native inspection falls back to fresh,
 bounded CIM inspection rather than reusing old evidence.
-
-Managed-launch confirmation also uses that helper for native parent-process reads.
-It holds ancestor handles through verification, rejects parents created after their
-children, and requires the exact launch PID plus the host birth identity. Restricted
-or exited ancestry falls back to fresh bounded CIM inspection. Ambiguous listener
-sets never select an arbitrary process as launch ownership proof.
 
 The native helper integration and isolated-process teardown tests run serially in
 a Node-environment Vitest project after the parallel unit suite. This avoids making
@@ -55,7 +53,7 @@ The first cold helper exceeded fifteen seconds in Windows CI while the next help
 prepared successfully. Preparation therefore has a separate thirty-second budget;
 timeouts distinguish PowerShell launch from native bridge compilation and retain at
 most 2,048 characters of stderr diagnostics. The startup marker grants no readiness or identity.
-Preparation reads no process identity and readiness grants no account or ownership proof.
+Preparation reads no process identity and readiness grants no account proof.
 Production reads do not wait for preparation and retain their five-second total bound,
 including cold startup. Fixture and assertion reads also retain that bound, never retry,
 and always obtain fresh observations. Persistent startup failures still fail setup;
@@ -81,101 +79,75 @@ observations. Preparation failure is logged; normal inspection and fallback rema
 admission. Non-Windows hosts do not start this helper.
 
 Logical REST requests carry an internal admission ticket through their adapter wire
-requests. For strict initial/foreign/unknown admission, its expiry is the **earlier
-original** account/ownership verification expiry, not one second after both checks
-finish. Complete same-user running connections reuse their generation-bound process
-confirmation and issue tickets lasting at most one second without OS subprocesses.
-Unrelated requests cannot reuse a ticket. Cancellation, failed admission, and stream
+requests. For strict initial/foreign/unknown admission, its expiry is the **original**
+account verification expiry, not one second after the check finishes. Complete same-user
+running connections reuse their generation-bound process confirmation and issue tickets
+lasting at most one second without OS subprocesses. Unrelated requests cannot reuse a ticket. Cancellation, failed admission, and stream
 reconnect invalidate tickets. SSE always performs its own fresh reconnect check.
 
-Routine ownership inspection of confirmed same-user connections now runs every thirty
+Routine listener inspection of confirmed same-user connections runs every thirty
 seconds in the background. Missing or timed-out evidence does not revoke prior
 confirmation, block REST, or become a server failure. Endpoint/registration changes,
 observed process exit, PID/birth/account changes, reset, and reconnect require fresh
-admission. This attachment confirmation never grants permission to stop a server;
-restart, adoption, maintenance, and cleanup retain their independent identity checks.
+admission. Attachment confirmation grants no lifecycle rights. Varro has no stop,
+restart, or update path for OpenCode.
 
-An empty listener observation while the registered PID is alive is inconclusive,
+An empty listener observation while the connected PID is alive is inconclusive,
 not proof of process replacement. Background monitoring retains its confirmed
-connection, while startup and lifecycle checks still reject that observation.
-Credential-only startup attachment gets one background private-registration recheck.
-Only fresh matching PID, executable, birth identity, and ordinary ownership checks
-can restore the original managed connection. A changed or unverifiable process
-remains attach-only. Diagnostics include the specific identity mismatch.
-
-If credential discovery already followed a replacement to another port, background
-preparation revalidates that selected endpoint and its saved credentials in place.
-It must not temporarily select the retired record's port while SSE admission or
-ordinary requests are in flight. Same-port preparation still rechecks process
-identity so transient inspection failures can recover genuine ownership.
+connection, while startup and reconnect checks still reject that observation.
 
 Commit-message preparation has a separate bounded deadline from model generation.
 Git history and server preparation run concurrently, and model selection is reused
 when one-shot generation falls back to a helper session. Preparation timeout reports
 the connection phase instead of misreporting a model-generation timeout.
 
-VS Code SecretStorage is another asynchronous editor-host round trip. An unavailable
-or slow credential vault must not gate startup when a verified private ownership lease
-already supplied credentials. The lease remains the cross-window credential source;
-SecretStorage is only a fallback for a matching credentialless lease. Never take
-credentials from an unverified lease or a different launch owner.
+VS Code SecretStorage is another asynchronous editor-host round trip. Local mode never
+reads it: the service registration supplies the password. Remote mode reads it only
+after the server rejects authentication with the environment credentials
+(`OPENCODE_SERVER_PASSWORD` and `OPENCODE_SERVER_USERNAME`) or with none. Credentials
+are bound to the endpoint URL. Never send local registration credentials to another URL.
 
-Credential fallback reads have a five-second deadline and honor startup cancellation.
-The redundant SecretStorage copy after a managed launch runs in the background with
-the same bounded wait. Its owner-bound payload cannot change runtime connection state.
-Health polling has a thirty-second elapsed-time budget, including endpoint probe time;
-its cancellation reaches the underlying transport. An automatic retry after a health
-timeout doubles that budget, up to two minutes. Ownership confirmation and cleanup
-still settle independently before another mutating launch is allowed.
+Credential reads and writes have a five-second deadline and honor startup cancellation.
+Varro saves entered credentials only after authenticated health succeeds, and saves
+them in the background. A failed save is logged and does not change the connection.
+Background healing reads saved credentials but never opens a credential prompt or a consent
+dialog. It keeps consent for an identified different-user listener when the port closes and
+reopens. Consent for an unverifiable listener covers one connection; an explicit reconnect asks
+again once. Local mode never sends environment credentials or probes an unverified port.
 
 The October 2026 investigation also found a false connection-failure path: a slow
 obsolete health endpoint prevented fallback to a responsive `/api/info`, while the
 webview stayed behind a full-screen loader after the server was already running.
-The local-database session-summary optimization did not fix that readiness barrier.
 
 ## Startup flow to preserve
 
-1. Verify/reuse the existing registration and its private lease credentials before
-   considering discovery or a new process. Reuse must not imply permission to stop it.
-2. Use SecretStorage only when the verified matching lease lacks a password. Keep
-   owner/username/password validation and credential confinement to the endpoint.
+1. Select the endpoint.
+   - `local`: read OpenCode's registration at `$XDG_STATE_HOME/opencode/service.json`.
+     It must name an OpenCode V2 version, a nonempty password, and an
+     `http://127.0.0.1:<port>` origin. Inspect that port. The listener must belong to
+     the same OS user, have a complete PID/birth/account identity, and have the
+     registered PID. Otherwise report `No verified local OpenCode V2 service. Run
+     "opencode service start", then reconnect Varro.` Never fall back to another port.
+   - `remote`: use `http://127.0.0.1:<varro.server.port>`, or port 4096 when the
+     setting is empty.
+2. Select credentials. Local mode uses the registration password for that URL only.
+   Remote mode uses the environment credentials. After an authentication rejection,
+   it tries the saved SecretStorage credentials, then prompts. Keep username and
+   password validation and credential confinement to the endpoint.
 3. Verify health, including API family and supported version. Remember the successful
    endpoint for this URL. OpenCode V2 normally uses `/api/info`; `/api/status` can be
-   obsolete. Forget the preference when the URL changes.
-   For a newly launched V2 service, first wait for verified private-service discovery to
-   supply its actual credential. The listener can open before registration, and
-   V2 can choose a persisted password instead of the launch environment password.
-   Launches use `servers/opencode-service/` as their process-only `XDG_STATE_HOME`.
-   Never accept Desktop's global registration as readiness for that private launch.
-   This wait shares the startup health deadline and must discard cancelled or
-   replaced-launch results. It does not retry explicit health authentication rejection.
-4. Admit the listener/account before requests or SSE. Ownership and account checks
-   may run concurrently, but **both must settle successfully before any protected HTTP traffic**.
-    If account inspection remains unknown, a fresh private Varro lease or surviving
-    private Varro marker and exact sole
-    listener/executable/birth verification admit that registered process quietly.
-    Recheck discovered registration before consent when no lease was loaded, so
-    editor handoff and marker-only recovery do not reach the external-server warning.
-   The account stays unknown, strict rechecks remain mandatory, and lifecycle rights
-    still require their independent ownership checks. Unregistered unknown listeners
-    and positively identified different-user listeners retain consent.
-    If the PID or birth identity changed, the exact saved port and private lease
-    credentials can instead establish read-only, attach-only admission. Verify that
-    anonymous and wrong-password probes are rejected before accepting authenticated
-    OpenCode health, then recheck the saved port and credentials. These probes share
-    a three-second deadline and startup cancellation. Do not rewrite the old records
-    or transfer stop/restart/maintenance authority through this fallback.
-    Fresh launch health polling and early-exit recovery must also admit an
-    authenticated launch when ancestry inspection cannot confirm lifecycle ownership.
-    Retain credentials in a private `.credentials` companion without PID identity,
-    detach the unowned process handle, and disable stop/restart/maintenance operations.
-    Automatic service discovery may follow a changed port only when its exact
-    credentials match a private Varro record and authentication is enforced. Never
-    substitute an older registered endpoint for the discovered endpoint or grant
-    lifecycle rights from this attachment proof.
-    Preserve fresh reconnect checks, in-flight deduplication, and one-second strict
-    admission/ticket limits. Running same-user connection reuse requires complete
-    PID/birth/account evidence and independent background monitoring, not PID-only trust.
+   obsolete. Forget the preference when the URL changes. In local mode, health must
+   report the registered PID and version.
+4. Admit the listener/account before session requests or SSE. **Admission must settle
+   successfully before any protected HTTP traffic.** Local mode admits the listener
+   before health. In remote mode, health probes are the only requests before
+   admission. In local mode, the admitted listener must keep the
+   same-user identity that registration verified; any change fails the connection.
+   In remote mode, a same-user listener is admitted quietly. Unknown and
+   positively identified different-user listeners need consent for this connection.
+   Preserve fresh reconnect checks, in-flight deduplication, and one-second strict
+   admission/ticket limits. Running same-user connection reuse requires complete
+   PID/birth/account evidence and independent background monitoring, not PID-only trust.
 5. Begin SSE before publishing running state, so initial snapshots cannot get ahead
    of event subscription. Running transport state is not yet webview readiness.
 6. Bootstrap essential data: session catalog, routing catalogs, pending questions,
@@ -217,25 +189,25 @@ acknowledgement still decide when a request is resolved.
 
 Session, routing, and question loads share applicable in-flight reads. Required-load
 failure does not mean readiness and does not release the routing send gate.
-A freshly launched server emits catalog events such as `integration.updated` and
+A freshly started server emits catalog events such as `integration.updated` and
 `models-dev.refreshed` while its first workspace requests run, and each event starts
 a newer agent/provider load. A superseded load still applies nothing, but its waiters
-inherit the newest load's outcome. Event bursts therefore cannot fail startup in the
-window that warmed up the server. A real error from the newest load still fails, and
+inherit the newest load's outcome. Event bursts therefore cannot fail startup while
+the server warms up. A real error from the newest load still fails, and
 only a workspace change ends the chain. This adds no requests. Initial
 SSE reconciliation waits for active bootstrap rather than superseding its snapshots.
 Status fetching overlaps essential snapshots, and its generation-bound result is
 reused for hydration/restoration with the original event-versus-snapshot timestamp.
 The optional default-model lookup has a one-second cancellable budget and no retry;
 a late response cannot overwrite the selected model. Startup errors offer initialization
-retry without restarting a healthy server or clearing unrelated errors.
+retry without reconnecting a healthy server or clearing unrelated errors.
 
 Startup routing catalogs retry the exact V2 `503 Location plugins did not finish
 activating` response within a sixty-second total catalog budget, with 500 ms gaps.
 Successful agent/command catalogs are retained while providers wait. Other failures
 keep the existing two-attempt bound. The loader displays the plugin-activation wait;
 expiry retains the original 503 in the startup error and offers initialization retry,
-not a server restart. Provider reads have cancellable ten-second attempt deadlines.
+not a reconnect. Provider reads have cancellable ten-second attempt deadlines.
 Workspace invalidation cancels the old catalog owner, and aborted or superseded reads
 cannot apply late provider results or update the next workspace's waiting state.
 
@@ -268,13 +240,10 @@ catalogs and credential discovery. Expired reads abandon only their own cached s
 so a later refresh can retry; late adapter results cannot replace the returned fallback.
 Codex HTTP calls combine that cancellation with their existing request deadlines.
 
-Ask-agent and stream-timeout maintenance can run before sends. Their read-only
-preparation has a two-second budget per repair, with cancellation checks before any
-subsequent mutation. Stream-timeout reload verification has its own two-second read
-budget. Do not race an owned config write, ownership acquisition, reload, or restart
-against these optional deadlines. Keep global busy/attention checks fail-closed,
-including inaccessible loaded Windows/UNC locations; a path error is not proof that
-a pending request is resolved or that restarting is safe. V2 restart preflight uses
+Varro reloads the shared service (`/global/dispose`) only after its own configuration
+changes, and only when no session is busy or waiting. Keep these global busy/attention
+checks fail-closed, including inaccessible loaded Windows/UNC locations; a path error is
+not proof that a pending request is resolved or that reloading is safe. The check uses
 the server's loaded-location list rather than statting historical session paths.
 Global active status and observed attention remain blockers for historical paths.
 
@@ -286,14 +255,14 @@ Global active status and observed attention remain blockers for historical paths
 - Webview health recovery has at most three attempts with 500 ms gaps. Only transient
   unhealthy/network failures retry; consent, identity, authentication, and unsupported
   version errors do not. Check the connection generation before/after every await.
-  Never restart a healthy shared server merely to recover webview initialization.
+  Never reconnect a healthy server merely to recover webview initialization.
 - Report the failing phase: connection, startup data, or view restoration. On success,
   clear startup-prefixed errors only; do not erase an unrelated send/tool error.
-- Preserve PID birth-identity checks, executable comparisons, account/SID checks,
-  unknown/different-user consent, listener ambiguity handling, and private-file checks.
-  A missing observation is not same-user or ownership proof. PID-only caching is unsafe.
+- Preserve PID birth-identity checks, account/SID checks, the registered-PID match in
+  local mode, unknown/different-user consent in remote mode, and listener ambiguity handling.
+  A missing observation is not same-user proof. PID-only caching is unsafe.
 - If replacing inspections with a shared coherent snapshot later, include port, PID,
-  process creation identity, executable, listener SID, host SID, and observation age.
+  process creation identity, listener SID, host SID, and observation age.
   Invalidate on endpoint/reset/reconnect and retain post-observation PID-reuse checks.
   A new cache must not mask a listener replacement or skip confirmation reinspection.
 - Keep drive-letter normalization and workspace authorization on the V2 path. Windows
@@ -302,27 +271,20 @@ Global active status and observed attention remain blockers for historical paths
 
 ## Regression checklist for agents
 
-Managed V2 launch config defaults web search to `random` only when no explicit or
-saved preference exists. Inspect the saved `websearch:provider` key in a read-only
-SQLite worker with a two-second deadline; never create or migrate the database.
-Inspection failures preserve OpenCode's selection flow rather than enabling search.
-Before global config reload, recheck the fallback in the temporary runtime config
-under the same private-lease, process-identity, config-owner, and atomic-write checks
-as stream-timeout maintenance. Never rewrite an attached or foreign server's config.
-
 Run the standard lint, format, typecheck, and suggestion checks plus these unit files:
 
 ```sh
-npm run test -- src/extension/open-code-process.test.ts src/extension/open-code-transport.test.ts src/extension/server.test.ts src/extension/server-connection-admission.test.ts src/extension/process-inspection.test.ts src/webview/hooks/connection-bootstrap.test.ts src/webview/hooks/session-selection.test.ts src/webview/hooks/session-send.test.ts
+npm run test -- src/extension/open-code-transport.test.ts src/extension/server-connection-admission.test.ts src/extension/server-connection-monitor.test.ts src/extension/server-lifecycle.test.ts src/extension/process-inspection.test.ts src/webview/hooks/connection-bootstrap.test.ts src/webview/hooks/session-selection.test.ts src/webview/hooks/session-send.test.ts
 npm run test:e2e -- e2e/tests/server-status.spec.ts e2e/tests/mcp.spec.ts e2e/tests/reload-persistence.spec.ts e2e/tests/busy.spec.ts
+npm run test:vscode-sandbox
 ```
 
-Keep coverage for a never-resolving vault with valid private credentials, matching
-credentialless vault restoration, health fallback after timeout, remembered health
-endpoint/URL reset, authentication rejection, cancellation, bounded retries, stale
-generation suppression, optional loaders that never settle, essential snapshot gating,
-startup error cleanup without losing unrelated errors, and MCP reconciliation at send.
-Fresh ownership/account admission failure must result in **zero protected HTTP
+Keep coverage for a missing or unverified local registration, a remote port that does
+not answer, a never-resolving vault in remote mode, health fallback after timeout,
+remembered health endpoint/URL reset, authentication rejection, cancellation, bounded
+retries, stale generation suppression, optional loaders that never settle, essential
+snapshot gating, startup error cleanup without losing unrelated errors, and MCP
+reconciliation at send. Fresh account admission failure must result in **zero protected HTTP
 requests**. Inconclusive background inspection of a previously confirmed connection
 must not block its requests or be reported as an actual server failure.
 
@@ -339,16 +301,16 @@ are logged separately using the renderer's clock. Renderer performance entries
 `varro.transcript.hydration` observe the existing transcript-positioning hold. They
 do not shorten that hold or prove OS-displayed paint; retain native visual checks.
 
-Status-bar version and provider ownership checks request server info with
+Status-bar version and provider checks request server info with
 `includeActiveAgentCount: false`. Full diagnostics enumerate recent session directories
 to count active agents; V2's directory-scoped shell lookup can boot an idle historical
 location, including its watchers, plugins, and MCP connections. The November 2026
 investigation found eight unrelated locations booting during a slow editor reload.
 Keep that inventory out of startup metadata reads. Explicit About/diagnostic commands
-still request the full count, and restart safety checks remain independent.
+still request the full count, and reload safety checks remain independent.
 
 For real-editor/AI verification follow [AI test workflow](ai-test-workflow.md) and use
-isolated editor/database fixtures. Never restart the user's production server, mutate
+isolated editor/database fixtures. Never restart or reload the user's production server, mutate
 existing sessions, or change security settings to benchmark startup. Host-only unit
 or fixture timings are not a visual/performance pass. If Vitest fork workers fail to
 start on Windows, a bounded recovery with `--pool=threads --maxWorkers=1` is acceptable;

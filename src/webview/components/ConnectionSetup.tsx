@@ -8,7 +8,7 @@ import {
   chatBubbleQuestionIcon,
 } from '../lib/ui-icons';
 import type { Provider } from '../types';
-import { SetupLink, SetupStep } from './OpenCodeSetup';
+import { SetupLink, SetupStep } from './SetupControls';
 import { UiIcon } from './UiIcon';
 
 export type ConnectionChoice = 'chatgpt' | 'api' | 'all';
@@ -38,7 +38,6 @@ export function ConnectionSetup(props: {
     <div class="server-status-surface">
       <div class="server-status-content">
         <SetupStep
-          connect
           back={
             accounts() && props.freeModel
               ? () => setAccounts(false)

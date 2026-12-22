@@ -14,7 +14,6 @@ import { withStartupDeadline } from '../../shared/startup';
 import { fetchProviderLimitFromAdapter } from './index';
 import { resolveZaiAuthToken } from './adapters/zai';
 import { ProviderQuotaCoordinator } from './coordinator';
-import { readOpenCodeV2AuthStore } from './auth-store';
 import { projectOpenCodeUsageLimits } from '../opencode-usage-limits';
 import type { OpenCodeServer } from '../server';
 import {
@@ -736,36 +735,34 @@ export class ProviderLimitService {
 
     const generation = this.providerSnapshotGeneration;
     const promise = (async () => {
-      if (this.server.isAttachOnly) {
-        // Read the connected server's selected account, never this host's database
-        // or Codex files. Attachment grants no process lifecycle authority.
-        const response = asRecord(
-          await this.server.request('GET', '/api/credential', undefined, { signal })
-        );
-        if (!Array.isArray(response?.data)) {
-          throw new Error('Invalid OpenCode V2 credential response');
+      // Read the connected server's selected accounts, never this host's database
+      // or Codex files. Reading credentials grants no process lifecycle authority.
+      const response = asRecord(
+        await this.server.request('GET', '/api/credential', undefined, { signal })
+      );
+      if (!Array.isArray(response?.data)) {
+        throw new Error('Invalid OpenCode V2 credential response');
+      }
+      const selected = new Map<string, object>();
+      // A remote server's other accounts stay on its host; only OpenAI limits use its account.
+      const attachOnly = this.server.isAttachOnly === true;
+      for (const entry of response.data.map((item) => asRecord(item))) {
+        // Only the active credential of an integration is the one OpenCode uses.
+        if (typeof entry?.integrationID !== 'string' || entry.active !== true) continue;
+        if (attachOnly && entry.integrationID !== 'openai') continue;
+        const value = asRecord(entry.value);
+        const metadata = asRecord(value?.metadata);
+        if (value?.type === 'key') {
+          selected.set(entry.integrationID, { type: 'api', key: value.key });
+        } else if (value?.type === 'oauth') {
+          selected.set(entry.integrationID, {
+            ...value,
+            credentialID: entry.id,
+            accountId: metadata?.accountID ?? metadata?.accountId,
+          });
         }
-        const active = response.data
-          .map((entry) => asRecord(entry))
-          .find((entry) => entry?.integrationID === 'openai' && entry.active === true);
-        const value = asRecord(active?.value);
-        if (!value) return {};
-        const metadata = asRecord(value.metadata);
-        return parseProviderAuthStore(
-          JSON.stringify({
-            openai: {
-              ...value,
-              credentialID: active?.id,
-              accountId: metadata?.accountID ?? metadata?.accountId,
-            },
-          })
-        );
       }
-      const hostname = this.server.url ? new URL(this.server.url).hostname : '';
-      if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname)) {
-        throw new Error('OpenCode V2 credentials are only available for local servers');
-      }
-      return readOpenCodeV2AuthStore();
+      return parseProviderAuthStore(JSON.stringify(Object.fromEntries(selected)));
     })();
 
     if (generation === this.providerSnapshotGeneration) {

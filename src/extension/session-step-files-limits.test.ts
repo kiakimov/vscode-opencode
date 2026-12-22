@@ -1,8 +1,6 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import type * as WorkerThreads from 'node:worker_threads';
 import type { SessionMessageInfo, SessionMessagesResponse } from '@opencode/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SessionStepFiles } from '../shared/protocol';
@@ -14,48 +12,12 @@ import { type RestProxyCallbacks } from './rest-proxy/types';
 import {
   combineSessionStepFiles,
   createStepFilesBudget,
-  readLocalSessionStepRecords,
   readV2SessionStepRecord,
   splitStepFilesBudget,
 } from './session-step-files';
 
 // oxlint-disable-next-line anti-slop/no-module-mocking -- Request diagnostics must not create a real VS Code output channel in unit tests.
 vi.mock('./logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
-
-/** Entries and characters of every JSON list that SQLite returned to the database worker. */
-const delivered = vi.hoisted(() => new Float64Array(new SharedArrayBuffer(16)));
-
-// oxlint-disable-next-line anti-slop/no-module-mocking -- The real worker runs unchanged behind a counter of what its statements return.
-vi.mock('node:worker_threads', async (importOriginal) => {
-  const actual = await importOriginal<typeof WorkerThreads>();
-  const countLists = `{
-    const { StatementSync } = require('node:sqlite');
-    const delivered = new Float64Array(require('node:worker_threads').workerData.delivered);
-    const count = (row) => {
-      for (const value of Object.values(row ?? {})) {
-        if (typeof value !== 'string' || value[0] !== '[') continue;
-        delivered[0] += JSON.parse(value).length;
-        delivered[1] += value.length;
-      }
-      return row;
-    };
-    const { all, get, iterate } = StatementSync.prototype;
-    StatementSync.prototype.all = function (...args) { return all.apply(this, args).map(count); };
-    StatementSync.prototype.get = function (...args) { return count(get.apply(this, args)); };
-    StatementSync.prototype.iterate = function* (...args) {
-      for (const row of iterate.apply(this, args)) yield count(row);
-    };
-  }`;
-  return {
-    ...actual,
-    Worker: class extends actual.Worker {
-      constructor(source: string, options: WorkerThreads.WorkerOptions) {
-        const workerData = { ...options.workerData, delivered: delivered.buffer };
-        super(countLists + source, { ...options, workerData });
-      }
-    },
-  };
-});
 
 const MIB = 1024 * 1024;
 const CHUNK = 64 * 1024;
@@ -163,86 +125,6 @@ describe('recorded file entries', () => {
       { from: 30, through: 30.5, directory: '/repo' },
     ]);
     expect(result.truncated).toBe(true);
-  });
-});
-
-describe('local database reads', () => {
-  /** One session whose steps, newest first, recorded this many files each. */
-  function createDatabase(sizes: number[], revertIndex?: number) {
-    const directory = mkdtempSync(join(tmpdir(), 'varro-step-limits-'));
-    temporaryDirectories.push(directory);
-    const path = join(directory, 'opencode.db');
-    const database = new DatabaseSync(path);
-    try {
-      // Commit the fixture once. Flushing every insert can exhaust the test timeout on Windows.
-      database.exec('BEGIN');
-      database.exec(
-        `CREATE TABLE session_v2 (id TEXT PRIMARY KEY, parent_id TEXT, project_id TEXT, directory TEXT,
-             path TEXT, fork_session_id TEXT, time_created INTEGER, revert TEXT);
-           CREATE TABLE session_message (id TEXT PRIMARY KEY, session_id TEXT, type TEXT, seq INTEGER, data TEXT);`
-      );
-      const id = (index: number) => `msg_${String(sizes.length - index).padStart(4, '0')}`;
-      const revert =
-        revertIndex === undefined ? null : JSON.stringify({ messageID: id(revertIndex) });
-      const insert = (table: string, ...values: Array<string | number | null>) =>
-        database
-          .prepare(`INSERT INTO ${table} VALUES (${values.map(() => '?').join(', ')})`)
-          .run(...values);
-
-      insert('session_v2', 'root', null, 'project', '/repo', '', null, 1, revert);
-
-      for (const [index, size] of sizes.entries()) {
-        const at = sizes.length - index;
-        const time = { created: at, completed: at + 0.5 };
-        const files = Array.from({ length: size }, (_, file) => `/repo/${file}.ts`);
-
-        const data = JSON.stringify({
-          time,
-          content: [],
-          snapshot: { start: 's', end: 'e', files },
-        });
-        insert('session_message', id(index), 'root', 'assistant', at, data);
-      }
-      database.exec('COMMIT');
-    } finally {
-      database.close();
-    }
-    return path;
-  }
-
-  it('reads only file lists that still fit from V2 history', async () => {
-    const path = createDatabase([
-      30_000,
-      30_000,
-      20_000,
-      ...Array.from({ length: 7 }, () => 25_000),
-      0,
-    ]);
-    delivered.fill(0);
-
-    const [record] = (await readLocalSessionStepRecords('root', path))!;
-
-    // Later lists that fit are still read, and a list without entries proves that nothing changed.
-    expect(record!.steps!.toReversed().map(({ files }) => files?.length)).toEqual([
-      30_000,
-      undefined,
-      20_000,
-      ...Array.from({ length: 7 }, () => undefined),
-      0,
-    ]);
-    expect(record!.truncated).toBe(true);
-    expect(delivered[0]).toBe(50_000);
-  });
-
-  it('does not read file lists behind a staged V2 rewind', async () => {
-    const path = createDatabase([20_000, 20_000, 3], 1);
-    delivered.fill(0);
-
-    const [record] = (await readLocalSessionStepRecords('root', path))!;
-
-    expect(record!.steps!.map(({ files }) => files?.length)).toEqual([3]);
-    expect(record!.truncated).toBeUndefined();
-    expect(delivered[0]).toBe(3);
   });
 });
 

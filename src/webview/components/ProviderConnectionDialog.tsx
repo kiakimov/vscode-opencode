@@ -27,7 +27,7 @@ import { state } from '../lib/state';
 import { arrowLeftIcon, checkIcon, lockIcon, navArrowDownIcon } from '../lib/ui-icons';
 import { CopyIconButton } from './CopyIconButton';
 import type { ConnectionChoice } from './ConnectionSetup';
-import { SetupLink, SetupStep } from './OpenCodeSetup';
+import { SetupLink, SetupStep } from './SetupControls';
 import { DialogCloseButton } from './DialogCloseButton';
 import { UiIcon } from './UiIcon';
 
@@ -873,7 +873,7 @@ export function ProviderConnectionDialog(props: {
             aria-labelledby="setup-handoff-title"
           >
             <div class="server-status-content">
-              <SetupStep connect back={close} />
+              <SetupStep back={close} />
               <UiIcon source={lockIcon} width={24} height={24} class="text-vscode-accent" />
               <h2 id="setup-handoff-title">Finish in your browser</h2>
               <p>

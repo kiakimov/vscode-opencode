@@ -83,7 +83,6 @@ if (managedServer) {
 const userSettings = {
   'varro.server.port': Number(new URL(testServerUrl).port),
   'varro.server.mode': 'remote',
-  'varro.server.autoUpdate': false,
 };
 const serverCommand = process.env.VARRO_AI_SERVER_COMMAND?.trim();
 if (serverCommand) userSettings['varro.server.command'] = serverCommand;

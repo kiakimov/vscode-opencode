@@ -17,6 +17,7 @@ import {
   setShowMcpSettings,
   setShowModels,
   setShowPermissionSettings,
+  setShowPluginSettings,
   setShowSkillSettings,
   state,
 } from '../../lib/state';
@@ -39,6 +40,9 @@ const LazySkillSettingsPanel = lazy(() =>
 );
 const LazyMcpSettingsPanel = lazy(() =>
   import('../McpSettingsPanel').then((module) => ({ default: module.McpSettingsPanel }))
+);
+const LazyPluginSettingsPanel = lazy(() =>
+  import('../PluginSettingsPanel').then((module) => ({ default: module.PluginSettingsPanel }))
 );
 
 function activeRalphSessionId() {
@@ -114,6 +118,7 @@ export function ChatWorkspace(props: {
   showPermissionSettings: boolean;
   showSkillSettings: boolean;
   showMcpSettings: boolean;
+  showPluginSettings: boolean;
   showReconnectBanner: boolean;
   showProviderSetupBanner: boolean;
   onConnectProvider: () => void;
@@ -341,7 +346,7 @@ export function ChatWorkspace(props: {
 
   return (
     <div
-      class={`interactive-session${props.showModels ? ' interactive-session-showing-models' : ''}${props.showMcpSettings || props.showSkillSettings ? ' interactive-session-showing-mcp-settings' : ''}`}
+      class={`interactive-session${props.showModels ? ' interactive-session-showing-models' : ''}${props.showMcpSettings || props.showSkillSettings || props.showPluginSettings ? ' interactive-session-showing-mcp-settings' : ''}`}
     >
       <WindowChatThemeToggle />
       <Show when={props.showSessionHeader}>
@@ -488,6 +493,27 @@ export function ChatWorkspace(props: {
             }
           >
             <LazyMcpSettingsPanel />
+          </Loading>
+        </SettingsPanelBoundary>
+      </Show>
+      <Show when={props.showPluginSettings}>
+        <SettingsPanelBoundary
+          name="Plugin settings"
+          panelClass="mcp-settings-panel"
+          onClose={() => setShowPluginSettings(false)}
+        >
+          <Loading
+            fallback={
+              <section class="mcp-settings-panel" aria-label="Plugin settings">
+                <div class="chat-messages-loading" role="status" aria-label="Loading plugins">
+                  <span class="chat-messages-loading-dot" />
+                  <span class="chat-messages-loading-dot" style={{ 'animation-delay': '0.3s' }} />
+                  <span class="chat-messages-loading-dot" style={{ 'animation-delay': '0.6s' }} />
+                </div>
+              </section>
+            }
+          >
+            <LazyPluginSettingsPanel />
           </Loading>
         </SettingsPanelBoundary>
       </Show>

@@ -877,15 +877,18 @@ describe('SidebarProvider terminal commands', () => {
     const server = createServer({ isAttachOnly: true });
     const { provider } = await createSidebarProviderInstance({ server });
     await runInTerminal(provider, 'opencode auth login');
-    await runInTerminal(provider, 'npm install -g @opencode/cli');
     await openSessionInTerminal(provider, 'remote-session');
-    expect(getVscodeMock().window.showInformationMessage).toHaveBeenCalledTimes(3);
-    expect(getVscodeMock().window.showInformationMessage).toHaveBeenCalledWith(
+    expect(getVscodeMock().window.showInformationMessage).toHaveBeenCalledTimes(2);
+    expect(getVscodeMock().window.showInformationMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.stringContaining('Provider login runs on the server host')
+    );
+    expect(getVscodeMock().window.showInformationMessage).toHaveBeenNthCalledWith(
+      2,
       expect.stringContaining('attach-only mode')
     );
     expect(getVscodeMock().window.createTerminal).not.toHaveBeenCalled();
     expect(server.resolveCommand).not.toHaveBeenCalled();
-    expect(server.prepareForWindowsCliUpgrade).not.toHaveBeenCalled();
   });
 
   it('opens the default shell in an editor tab at the workspace root', async () => {
@@ -916,7 +919,8 @@ describe('SidebarProvider terminal commands', () => {
       location: { viewColumn: -1 },
       cwd: '/repo',
       shellPath: '/Applications/OpenCode Tools/opencode',
-      shellArgs: ['--session', 'session-1'],
+      shellArgs: ['--server', 'http://127.0.0.1:4096', '--session', 'session-1'],
+      env: { OPENCODE_PASSWORD: 'service-password' },
     });
     expect(getVscodeMock().window.createTerminal.mock.results[0]?.value.show).toHaveBeenCalledWith(
       false
@@ -946,8 +950,9 @@ describe('SidebarProvider terminal commands', () => {
           '/d',
           '/s',
           '/c',
-          '"C:\\Program Files\\OpenCode\\opencode.cmd" --session session-1',
+          '"C:\\Program Files\\OpenCode\\opencode.cmd" --server http://127.0.0.1:4096 --session session-1',
         ],
+        env: { OPENCODE_PASSWORD: 'service-password' },
       });
     } finally {
       Object.defineProperty(process, 'platform', {
@@ -959,124 +964,33 @@ describe('SidebarProvider terminal commands', () => {
     }
   });
 
-  it.each(['darwin', 'linux', 'win32'])(
-    'releases the binary before running an install or update command on %s',
-    async (platform) => {
-      const windowsCliUpdate = await import('./util/windows-cli-update');
-      const originalPlatform = process.platform;
-      Object.defineProperty(process, 'platform', { value: platform, configurable: true });
-      const update = vi.spyOn(windowsCliUpdate, 'runWindowsCliUpdate').mockResolvedValue();
-      try {
-        // Windows cannot overwrite a running opencode.exe, so the one-click update
-        // needs the same prerequisite as Varro's own upgrade path.
-        const server = createServer();
-        const { provider } = await createSidebarProviderInstance({ server });
-        attachTestView(provider);
-
-        await runInTerminal(
-          provider,
-          'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
-          'OpenCode Update'
-        );
-        expect(server.prepareForWindowsCliUpgrade).toHaveBeenCalledOnce();
-
-        await runInTerminal(
-          provider,
-          'npm i -g --allow-scripts=@opencode/cli @opencode/cli',
-          'OpenCode Install'
-        );
-        expect(server.prepareForWindowsCliUpgrade).toHaveBeenCalledTimes(2);
-
-        const createTerminal = getVscodeMock().window.createTerminal;
-        const launch = platform === 'win32' ? update : createTerminal;
-        expect(launch).toHaveBeenCalledTimes(2);
-        expect(platform === 'win32' ? createTerminal : update).not.toHaveBeenCalled();
-        for (let index = 0; index < 2; index++) {
-          expect(server.prepareForWindowsCliUpgrade.mock.invocationCallOrder[index]).toBeLessThan(
-            launch.mock.invocationCallOrder[index]!
-          );
-        }
-      } finally {
-        update.mockRestore();
-        Object.defineProperty(process, 'platform', {
-          value: originalPlatform,
-          configurable: true,
-        });
-      }
-    }
-  );
-
-  it('restores the server when the Windows update task finishes with its terminal still open', async () => {
-    const windowsCliUpdate = await import('./util/windows-cli-update');
-    const originalPlatform = process.platform;
-    Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
-    const update = vi.spyOn(windowsCliUpdate, 'runWindowsCliUpdate').mockResolvedValue();
-    try {
-      const server = createServer();
-      const { provider } = await createSidebarProviderInstance({ server });
-      attachTestView(provider);
-
-      await runInTerminal(
-        provider,
-        'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
-        'OpenCode Update'
-      );
-
-      expect(update).toHaveBeenCalledWith(
-        'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
-        'OpenCode Update',
-        '/repo',
-        expect.any(Function)
-      );
-      expect(server.finishWindowsCliUpgrade).not.toHaveBeenCalled();
-
-      await update.mock.calls[0]?.[3]();
-
-      expect(server.finishWindowsCliUpgrade).toHaveBeenCalledOnce();
-    } finally {
-      update.mockRestore();
-      Object.defineProperty(process, 'platform', {
-        value: originalPlatform,
-        configurable: true,
-      });
-    }
-  });
-
-  it.each(['opencode auth login', 'claude auth login'])(
-    'leaves the server alone for %s',
-    async (command) => {
-      const server = createServer();
-      const { provider } = await createSidebarProviderInstance({ server });
-      attachTestView(provider);
-
-      await runInTerminal(provider, command, 'Provider Login');
-
-      expect(server.prepareForWindowsCliUpgrade).not.toHaveBeenCalled();
-      expect(getVscodeMock().window.createTerminal).toHaveBeenCalledWith({
-        name: 'Provider Login',
-        cwd: '/repo',
-      });
-      expect(
-        getVscodeMock().window.createTerminal.mock.results[0]?.value.sendText
-      ).toHaveBeenCalledWith(command, true);
-    }
-  );
-
-  it('does not open a terminal when the server cannot be stopped safely', async () => {
-    const server = createServer({
-      prepareForWindowsCliUpgrade: vi.fn(() => Promise.reject(new Error('active sessions'))),
-    });
+  it('runs OpenCode provider login with the resolved CLI', async () => {
+    const server = createServer({ resolveCommand: vi.fn(() => '/opt/homebrew/bin/opencode2') });
     const { provider } = await createSidebarProviderInstance({ server });
     attachTestView(provider);
 
-    await expect(
-      runInTerminal(
-        provider,
-        'npm install -g --allow-scripts=@opencode/cli @opencode/cli@latest',
-        'OpenCode Update'
-      )
-    ).rejects.toThrow('active sessions');
+    await runInTerminal(provider, 'opencode auth login', 'Provider Login');
 
-    expect(getVscodeMock().window.createTerminal).not.toHaveBeenCalled();
+    expect(getVscodeMock().window.createTerminal).toHaveBeenCalledWith({
+      name: 'Provider Login',
+      cwd: '/repo',
+      shellPath: '/opt/homebrew/bin/opencode2',
+      shellArgs: ['auth', 'login'],
+    });
+  });
+
+  it('sends Claude login to a shell terminal', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    attachTestView(provider);
+
+    await runInTerminal(provider, 'claude auth login', 'Provider Login');
+
+    expect(getVscodeMock().window.createTerminal).toHaveBeenCalledWith({
+      name: 'Provider Login',
+      cwd: '/repo',
+    });
+    expect(
+      getVscodeMock().window.createTerminal.mock.results[0]?.value.sendText
+    ).toHaveBeenCalledWith('claude auth login', true);
   });
 });

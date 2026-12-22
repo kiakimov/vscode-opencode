@@ -37,7 +37,8 @@ run through the OpenAI subscription. Use the OpenAI subscription for all AI test
 ## Isolate editor state as well as the backend
 
 Use the existing launchers. They set `VARRO_TEST_STATE_ROOT` to a disposable profile
-directory, separating server claims and v2 annotation locks from production editors.
+directory, separating editor MCP locks, v2 annotations and their locks, quota coordination,
+and follow-up caches from production editors.
 They also isolate home, local app-data, state, and temporary directories used by
 older builds. Each independent test profile gets a separate root. Launch metadata
 records `varroTestStateRoot` for the AI launcher.
@@ -45,8 +46,12 @@ records `varroTestStateRoot` for the AI launcher.
 A custom test host must supply an absolute `VARRO_TEST_STATE_ROOT` alongside
 `VARRO_TEST_SERVER_URL`; otherwise default state access fails closed. Do not copy,
 delete, or repair production lock files to unblock a test. Database isolation and
-verified endpoint checks are still required. See [server ownership](server-ownership.md#editor-distributions-and-test-isolation)
-for mixed-version limitations.
+verified endpoint checks are still required.
+
+Compatible v2 annotation writers share the `<sessionID>.json.lock` directory. Builds
+before package version `0.30.11` ignore these locks. Update those builds before
+editing the same session's annotations concurrently. Do not delete live locks or split
+production state by editor to hide this limitation.
 
 ## Choose the input that exercises the behavior
 

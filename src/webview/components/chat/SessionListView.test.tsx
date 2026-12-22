@@ -9,7 +9,7 @@ import {
 import { storePath } from '@solidjs/signals';
 import { render } from '@solidjs/web';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { Session } from '../../types';
+import type { Provider, Session } from '../../types';
 import type { SessionDiffSummary } from '../../../shared/protocol';
 import { readSessionListOptions } from '../../../shared/session-list-options';
 import { client } from '../../lib/client';
@@ -1696,6 +1696,73 @@ describe('SessionListView model details', () => {
         modelID: 'gpt-5.6-sol',
         variant: 'very_high',
       },
+    });
+  });
+
+  describe('context ring around the age', () => {
+    const context = { used: 180_000, providerID: 'openai', modelID: 'gpt-ring' };
+    const provideModel = (limit?: { context: number; output: number }) => {
+      const model: Provider['models'][string] = {
+        id: 'gpt-ring',
+        name: 'GPT Ring',
+        capabilities: {},
+        cost: { input: 0, output: 0 },
+      };
+      if (limit) model.limit = limit;
+      applyState(
+        storePath('providers', [
+          { id: 'openai', name: 'OpenAI', source: 'api', models: { 'gpt-ring': model } },
+        ])
+      );
+    };
+
+    it('draws the composer ring with its error tone around the age', async () => {
+      const diffSummarySpy = mockEmptyDiffSummary({ context });
+      provideModel({ context: 200_000, output: 8_000 });
+      applyState(storePath('sessions', [session('session-1', Date.now() - 4 * 60_000)]));
+
+      renderSessionList();
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('.session-item-age-ring')).not.toBeNull();
+      });
+      flushSolid();
+      const age = container.querySelector<HTMLElement>('.session-item-age')!;
+      expect(age.classList.contains('error')).toBe(true);
+      expect(age.textContent).toBe('4m');
+      expect(age.title).toContain('Context usage (90%)');
+      expect(
+        age.querySelector('.session-item-age-text > .session-item-age-ring .progress-arc')
+      ).not.toBeNull();
+      expect(
+        Number(age.querySelector('.progress-arc')!.getAttribute('stroke-dashoffset'))
+      ).toBeCloseTo(87.96 * 0.1);
+      expect(diffSummarySpy).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([
+      { name: 'the summary has no context', summary: {}, limit: true },
+      {
+        name: 'history is incomplete',
+        summary: { context, historyStatsUnavailable: true },
+        limit: true,
+      },
+      { name: 'the model limit is unknown', summary: { context }, limit: false },
+    ])('shows the age without a ring when $name', async ({ summary, limit }) => {
+      mockEmptyDiffSummary({ ...summary, files: 1 });
+      provideModel(limit ? { context: 200_000, output: 8_000 } : undefined);
+      applyState(storePath('sessions', [session('session-1', Date.now())]));
+
+      renderSessionList();
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('.session-item-meta')?.textContent).toContain('1 file');
+      });
+      flushSolid();
+      const age = container.querySelector<HTMLElement>('.session-item-age')!;
+      expect(age.textContent).toBe('now');
+      expect(age.classList.contains('has-context-ring')).toBe(false);
+      expect(container.querySelector('.session-item-age-ring')).toBeNull();
     });
   });
 

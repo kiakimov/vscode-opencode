@@ -12,7 +12,8 @@ export type AboutViewData = {
   serverVersion: string;
   serverUrl: string;
   serverProcessId: string;
-  ownership: string;
+  /** How Varro reaches the server: the local OpenCode service or a remote server. */
+  connection: string;
   serverStatus: string;
   healthy: boolean;
   loading?: boolean;
@@ -20,19 +21,6 @@ export type AboutViewData = {
   serverStartedOn: string;
   vscodeClients: string;
   otherClients: string;
-  /** The shared OpenCode service registered by terminal or desktop clients, if any. */
-  otherServers: string;
-  /** Present when that service is older than the installed OpenCode CLI. */
-  outdatedServerNotice?: string;
-  outdatedServerKey?: string;
-  databaseLocation: string;
-  databaseSize: string;
-  databaseReusable: string;
-  databaseAge: string;
-  databaseProjects: string;
-  databaseSessions: string;
-  databaseNote: string;
-  autoUpdate: boolean;
   vscodeVersion: string;
   nodeVersion: string;
   platform: string;
@@ -99,14 +87,10 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
     .notice { margin-top: 16px; padding: 14px 20px; border: 1px solid var(--vscode-contrastBorder, var(--vscode-notificationsWarningIcon-foreground)); border-radius: 10px; background: var(--vscode-textBlockQuote-background); }
     .notice strong { display: block; margin-bottom: 3px; }
     .notice span { color: var(--vscode-descriptionForeground); }
-    .notice-with-action { display: flex; gap: 16px; align-items: center; justify-content: space-between; }
-    .notice-with-action[hidden] { display: none; }
-    .notice-with-action button { flex-shrink: 0; }
     .cards { display: grid; gap: 12px; margin: 12px 0; }
     .card { min-width: 0; padding: 14px 16px; border: 1px solid var(--about-border); border-radius: 10px; background: var(--about-surface); }
     .card-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 10px; padding-bottom: 10px; border-bottom: 1px solid var(--about-border); }
     .card h2 { margin: 0; font-size: 14px; font-weight: 600; }
-    .database-note { margin: 14px 0 0; color: var(--vscode-descriptionForeground); font-size: 12px; }
     #diagnostics-result { display: block; margin-top: 8px; color: var(--vscode-descriptionForeground); font-size: 12px; }
     #diagnostics-result:empty { display: none; }
     .card-version { display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0 8px; border: 1px solid var(--about-border); border-radius: 6px; background: var(--about-inset); color: var(--vscode-foreground); font-family: var(--vscode-editor-font-family); font-size: 11px; font-weight: 500; line-height: 1; }
@@ -191,7 +175,6 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
       <div class="status-detail" data-about-field="serverStatus">${escapeHtml(data.serverStatus)}</div>
     </section>
     <section id="update-notice" class="notice"${data.updateNotice ? '' : ' hidden'}><strong data-about-field="updateTitle">${escapeHtml(data.updateTitle ?? 'OpenCode update available')}</strong><span data-about-field="updateNotice">${escapeHtml(data.updateNotice ?? '')}</span></section>
-    <section id="outdated-server-notice" class="notice notice-with-action" aria-label="Outdated OpenCode server"${data.outdatedServerNotice ? '' : ' hidden'}><div><strong>Outdated OpenCode server detected</strong><span data-about-field="outdatedServerNotice">${escapeHtml(data.outdatedServerNotice ?? '')}</span></div><button id="stop-outdated-server" type="button">Stop server</button></section>
 
     <div class="cards">
       <section class="card">
@@ -200,7 +183,6 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
           <dt>Installed via</dt><dd data-about-field="installMethod">${escapeHtml(data.installMethod)}</dd>
           <dt title="Estimated from the CLI file creation date. Reinstalling or copying the file may change this date.">Installed on</dt><dd data-about-field="installedOn">${escapeHtml(data.installedOn)}</dd>
           <dt>Binary</dt><dd><code data-about-field="binary">${escapeHtml(data.binary)}</code></dd>
-          <dt>Auto updates</dt><dd data-about-field="autoUpdate">${data.autoUpdate ? 'Enabled' : 'Disabled'}</dd>
         </dl>
       </section>
       <section class="card">
@@ -208,25 +190,12 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
         <dl>
           <dt>Endpoint</dt><dd><code data-about-field="serverUrl">${escapeHtml(data.serverUrl)}</code></dd>
           <dt>PID</dt><dd><code data-about-field="serverProcessId">${escapeHtml(data.serverProcessId)}</code></dd>
-          <dt>Ownership</dt><dd data-about-field="ownership">${escapeHtml(data.ownership)}</dd>
+          <dt>Connection</dt><dd data-about-field="connection">${escapeHtml(data.connection)}</dd>
           <dt>Started on</dt><dd data-about-field="serverStartedOn">${escapeHtml(data.serverStartedOn)}</dd>
           <dt>Active sessions</dt><dd data-about-field="activeAgents">${escapeHtml(data.activeAgents)}</dd>
           <dt title="Local VS Code extension-host processes with open server connections, including compatible editors. Multiple sockets from one process count once. Remote or hidden clients make the count unknown.">VS Code clients</dt><dd data-about-field="vscodeClients">${escapeHtml(data.vscodeClients)}</dd>
           <dt data-other-clients${otherClientsHidden} title="Other local client processes with open server connections. Multiple sockets from one process count once. Remote or hidden clients make the count unknown.">Other clients</dt><dd data-other-clients${otherClientsHidden} data-about-field="otherClients">${escapeHtml(data.otherClients)}</dd>
         </dl>
-      </section>
-      <section class="card" aria-label="OpenCode database">
-        <div class="card-heading"><h2>OpenCode database</h2><button id="compact-database" type="button">Compact database...</button></div>
-        <dl>
-          <dt>Location</dt><dd><code data-about-field="databaseLocation">${escapeHtml(data.databaseLocation)}</code></dd>
-          <dt>Size</dt><dd data-about-field="databaseSize">${escapeHtml(data.databaseSize)}</dd>
-          <dt title="SQLite pages freed by deletion and available for reuse. Compact the database to return this space to disk.">Reusable space</dt><dd data-about-field="databaseReusable">${escapeHtml(data.databaseReusable)}</dd>
-          <dt title="Age of the oldest remaining stored session. Not the database file creation date.">History age</dt><dd data-about-field="databaseAge">${escapeHtml(data.databaseAge)}</dd>
-          <dt>Projects</dt><dd data-about-field="databaseProjects">${escapeHtml(data.databaseProjects)}</dd>
-          <dt>Sessions</dt><dd data-about-field="databaseSessions">${escapeHtml(data.databaseSessions)}</dd>
-          <dt title="The shared OpenCode service started by terminal or desktop clients. It uses this database too.">Other servers</dt><dd data-about-field="otherServers">${escapeHtml(data.otherServers)}</dd>
-        </dl>
-        <p class="database-note" data-about-field="databaseNote">${escapeHtml(data.databaseNote)}</p>
       </section>
     </div>
 
@@ -248,11 +217,6 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
   </main>
   <script nonce="${nonce}">
     const vscode = acquireVsCodeApi();
-    document.getElementById('compact-database').addEventListener('click', () => vscode.postMessage({ action: 'compactDatabase' }));
-    let outdatedServerKey;
-    document.getElementById('stop-outdated-server').addEventListener('click', () => {
-      if (outdatedServerKey) vscode.postMessage({ action: 'stopOutdatedServer', key: outdatedServerKey });
-    });
     const refresh = () => {
       if (!document.hidden) vscode.postMessage({ action: 'refresh' });
     };
@@ -276,10 +240,8 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
         const fields = {
           ...data,
           statusLabel: data.loading ? 'Loading details...' : data.healthy ? 'System ready' : 'Needs attention',
-          autoUpdate: data.autoUpdate ? 'Enabled' : 'Disabled',
           updateTitle: data.updateTitle ?? 'OpenCode update available',
           updateNotice: data.updateNotice ?? '',
-          outdatedServerNotice: data.outdatedServerNotice ?? '',
         };
         document.querySelectorAll('[data-about-field]').forEach((element) => {
           element.textContent = fields[element.dataset.aboutField];
@@ -289,8 +251,6 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
         status.classList.toggle('healthy', !data.loading && data.healthy);
         status.classList.toggle('unhealthy', !data.loading && !data.healthy);
         document.getElementById('update-notice').hidden = !data.updateNotice;
-        outdatedServerKey = data.outdatedServerKey;
-        document.getElementById('outdated-server-notice').hidden = !data.outdatedServerNotice;
         document.querySelectorAll('[data-other-clients]').forEach((element) => {
           element.hidden = !(Number(data.otherClients) > 0);
         });

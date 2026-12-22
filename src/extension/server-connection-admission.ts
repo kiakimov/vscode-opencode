@@ -1,26 +1,20 @@
 import type { LocalServerAccount } from './process-inspection';
-import { ProcessInspectionTimeoutError } from './process-inspection-error';
+import { ProcessInspectionTimeoutError, ServerNotListeningError } from './process-inspection-error';
 
-/** Coordinates consent; process management remains governed by the ownership lease. */
+/** Coordinates consent before Varro uses a listener that another OS user may own. */
 export class ServerConnectionAdmission {
   private generation = 0;
-  private admitted: { url: string; account: LocalServerAccount; managed: boolean } | null = null;
+  private admitted: { url: string; account: LocalServerAccount } | null = null;
   private operation: Promise<void> | null = null;
   private checkedAt = 0;
-  private external = false;
   private streamOpened = false;
   private requiresUncertaintyConsent = false;
 
   constructor(
     private readonly getUrl: () => string,
     private readonly inspect: () => Promise<LocalServerAccount>,
-    private readonly confirm: (account: LocalServerAccount, url: string) => Promise<boolean>,
-    private readonly verifyManagedConnection: () => Promise<boolean> = async () => false
+    private readonly confirm: (account: LocalServerAccount, url: string) => Promise<boolean>
   ) {}
-
-  get isExternal(): boolean {
-    return this.external;
-  }
 
   get confirmedAccount(): LocalServerAccount | undefined {
     return this.admitted?.url === this.getUrl() ? this.admitted.account : undefined;
@@ -34,10 +28,18 @@ export class ServerConnectionAdmission {
     this.generation += 1;
     this.admitted = null;
     this.checkedAt = 0;
-    this.external = false;
     this.streamOpened = false;
     this.requiresUncertaintyConsent = false;
     this.operation = null;
+  }
+
+  /**
+   * Starts a quiet reattachment. Consent for an identified account stays; consent for an
+   * unverifiable listener covered only the previous connection.
+   */
+  beginConnection() {
+    this.streamOpened = false;
+    if (this.admitted?.account.kind === 'unknown') this.requiresUncertaintyConsent = true;
   }
 
   async admit() {
@@ -52,10 +54,7 @@ export class ServerConnectionAdmission {
       // A supplied Authorization header does not prove the server enforces it.
       let account = await this.inspect();
       assertCurrent();
-      const previous = this.admitted?.url === url ? this.admitted : undefined;
-      // Managed provenance is not uncertainty consent. Revalidate it on every
-      // strict admission instead of transferring approval to an unregistered listener.
-      const previousAccount = previous?.managed ? undefined : previous?.account;
+      const previousAccount = this.admitted?.url === url ? this.admitted.account : undefined;
       const approvedAccount =
         this.requiresUncertaintyConsent && previousAccount?.kind === 'unknown'
           ? undefined
@@ -69,15 +68,13 @@ export class ServerConnectionAdmission {
         account = await this.inspect();
         assertCurrent();
       }
-      const managed = account.kind === 'unknown' && (await this.verifyManagedConnection());
-      assertCurrent();
       const consentApplies =
         account.kind === approvedAccount?.kind &&
         (account.identity !== undefined || account.kind === 'unknown') &&
         account.identity === approvedAccount.identity;
       // Explicit uncertainty consent covers this connection only. verify(true)
       // requires a new decision on reconnect; fresh observations detect known changes.
-      if (account.kind !== 'same-user' && !managed && !consentApplies) {
+      if (account.kind !== 'same-user' && !consentApplies) {
         const confirmed = await this.confirm(account, url);
         assertCurrent();
         if (!confirmed)
@@ -99,10 +96,7 @@ export class ServerConnectionAdmission {
         account = verified;
       }
       assertCurrent();
-      this.admitted = { url, account, managed };
-      // Missing SID evidence remains unknown. A verified Varro registration
-      // admits its own process without downgrading it to an external server.
-      this.external = account.kind !== 'same-user' && !managed;
+      this.admitted = { url, account };
       this.checkedAt = Date.now();
       this.requiresUncertaintyConsent = false;
     })();
@@ -115,7 +109,13 @@ export class ServerConnectionAdmission {
       // uncertainty still revoke admission as before.
       if (generation === this.generation) {
         this.checkedAt = 0;
-        if (!(error instanceof ProcessInspectionTimeoutError)) this.admitted = null;
+        // A listener that is gone, or slow to inspect, is not a refusal. Quiet reattachment
+        // still compares the next listener with this decision before it is used.
+        if (
+          !(error instanceof ProcessInspectionTimeoutError) &&
+          !(error instanceof ServerNotListeningError)
+        )
+          this.admitted = null;
       }
       throw error;
     } finally {

@@ -2,14 +2,29 @@
 
 ## 2.0.0 - December 2026
 
-Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that already runs on your machine. The session list gets a working list, grouping, and draft rows, and status dots now show which chats wait for you.
+Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that you run. It talks to OpenCode only through its HTTP API. The session list gets a working list, grouping, and draft rows, and status dots now show which chats wait for you.
 
 ### Breaking changes
 
 - Varro requires OpenCode V2, version 2.0.6 or later. Support for OpenCode V1 is removed: V1 connections, V1 history import and cleanup, V1 share links, the LSP picker, and the V1 Docker samples. Varro does not delete existing OpenCode databases or sessions.
-- `varro.server.mode` replaces `varro.server.autoStart`. Choose `local` (default) to use the running OpenCode service, `managed` to let Varro start its own service, or `remote` for a forwarded server. A saved `autoStart: true` selects `managed`, and `false` selects `remote`, until you set a mode. Reload the window after you change the mode.
-- `varro.server.autoUpdate` and `varro.server.autoRestart` apply only in managed mode. CLI updates run through the CLI.
+- Varro no longer starts, stops, updates, or restarts OpenCode. `varro.server.mode` replaces `varro.server.autoStart` and has two values:
+  - `local` (default) attaches to your OpenCode V2 service. Start it with `opencode service start`. Varro verifies the service registration, its password, and that the listening process belongs to your OS user.
+  - `remote` attaches to a server forwarded to `127.0.0.1` on `varro.server.port` (default `4096`). Varro uses only the server API.
+- A saved `managed` mode reads as `local`. A saved `autoStart: false` reads as `remote`, and any other `autoStart` value reads as `local`. Reload the window after you change the mode.
+- These settings are removed: `varro.server.autoUpdate`, `varro.server.autoRestart`, `varro.server.warnAboutOutdatedServices`, `varro.debug.simulateMissingCli`, and `varro.debug.simulateUpgradeFailure`. `varro.server.port` applies only to remote mode.
+- Also removed: the OpenCode install wizard, CLI updates from Varro, the outdated-service warning, and the startup screens for a missing CLI, a failed update, a crash, and a blocked restart. If no local service is registered, the chat tells you to run `opencode service start`.
+- Varro no longer adds runtime configuration to OpenCode: the read-only Ask agent, the five-minute OpenAI stream timeout, and the `random` web search default. Configure them in OpenCode if you need them.
+- Varro no longer reads the OpenCode database. These commands are removed: **Varro: Compact OpenCode Database**, **Varro: Export All-Time Usage to CSV**, and **Varro: Delete Old OpenCode Sessions**. Varro no longer writes or reads its `opencode-stats.db` and `opencode-transcripts.db` archives. Existing files stay on disk.
+- `/stats` reads sessions through the OpenCode API and supports up to 250 sessions. Above that, it reports an error.
+- About shows a **Connection** row (**Local OpenCode service** or **Remote server**) instead of the ownership, automatic update, other servers, and database rows.
 - The sidebar container and chat view are named **OpenCode**.
+
+### Connection
+
+- **Varro: Restart Server** is now **Varro: Reconnect to OpenCode**. It reconnects also when a connection is running, for example after you restart the service.
+- Varro retries transient connection failures. Then it shows an error with **Reconnect**, **Open Settings**, and **Show Output**. It reattaches automatically when the local service is registered again or the remote port accepts connections again.
+- A verified local connection enables the features that need OpenCode files: Skills and MCP defaults, permission and model edits in OpenCode configuration files, global AGENTS.md, provider login in a terminal, editor MCP, and automatic Recycle Bin cleanup.
+- Edits in OpenCode configuration files only refresh the provider lists. Varro reloads the shared service only after its own configuration changes, when no session is busy, so several windows do not reload it again and again.
 
 ### Sessions
 
@@ -18,7 +33,9 @@ Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that 
 - Choose where a session opens with `varro.chat.sessionDefaultAction`: an editor tab (default) or the sidebar.
 - Turn on the pin button in the **OpenCode** view title to keep this window's editor chats in one pinned tab. Each window keeps its own choice, and new windows start with separate tabs. The change applies to the next chat you open. Each chat keeps its draft, scroll position, and `/btw` dialog when you switch.
 - The file diffs button moves from the **OpenCode** view title to the chat: the sidebar chat header and the editor chat tab title.
-- **Varro: Open Settings** moves from a gear button in the **OpenCode** view title to its **...** menu.
+- **Varro: Open Settings** moves from a gear button in the **OpenCode** view title to its **...** menu. **View on GitHub** and **About Varro** now close that menu, after a separator.
+- **Varro: Manage Plugins** in the **OpenCode** view's **...** menu lists OpenCode plugins with their source, version, and load failures, checks for updates, and updates package plugins.
+- The **Varro: Usage Stats** command is removed. Run `/stats` in the chat for the same report.
 - Each open **New Chat Editor** draft has its own row in the session list. Select the row to return to the draft. The first message creates the session and replaces the row. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. The draft also appears under **Active**, and **Close session** in its row menu discards it.
 - Start a chat for a folder with **Varro: New Chat Here** in the Explorer context menu. Rename an editor chat with **Varro: Rename Session**.
 - The `...` menu of an editor chat tab has **Close Session** and **Move Session to Recycle Bin**. Both close the tab. When a tab shows a sub-agent, they act on its root session.
@@ -42,7 +59,6 @@ Varro 2.0 works only with OpenCode V2 and connects to the OpenCode service that 
 
 ### Fixes and reliability
 
-- Session cleanup keeps the attachments of sessions that are still stored. Usage reports and CSV exports keep previously saved message timing.
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.
 - Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.

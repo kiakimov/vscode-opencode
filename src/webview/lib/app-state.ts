@@ -47,7 +47,6 @@ import type {
   PermissionMode,
   ProviderLimitStatus,
   RecycleBinEntry,
-  RestartBlockedState,
   SessionLookup,
   ServerStatus,
   SiblingWorkspaceAlert,
@@ -129,7 +128,6 @@ function isWebviewThemeKind<T>(value: T): value is T & WebviewThemeKind {
 export interface AppState {
   serverStatus: ServerStatus;
   serverReconnecting: boolean;
-  restartBlocked: RestartBlockedState | null;
   providersLoaded: boolean;
   providersRefreshing: boolean;
   workspaceCatalogReloadPending: boolean;
@@ -342,6 +340,8 @@ export interface AppStateInstance {
   setShowSkillSettings: Setter<boolean>;
   showMcpSettings: Accessor<boolean>;
   setShowMcpSettings: Setter<boolean>;
+  showPluginSettings: Accessor<boolean>;
+  setShowPluginSettings: Setter<boolean>;
   composerFocusKey: Accessor<number>;
   setComposerFocusKey: Setter<number>;
   openAttentionSessionsKey: Accessor<number>;
@@ -474,7 +474,6 @@ export function createAppState(): AppStateInstance {
   const [state, updateState] = createStore<AppState>({
     serverStatus: initialWebviewState.serverStatus ?? { state: 'stopped' },
     serverReconnecting: false,
-    restartBlocked: null,
     providersLoaded: false,
     providersRefreshing: false,
     workspaceCatalogReloadPending: false,
@@ -856,6 +855,7 @@ export function createAppState(): AppStateInstance {
   const [showPermissionSettings, setShowPermissionSettings] = createSignal(false);
   const [showSkillSettings, setShowSkillSettings] = createSignal(false);
   const [showMcpSettings, setShowMcpSettings] = createSignal(false);
+  const [showPluginSettings, setShowPluginSettings] = createSignal(false);
   const [composerFocusKey, setComposerFocusKey] = createSignal(0);
   const [openAttentionSessionsKey, setOpenAttentionSessionsKey] = createSignal(0);
   const [openCompletedSessionsKey, setOpenCompletedSessionsKey] = createSignal(0);
@@ -970,6 +970,8 @@ export function createAppState(): AppStateInstance {
     setShowSkillSettings,
     showMcpSettings,
     setShowMcpSettings,
+    showPluginSettings,
+    setShowPluginSettings,
     composerFocusKey,
     setComposerFocusKey,
     openAttentionSessionsKey,
@@ -1106,6 +1108,8 @@ export const showSkillSettings = defaultAppState.showSkillSettings;
 export const setShowSkillSettings = defaultAppState.setShowSkillSettings;
 export const showMcpSettings = defaultAppState.showMcpSettings;
 export const setShowMcpSettings = defaultAppState.setShowMcpSettings;
+export const showPluginSettings = defaultAppState.showPluginSettings;
+export const setShowPluginSettings = defaultAppState.setShowPluginSettings;
 export const composerFocusKey = defaultAppState.composerFocusKey;
 export const setComposerFocusKey = defaultAppState.setComposerFocusKey;
 export const openAttentionSessionsKey = defaultAppState.openAttentionSessionsKey;
@@ -1165,6 +1169,7 @@ export function resetDefaultAppState() {
   setShowPermissionSettings(next.showPermissionSettings());
   setShowSkillSettings(next.showSkillSettings());
   setShowMcpSettings(next.showMcpSettings());
+  setShowPluginSettings(next.showPluginSettings());
   setComposerFocusKey(next.composerFocusKey());
   setOpenAttentionSessionsKey(next.openAttentionSessionsKey());
   setOpenCompletedSessionsKey(next.openCompletedSessionsKey());

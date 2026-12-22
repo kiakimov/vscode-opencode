@@ -59,8 +59,6 @@ function createCallbacks(): MessageRouterCallbacks {
     updateQuotaContinuation: vi.fn(() => Promise.resolve()),
     openMermaidDiagram: vi.fn(),
     restartServer: vi.fn(() => Promise.resolve()),
-    setupServer: vi.fn(() => Promise.resolve()),
-    checkServerRestart: vi.fn(() => Promise.resolve()),
     handleDroppedPaths: vi.fn(() => Promise.resolve()),
     handleDroppedContent: vi.fn(() => Promise.resolve()),
     storePdf: vi.fn(() => Promise.resolve()),
@@ -380,17 +378,13 @@ describe('MessageRouter', () => {
     });
   }
 
-  it('dispatches regular, forced, and status-check restart messages', async () => {
+  it('dispatches a reconnect request without options', async () => {
     const cb = createCallbacks();
     const router = new MessageRouter(cb);
 
     await router.handleMessage({ type: 'server/restart' });
-    await router.handleMessage({ type: 'server/restart', payload: { force: true } });
-    await router.handleMessage({ type: 'server/restart/check', payload: { checkId: 7 } });
 
-    expect(cb.restartServer).toHaveBeenNthCalledWith(1, false);
-    expect(cb.restartServer).toHaveBeenNthCalledWith(2, true);
-    expect(cb.checkServerRestart).toHaveBeenCalledWith(7);
+    expect(cb.restartServer).toHaveBeenCalledExactlyOnceWith();
   });
 
   it('preserves sent attachment ownership through parsing and dispatch', async () => {
@@ -552,9 +546,7 @@ const DISPATCH_EXPECTATIONS = {
   'usage/session-report': [{ callback: 'generateSessionUsageReport', args: ['session-1'] }],
   'vscode/open-settings': [{ callback: 'openSettings', args: ['varro.server'] }],
   'vscode/open-mermaid': [{ callback: 'openMermaidDiagram', args: ['<svg></svg>', '#1e1e1e'] }],
-  'server/restart': [{ callback: 'restartServer', args: [true] }],
-  'server/setup': [{ callback: 'setupServer', args: ['choose'] }],
-  'server/restart/check': [{ callback: 'checkServerRestart', args: [3] }],
+  'server/restart': [{ callback: 'restartServer', args: [] }],
   'files/drop': [{ callback: 'handleDroppedPaths', args: [['/workspace/a.ts']] }],
   'files/drop-content': [
     { callback: 'handleDroppedContent', args: [[{ name: 'a.txt', content: 'YQ==', size: 1 }]] },

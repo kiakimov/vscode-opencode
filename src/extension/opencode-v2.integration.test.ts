@@ -6,7 +6,6 @@ import { mkdir, mkdtemp, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createServer, type Server, type ServerResponse } from 'node:http';
 import { createHash } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
 import type { Duplex } from 'node:stream';
 import type { ProgressOptions, Uri } from 'vscode';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -23,8 +22,6 @@ import { SessionExportService } from './session-export-service';
 import { getAssistantDialogSummaryMap } from '../webview/components/message-list/assistant-dialog';
 import type { MessageEntry } from '../webview/types';
 import { logger } from './logger';
-import { readLocalSessionSummary } from './local-session-summary';
-import { sessionSummary } from './session-summary';
 import { formatSkillAttachment, parseSkillAttachment } from '../shared/skill-reference';
 import { completeTestCleanup, IsolatedProcessTree } from './isolated-process.test-support';
 import { OpenCodeConfigService } from './opencode-config-service';
@@ -33,7 +30,7 @@ import type { RestProxyCallbacks } from './rest-proxy/types';
 import type { Persistence } from '../shared/persistence';
 import type { OpenCodeServerMemoryPermission, PermissionRule } from '../shared/opencode-types';
 import { fixture } from '../webview/test-fixtures';
-import { readAllTimeUsageCsv, UsageReportService } from './usage-report-service';
+import { UsageReportService } from './usage-report-service';
 
 const exportEditor = vi.hoisted(() => ({
   openTextDocument: vi.fn(async (options: { content: string; language: string }) => options),
@@ -727,8 +724,6 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     if (!isString(created?.id)) throw new Error('Missing isolated auxiliary usage session');
     const id = created.id;
     try {
-      vi.stubEnv('OPENCODE_DB', join(root, 'data/probe.db'));
-      vi.stubEnv('VARRO_TEST_STATE_ROOT', join(root, 'usage-state'));
       expect(
         await transport.request('POST', `/session/${id}/side-question`, { question: 'Why?' })
       ).toEqual({ text: 'Adapter stream verified.' });
@@ -736,55 +731,20 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
         prompt: 'This is a keep-alive request. Reply with exactly: OK',
       });
       expect(await transport.request('GET', `/session/${id}/message`)).toEqual([]);
-      const csv = await readAllTimeUsageCsv();
-      const database = new DatabaseSync(join(root, 'data/probe.db'), { readOnly: true });
-      try {
-        await writeFile(
-          join(root, 'auxiliary-events.json'),
-          JSON.stringify(
-            database.prepare('SELECT type,data FROM event WHERE aggregate_id=?').all(id),
-            null,
-            2
-          )
-        );
-      } finally {
-        database.close();
-      }
-      await writeFile(join(root, 'auxiliary-usage.csv'), csv.csv);
       await writeFile(
         join(root, 'auxiliary-usage.log'),
         String(
           await transport.request('GET', `/api/experimental/session/${id}/log?follow=false&after=0`)
         )
       );
-      const generation = csv.csv.split('\r\n').find((row) => row.includes(',unrecorded,'));
-      expect(generation?.split(',')).toEqual([
-        'unknown',
-        'unknown',
-        'unknown',
-        'unknown',
-        '0',
-        '20',
-        '6',
-        '0',
-        '0',
-        '0',
-        '26',
-        '0.000088',
-        '0',
-        'unrecorded',
-        '',
-        '',
-      ]);
       let report = '';
       const request = async (...args: Parameters<OpenCodeTransport['request']>) =>
         args[1].startsWith('/experimental/session')
           ? [await transport.request('GET', `/session/${id}`)]
           : transport.request(...args);
       await new UsageReportService(
-        { request, isAttachOnly: true },
+        { request },
         async () => undefined,
-        null,
         async (content) => {
           report = content;
           return fixture<Uri>({ scheme: 'untitled', path: '/usage' });
@@ -793,7 +753,6 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
       expect(report).toContain('| Unattributed | Other session usage | 0 | 26 | - |');
       expect(report).not.toContain('## Warnings');
     } finally {
-      vi.unstubAllEnvs();
       await transport.request('DELETE', `/session/${id}`);
     }
   }, 30000);
@@ -924,45 +883,6 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
       await transport.request('DELETE', `/session/${id}`);
     }
   });
-
-  it('reads native V2 session summaries directly from the isolated database', async () => {
-    const created = asRecord(
-      await transport.request('POST', '/session', { title: 'Local summary fixture' })
-    );
-    if (!isString(created?.id)) throw new Error('Missing local summary fixture session');
-    const id = created.id;
-    try {
-      await transport.request('POST', `/session/${id}/prompt_async`, {
-        agent: 'build',
-        model: { providerID: 'fixture', modelID: 'fixture' },
-        parts: [{ type: 'text', text: 'Return the fixture response without tools.' }],
-      });
-      await vi.waitFor(
-        async () => {
-          const local = await readLocalSessionSummary(id, join(root, 'data/probe.db'));
-          const assistant = local?.messages
-            .map((message) => asRecord(asRecord(message)?.info))
-            .findLast((info) => info?.role === 'assistant');
-          expect(asRecord(assistant?.time)?.completed).toBeGreaterThan(0);
-          expect(asRecord(assistant?.tokens)?.output).toBeGreaterThan(0);
-        },
-        { timeout: 15000 }
-      );
-      const local = await readLocalSessionSummary(id, join(root, 'data/probe.db'));
-      if (!local) throw new Error('Native V2 database summary unavailable');
-      const messages = await transport.request('GET', `/session/${id}/message`);
-      const remote = await sessionSummary.fromRemote([], messages, [], async () => []);
-      expect(sessionSummary.fromLocal(local)).toMatchObject({
-        tokens: remote.tokens,
-        durationMs: remote.durationMs,
-        model: remote.model,
-        tokenBreakdown: remote.tokenBreakdown,
-        nestedContextBreakdown: remote.nestedContextBreakdown,
-      });
-    } finally {
-      await transport.request('DELETE', `/session/${id}`);
-    }
-  }, 20000);
 
   it('restores estimated generation speed from durable boundaries after a cold reconnect', async () => {
     const created = asRecord(

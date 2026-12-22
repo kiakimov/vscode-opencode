@@ -15,22 +15,13 @@ const data: AboutViewData = {
   serverVersion: '2.1.4',
   serverUrl: 'http://localhost:4096',
   serverProcessId: '1234',
-  ownership: 'Managed by Varro',
+  connection: 'Local OpenCode service',
   serverStatus: 'Running',
   healthy: true,
   activeAgents: '0',
   serverStartedOn: 'Oct 1, 2026, 10:00:00 AM',
   vscodeClients: '1',
   otherClients: '0',
-  otherServers: 'None detected',
-  databaseLocation: '/data/opencode/opencode.db',
-  databaseSize: '1.2 GB',
-  databaseReusable: '300.0 MB',
-  databaseAge: '9 months',
-  databaseProjects: '12',
-  databaseSessions: '345',
-  databaseNote: 'Stored OpenCode V2 records. Size includes the SQLite WAL.',
-  autoUpdate: true,
   vscodeVersion: '1.120.0',
   nodeVersion: 'v24.15.0',
   platform: 'darwin arm64',
@@ -83,77 +74,19 @@ describe('About page', () => {
     expect(root.querySelector('.brand-mark img')?.getAttribute('alt')).toBe('Varro');
   });
 
-  it('opens the confirmed compaction workflow rather than doing maintenance in the page', () => {
-    const view = openPage();
-    view.page.querySelector<HTMLButtonElement>('#compact-database')!.click();
-    expect(view.postMessage).toHaveBeenLastCalledWith({ action: 'compactDatabase' });
-  });
-
-  it('shows an outdated shared server and asks the host to stop it', () => {
-    const view = openPage();
-    const notice = view.page.getElementById('outdated-server-notice')!;
-    const field = (name: string) =>
-      view.page.querySelector(`[data-about-field="${name}"]`)!.textContent;
-    expect(notice.hidden).toBe(true);
-    expect(field('otherServers')).toBe('None detected');
-    expect(
-      view.page
-        .querySelector('[data-about-field="otherServers"]')
-        ?.closest('section')
-        ?.getAttribute('aria-label')
-    ).toBe('OpenCode database');
-
-    const update = (updated: AboutViewData) =>
-      view.events.dispatchEvent(
-        new MessageEvent('message', { data: { type: 'about-update', data: updated } })
-      );
-    update({
-      ...data,
-      otherServers: 'OpenCode 2.4.6 · PID 30965 · outdated (installed 2.5.1)',
-      outdatedServerNotice: 'OpenCode 2.4.6 (PID 30965) <b>uses</b> this database.',
-      outdatedServerKey: 'service-id',
-    });
-    expect(notice.hidden).toBe(false);
-    expect(field('otherServers')).toBe('OpenCode 2.4.6 · PID 30965 · outdated (installed 2.5.1)');
-    expect(field('outdatedServerNotice')).toBe(
-      'OpenCode 2.4.6 (PID 30965) <b>uses</b> this database.'
-    );
-    expect(notice.querySelector('b')).toBeNull();
-
-    view.page.querySelector<HTMLButtonElement>('#stop-outdated-server')!.click();
-    expect(view.postMessage).toHaveBeenLastCalledWith({
-      action: 'stopOutdatedServer',
-      key: 'service-id',
-    });
-
-    update(data);
-    expect(notice.hidden).toBe(true);
-    expect(field('otherServers')).toBe('None detected');
-  });
-
-  it('shows a database card with escaped location, size, projects, and sessions', () => {
+  it('shows the escaped connection kind without database, ownership, or update controls', () => {
     const root = document.createElement('div');
-    const location = '/data/<img src=x onerror=alert(1)>/opencode.db';
-    root.innerHTML = renderAboutHtml(
-      { ...data, databaseLocation: location },
-      'vscode-webview-resource:'
-    );
-    const card = root.querySelector('[aria-label="OpenCode database"]')!;
-    expect(card.querySelector('h2')?.textContent).toBe('OpenCode database');
-    expect(card.querySelector('[data-about-field="databaseLocation"]')?.textContent).toBe(location);
-    expect(card.querySelector('[data-about-field="databaseSize"]')?.textContent).toBe('1.2 GB');
-    expect(card.querySelector('[data-about-field="databaseReusable"]')?.textContent).toBe(
-      '300.0 MB'
-    );
-    expect(card.textContent).toContain('History age');
-    expect(card.querySelector('[data-about-field="databaseAge"]')?.textContent).toBe('9 months');
-    expect(card.querySelector('[data-about-field="databaseProjects"]')?.textContent).toBe('12');
-    expect(card.querySelector('[data-about-field="databaseSessions"]')?.textContent).toBe('345');
-    expect(card.querySelector('[data-about-field="databaseTurns"]')).toBeNull();
-    expect(card.querySelector('[data-about-field="databaseNote"]')?.textContent).toBe(
-      data.databaseNote
-    );
-    expect(card.querySelector('img')).toBeNull();
+    const connection = 'Remote <img src=x onerror=alert(1)>';
+    root.innerHTML = renderAboutHtml({ ...data, connection }, 'vscode-webview-resource:');
+    const field = root.querySelector('[data-about-field="connection"]')!;
+    expect(field.textContent).toBe(connection);
+    expect(field.previousElementSibling?.textContent).toBe('Connection');
+    expect(field.querySelector('img')).toBeNull();
+    expect(root.querySelector('[aria-label="OpenCode database"]')).toBeNull();
+    expect(root.querySelector('#compact-database')).toBeNull();
+    expect(root.querySelector('#stop-outdated-server')).toBeNull();
+    expect(root.querySelector('[data-about-field="autoUpdate"]')).toBeNull();
+    expect(root.querySelector('[data-about-field="ownership"]')).toBeNull();
   });
 
   it.each(['1234', 'Unknown'])('shows the server PID as %s', (serverProcessId) => {
@@ -239,17 +172,11 @@ describe('About page', () => {
       serverVersion: 'Unknown',
       serverUrl: 'http://localhost:5096',
       serverProcessId: '5678',
-      ownership: 'Unmanaged',
+      connection: 'Remote <script>not executable</script>',
       activeAgents: '2',
       serverStartedOn: 'Oct 2, 2026, 11:00:00 AM',
       vscodeClients: '3',
       otherClients: '2',
-      databaseSize: '1.3 GB',
-      databaseAge: '10 months',
-      databaseProjects: '13',
-      databaseSessions: '346',
-      databaseNote: '<script>not executable</script>',
-      autoUpdate: false,
       updateNotice: '<img src=x onerror=alert(1)>',
     });
     const field = (name: string) =>
@@ -263,19 +190,13 @@ describe('About page', () => {
     expect(field('serverVersion')).toBe('Unknown');
     expect(field('serverUrl')).toBe('http://localhost:5096');
     expect(field('serverProcessId')).toBe('5678');
-    expect(field('ownership')).toBe('Unmanaged');
+    expect(field('connection')).toBe('Remote <script>not executable</script>');
+    expect(view.page.querySelector('[data-about-field="connection"] script')).toBeNull();
     expect(field('activeAgents')).toBe('2');
     expect(field('serverStartedOn')).toBe('Oct 2, 2026, 11:00:00 AM');
     expect(field('vscodeClients')).toBe('3');
     expect(field('otherClients')).toBe('2');
-    expect(field('databaseSize')).toBe('1.3 GB');
-    expect(field('databaseAge')).toBe('10 months');
-    expect(field('databaseProjects')).toBe('13');
-    expect(field('databaseSessions')).toBe('346');
-    expect(field('databaseNote')).toBe('<script>not executable</script>');
-    expect(view.page.querySelector('.database-note script')).toBeNull();
     for (const element of otherClientsRow) expect(element.hidden).toBe(false);
-    expect(field('autoUpdate')).toBe('Disabled');
     expect(view.page.getElementById('server-status')!.classList.contains('unhealthy')).toBe(true);
     expect(view.page.getElementById('server-status')!.classList.contains('healthy')).toBe(false);
     expect(view.page.getElementById('update-notice')!.hidden).toBe(false);
@@ -288,7 +209,7 @@ describe('About page', () => {
     expect(view.page.getElementById('update-notice')!.hidden).toBe(true);
     expect(view.page.getElementById('server-status')!.classList.contains('healthy')).toBe(true);
     expect(field('statusLabel')).toBe('System ready');
-    expect(field('autoUpdate')).toBe('Enabled');
+    expect(field('connection')).toBe('Local OpenCode service');
     expect(field('installedOn')).toBe('Oct 1, 2026, 9:45:12 AM');
     expect(field('serverProcessId')).toBe('1234');
     for (const element of otherClientsRow) expect(element.hidden).toBe(true);

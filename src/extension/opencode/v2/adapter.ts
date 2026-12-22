@@ -2065,6 +2065,13 @@ export class OpenCodeV2Adapter {
         ? { ...project, worktree: project.directory }
         : { directory: record.directory, worktree: project.directory, config: '', state: '' };
     }
+    if (route === '/plugin' && method === 'GET') return data('GET', query('/api/plugin', true));
+    if (route === '/plugin/check' && method === 'POST')
+      return data('POST', query('/api/plugin/check', true), body ?? {});
+    if (route === '/plugin/update' && method === 'POST') {
+      await raw('POST', query('/api/plugin/update', true), body);
+      return true;
+    }
     if (route === '/mcp' && method === 'GET') {
       const servers = await data<UnknownRecord[]>('GET', query('/api/mcp', true));
       return Object.fromEntries(servers.map((server) => [String(server.name), server.status]));

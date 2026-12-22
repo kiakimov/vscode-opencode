@@ -33,6 +33,8 @@ import {
   setShowSkillSettings,
   showMcpSettings,
   setShowMcpSettings,
+  showPluginSettings,
+  setShowPluginSettings,
   requestComposerFocus,
   sessionListOwnsComposer,
 } from '../lib/state';
@@ -879,6 +881,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     setShowPermissionSettings(false);
     setShowSkillSettings(false);
     setShowMcpSettings(false);
+    setShowPluginSettings(false);
     const { entry } = target;
     if (entry.type === 'list') {
       setSessionFilter(entry.filter);
@@ -908,6 +911,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         setShowModels(false);
         setShowPermissionSettings(false);
         setShowMcpSettings(false);
+        setShowPluginSettings(false);
         setShowSkillSettings(true);
         return;
       }
@@ -915,7 +919,16 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         setShowModels(false);
         setShowPermissionSettings(false);
         setShowSkillSettings(false);
+        setShowPluginSettings(false);
         setShowMcpSettings(true);
+        return;
+      }
+      if (message.type === 'command/open-plugin-settings') {
+        setShowModels(false);
+        setShowPermissionSettings(false);
+        setShowSkillSettings(false);
+        setShowMcpSettings(false);
+        setShowPluginSettings(true);
         return;
       }
       if (message.type !== 'command/switch-session') return;
@@ -964,6 +977,11 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         }
         if (showSkillSettings()) {
           setShowSkillSettings(false);
+          requestComposerFocus();
+          return;
+        }
+        if (showPluginSettings()) {
+          setShowPluginSettings(false);
           requestComposerFocus();
           return;
         }
@@ -1190,6 +1208,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           showPermissionSettings={showPermissionSettings()}
           showSkillSettings={showSkillSettings()}
           showMcpSettings={showMcpSettings()}
+          showPluginSettings={showPluginSettings()}
           showReconnectBanner={showReconnectBanner()}
           showProviderSetupBanner={showProviderSetupBanner()}
           onConnectProvider={openProviderSetup}

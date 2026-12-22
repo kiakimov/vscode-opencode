@@ -24,9 +24,7 @@ import { ProcessInspectionTimeoutError, ServerNotListeningError } from './proces
 import {
   findListeningPids,
   inspectLocalServerAccount,
-  inspectWindowsManagedListener,
   prepareProcessInspection,
-  readWindowsProcessIdentity,
 } from './process-inspection';
 
 const originalPlatform = process.platform;
@@ -98,7 +96,7 @@ describe('process inspection preparation', () => {
   it('does not replace an ambiguous native listener set with a convenient legacy result', async () => {
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
     nativeListenersMock.mockResolvedValue([listenerPid, listenerPid + 1]);
-    await expect(inspectWindowsManagedListener(4096, 1234)).resolves.toBeNull();
+    await expect(inspectLocalServerAccount(4096)).resolves.toEqual({ kind: 'unknown' });
     expect(nativeReadMock).not.toHaveBeenCalled();
     expect(spawnMock).not.toHaveBeenCalled();
   });
@@ -360,26 +358,9 @@ describe('Linux listener fallback completeness', () => {
 });
 
 describe('Windows listener and process inspection', () => {
-  it('uses native ancestry for a single managed listener without a CIM subprocess', async () => {
-    mockCommands('win32');
-    nativeReadMock.mockResolvedValue({
-      executable: 'C:\\OpenCode\\opencode.exe',
-      birthIdentity: 'win32:123',
-      hostBirthIdentity: 'win32:100',
-      ancestorPid: 1234,
-    });
-    await expect(inspectWindowsManagedListener(4096, 1234)).resolves.toMatchObject({
-      pid: listenerPid,
-      birthIdentity: 'win32:123',
-      hostBirthIdentity: 'win32:100',
-    });
-    expect(nativeReadMock).toHaveBeenCalledExactlyOnceWith(listenerPid, 1234);
-    expect(spawnMock.mock.calls.map(([command]) => command)).toEqual(['netstat.exe']);
-  });
-
-  it('does not claim one of several Windows managed listeners', async () => {
+  it('does not inspect the account of one of several Windows listeners', async () => {
     mockCommands('win32', false, true);
-    await expect(inspectWindowsManagedListener(4096, 1234)).resolves.toBeNull();
+    await expect(inspectLocalServerAccount(4096)).resolves.toEqual({ kind: 'unknown' });
     expect(nativeReadMock).not.toHaveBeenCalled();
   });
 
@@ -428,10 +409,6 @@ describe('Windows listener and process inspection', () => {
       birthIdentity: 'win32:123',
       listenerSid: 'S-1-5-21-1',
       hostSid: 'S-1-5-21-1',
-    });
-    await expect(readWindowsProcessIdentity(listenerPid)).resolves.toEqual({
-      executable: 'C:\\OpenCode\\opencode.exe',
-      birthIdentity: 'win32:123',
     });
     await expect(inspectLocalServerAccount(4096)).resolves.toEqual({
       kind: 'same-user',
@@ -484,88 +461,50 @@ describe('Windows listener and process inspection', () => {
     );
   });
 
-  it('reads executable and birth identity in one process snapshot', async () => {
-    commandOutput(() => ({
-      stdout: 'VARRO_EXECUTABLE=C:\\OpenCode\\opencode.exe\nVARRO_BIRTH=123456',
-      code: 0,
-    }));
-    await expect(readWindowsProcessIdentity(listenerPid)).resolves.toEqual({
-      executable: 'C:\\OpenCode\\opencode.exe',
-      birthIdentity: 'win32:123456',
-    });
-    expect(spawnMock).toHaveBeenCalledTimes(1);
-    expect(spawnMock.mock.calls[0]?.[1].at(-1)).toContain(
-      '$verified.CreationDate.ToUniversalTime().Ticks -ne $birth'
-    );
-  });
-
-  it('retries a failed executable inspection with a fresh PID-reuse-checked snapshot', async () => {
-    let attempts = 0;
-    commandOutput(() =>
-      ++attempts === 1
-        ? { stdout: '', code: 1 }
-        : { stdout: 'VARRO_EXECUTABLE=C:\\OpenCode\\opencode.exe\nVARRO_BIRTH=123456', code: 0 }
-    );
-    await expect(readWindowsProcessIdentity(listenerPid)).resolves.toEqual({
-      executable: 'C:\\OpenCode\\opencode.exe',
-      birthIdentity: 'win32:123456',
-    });
-    expect(spawnMock).toHaveBeenCalledTimes(2);
-    for (const [, args] of spawnMock.mock.calls) {
-      expect(args.at(-1)).toContain('$verified.CreationDate.ToUniversalTime().Ticks -ne $birth');
-    }
-    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('exit code 1'));
-  });
-
-  it('retries missing executable output without accepting birth identity alone', async () => {
-    let attempts = 0;
-    commandOutput(() => ({
-      stdout:
-        ++attempts === 1
-          ? 'VARRO_BIRTH=123456'
-          : 'VARRO_EXECUTABLE=C:\\OpenCode\\opencode.exe\nVARRO_BIRTH=123456',
-      code: 0,
-    }));
-    await expect(readWindowsProcessIdentity(listenerPid)).resolves.toEqual({
-      executable: 'C:\\OpenCode\\opencode.exe',
-      birthIdentity: 'win32:123456',
-    });
-    expect(spawnMock).toHaveBeenCalledTimes(2);
-  });
-
-  it('retries a timed-out inspection without trusting its partial output', async () => {
+  it('retries a timed-out account inspection without trusting its partial output', async () => {
     vi.useFakeTimers();
     Object.defineProperty(process, 'platform', { value: 'win32', configurable: true });
-    const children: Array<EventEmitter & { stdout: EventEmitter; kill: ReturnType<typeof vi.fn> }> =
-      [];
-    spawnMock.mockImplementation(() => {
+    const children: Array<
+      EventEmitter & { stdout: EventEmitter; kill: ReturnType<typeof vi.fn>; command: string }
+    > = [];
+    spawnMock.mockImplementation((command: string) => {
       const child = Object.assign(new EventEmitter(), {
         stdout: new EventEmitter(),
         stderr: new EventEmitter(),
         kill: vi.fn(),
         exitCode: null,
+        command,
       });
       children.push(child);
+      if (command === 'netstat.exe')
+        queueMicrotask(() => {
+          child.stdout.emit(
+            'data',
+            Buffer.from(`TCP 127.0.0.1:4096 0.0.0.0:0 LISTENING ${listenerPid}`)
+          );
+          child.emit('close', 0);
+        });
       return child;
     });
     try {
-      const inspection = readWindowsProcessIdentity(listenerPid);
-      await Promise.resolve();
-      children[0]!.stdout.emit(
-        'data',
-        Buffer.from('VARRO_EXECUTABLE=C:\\Old\\opencode.exe\nVARRO_BIRTH=123456')
-      );
-      await vi.advanceTimersByTimeAsync(10_000);
-      expect(children).toHaveLength(2);
-      expect(children[0]!.kill).toHaveBeenCalled();
+      const inspection = inspectLocalServerAccount(4096);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(children.map((child) => child.command)).toEqual(['netstat.exe', 'powershell.exe']);
       children[1]!.stdout.emit(
         'data',
-        Buffer.from('VARRO_EXECUTABLE=C:\\OpenCode\\opencode.exe\nVARRO_BIRTH=654321')
+        Buffer.from('VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1')
       );
-      children[1]!.emit('close', 0);
-      await expect(inspection).resolves.toEqual({
-        executable: 'C:\\OpenCode\\opencode.exe',
-        birthIdentity: 'win32:654321',
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(children).toHaveLength(3);
+      expect(children[1]!.kill).toHaveBeenCalled();
+      children[2]!.stdout.emit(
+        'data',
+        Buffer.from('VARRO_BIRTH=654\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1')
+      );
+      children[2]!.emit('close', 0);
+      await expect(inspection).resolves.toMatchObject({
+        kind: 'same-user',
+        birthIdentity: 'win32:654',
       });
       expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('timed out after 10000ms'));
     } finally {
@@ -598,39 +537,39 @@ describe('Windows listener and process inspection', () => {
     ]);
   });
 
-  it('does not reuse a successful identity when subsequent inspections fail', async () => {
+  it('does not reuse a successful account when subsequent inspections fail', async () => {
     let attempts = 0;
-    commandOutput(() =>
-      ++attempts === 1
-        ? { stdout: 'VARRO_EXECUTABLE=C:\\OpenCode\\opencode.exe\nVARRO_BIRTH=123456', code: 0 }
-        : { stdout: '', code: 1 }
-    );
-    await expect(readWindowsProcessIdentity(listenerPid)).resolves.toMatchObject({
-      birthIdentity: 'win32:123456',
+    commandOutput((command) => {
+      if (command === 'netstat.exe')
+        return { stdout: `TCP 127.0.0.1:4096 0.0.0.0:0 LISTENING ${listenerPid}`, code: 0 };
+      return ++attempts === 1
+        ? {
+            stdout: 'VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1',
+            code: 0,
+          }
+        : { stdout: '', code: 1 };
     });
-    await expect(readWindowsProcessIdentity(listenerPid)).resolves.toEqual({
-      executable: '',
-      birthIdentity: '',
-    });
-    expect(spawnMock).toHaveBeenCalledTimes(3);
+    await expect(inspectLocalServerAccount(4096)).resolves.toMatchObject({ kind: 'same-user' });
+    await expect(inspectLocalServerAccount(4096)).resolves.toEqual({ kind: 'unknown' });
   });
 
   it.each([
-    { stdout: 'VARRO_EXECUTABLE=C:\\OpenCode\\opencode.exe\nVARRO_BIRTH=123', code: 1 },
-    { stdout: 'VARRO_EXECUTABLE=C:\\OpenCode\\opencode.exe', code: 0 },
+    {
+      stdout: 'VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1',
+      code: 1,
+    },
+    { stdout: 'VARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1', code: 0 },
     { stdout: 'VARRO_BIRTH=123456', code: 0 },
-    { stdout: 'VARRO_BIRTH=invalid', code: 0 },
-  ])('does not accept a failed or incomplete process inspection: %j', async (result) => {
+    {
+      stdout: 'VARRO_BIRTH=invalid\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1',
+      code: 0,
+    },
+  ])('does not accept a failed or incomplete account inspection: %j', async (result) => {
     commandOutput((command) =>
       command === 'netstat.exe'
         ? { stdout: `TCP 127.0.0.1:4096 0.0.0.0:0 LISTENING ${listenerPid}`, code: 0 }
         : result
     );
-    await expect(readWindowsProcessIdentity(listenerPid)).resolves.toEqual({
-      executable: '',
-      birthIdentity: '',
-    });
-    expect(spawnMock).toHaveBeenCalledTimes(2);
     await expect(inspectLocalServerAccount(4096)).resolves.toEqual({ kind: 'unknown' });
   });
 

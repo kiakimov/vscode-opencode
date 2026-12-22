@@ -80,10 +80,6 @@ export function createMountBridgeOperations(deps: {
           }),
         setServerReconnecting: (reconnecting) =>
           appStore.setState(storePath('serverReconnecting', reconnecting)),
-        setRestartBlocked: (payload) => {
-          if (payload?.checkId !== undefined && appStore.state.restartBlocked === null) return;
-          appStore.setState(storePath('restartBlocked', payload));
-        },
         clearError: () => uiStore.setError(null),
         sessionTransferred: ({ sessionId, directory, available }) => {
           appStore.setState((draft) => {
@@ -245,9 +241,6 @@ export function handleExtensionMessageWithDependencies(
   deps: {
     setServerStatus(payload: Extract<ExtensionMessage, { type: 'server/status' }>['payload']): void;
     setServerReconnecting?(reconnecting: boolean): void;
-    setRestartBlocked?(
-      payload: Extract<ExtensionMessage, { type: 'server/restart-blocked' }>['payload'] | null
-    ): void;
     clearError(): void;
     ensureConnectionInitialized(): void;
     reloadSessionCatalog?(): Promise<void>;
@@ -339,9 +332,6 @@ export function handleExtensionMessageWithDependencies(
         deps.setServerReconnecting?.(false);
       }
       deps.setServerStatus(msg.payload);
-      if (msg.payload.state === 'starting' || msg.payload.state === 'running') {
-        deps.setRestartBlocked?.(null);
-      }
       if (msg.payload.state === 'running') {
         deps.ensureConnectionInitialized();
         // OpenCode's own warming config, which pauses learning, is read from a running server.
@@ -353,9 +343,6 @@ export function handleExtensionMessageWithDependencies(
       }
       break;
     }
-    case 'server/restart-blocked':
-      deps.setRestartBlocked?.(msg.payload);
-      break;
     case 'theme/update':
       deps.setTheme(msg.payload);
       break;

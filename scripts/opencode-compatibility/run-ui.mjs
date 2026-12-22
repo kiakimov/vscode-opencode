@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -142,9 +143,7 @@ await writeFile(
   join(profile, 'user', 'User', 'settings.json'),
   JSON.stringify({
     'varro.server.command': resolve(binary),
-    'varro.server.mode': 'managed',
-    'varro.server.port': port,
-    'varro.server.autoUpdate': false,
+    'varro.server.mode': 'local',
     'security.workspace.trust.enabled': false,
     'workbench.startupEditor': 'none',
     'telemetry.telemetryLevel': 'off',
@@ -162,8 +161,22 @@ const env = {
   OPENCODE_TEST_HOME: join(root, 'home'),
   VARRO_TEST_SERVER_URL: serverUrl,
 };
-const testStateRoot = await isolateVarroTestState(env, profile);
-const ownershipLeasePath = join(testStateRoot, 'servers', `varro-opencode-server-${port}.json`);
+await isolateVarroTestState(env, profile);
+// Varro attaches to the local OpenCode service; the fixture runs it like `opencode service start`.
+const servicePassword = randomBytes(24).toString('hex');
+const registrationPath = join(env.XDG_STATE_HOME, 'opencode', 'service.json');
+await mkdir(join(env.XDG_CONFIG_HOME, 'opencode'), { recursive: true });
+await writeFile(
+  join(env.XDG_CONFIG_HOME, 'opencode', 'service.json'),
+  JSON.stringify({ password: servicePassword }),
+  { mode: 0o600 }
+);
+const service = spawn(
+  resolve(binary),
+  ['serve', '--service', '--hostname', '127.0.0.1', '--port', String(port)],
+  { cwd: workspace, env: { ...env, OPENCODE_SERVER_PASSWORD: servicePassword }, stdio: 'ignore' }
+);
+const readRegistration = async () => JSON.parse(await readFile(registrationPath, 'utf8'));
 const code = spawn(
   executable,
   [
@@ -277,13 +290,13 @@ try {
   let lease;
   for (let attempt = 0; attempt < 100; attempt++) {
     try {
-      lease = JSON.parse(await readFile(ownershipLeasePath, 'utf8'));
+      lease = await readRegistration();
       if (lease.password) break;
     } catch {}
     await delay(200);
   }
-  assert.ok(lease?.password, 'The v2 fixture did not create an authenticated ownership lease');
-  assert.equal(lease.port, port);
+  assert.ok(lease?.password, 'The v2 fixture service did not publish an authenticated registration');
+  assert.equal(lease.url, serverUrl);
   assert.equal(await realpath(database), database);
   assert.equal((await stat(database)).nlink, 1);
   const owner = spawnSync('lsof', ['-t', '-a', '-p', String(lease.pid), database], {
@@ -456,7 +469,9 @@ try {
   });
   await expect(frame.locator('.chat-turn-user')).toHaveCount(4);
   await frame.page().screenshot({ path: join(root, 'reloaded.png') });
-  const renewed = JSON.parse(await readFile(ownershipLeasePath, 'utf8'));
+  // Reloading the editor reattaches to the same service; Varro never restarts it.
+  const renewed = await readRegistration();
+  assert.equal(renewed.pid, lease.pid);
   const renewedOwner = spawnSync('lsof', ['-t', '-a', '-p', String(renewed.pid), database], {
     encoding: 'utf8',
   });
@@ -553,13 +568,14 @@ try {
 } finally {
   stream.abort();
   try {
-    const cleanupLease = JSON.parse(await readFile(ownershipLeasePath, 'utf8'));
+    const cleanupLease = await readRegistration();
     if (ownsDatabase(cleanupLease.pid)) {
       ownedServerPids.add(cleanupLease.pid);
       authorization = `Basic ${Buffer.from(`opencode:${cleanupLease.password}`).toString('base64')}`;
     }
   } catch (error) {
-    if (error.code !== 'ENOENT') errors.push(`Could not read fixture lease: ${error.message}`);
+    if (error.code !== 'ENOENT')
+      errors.push(`Could not read the fixture service registration: ${error.message}`);
   }
   for (const sessionID of sessions) {
     try {
@@ -583,6 +599,7 @@ try {
   code.kill('SIGTERM');
   await Promise.race([new Promise((done) => code.once('exit', done)), delay(3000)]);
   if (code.exitCode === null && code.signalCode === null) code.kill('SIGKILL');
+  service.kill('SIGTERM');
   for (const pid of ownedServerPids) {
     if (!ownsDatabase(pid)) continue;
     process.kill(pid, 'SIGTERM');

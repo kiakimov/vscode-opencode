@@ -8,7 +8,6 @@ import {
   type ServerEvent,
   type ServerStatus,
 } from '../shared/protocol';
-import { normalizeWorkspaceIdentity } from '../shared/workspace-path';
 import { logger } from './logger';
 import { diagnosticRoute, diagnosticTimeline } from './diagnostics';
 import { getOpenCodeDirectoryHeaders, scopeOpenCodeRequest } from './util/opencode-request';
@@ -51,7 +50,7 @@ export type OpenCodeRequestOptions = {
 };
 
 export type OpenCodeRescopeResult = {
-  state: 'connected' | 'degraded' | 'unchanged' | 'inactive' | 'cancelled' | 'superseded';
+  state: 'connected' | 'unchanged' | 'inactive';
   directory: string | undefined;
 };
 
@@ -60,11 +59,12 @@ interface OpenCodeTransportOptions {
   openExternal?: (url: string) => Promise<boolean>;
   sessionStateDirectory?: string;
   getAuthorization?: () => string | undefined;
-  refreshAuthorization?: () => Promise<void>;
   getUrl: () => string;
   getWorkspaceCwd: () => string | undefined;
   /** Attach-only servers must see the editor's exact paths; see docs/docker-server.md. */
   canAliasWorkspacePaths?: () => boolean;
+  /** Only a verified local server's PIDs identify processes on this machine. */
+  canSampleLocalProcesses?: () => boolean;
   getStatus: () => ServerStatus;
   isDisposing: () => boolean;
   updateEventStreamState: (eventStream: EventStreamState) => void;
@@ -82,6 +82,8 @@ export class OpenCodeTransport {
   private static readonly SESSION_GENERATE_TIMEOUT_MS = 180_000;
   private static readonly RESPONSE_MAX_BYTES = 16 * 1024 * 1024;
   private static readonly MCP_AUTH_TIMEOUT_MS = 5 * 60_000 + 10_000;
+  /** Plugin checks query the package registry; updates install packages and reload locations. */
+  private static readonly PLUGIN_PACKAGE_TIMEOUT_MS = 5 * 60_000;
   private static readonly EVENT_CONNECT_TIMEOUT_MS = 10_000;
   private static readonly EVENT_STABILITY_WINDOW_MS = 15_000;
   private static readonly EVENT_IDLE_TIMEOUT_MS = 45_000;
@@ -91,7 +93,6 @@ export class OpenCodeTransport {
   private static readonly EVENT_PROCESSING_YIELD_MS = 8;
   private static readonly MAX_EVENT_RECONNECT_DELAY_MS = 30_000;
   /** Matches the V2 adapter's per-session caps. */
-  private static readonly MAX_OBSERVED_SESSION_DIRECTORIES = 4096;
   private readonly options: OpenCodeTransportOptions;
   private readonly testServerUrl = process.env.VARRO_TEST_SERVER_URL;
   // Playback serves already projected Varro messages, never a live OpenCode connection.
@@ -108,14 +109,11 @@ export class OpenCodeTransport {
   private requestWorkspaceDirectory: string | undefined;
   private eventStreamDirectory: string | undefined;
   private readonly requestControllers = new Set<AbortController>();
-  private readonly requestSettlementWaiters = new Set<() => void>();
   private readonly pendingAttentionRequests = new Map<string, string>();
-  private readonly observedSessionDirectories = new Map<string, string>();
   private apiIdentityUrl: string | undefined;
   private healthPath: string | undefined;
   private healthFailure: string | undefined;
   private healthPid: { url: string; pid: number } | undefined;
-  private authorizationRefresh: Promise<void> | null = null;
   private requestAdmissions = new WeakMap<AbortSignal, { url: string; expiresAt: number }>();
   private readonly v2: OpenCodeV2Adapter;
   private readonly pathAliases: OpenCodePathAliases;
@@ -183,7 +181,11 @@ export class OpenCodeTransport {
         this.options.emitEvent(event, parsed);
       },
       // Only a shell that descends from this server's verified local PID is sampled.
-      (pid) => sampleBackgroundProcessTree(pid, this.serverPid)
+      // A remote server's PIDs say nothing about this machine's processes.
+      (pid) =>
+        this.options.canSampleLocalProcesses?.() === true
+          ? sampleBackgroundProcessTree(pid, this.serverPid)
+          : Promise.resolve(null)
     );
   }
 
@@ -314,7 +316,7 @@ export class OpenCodeTransport {
         headers['Content-Type'] = 'application/json';
         init.body = JSON.stringify(this.pathAliases.toServer(body));
       }
-      const res = await this.fetchAuthenticated(scoped.url, init);
+      const res = await fetch(scoped.url, init);
       responseStatus = res.status;
       const text = await readResponseText(res, maxResponseBytes, (bytes) => {
         if (budget) budget.bytes -= bytes;
@@ -359,6 +361,11 @@ export class OpenCodeTransport {
     }
   }
 
+  /** Makes every request verify the connection again before it reuses an earlier admission. */
+  revokeRequestAdmissions() {
+    this.requestAdmissions = new WeakMap();
+  }
+
   private async authorizeRequest(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     const url = this.options.getUrl();
@@ -399,6 +406,9 @@ export class OpenCodeTransport {
     }
     if (normalizedMethod === 'POST' && /^\/api\/session\/[^/]+\/generate$/.test(pathname)) {
       return OpenCodeTransport.SESSION_GENERATE_TIMEOUT_MS;
+    }
+    if (normalizedMethod === 'POST' && /^\/api\/plugin\/(?:check|update)$/.test(pathname)) {
+      return OpenCodeTransport.PLUGIN_PACKAGE_TIMEOUT_MS;
     }
     return OpenCodeTransport.REQUEST_TIMEOUT_MS;
   }
@@ -459,23 +469,18 @@ export class OpenCodeTransport {
       ];
       for (const path of paths) {
         signal?.throwIfAborted();
-        let authenticationRejected = false;
+        // Credentials follow the current endpoint, so never send them to a replaced one.
+        if (this.options.getUrl() !== url) return { healthy: false };
         try {
           const timeout = AbortSignal.timeout(OpenCodeTransport.HEALTH_TIMEOUT_MS);
-          const res = await this.fetchAuthenticated(
-            `${url}${path}`,
-            {
-              redirect: 'error',
-              headers: this.authorizationHeaders(),
-              signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
-            },
-            () => {
-              authenticationRejected = true;
-            }
-          );
+          const res = await fetch(`${url}${path}`, {
+            redirect: 'error',
+            headers: this.authorizationHeaders(),
+            signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+          });
           if (res.status === 401 || res.status === 403) {
             this.healthFailure =
-              'OpenCode server authentication failed. Supply the server credentials or restart the Varro-managed server.';
+              'OpenCode server authentication failed. Supply the server credentials, then reconnect Varro.';
             break;
           }
           if (!res.ok) {
@@ -508,10 +513,6 @@ export class OpenCodeTransport {
           }
         } catch (error) {
           signal?.throwIfAborted();
-          if (authenticationRejected) {
-            this.healthFailure = 'OpenCode server authentication failed during credential refresh.';
-            break;
-          }
           // One slow/obsolete endpoint must not hide a healthy fallback. Do not
           // fall through on authentication errors or explicit server rejection.
           this.healthFailure = `OpenCode health probe failed (${path}): ${error instanceof Error ? error.message : String(error)}`;
@@ -535,62 +536,6 @@ export class OpenCodeTransport {
   private authorizationHeaders(): Record<string, string> {
     const authorization = this.options.getAuthorization?.();
     return authorization ? { Authorization: authorization } : {};
-  }
-
-  private async fetchAuthenticated(
-    url: string,
-    init: RequestInit,
-    onAuthenticationRejected?: () => void
-  ): Promise<Response> {
-    const serverUrl = this.options.getUrl();
-    const response = await fetch(url, init);
-    if (response.status === 401 || response.status === 403) onAuthenticationRejected?.();
-    if (
-      (response.status !== 401 && response.status !== 403) ||
-      !this.options.refreshAuthorization ||
-      this.options.getUrl() !== serverUrl
-    )
-      return response;
-
-    init.signal?.throwIfAborted();
-    const previousAuthorization = new Headers(init.headers).get('Authorization');
-    if ((this.options.getAuthorization?.() ?? null) === previousAuthorization) {
-      // Share discovery across simultaneous health, REST, and stream failures.
-      this.authorizationRefresh ??= Promise.resolve()
-        .then(() => this.options.refreshAuthorization?.())
-        .finally(() => {
-          this.authorizationRefresh = null;
-        });
-      const refresh = this.authorizationRefresh;
-      const signal = init.signal;
-      if (signal) {
-        await new Promise<void>((resolve, reject) => {
-          const abort = () => reject(signal.reason);
-          signal.addEventListener('abort', abort, { once: true });
-          void refresh
-            .then(resolve, reject)
-            .finally(() => signal.removeEventListener('abort', abort));
-        });
-      } else await refresh;
-    }
-    init.signal?.throwIfAborted();
-    const authorization = this.options.getAuthorization?.();
-    if (
-      this.options.getUrl() !== serverUrl ||
-      !authorization ||
-      authorization === previousAuthorization
-    )
-      return response;
-
-    // Authentication rejected the original request. Retry it once with the new
-    // credential, retaining its body, scope, cancellation, and stream cursor.
-    await response.body?.cancel();
-    init.signal?.throwIfAborted();
-    if (this.options.getUrl() !== serverUrl)
-      throw new Error('OpenCode server changed during authentication');
-    const headers = new Headers(init.headers);
-    headers.set('Authorization', authorization);
-    return fetch(url, { ...init, headers });
   }
 
   async checkHealth(): Promise<boolean> {
@@ -695,7 +640,7 @@ export class OpenCodeTransport {
         ...getOpenCodeDirectoryHeaders(eventStreamRequest.directory),
       };
       if (this.lastEventId) headers['Last-Event-ID'] = this.lastEventId;
-      const res = await this.fetchAuthenticated(eventStreamRequest.url, {
+      const res = await fetch(eventStreamRequest.url, {
         redirect: 'error',
         signal: controller.signal,
         headers,
@@ -863,10 +808,6 @@ export class OpenCodeTransport {
 
   private releaseRequestController(controller: AbortController) {
     this.requestControllers.delete(controller);
-    if (this.requestControllers.size === 0) {
-      for (const resolve of this.requestSettlementWaiters) resolve();
-      this.requestSettlementWaiters.clear();
-    }
   }
 
   abortRequests() {
@@ -874,11 +815,6 @@ export class OpenCodeTransport {
     for (const controller of this.requestControllers) {
       controller.abort();
     }
-  }
-
-  waitForRequestsToSettle(): Promise<void> {
-    if (this.requestControllers.size === 0) return Promise.resolve();
-    return new Promise((resolve) => this.requestSettlementWaiters.add(resolve));
   }
 
   clearPendingAttentionRequests() {
@@ -891,10 +827,6 @@ export class OpenCodeTransport {
 
   getPendingAttentionSessionIDs(): string[] {
     return [...new Set(this.pendingAttentionRequests.values())];
-  }
-
-  getObservedSessionDirectories(): ReadonlyMap<string, string> {
-    return new Map(this.observedSessionDirectories);
   }
 
   private processSseChunk(chunk: string, controller?: AbortController, generation?: number) {
@@ -976,35 +908,7 @@ export class OpenCodeTransport {
     const type = parsed.type;
     const props = asRecord(parsed.properties);
     const requestProps = asRecord(props?.info) || props;
-    const eventDirectory = parsed.workspaceDirectory;
-    const rememberSessionDirectory = (
-      sessionID: string | undefined,
-      directory = eventDirectory
-    ) => {
-      if (!sessionID || !directory) return;
-      // Recently observed sessions stay; restart checks also read the full session inventory.
-      this.observedSessionDirectories.delete(sessionID);
-      this.observedSessionDirectories.set(sessionID, directory);
-      if (
-        this.observedSessionDirectories.size > OpenCodeTransport.MAX_OBSERVED_SESSION_DIRECTORIES
-      ) {
-        this.observedSessionDirectories.delete(
-          this.observedSessionDirectories.keys().next().value!
-        );
-      }
-    };
-
     switch (type) {
-      case 'session.created':
-      case 'session.updated': {
-        const info = asRecord(props?.info);
-        rememberSessionDirectory(getString(info?.id), getString(info?.directory) || eventDirectory);
-        break;
-      }
-      case 'session.status':
-      case 'session.idle':
-        rememberSessionDirectory(getString(props?.sessionID));
-        break;
       case 'permission.updated':
       case 'permission.asked':
       case 'permission.v2.asked':
@@ -1015,10 +919,7 @@ export class OpenCodeTransport {
           getString(requestProps?.permissionID) ||
           getString(requestProps?.requestID);
         const sessionID = getString(requestProps?.sessionID);
-        if (requestID && sessionID) {
-          this.pendingAttentionRequests.set(requestID, sessionID);
-          rememberSessionDirectory(sessionID);
-        }
+        if (requestID && sessionID) this.pendingAttentionRequests.set(requestID, sessionID);
         break;
       }
       case 'permission.replied':
@@ -1044,21 +945,6 @@ export class OpenCodeTransport {
             this.pendingAttentionRequests.delete(requestID);
           }
         }
-        this.observedSessionDirectories.delete(sessionID);
-        break;
-      }
-      case 'server.instance.disposed': {
-        const disposedIdentity = normalizeWorkspaceIdentity(eventDirectory);
-        if (!disposedIdentity) break;
-        for (const [sessionID, directory] of this.observedSessionDirectories) {
-          if (normalizeWorkspaceIdentity(directory) === disposedIdentity) {
-            this.observedSessionDirectories.delete(sessionID);
-          }
-        }
-        break;
-      }
-      case 'global.disposed': {
-        this.observedSessionDirectories.clear();
         break;
       }
     }
