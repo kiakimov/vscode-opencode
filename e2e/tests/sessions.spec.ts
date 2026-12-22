@@ -439,6 +439,31 @@ for (const theme of ['dark', 'light'] as const) {
       expect(Math.abs(ringBounds.centerOffset[0]!)).toBeLessThan(0.5);
       expect(Math.abs(ringBounds.centerOffset[1]!)).toBeLessThan(0.5);
       expect(ringBounds.inside).toBe(true);
+
+      // The widest age stays inside the ring's inner edge, clear of the stroke.
+      const clearance = await page
+        .locator('.session-item:visible .session-item-age.has-context-ring')
+        .first()
+        .evaluate((element) => {
+          const text = element.querySelector<HTMLElement>('.session-item-age-text')!;
+          const original = text.textContent;
+          text.textContent = '104w';
+          // The rendered box includes the scale transform.
+          const glyphs = text.getBoundingClientRect();
+          const scale = glyphs.width / text.offsetWidth;
+          const ring = element.querySelector('.session-item-age-ring')!.getBoundingClientRect();
+          text.textContent = original;
+          // r=14 in a 36-unit view box, minus half of the stroke.
+          const stroke = Number.parseFloat(
+            getComputedStyle(element.querySelector('.session-item-age-ring .progress-arc')!)
+              .strokeWidth
+          );
+          const inner = ring.width * ((2 * (14 - stroke / 2)) / 36);
+          // Digits and "w" reach about cap height, not the full line box.
+          const ink = 0.72 * Number.parseFloat(getComputedStyle(text).fontSize) * scale;
+          return inner - Math.hypot(glyphs.width, ink);
+        });
+      expect(clearance).toBeGreaterThanOrEqual(1);
       await page
         .locator('.session-list-view')
         .screenshot({ path: testInfo.outputPath(`context-ring-${theme}-${width}.png`) });

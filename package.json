@@ -1112,8 +1112,9 @@
             ],
             "minimum": 1,
             "maximum": 65535,
+            "scope": "machine",
             "default": null,
-            "markdownDescription": "Forwarded port of a remote server (default 4096). Local mode follows the service registration. Reload the window after changing it."
+            "markdownDescription": "Forwarded port of a remote server (default 4096). Local mode follows the service registration. Only user and remote settings apply. Reload the window after changing it."
           }
         }
       },

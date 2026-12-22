@@ -709,7 +709,7 @@ export const SERVER_EVENT_NAMES = [
   'file.edited',
   'file.watcher.updated',
   'reference.updated',
-  'plugin.added',
+  'plugin.updated',
   'project.directories.updated',
   'project.updated',
   'session.created',

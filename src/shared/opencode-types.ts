@@ -938,7 +938,7 @@ export type ServerEventPropertiesByName = {
   'file.edited': UnknownRecord;
   'file.watcher.updated': UnknownRecord;
   'reference.updated': UnknownRecord;
-  'plugin.added': UnknownRecord;
+  'plugin.updated': UnknownRecord;
   'project.directories.updated': UnknownRecord;
   'project.updated': ProjectUpdatedProperties;
   'session.created': { sessionID?: string; info: SessionEventInfo };

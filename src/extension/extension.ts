@@ -248,8 +248,11 @@ async function activateExtension(context: vscode.ExtensionContext) {
   const config = vscode.workspace.getConfiguration('varro');
   const mode = readServerMode(config);
   // Local mode follows the service registration, so a stale port setting cannot block it.
+  // A repository's workspace settings must not choose where credentials are sent.
   const port =
-    mode === 'remote' ? readServerPortSetting(config.get<unknown>('server.port')) : 'auto';
+    mode === 'remote'
+      ? readServerPortSetting(config.inspect<unknown>('server.port')?.globalValue)
+      : 'auto';
   const command = readServerCommand(config);
   warnAboutIgnoredWorkspaceServerCommand(config);
   const simulateNoProviders = config.get<boolean>('debug.simulateNoProviders', false);

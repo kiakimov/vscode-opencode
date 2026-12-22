@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, stat, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -144,6 +144,8 @@ await writeFile(
   JSON.stringify({
     'varro.server.command': resolve(binary),
     'varro.server.mode': 'local',
+    // The fixture drives the sidebar chat; sessions open in an editor tab by default.
+    'varro.chat.sessionDefaultAction': 'sidebar',
     'security.workspace.trust.enabled': false,
     'workbench.startupEditor': 'none',
     'telemetry.telemetryLevel': 'off',
@@ -399,12 +401,15 @@ try {
       ],
     })
   ).data;
-  await expect(frame.getByRole('radio', { name: /Canary/ })).toBeVisible();
+  // A form field with options renders as a select; only question forms use radio choices.
+  const rollout = frame.getByRole('combobox', { name: /Choose a rollout/ });
+  await expect(rollout).toBeVisible();
   await frame.getByLabel('Back to sessions').first().click();
   await frame.locator('.session-item').first().click();
-  await frame.getByRole('radio', { name: /Canary/ }).click();
+  await rollout.click();
+  await frame.getByRole('option', { name: 'Canary' }).click();
   await frame.getByRole('button', { name: 'Submit', exact: true }).click();
-  await expect(frame.getByRole('radio', { name: /Canary/ })).toHaveCount(0);
+  await expect(rollout).toHaveCount(0);
   assert.equal((await api('GET', '/api/form')).data.length, 0);
   const answered = (await api('GET', `/api/session/${approvalSession.id}/form/${question.id}`))
     .data;
@@ -525,11 +530,8 @@ try {
     fixtureDatabase.close();
   }
   await unavailableRow.click();
-  await expect(
-    frame.getByText('This conversation is unavailable on the connected OpenCode server.', {
-      exact: false,
-    })
-  ).toBeVisible();
+  // The session feedback shows the compact form of the unavailable-conversation message.
+  await expect(frame.getByText('Conversation unavailable', { exact: true })).toBeVisible();
   await expect(unavailableRow).toHaveCount(0);
   await expect(frame.getByLabel('Search sessions', { exact: true })).toBeVisible();
   await frame.page().screenshot({ path: join(root, 'unavailable-session.png') });
@@ -610,6 +612,10 @@ try {
   }
   provider.closeAllConnections();
   await new Promise((done) => provider.close(done));
+  // Evidence stays under artifacts; the VS Code profile is disposable.
+  await rm(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }).catch(
+    (error) => errors.push(`Could not remove the VS Code profile: ${error.message}`)
+  );
   if (errors.length) {
     outcome.passed = false;
     process.exitCode = 1;

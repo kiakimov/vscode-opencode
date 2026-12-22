@@ -328,7 +328,7 @@ describe('ServerEventBridge', () => {
     useParsedEvents();
     bridge.attach();
 
-    handlers.event!({ type: 'plugin.added', properties: {} });
+    handlers.event!({ type: 'plugin.updated', properties: {} });
 
     expect(providerLimitService.clearCache).toHaveBeenCalledOnce();
   });

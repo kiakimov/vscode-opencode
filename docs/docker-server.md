@@ -49,7 +49,7 @@ The sample runs OpenCode V2 in Docker and publishes the server on the host loopb
 
 ## Connection requirements
 
-- Varro supports a configurable port, but no custom server hostname, URL, or HTTPS setting. Set `varro.server.port` to Docker's published host port; when it is empty, Varro uses port `4096`.
+- Varro supports a configurable port, but no custom server hostname, URL, or HTTPS setting. Set `varro.server.port` to Docker's published host port; when it is empty, Varro uses port `4096`. Only user and remote settings apply, so a repository cannot choose where Varro sends credentials.
 - The address is relative to the **VS Code extension host**. With Remote SSH, WSL, or Dev Containers, this can be a different machine or container from the desktop running VS Code.
 - OpenCode must listen on `0.0.0.0` inside the container for Docker port forwarding to reach it.
 - The workspace must be available at the same absolute path in VS Code and the OpenCode container. Varro sends the workspace path to the API and has no host-to-container path mapping setting.

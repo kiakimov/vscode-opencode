@@ -11,7 +11,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
   - `local` (default) attaches to your OpenCode V2 service. Start it with `opencode service start`. Varro verifies the service registration, its password, and that the listening process belongs to your OS user.
   - `remote` attaches to a server forwarded to `127.0.0.1` on `varro.server.port` (default `4096`). Varro uses only the server API.
 - A saved `managed` mode reads as `local`. A saved `autoStart: false` reads as `remote`, and any other `autoStart` value reads as `local`. Reload the window after you change the mode.
-- These settings are removed: `varro.server.autoUpdate`, `varro.server.autoRestart`, `varro.server.warnAboutOutdatedServices`, `varro.debug.simulateMissingCli`, and `varro.debug.simulateUpgradeFailure`. `varro.server.port` applies only to remote mode.
+- These settings are removed: `varro.server.autoUpdate`, `varro.server.autoRestart`, `varro.server.warnAboutOutdatedServices`, `varro.debug.simulateMissingCli`, and `varro.debug.simulateUpgradeFailure`. `varro.server.port` applies only to remote mode, and only user and remote settings apply, so a repository cannot choose where Varro sends credentials.
 - Also removed: the OpenCode install wizard, CLI updates from Varro, the outdated-service warning, and the startup screens for a missing CLI, a failed update, a crash, and a blocked restart. If no local service is registered, the chat tells you to run `opencode service start`.
 - Varro no longer adds runtime configuration to OpenCode: the read-only Ask agent, the five-minute OpenAI stream timeout, and the `random` web search default. Configure them in OpenCode if you need them.
 - Varro no longer reads the OpenCode database. These commands are removed: **Varro: Compact OpenCode Database**, **Varro: Export All-Time Usage to CSV**, and **Varro: Delete Old OpenCode Sessions**. Varro no longer writes or reads its `opencode-stats.db` and `opencode-transcripts.db` archives. Existing files stay on disk.
@@ -24,6 +24,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - **Varro: Restart Server** is now **Varro: Reconnect to OpenCode**. It reconnects also when a connection is running, for example after you restart the service.
 - Varro retries transient connection failures. Then it shows an error with **Reconnect**, **Open Settings**, and **Show Output**. It reattaches automatically when the local service is registered again or the remote port accepts connections again.
 - A verified local connection enables the features that need OpenCode files: Skills and MCP defaults, permission and model edits in OpenCode configuration files, global AGENTS.md, provider login in a terminal, editor MCP, and automatic Recycle Bin cleanup.
+- Varro refreshes providers and quota limits when OpenCode loads or updates a plugin.
 - Edits in OpenCode configuration files only refresh the provider lists. Varro reloads the shared service only after its own configuration changes, when no session is busy, so several windows do not reload it again and again.
 
 ### Sessions

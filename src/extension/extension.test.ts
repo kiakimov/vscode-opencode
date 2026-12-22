@@ -13,7 +13,7 @@ type ServerCommandSetting = { globalValue?: string; workspaceValue?: string };
 type ExtensionHostEnv = { appName: string; uriScheme: string; remoteName?: string };
 const serverCommandSetting = vi.hoisted<ServerCommandSetting>(() => ({}));
 /** User-level values of other settings, such as released keys the startup migration moves. */
-const otherSettings = vi.hoisted(() => new Map<string, string>());
+const otherSettings = vi.hoisted(() => new Map<string, unknown>());
 /** Records user-settings writes and applies them to the fixtures. */
 const configUpdateMock = vi.hoisted(() =>
   vi.fn(async (key: string, value: string | undefined, _target: number) => {
@@ -1320,10 +1320,8 @@ describe('extension activation', () => {
     'rejects invalid remote server port %s before constructing the server',
     async (configuredPort) => {
       otherSettings.set('server.mode', 'remote');
+      otherSettings.set('server.port', configuredPort);
       onTestFinished(() => otherSettings.clear());
-      getMock.mockImplementation((key: string, fallback?: unknown) =>
-        key === 'server.port' ? configuredPort : fallback
-      );
       const { activate } = await import('./extension');
 
       await expect(activate(extensionContext())).rejects.toThrow('varro.server.port');
@@ -1331,6 +1329,20 @@ describe('extension activation', () => {
       expect(openCodeServerMock).not.toHaveBeenCalled();
     }
   );
+
+  it('ignores a remote port from workspace settings', async () => {
+    otherSettings.set('server.mode', 'remote');
+    onTestFinished(() => otherSettings.clear());
+    // `get` merges workspace values; only the user value may choose the endpoint.
+    getMock.mockImplementation((key: string, fallback?: unknown) =>
+      key === 'server.port' ? 5555 : readDefaultConfig(key, fallback)
+    );
+    const { activate } = await import('./extension');
+
+    await activate(extensionContext());
+
+    expect(openCodeServerMock.mock.lastCall?.slice(0, 2)).toEqual(['auto', 'remote']);
+  });
 
   it('ignores a stale port setting in local mode', async () => {
     getMock.mockImplementation((key: string, fallback?: unknown) =>

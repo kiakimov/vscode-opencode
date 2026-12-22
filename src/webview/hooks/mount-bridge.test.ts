@@ -642,7 +642,7 @@ describe('mount bridge helpers', () => {
     for (const type of [
       'catalog.updated',
       'models-dev.refreshed',
-      'plugin.added',
+      'plugin.updated',
       'integration.updated',
       'integration.connection.updated',
     ] as const) {

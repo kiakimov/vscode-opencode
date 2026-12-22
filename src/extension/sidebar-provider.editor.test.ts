@@ -3021,7 +3021,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('broadcasts unscoped plugin-added events so provider catalogs refresh', async () => {
     const { provider, posted } = await createRepoAProvider();
-    const event = { type: 'plugin.added' as const, properties: {} };
+    const event = { type: 'plugin.updated' as const, properties: {} };
 
     provider.post({ type: 'server/event', payload: event });
 

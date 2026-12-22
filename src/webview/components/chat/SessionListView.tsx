@@ -3381,9 +3381,9 @@ function SessionListItem(props: {
                 class={`session-item-age has-context-ring ${getContextUsageTone(percent())}`.trim()}
                 title={`${new Date(props.session.time.updated).toLocaleString()}\n${formatContextUsageTitle(percent())}`}
               >
-                {/* The ring overlays the text, so the age keeps its width and the row its layout. */}
+                {/* The ring overlays the age, so the age keeps its width and the row its layout. */}
+                <ContextUsageRing percent={percent()} class="session-item-age-ring" />
                 <span class="session-item-age-text">
-                  <ContextUsageRing percent={percent()} class="session-item-age-ring" />
                   {formatRelativeAge(props.session.time.updated, props.ageNow())}
                 </span>
               </span>

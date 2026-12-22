@@ -1731,9 +1731,7 @@ describe('SessionListView model details', () => {
       expect(age.classList.contains('error')).toBe(true);
       expect(age.textContent).toBe('4m');
       expect(age.title).toContain('Context usage (90%)');
-      expect(
-        age.querySelector('.session-item-age-text > .session-item-age-ring .progress-arc')
-      ).not.toBeNull();
+      expect(age.querySelector(':scope > .session-item-age-ring .progress-arc')).not.toBeNull();
       expect(
         Number(age.querySelector('.progress-arc')!.getAttribute('stroke-dashoffset'))
       ).toBeCloseTo(87.96 * 0.1);
