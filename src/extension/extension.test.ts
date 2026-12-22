@@ -1664,23 +1664,19 @@ describe('extension manifest', () => {
         group: 'navigation@0',
       },
       {
-        command: 'varro.chat.openSettings',
-        when: 'view == varro.chat',
-        group: 'navigation@1',
-      },
-      {
         submenu: 'varro.viewActions',
         when: 'view == varro.chat',
-        group: 'navigation@2',
+        group: 'navigation@1',
       },
     ]);
     expect(packageJson.contributes.menus['varro.viewActions']).toEqual([
       { command: 'varro.about', group: '1_main@1' },
       { command: 'varro.chat.openStats', group: '1_main@2' },
-      { command: 'varro.chat.openSkillSettings', group: '1_main@3' },
-      { command: 'varro.chat.openMcpSettings', group: '1_main@4' },
-      { command: 'varro.chat.openOpenCodeConfig', group: '1_main@5' },
-      { command: 'varro.openGitHub', group: '1_main@6' },
+      { command: 'varro.chat.openSettings', group: '1_main@3' },
+      { command: 'varro.chat.openSkillSettings', group: '1_main@4' },
+      { command: 'varro.chat.openMcpSettings', group: '1_main@5' },
+      { command: 'varro.chat.openOpenCodeConfig', group: '1_main@6' },
+      { command: 'varro.openGitHub', group: '1_main@7' },
     ]);
     expect(packageJson.contributes.menus.commandPalette).toEqual(
       expect.arrayContaining([
