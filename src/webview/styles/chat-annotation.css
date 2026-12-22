@@ -42,7 +42,8 @@
   outline: none;
   background: transparent;
   color: inherit;
-  caret-color: var(--color-vscode-accent);
+  /* Like the composer: themes may make focusBorder, the accent, transparent. */
+  caret-color: currentColor;
   font: inherit;
   font-size: 13px;
   line-height: 1.55;
@@ -127,9 +128,21 @@
   color: var(--color-vscode-button-fg);
 }
 
+/* The accent outline can be transparent in some themes, so keyboard focus also fills the button. */
 .chat-annotation-actions button:focus-visible {
   outline: 1px solid var(--color-vscode-accent);
   outline-offset: 2px;
+  background: var(--color-vscode-surface-hover);
+  color: var(--color-vscode-fg);
+}
+
+.chat-annotation-actions .chat-annotation-save:focus-visible {
+  background: var(--color-vscode-button-hover);
+  color: var(--color-vscode-button-fg);
+}
+
+.chat-annotation-popup .dropdown-item:focus-visible {
+  background: var(--color-vscode-hover);
 }
 
 .chat-annotation-actions .chat-annotation-save:disabled {

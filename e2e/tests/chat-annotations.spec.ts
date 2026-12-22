@@ -139,6 +139,38 @@ test('annotates selected chat text, preserves the draft, and sends the passage a
     .toContain(`Selected text:\n> ${quote}\n\nComment:\nI don't agree. Check this assumption.`);
 });
 
+test('focuses the annotation menu and note with a visible caret when the theme hides focus borders', async ({
+  page,
+}) => {
+  await prepare(page);
+  // Some themes, such as Flexoki, make focusBorder transparent.
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty('--vscode-focusBorder', '#FFFFFF00')
+  );
+  const passage = await selectPassage(page);
+  await passage.click({ button: 'right', position: { x: 10, y: 10 } });
+  const annotate = page.getByRole('menuitem', { name: 'Annotate', exact: true });
+  const copy = page.getByRole('menuitem', { name: 'Copy', exact: true });
+  await expect(annotate).toBeFocused();
+  // Keyboard focus fills the item, since the theme's focus outline is invisible.
+  await page.mouse.move(0, 0);
+  const background = () => copy.evaluate((element) => getComputedStyle(element).backgroundColor);
+  const idle = await background();
+  await page.keyboard.press('ArrowDown');
+  await expect(copy).toBeFocused();
+  await expect.poll(background).not.toBe(idle);
+  await page.keyboard.press('ArrowUp');
+  await expect(annotate).toBeFocused();
+  await page.keyboard.press('Enter');
+
+  const note = page.getByRole('textbox', { name: 'Annotation', exact: true });
+  await expect(note).toBeFocused();
+  await page.keyboard.type('Typed note');
+  await expect(note).toHaveValue('Typed note');
+  const caret = await note.evaluate((element) => getComputedStyle(element).caretColor);
+  expect(caret).not.toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
+});
+
 test('cancels without changing the draft and supports undo and removal of a saved annotation', async ({
   page,
 }) => {

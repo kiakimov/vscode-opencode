@@ -161,24 +161,29 @@ export function ChatTextAnnotation(props: {
       let stopObserving: (() => void) | undefined;
       queueMicrotask(() => {
         if (disposed || !popup) return;
-        stopObserving = observePopupViewport(popup, () => {
-          if (!popup) return;
-          const rect = popup.getBoundingClientRect();
-          const bounds = current.bounds;
-          const top =
-            isEditing && bounds
-              ? bounds.bottom + 8 + rect.height <= window.innerHeight - 8
-                ? bounds.bottom + 8
-                : bounds.top - rect.height - 8 >= 8
-                  ? bounds.top - rect.height - 8
-                  : current.y
-              : current.y;
-          popup.style.left = `${Math.max(8, Math.min(current.x, window.innerWidth - rect.width - 8))}px`;
-          popup.style.top = `${Math.max(8, Math.min(top, window.innerHeight - rect.height - 8))}px`;
-        });
-        popup.querySelector<HTMLElement>(isEditing ? 'textarea' : '[role="menuitem"]')?.focus({
-          preventScroll: true,
-        });
+        stopObserving = observePopupViewport(
+          popup,
+          () => {
+            if (!popup) return;
+            const rect = popup.getBoundingClientRect();
+            const bounds = current.bounds;
+            const top =
+              isEditing && bounds
+                ? bounds.bottom + 8 + rect.height <= window.innerHeight - 8
+                  ? bounds.bottom + 8
+                  : bounds.top - rect.height - 8 >= 8
+                    ? bounds.top - rect.height - 8
+                    : current.y
+                : current.y;
+            popup.style.left = `${Math.max(8, Math.min(current.x, window.innerWidth - rect.width - 8))}px`;
+            popup.style.top = `${Math.max(8, Math.min(top, window.innerHeight - rect.height - 8))}px`;
+          },
+          // A hidden popup cannot take focus, so focus it once it is revealed.
+          () =>
+            popup
+              ?.querySelector<HTMLElement>(isEditing ? 'textarea' : '[role="menuitem"]')
+              ?.focus({ preventScroll: true })
+        );
       });
       return () => {
         disposed = true;

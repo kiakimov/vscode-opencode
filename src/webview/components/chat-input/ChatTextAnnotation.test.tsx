@@ -63,6 +63,12 @@ async function openEditor() {
   return document.querySelector<HTMLTextAreaElement>('[aria-label="Annotation"]')!;
 }
 
+/** Runs the queued position pass that reveals the popup and focuses it. */
+async function revealPopup() {
+  for (let index = 0; index < 3; index += 1) await Promise.resolve();
+  flushSolid();
+}
+
 function enterNote(textarea: HTMLTextAreaElement, text: string) {
   textarea.value = text;
   textarea.dispatchEvent(new Event('input', { bubbles: true }));
@@ -212,15 +218,17 @@ describe('chat text annotation', () => {
     const passage = root.querySelector('p')!;
     select(passage);
     expect(contextMenu(passage).defaultPrevented).toBe(true);
-    await Promise.resolve();
-    flushSolid();
+    // The popup takes focus only once it is revealed, after its first position.
+    await revealPopup();
     const annotate = document.querySelector<HTMLButtonElement>('[role="menuitem"]')!;
     expect(annotate.textContent).toBe('Annotate');
+    expect(
+      document.querySelector('.chat-annotation-popup[data-popup-position-pending]')
+    ).toBeNull();
     expect(document.activeElement).toBe(annotate);
     annotate.click();
     flushSolid();
-    await Promise.resolve();
-    flushSolid();
+    await revealPopup();
     const textarea = document.querySelector<HTMLTextAreaElement>('textarea')!;
     expect(document.activeElement).toBe(textarea);
     expect(document.querySelector('.chat-annotation-hint')?.textContent).toBe('Esc to cancel');

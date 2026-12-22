@@ -101,6 +101,10 @@ test('tints the text caret only during a completion request and restores it afte
   page,
 }) => {
   await enableCompletion(page, true);
+  // Some themes, such as Flexoki, make focusBorder transparent; the tint must stay visible.
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty('--vscode-focusBorder', '#FFFFFF00')
+  );
   const now = new Date();
   await page.clock.install({ time: now });
   await page.clock.pauseAt(now);
@@ -115,6 +119,7 @@ test('tints the text caret only during a completion request and restores it afte
   await expect(composer).toHaveAttribute('data-prompt-completion-pending', 'true');
   const pendingColor = await composer.evaluate((element) => getComputedStyle(element).caretColor);
   expect(pendingColor).not.toBe(normalColor);
+  expect(pendingColor).not.toMatch(/rgba\(\d+, \d+, \d+, 0\)|transparent/);
   await page.clock.runFor(500);
   await expect(composer).not.toHaveAttribute('data-prompt-completion-pending');
   await expect(composer).toHaveCSS('caret-color', normalColor);

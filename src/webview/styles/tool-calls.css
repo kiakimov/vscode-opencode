@@ -36,7 +36,8 @@
 }
 
 .rich-composer[data-prompt-completion-pending='true'] {
-  caret-color: var(--color-vscode-accent);
+  /* Themes may make focusBorder, the accent, transparent; link colors stay visible. */
+  caret-color: var(--vscode-textLink-foreground, currentColor);
 }
 
 /* Generated text stays outside the editable DOM, clipboard, and draft history. */
