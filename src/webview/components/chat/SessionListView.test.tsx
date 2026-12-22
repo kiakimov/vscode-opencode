@@ -597,6 +597,52 @@ describe('session list preferences', () => {
     }
   });
 
+  it('offers more in the Active filter only for active sessions missing from loaded pages', () => {
+    applyState(
+      storePath('sessions', [
+        session('working', Date.now()),
+        session('working-child', Date.now() - 1_000, { parentID: 'working' }),
+      ])
+    );
+    applyState(storePath('workingSessionIds', ['working', 'working-child']));
+    applyState(storePath('sessionsHasMore', true));
+    try {
+      cleanup = render(() => <SessionListView sessionFilter="active" />, container);
+      flushSolid();
+      const more = () => container.querySelector('button[aria-label="Show more sessions"]');
+      expect(container.querySelector('.session-item[data-session-id="working"]')).not.toBeNull();
+      // A loaded child session never shows in Active, and loading more cannot change that.
+      expect(more()).toBeNull();
+
+      applyState(storePath('workingSessionIds', ['working', 'working-child', 'older']));
+      flushSolid();
+      expect(more()).not.toBeNull();
+
+      // A session in the Recycle Bin does not come back with more pages either.
+      applyState(
+        storePath('recycleBinEntries', [
+          {
+            rootID: 'older',
+            root: session('older', Date.now() - 2_000),
+            sessions: [session('older', Date.now() - 2_000)],
+            deletedAt: Date.now(),
+            expiresAt: Date.now() + 60_000,
+          },
+        ])
+      );
+      flushSolid();
+      expect(more()).toBeNull();
+
+      applyState(storePath('recycleBinEntries', []));
+      applyState(storePath('sessionsHasMore', false));
+      flushSolid();
+      expect(more()).toBeNull();
+    } finally {
+      applyState(storePath('recycleBinEntries', []));
+      applyState(storePath('sessionsHasMore', false));
+    }
+  });
+
   it('groups by local date and opens the newest day by default', () => {
     const today = new Date();
     today.setHours(12, 0, 0, 0);
@@ -1699,7 +1745,7 @@ describe('SessionListView model details', () => {
     });
   });
 
-  describe('context ring around the age', () => {
+  describe('context ring instead of the age', () => {
     const context = { used: 180_000, providerID: 'openai', modelID: 'gpt-ring' };
     const provideModel = (limit?: { context: number; output: number }) => {
       const model: Provider['models'][string] = {
@@ -1716,10 +1762,28 @@ describe('SessionListView model details', () => {
       );
     };
 
-    it('draws the composer ring with its error tone around the age', async () => {
+    const ringFor = async (setup: () => void) => {
+      mockEmptyDiffSummary({ context, files: 1 });
+      provideModel({ context: 200_000, output: 8_000 });
+      applyState(storePath('sessions', [session('session-1', Date.now())]));
+      // The shared reset merges statuses, so earlier tests can leave this session busy.
+      applyState(storePath('sessionStatus', 'session-1', { type: 'idle' }));
+      setup();
+
+      renderSessionList();
+
+      await vi.waitFor(() => {
+        expect(container.querySelector('.session-item-meta')?.textContent).toContain('1 file');
+      });
+      flushSolid();
+      return container.querySelector('.session-item-age-ring');
+    };
+
+    it('draws the composer ring with its error tone for an active session', async () => {
       const diffSummarySpy = mockEmptyDiffSummary({ context });
       provideModel({ context: 200_000, output: 8_000 });
       applyState(storePath('sessions', [session('session-1', Date.now() - 4 * 60_000)]));
+      applyState(storePath('workingSessionIds', ['session-1']));
 
       renderSessionList();
 
@@ -1738,6 +1802,46 @@ describe('SessionListView model details', () => {
       expect(diffSummarySpy).toHaveBeenCalledTimes(1);
     });
 
+    it('keeps the context usage in the hover action that covers the ring', async () => {
+      await ringFor(() => applyState(storePath('workingSessionIds', ['session-1'])));
+
+      const age = container.querySelector<HTMLElement>('.session-item-age')!;
+      expect(age.getAttribute('role')).toBe('img');
+      expect(age.getAttribute('aria-label')).toContain('Context usage (90%)');
+      expect(
+        container.querySelector('.session-item-working-action')?.getAttribute('title')
+      ).toMatch(/^Close session\nUpdated .+\nContext usage \(90%\)$/);
+    });
+
+    it('draws the ring for a running session that is not active', async () => {
+      const ring = await ringFor(() =>
+        applyState(storePath('sessionStatus', 'session-1', { type: 'busy' }))
+      );
+
+      expect(ring).not.toBeNull();
+    });
+
+    it('keeps the age for an idle session that is not active', async () => {
+      expect(await ringFor(() => undefined)).toBeNull();
+    });
+
+    it('keeps the age for an active session when the setting is off', async () => {
+      const ring = await ringFor(() => {
+        applyState(storePath('workingSessionIds', ['session-1']));
+        applyState(
+          storePath(
+            'sessionList',
+            readSessionListOptions({
+              defaultAction: 'sidebar',
+              showContextRingForActiveSessions: false,
+            })
+          )
+        );
+      });
+
+      expect(ring).toBeNull();
+    });
+
     it.each([
       { name: 'the summary has no context', summary: {}, limit: true },
       {
@@ -1750,6 +1854,7 @@ describe('SessionListView model details', () => {
       mockEmptyDiffSummary({ ...summary, files: 1 });
       provideModel(limit ? { context: 200_000, output: 8_000 } : undefined);
       applyState(storePath('sessions', [session('session-1', Date.now())]));
+      applyState(storePath('workingSessionIds', ['session-1']));
 
       renderSessionList();
 

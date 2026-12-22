@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator } from '@playwright/test';
 import type { ServerEvent } from '../../src/shared/protocol';
 import type { MessageEntry } from '../../src/webview/types';
 import { waitForAnimationFrames } from './helpers';
@@ -373,17 +373,20 @@ test('keeps session row geometry unchanged with empty and hover-only metadata', 
 });
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`draws the context ring around the session age without moving rows in ${theme}`, async ({
+  test(`replaces the age with the context ring for active and running sessions in ${theme}`, async ({
     page,
   }, testInfo) => {
-    const layout = async (width: number, contextRing: boolean) => {
+    const open = async (width: number, params: string) => {
       await page.setViewportSize({ width, height: 600 });
       await page.goto(
-        `/e2e/harness/index.html?scenario=status-filters&theme=${theme}${contextRing ? '&contextRing' : ''}`
+        `/e2e/harness/index.html?scenario=status-filters&working&theme=${theme}${params}`
       );
+      await expect(page.locator('.session-item:visible')).toHaveCount(5);
+    };
+    const layout = async (width: number, contextRing: boolean) => {
+      await open(width, contextRing ? '&contextRing' : '');
       const rows = page.locator('.session-item:visible');
-      await expect(rows).toHaveCount(5);
-      if (contextRing) await expect(page.locator('.session-item-age-ring')).toHaveCount(3);
+      if (contextRing) await expect(page.locator('.session-item-age-ring')).toHaveCount(4);
       await page.mouse.move(0, 0);
       return rows.evaluateAll((elements) =>
         elements.map((element) => {
@@ -404,7 +407,8 @@ for (const theme of ['dark', 'light'] as const) {
       const ringed = await layout(width, true);
       expect(ringed).toEqual(plain);
 
-      // Tones follow the composer: normal, warning at 70%, error at 90%; no data, no ring.
+      // Active rows get the composer tones: normal, warning at 70%, error at 90%. The idle
+      // inactive row keeps its age, and the running row shows a ring although it is inactive.
       const tones = await page
         .locator('.session-item:visible .session-item-age')
         .evaluateAll((elements) =>
@@ -414,66 +418,66 @@ for (const theme of ['dark', 'light'] as const) {
               : 'none'
           )
         );
-      expect(tones).toEqual(['normal', 'warning', 'error', 'none', 'none']);
+      expect(tones).toEqual(['normal', 'warning', 'error', 'none', 'normal']);
 
-      // The ring is centered on the age text and stays inside the row.
-      const ringBounds = await page
+      // The ring has the composer ring's size, hides the age, and lines up with the ages.
+      const ringBox = await page
         .locator('.session-item:visible')
         .first()
         .evaluate((element) => {
           const row = element.getBoundingClientRect();
+          const age = element.querySelector('.session-item-age')!.getBoundingClientRect();
           const ring = element.querySelector('.session-item-age-ring')!.getBoundingClientRect();
-          const text = element.querySelector('.session-item-age-text')!.getBoundingClientRect();
+          const text = element.querySelector('.session-item-age-text')!;
           return {
-            centerOffset: [
-              ring.left + ring.width / 2 - (text.left + text.width / 2),
-              ring.top + ring.height / 2 - (text.top + text.height / 2),
-            ],
-            inside:
-              ring.top >= row.top &&
-              ring.bottom <= row.bottom &&
-              ring.left >= row.left &&
-              ring.right <= row.right,
+            size: [ring.width, ring.height],
+            // The ring shares the row action's center, 6px left of the age's right edge.
+            rightOffset: ring.left + ring.width / 2 - (age.right - 6),
+            centerOffset: ring.top + ring.height / 2 - (age.top + age.height / 2),
+            textVisibility: getComputedStyle(text).visibility,
+            inside: ring.top >= row.top && ring.bottom <= row.bottom && ring.left >= age.left,
           };
         });
-      expect(Math.abs(ringBounds.centerOffset[0]!)).toBeLessThan(0.5);
-      expect(Math.abs(ringBounds.centerOffset[1]!)).toBeLessThan(0.5);
-      expect(ringBounds.inside).toBe(true);
-
-      // The widest age stays inside the ring's inner edge, clear of the stroke.
-      const clearance = await page
-        .locator('.session-item:visible .session-item-age.has-context-ring')
-        .first()
-        .evaluate((element) => {
-          const text = element.querySelector<HTMLElement>('.session-item-age-text')!;
-          const original = text.textContent;
-          text.textContent = '104w';
-          // The rendered box includes the scale transform.
-          const glyphs = text.getBoundingClientRect();
-          const scale = glyphs.width / text.offsetWidth;
-          const ring = element.querySelector('.session-item-age-ring')!.getBoundingClientRect();
-          text.textContent = original;
-          // r=14 in a 36-unit view box, minus half of the stroke.
-          const stroke = Number.parseFloat(
-            getComputedStyle(element.querySelector('.session-item-age-ring .progress-arc')!)
-              .strokeWidth
-          );
-          const inner = ring.width * ((2 * (14 - stroke / 2)) / 36);
-          // Digits and "w" reach about cap height, not the full line box.
-          const ink = 0.72 * Number.parseFloat(getComputedStyle(text).fontSize) * scale;
-          return inner - Math.hypot(glyphs.width, ink);
-        });
-      expect(clearance).toBeGreaterThanOrEqual(1);
+      expect(ringBox.size).toEqual([16, 16]);
+      expect(Math.abs(ringBox.rightOffset)).toBeLessThan(0.5);
+      expect(Math.abs(ringBox.centerOffset)).toBeLessThan(0.5);
+      expect(ringBox.textVisibility).toBe('hidden');
+      expect(ringBox.inside).toBe(true);
       await page
         .locator('.session-list-view')
         .screenshot({ path: testInfo.outputPath(`context-ring-${theme}-${width}.png`) });
     }
 
-    // Hover swaps the age and its ring for the row action, as before.
-    const first = page.locator('.session-item:visible').first();
+    // Hover swaps the ring for the row action, as it does the age. The ring, the × of an
+    // active row, and the dot of an inactive row share one center.
+    const center = (locator: Locator) =>
+      locator.evaluate((element) => {
+        const box = element.getBoundingClientRect();
+        return [box.left + box.width / 2, box.top + box.height / 2];
+      });
+    const rows = page.locator('.session-item:visible');
+    const rowTop = async (index: number) => (await rows.nth(index).boundingBox())!.y;
+    const ringCenter = await center(rows.first().locator('.session-item-age-ring'));
+    const first = rows.first();
     await first.hover();
     await expect(first.locator('.session-item-working-action')).toBeVisible();
     await expect(first.locator('.session-item-age')).toBeHidden();
+    const closeCenter = await center(first.locator('.session-item-working-action > *'));
+    const inactive = rows.nth(3);
+    await inactive.hover();
+    const dotCenter = await center(inactive.locator('.session-item-working-dot'));
+    const offset = (await rowTop(3)) - (await rowTop(0));
+    for (const [x, y] of [closeCenter, [dotCenter[0]!, dotCenter[1]! - offset]]) {
+      expect(Math.abs(x! - ringCenter[0]!)).toBeLessThan(0.5);
+      expect(Math.abs(y! - ringCenter[1]!)).toBeLessThan(0.5);
+    }
+
+    // The setting turns the ring off everywhere.
+    await open(450, '&contextRing&hideContextRing');
+    // Wait for the summaries that would draw the rings.
+    await expect(page.locator('.session-item-meta').first()).toContainText('2 files');
+    await expect(page.locator('.session-item-age').first()).toBeVisible();
+    await expect(page.locator('.session-item-age-ring')).toHaveCount(0);
   });
 }
 

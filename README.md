@@ -109,7 +109,7 @@ Select **Manage** at the top of the MCP picker to open MCP settings. Use the **G
 
 Use **Manage Skills** in the view's `...` menu to see the skills OpenCode discovered and turn them on or off with the same **Global** and **This project** tabs. Turning a skill off adds a `skill` deny rule to OpenCode permission configuration, and **Use global** removes the project rule. **Open** shows a local skill's `SKILL.md`.
 
-Use **Manage Plugins** in the same menu to see the plugins OpenCode loaded for the workspace, with their source, installed version, and load failures. **Check for updates** asks the package registry for newer versions. **Update** or **Update all** installs them, and OpenCode reloads the plugins. Local plugins cannot update from Varro.
+Use **Manage Plugins** in the same menu to see the external plugins OpenCode loaded for the workspace, with their source, installed version, and load failures. **Check for updates** asks the package registry for newer versions. **Update** or **Update all** installs them, and OpenCode reloads the plugins. Local plugins cannot update from Varro.
 
 The MCP picker keeps its own session selection without changing defaults. On-demand servers stay visible and connect when selected. Connections are shared, so a server needed by a running session or child task remains connected until that work finishes. Selection is not per-session tool isolation.
 

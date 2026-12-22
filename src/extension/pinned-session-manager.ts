@@ -5,6 +5,8 @@ const PINNED_SESSION_IDS_KEY = 'varro.pinnedSessionIds';
 
 export class PinnedSessionManager {
   private ids: string[];
+  /** Sessions the connected server does not have; kept in storage for other servers. */
+  private hidden = new Set<string>();
   private mutationQueue: Promise<void> = Promise.resolve();
 
   constructor(
@@ -19,13 +21,39 @@ export class PinnedSessionManager {
   }
 
   list() {
+    return this.ids.filter((id) => !this.hidden.has(id));
+  }
+
+  /** Every stored session, including hidden ones. */
+  listStored() {
     return [...this.ids];
+  }
+
+  /** Replaces the hidden sessions without changing what is stored. */
+  setHidden(sessionIDs: readonly string[]) {
+    const next = new Set(sessionIDs);
+    if (next.size === this.hidden.size && [...next].every((id) => this.hidden.has(id))) return;
+    this.hidden = next;
+    this.onChanged?.(this.list());
   }
 
   async setPinned(sessionID: string, pinned: boolean) {
     return this.mutate(async () => {
       const next = this.ids.filter((id) => id !== sessionID);
       if (pinned) next.unshift(sessionID);
+      await this.persistence.set(this.storageKey, next);
+      this.ids = next;
+      this.onChanged?.(this.list());
+      return this.list();
+    });
+  }
+
+  /** Removes sessions in one write; a no-op when none of them is listed. */
+  async remove(sessionIDs: readonly string[]) {
+    return this.mutate(async () => {
+      const removed = new Set(sessionIDs);
+      const next = this.ids.filter((id) => !removed.has(id));
+      if (next.length === this.ids.length) return this.list();
       await this.persistence.set(this.storageKey, next);
       this.ids = next;
       this.onChanged?.(this.list());

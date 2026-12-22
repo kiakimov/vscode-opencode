@@ -24,6 +24,63 @@ function createMapWorkspaceState(values: Map<string, unknown>) {
 }
 
 describe('SidebarProvider session message responses', () => {
+  it('hides active sessions the server does not have and forgets confirmed deletions', async () => {
+    const stored = ['live', 'gone', 'moved', 'unreachable', 'deleted-now'];
+    const values = new Map<string, unknown>([['varro.workingSessionIds', stored]]);
+    const request = vi.fn(async (_method: string, path: string) => {
+      if (path === '/session/gone' || path === '/session/moved')
+        throw new Error('404 Session not found');
+      if (path === '/session/unreachable') throw new Error('503 Service Unavailable');
+      return { id: path.slice('/session/'.length) };
+    });
+    const { provider } = await createSidebarProviderInstance({
+      server: createServer({ request }),
+      workspaceState: createMapWorkspaceState(values) as never,
+    });
+    const { posted } = attachTestView(provider);
+    const internals = provider as unknown as {
+      sessionTransferCatalog: {
+        get(server: string, roots: string[], id: string): { id: string } | undefined;
+      };
+    };
+    vi.spyOn(internals.sessionTransferCatalog, 'get').mockImplementation((_server, _roots, id) =>
+      id === 'moved' ? { id } : undefined
+    );
+    const url = 'http://127.0.0.1:4096';
+
+    provider.post({
+      type: 'server/status',
+      payload: { state: 'running', url, eventStream: 'degraded' },
+    });
+    provider.post({
+      type: 'server/status',
+      payload: { state: 'running', url, eventStream: 'healthy' },
+    });
+
+    await vi.waitFor(() => {
+      expect(posted).toContainEqual({
+        type: 'working-sessions/sync',
+        payload: { sessionIds: ['live', 'moved', 'unreachable', 'deleted-now'] },
+      });
+    });
+    // One check per connection, and the hidden session stays stored for other servers.
+    expect(request).toHaveBeenCalledTimes(stored.length);
+    expect(request).toHaveBeenCalledWith('GET', '/session/gone', undefined, { unscoped: true });
+    expect(values.get('varro.workingSessionIds')).toEqual(stored);
+
+    provider.post({
+      type: 'server/event',
+      payload: { type: 'session.deleted', properties: { info: { id: 'deleted-now' } } } as never,
+    });
+    provider.post({
+      type: 'server/event',
+      payload: { type: 'session.deleted', properties: { info: { id: 'moved' } } } as never,
+    });
+    await vi.waitFor(() => {
+      expect(values.get('varro.workingSessionIds')).toEqual(['live', 'gone', 'unreachable']);
+    });
+  });
+
   it('finishes the ready handshake while permission recovery is stalled', async () => {
     const { provider } = await createSidebarProviderInstance();
     attachTestView(provider);

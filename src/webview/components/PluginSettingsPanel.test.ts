@@ -37,6 +37,8 @@ const LOCAL = plugin('/repo/.opencode/plugin/local.ts', {
   failed: true,
 });
 
+const BUILTIN = plugin('opencode-claude', { source: 'builtin', version: '2.6.7' });
+
 async function flush() {
   for (let index = 0; index < 6; index += 1) await Promise.resolve();
   flushSolid();
@@ -72,7 +74,7 @@ beforeEach(() => {
   setShowPluginSettings(true);
   setState(storePath('editorContext', 'workspacePath', '/repo'));
   flushSolid();
-  mocks.list.mockReset().mockResolvedValue([TOOLS, LOCAL, MEM]);
+  mocks.list.mockReset().mockResolvedValue([TOOLS, LOCAL, MEM, BUILTIN]);
   mocks.check.mockReset().mockResolvedValue([{ ...MEM, outdated: true }, TOOLS, LOCAL]);
   mocks.update.mockReset().mockResolvedValue();
   container = document.createElement('div');
@@ -89,7 +91,7 @@ afterEach(() => {
 });
 
 describe('PluginSettingsPanel', () => {
-  it('lists plugins by name with their source, version, and load state', async () => {
+  it('lists external plugins by name with their source, version, and load state', async () => {
     await renderPanel();
 
     expect(rows()).toEqual([
@@ -102,6 +104,15 @@ describe('PluginSettingsPanel', () => {
       { name: 'tools', detail: 'Package · opencode-tools · v2.0.0', canUpdate: true },
     ]);
     expect(container.textContent).not.toContain('Update all');
+  });
+
+  it('says no external plugins are loaded when OpenCode loaded only built-in ones', async () => {
+    mocks.list.mockResolvedValue([BUILTIN]);
+
+    await renderPanel();
+
+    expect(rows()).toEqual([]);
+    expect(container.textContent).toContain('No external plugins are loaded.');
   });
 
   it('updates one package plugin and reloads the list', async () => {

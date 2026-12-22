@@ -18,7 +18,11 @@ export class SessionTrashManager {
   private hiddenIds = new Set<string>();
   private mutationQueue: Promise<void> = Promise.resolve();
 
-  constructor(private readonly persistence: Persistence) {
+  constructor(
+    private readonly persistence: Persistence,
+    /** Receives the IDs of sessions that a permanent deletion removed from OpenCode. */
+    private readonly onSessionsDeleted?: (sessionIDs: string[]) => void
+  ) {
     const value = persistence.get<unknown>(SESSION_TRASH_KEY);
     const stored = Array.isArray(value) ? value : [];
     for (const entry of normalizeRecycleBinEntries(stored)) {
@@ -137,6 +141,7 @@ export class SessionTrashManager {
       await this.persist(next);
       this.entries = next;
       this.hiddenIds = collectHiddenSessionIds(next);
+      if (deleteSession) this.reportDeleted([entry]);
       return entry;
     });
   }
@@ -163,6 +168,7 @@ export class SessionTrashManager {
         await this.persist(next);
         this.entries = next;
         this.hiddenIds = collectHiddenSessionIds(next);
+        this.reportDeleted(removed);
       }
       return removed;
     });
@@ -186,9 +192,17 @@ export class SessionTrashManager {
         this.entries = next;
         this.hiddenIds = collectHiddenSessionIds(next);
         removed.push(entry);
+        this.reportDeleted([entry]);
       }
       return removed;
     });
+  }
+
+  private reportDeleted(entries: readonly RecycleBinEntry[]) {
+    const ids = new Set(
+      entries.flatMap((entry) => [entry.rootID, ...entry.sessions.map((session) => session.id)])
+    );
+    this.onSessionsDeleted?.([...ids]);
   }
 
   private mutate<T>(operation: () => Promise<T>): Promise<T> {

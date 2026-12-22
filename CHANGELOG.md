@@ -35,13 +35,15 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - Turn on the pin button in the **OpenCode** view title to keep this window's editor chats in one pinned tab. Each window keeps its own choice, and new windows start with separate tabs. The change applies to the next chat you open. Each chat keeps its draft, scroll position, and `/btw` dialog when you switch.
 - The file diffs button moves from the **OpenCode** view title to the chat: the sidebar chat header and the editor chat tab title.
 - **Varro: Open Settings** moves from a gear button in the **OpenCode** view title to its **...** menu. **View on GitHub** and **About Varro** now close that menu, after a separator.
-- **Varro: Manage Plugins** in the **OpenCode** view's **...** menu lists OpenCode plugins with their source, version, and load failures, checks for updates, and updates package plugins.
+- **OpenCode version history** in the **OpenCode** view's **...** menu opens the OpenCode release notes.
+- **Varro: Manage Plugins** in the **OpenCode** view's **...** menu lists external OpenCode plugins with their source, version, and load failures, checks for updates, and updates package plugins.
 - The **Varro: Usage Stats** command is removed. Run `/stats` in the chat for the same report.
 - Each open **New Chat Editor** draft has its own row in the session list. Select the row to return to the draft. The first message creates the session and replaces the row. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. The draft also appears under **Active**, and **Close session** in its row menu discards it.
 - Start a chat for a folder with **Varro: New Chat Here** in the Explorer context menu. Rename an editor chat with **Varro: Rename Session**.
 - The `...` menu of an editor chat tab has **Close Session** and **Move Session to Recycle Bin**. Both close the tab. When a tab shows a sub-agent, they act on its root session.
 - A session moved to the Recycle Bin from an editor tab leaves the sidebar list at once.
 - Hide the new-message area below the session list with `varro.chat.showSessionListNewMessage`.
+- Active and running sessions show how full their context window is with a ring in place of their age. Turn it off with `varro.chat.showContextRingForActiveSessions`.
 - A renamed chat shows its new title in the session list right away.
 
 ### Status indicators
@@ -63,6 +65,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.
 - Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.
+- The Active filter no longer shows the more button when every active session is already listed. Varro removes deleted sessions from the Active list, including sessions deleted while VS Code was closed.
 - Chats start in a multi-root workspace again. A new chat for the whole workspace loads its agents from the workspace root instead of failing with **Failed to load OpenCode startup data**.
 
 ## 1.x - December 2026

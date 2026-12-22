@@ -332,6 +332,11 @@
         "shortTitle": "About Varro"
       },
       {
+        "command": "varro.openOpenCodeChangelog",
+        "title": "Varro: OpenCode Version History",
+        "shortTitle": "OpenCode version history"
+      },
+      {
         "command": "varro.openGitHub",
         "title": "Varro: Open GitHub",
         "shortTitle": "View on GitHub"
@@ -563,12 +568,16 @@
           "group": "1_main@5"
         },
         {
-          "command": "varro.openGitHub",
+          "command": "varro.openOpenCodeChangelog",
           "group": "9_info@1"
         },
         {
-          "command": "varro.about",
+          "command": "varro.openGitHub",
           "group": "9_info@2"
+        },
+        {
+          "command": "varro.about",
+          "group": "9_info@3"
         }
       ],
       "commandPalette": [
@@ -793,15 +802,21 @@
             "default": true,
             "description": "Show the entire new-message area, including its controls and status line, beneath the session list."
           },
-          "varro.chat.sessionTicketPattern": {
+          "varro.chat.showContextRingForActiveSessions": {
             "order": 11,
+            "type": "boolean",
+            "default": true,
+            "description": "In the session list, show a context-fill ring instead of the age for active and running sessions."
+          },
+          "varro.chat.sessionTicketPattern": {
+            "order": 12,
             "type": "string",
             "scope": "application",
             "default": "\\b[A-Z][A-Z0-9]*-\\d+\\b",
             "description": "Case-insensitive regular expression for a complete ticket ID. Use alternatives to match different ticket prefixes."
           },
           "varro.chat.sessionDefaultAction": {
-            "order": 12,
+            "order": 13,
             "type": "string",
             "enum": ["editor", "sidebar"],
             "enumItemLabels": ["Open in Editor", "Open in Sidebar"],
@@ -809,7 +824,7 @@
             "description": "Where to open a chat when you click a session, press Enter in the session list, or click the new chat button."
           },
           "varro.chat.sessionGroupsPerPage": {
-            "order": 13,
+            "order": 14,
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
@@ -817,7 +832,7 @@
             "description": "Number of date or ticket groups to show initially and to reveal with the more button."
           },
           "varro.chat.fontSize": {
-            "order": 14,
+            "order": 15,
             "type": [
               "number",
               "null"

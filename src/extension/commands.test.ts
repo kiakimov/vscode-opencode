@@ -1546,6 +1546,16 @@ describe('sidebar navigation commands', () => {
       expect(registeredCommands.has(command)).toBe(false);
   });
 
+  it('opens the OpenCode version history', async () => {
+    register();
+
+    await runCommand('varro.openOpenCodeChangelog');
+
+    expect(vscodeMock.env.openExternal).toHaveBeenCalledWith({
+      value: 'https://opencode.ai/changelog',
+    });
+  });
+
   it('opens the Varro GitHub repository', async () => {
     register();
 

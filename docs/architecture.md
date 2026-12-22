@@ -58,7 +58,7 @@ Registers the VS Code command surface that surrounds the chat UI.
 - `varro.chat.showFileDiffs` and `varro.chat.hideFileDiffs`
 - `varro.chat.enableSingleChatTab` and `varro.chat.disableSingleChatTab` store the window's mode in `workspaceState` and mirror it into the `varro:singleChatTab` context key
 - `varro.server.restart` (**Varro: Reconnect to OpenCode**) reconnects, also when a connection is running
-- `varro.about` and `varro.openGitHub`
+- `varro.about`, `varro.openGitHub`, and `varro.openOpenCodeChangelog` (the OpenCode V2 release notes at `https://opencode.ai/changelog`)
 - `varro.showOutput`
 - `varro.openSourceControl`
 - `varro.generateCommitMessage`, `varro.cancelCommitMessage`, and `varro.walkThroughChanges`

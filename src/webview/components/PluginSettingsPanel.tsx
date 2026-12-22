@@ -13,7 +13,7 @@ const SOURCE_LABELS: Record<PluginSummary['source'], string> = {
   sdk: 'SDK',
 };
 
-/** Lists the plugins OpenCode loaded and updates package plugins on request. */
+/** Lists the external plugins OpenCode loaded and updates package plugins on request. */
 export function PluginSettingsPanel() {
   const [plugins, setPlugins] = createSignal<PluginSummary[] | null>(null);
   const [loading, setLoading] = createSignal(true);
@@ -25,8 +25,11 @@ export function PluginSettingsPanel() {
   let generation = 0;
   let disposed = false;
 
+  // Built-in plugins ship with OpenCode and offer nothing to manage here.
   const sortedPlugins = createMemo(() =>
-    (plugins() ?? []).toSorted((left, right) => left.name.localeCompare(right.name))
+    (plugins() ?? [])
+      .filter((plugin) => plugin.source !== 'builtin')
+      .toSorted((left, right) => left.name.localeCompare(right.name))
   );
   const visiblePlugins = createMemo(() => {
     const search = query().trim().toLocaleLowerCase();
@@ -196,7 +199,7 @@ export function PluginSettingsPanel() {
               fallback={
                 <p class="mcp-settings-empty">
                   {sortedPlugins().length === 0
-                    ? 'No plugins are loaded.'
+                    ? 'No external plugins are loaded.'
                     : `No plugins match "${query().trim()}".`}
                 </p>
               }

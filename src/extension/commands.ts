@@ -499,6 +499,11 @@ export function registerCommands(
       }
     }),
 
+    // OpenCode V2 publishes its release notes here; Varro attaches to that server.
+    vscode.commands.registerCommand('varro.openOpenCodeChangelog', async () => {
+      await vscode.env.openExternal(vscode.Uri.parse('https://opencode.ai/changelog'));
+    }),
+
     vscode.commands.registerCommand('varro.openGitHub', async () => {
       await vscode.env.openExternal(
         vscode.Uri.parse('https://github.com/kiakimov/vscode-opencode')

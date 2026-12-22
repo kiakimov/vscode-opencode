@@ -1630,9 +1630,10 @@ describe('extension manifest', () => {
       { command: 'varro.chat.openMcpSettings', group: '1_main@3' },
       { command: 'varro.chat.openPluginSettings', group: '1_main@4' },
       { command: 'varro.chat.openOpenCodeConfig', group: '1_main@5' },
-      // A separator keeps GitHub and About at the end of the menu.
-      { command: 'varro.openGitHub', group: '9_info@1' },
-      { command: 'varro.about', group: '9_info@2' },
+      // A separator keeps the version history, GitHub, and About at the end of the menu.
+      { command: 'varro.openOpenCodeChangelog', group: '9_info@1' },
+      { command: 'varro.openGitHub', group: '9_info@2' },
+      { command: 'varro.about', group: '9_info@3' },
     ]);
     expect(packageJson.contributes.commands).not.toContainEqual(
       expect.objectContaining({ command: 'varro.chat.openStats' })
@@ -1818,6 +1819,7 @@ describe('extension manifest', () => {
         'varro.chat.showChangedFiles',
         'varro.chat.sessionsPaneSide',
         'varro.chat.showSessionListNewMessage',
+        'varro.chat.showContextRingForActiveSessions',
         'varro.chat.sessionTicketPattern',
         'varro.chat.sessionDefaultAction',
         'varro.chat.sessionGroupsPerPage',

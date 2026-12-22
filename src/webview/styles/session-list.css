@@ -1331,40 +1331,37 @@ body:is(.vscode-light, .vscode-high-contrast-light) .session-item {
   -webkit-user-select: none;
 }
 
-/* The context ring is centered on the age box, so rings line up, and drawn outside it. */
+/* The ring replaces the age; the hidden age keeps the box size, so the row does not move. */
 .session-item-age.has-context-ring {
   position: relative;
-  justify-content: center;
 }
 
-/* A transform keeps the age's layout; the widest age, such as "104w", clears the stroke. */
-.session-item-age-text {
-  display: inline-block;
-  transform: scale(0.9);
+.session-item-age.has-context-ring .session-item-age-text {
+  visibility: hidden;
 }
 
-/* Sized so the widest age, such as "104w", stays clear of the stroke. */
+/* Matches the composer's context ring and shares its center with the row action. */
 .session-item-age-ring {
   position: absolute;
   top: 50%;
-  left: 50%;
-  width: 38px;
-  height: 38px;
-  transform: translate(-50%, -50%);
+  right: calc(var(--session-item-age-icon-center) - 8px);
+  width: 16px;
+  height: 16px;
+  transform: translateY(-50%);
   pointer-events: none;
 }
 
 .session-item-age-ring .progress-bg {
   fill: none;
   stroke: var(--color-vscode-muted);
-  stroke-width: 1.5;
+  stroke-width: 4;
   opacity: 0.25;
 }
 
 .session-item-age-ring .progress-arc {
   fill: none;
   stroke: var(--color-vscode-icon-fg);
-  stroke-width: 1.5;
+  stroke-width: 4;
   stroke-linecap: round;
   transform: rotate(-90deg);
   transform-origin: center;
@@ -1380,6 +1377,8 @@ body:is(.vscode-light, .vscode-high-contrast-light) .session-item {
 
 /* Close session or Mark active sits over the age, which it replaces while you hover the row. */
 .session-item-age-slot {
+  /* Distance from the right edge to the shared center of the ring, the ×, and the dot. */
+  --session-item-age-icon-center: 6px;
   position: relative;
   display: flex;
   align-items: center;
@@ -1390,7 +1389,7 @@ body:is(.vscode-light, .vscode-high-contrast-light) .session-item {
 .session-item-working-action {
   position: absolute;
   top: 50%;
-  right: -4px;
+  right: calc(var(--session-item-age-icon-center) - 10px);
   display: flex;
   align-items: center;
   justify-content: center;

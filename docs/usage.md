@@ -1088,7 +1088,7 @@ Recorded steps have limits:
 - `Varro: Use Single Chat Tab in This Window` or `Varro: Use Separate Chat Tabs in This Window` - also the pin button in the **OpenCode** view title. The single chat tab reuses one pinned editor tab for this window's chats. Each window keeps its own choice after a reload, and new windows start with separate tabs. The change applies to the next chat you open: tabs that are already open keep their chats until you close them. Switching sessions updates the tab title and keeps each chat's drafts, scroll position, and `/btw` dialog. Closing the tab keeps its conversation chats too: opening one of their conversations again brings its chat back with its draft, files, and images. PDFs, an open `/btw` dialog, and a New Chat that was never sent do not come back, and a message you were editing returns to the draft it replaced. Varro keeps the 20 most recently closed chats in memory until the window reloads. Only the single chat tab brings them back: with separate tabs, the conversation opens without the closed chat's draft, and Varro discards that draft. Closing the tab does not change **Active**, delete history, or stop running agents.
 - `Varro: Manage Skills`
 - `Varro: Manage MCPs`
-- `Varro: Manage Plugins` - lists the plugins OpenCode loaded for the workspace and updates package plugins. **Check for updates** queries the package registry. **Update** and **Update all** install the newer package and OpenCode reloads it. Local plugins and built-in plugins have no **Update** button.
+- `Varro: Manage Plugins` - lists the external plugins OpenCode loaded for the workspace and updates package plugins. Built-in OpenCode plugins are not listed. **Check for updates** queries the package registry. **Update** and **Update all** install the newer package and OpenCode reloads it. Local plugins have no **Update** button.
 - `Varro: Open Global OpenCode Config`
 - `Varro: Abort Session`
 - `Varro: Previous Session`
@@ -1097,6 +1097,7 @@ Recorded steps have limits:
 - `Varro: Reconnect to OpenCode` - connects to OpenCode again, also when a connection is running. Use it after you restart or update the OpenCode server. It does not start, stop, or restart OpenCode
 - `Varro: Show OpenCode Schedules` opens the **OpenCode Schedules** tab listing OpenCode automations (timers, cron schedules, and MCP event watches) with their next and last runs and last output. You can pause or resume a schedule, run an active timer schedule now (OpenCode 2.4.5 or newer), and delete a paused or completed schedule after confirming. Pause an active schedule before deleting it. **Current project** limits the list to the chat's folder; turn it off to see schedules from every folder on the server. The composer shows a calendar count when the selected folder has unfinished schedules; select it to open the tab with **Current project** on. The command is hidden with a server without automations
 - `Varro: About`
+- `Varro: OpenCode Version History` - opens the OpenCode release notes. It is also **OpenCode version history** in the **OpenCode** view's **...** menu
 - `Varro: Open GitHub`
 - `Varro: Show Output`
 - `Varro: Open Source Control`
@@ -1146,6 +1147,7 @@ Chat:
 - `varro.chat.showChangedFiles` - show the [changed-files panel](#changed-files-panel) above the chat input; defaults to `false`
 - `varro.chat.sessionsPaneSide` - on large screens, show the sessions pane on the `left` or `right`; defaults to `right`
 - `varro.chat.showSessionListNewMessage` - show the entire new-message block below the session list, including controls and status. Defaults to `true`.
+- `varro.chat.showContextRingForActiveSessions` - in the session list, replace the age of active and running sessions with a ring that shows how full the context window is. Hover the ring for the exact time and usage. Defaults to `true`.
 - `varro.chat.sessionDefaultAction` - open a session row in an `editor` tab (default) or the `sidebar`. With `editor`, the sidebar starts on the session list unless it showed a session last.
 - `varro.chat.sessionTicketPattern` - override the case-insensitive ticket pattern in User Settings, for example `"\\b(?:RLPR|OPS)-\\d+\\b"`.
 - `varro.chat.sessionGroupsPerPage` - number of date or ticket groups to show at a time (default `10`). Use the ellipsis button to show the next batch.

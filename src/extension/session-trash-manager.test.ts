@@ -170,6 +170,22 @@ describe('SessionTrashManager', () => {
     expect(manager.list()).toEqual([]);
   });
 
+  it('reports permanently deleted sessions, but not restored ones', async () => {
+    const onSessionsDeleted = vi.fn();
+    const manager = new SessionTrashManager(workspaceState as never, onSessionsDeleted);
+    const deleteSession = vi.fn(async (_target: SessionDeleteTarget) => undefined);
+    const tree = [session('root', 3_000), session('child', 2_000, { parentID: 'root' })];
+
+    await manager.moveToTrash('root', tree, 4_000);
+    await manager.moveToTrash('kept', [session('kept', 1_000)], 4_000);
+    await manager.moveToTrash('old', [session('old', 1_000)], 4_000);
+    await manager.restore('kept');
+    await manager.deletePermanently('root', deleteSession);
+    await manager.cleanupExpired(deleteSession, Number.MAX_SAFE_INTEGER);
+
+    expect(onSessionsDeleted.mock.calls).toEqual([[['root', 'child']], [['old']]]);
+  });
+
   it('does not hide or unhide sessions when persistence fails', async () => {
     const manager = new SessionTrashManager(workspaceState as never);
     workspaceState.set.mockRejectedValueOnce(new Error('write failed'));

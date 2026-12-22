@@ -1635,6 +1635,16 @@ export function SessionListView(props: {
           )
       );
   });
+  // Only active sessions missing from the loaded pages can appear after loading more. Loaded
+  // ones that a folder filter hides, child sessions, and sessions in the Recycle Bin never do.
+  const hasUnloadedActiveSessions = createMemo(() => {
+    if (!activeOnly()) return false;
+    const known = new Set(state.sessions.map((session) => session.id));
+    for (const sessionId of getRecycleBinSessionIds(state.recycleBinEntries || [])) {
+      known.add(sessionId);
+    }
+    return state.workingSessionIds.some((sessionId) => !known.has(sessionId));
+  });
   const filteredSessions = createMemo(() => {
     const filter = props.sessionFilter;
     if (filter === 'active') {
@@ -2166,8 +2176,7 @@ export function SessionListView(props: {
         when={
           !trimmedSearchQuery() &&
           !props.subagentParentId &&
-          (!props.sessionFilter ||
-            (activeOnly() && state.workingSessionIds.length > filteredSessions().length))
+          (!props.sessionFilter || (activeOnly() && hasUnloadedActiveSessions()))
         }
       >
         <SessionListContinuation manual={activeOnly()} />
@@ -2415,8 +2424,7 @@ export function SessionListView(props: {
     if (props.subagentParentId) return subagentSessions().length > 0;
     if (activeOnly())
       return (
-        filteredSessions().length > 0 ||
-        (state.sessionsHasMore && state.workingSessionIds.length > 0)
+        filteredSessions().length > 0 || (state.sessionsHasMore && hasUnloadedActiveSessions())
       );
     if (props.sessionFilter) return filteredSessions().length > 0;
     if (state.sessionsHasMore) return true;
@@ -2796,8 +2804,15 @@ function SessionListItem(props: {
     if (!breakdown) return '';
     return formatTurnCost((breakdown.session.cost ?? 0) + (breakdown.subagents.cost ?? 0));
   };
-  // The ring around the age shows how full the session's context is, like the composer ring.
+  const isWorking = () => state.workingSessionIds.includes(props.session.id);
+  // The ring replaces the age to show how full an active or running session's context is.
   const contextPercent = createMemo(() => {
+    if (!state.sessionList.showContextRingForActiveSessions) return null;
+    // Rows from extra subagent pages are not in the shared indicators, so read their own status
+    // directly; a tree lookup per row would scan the whole list on every update.
+    const sessionStatus = state.sessionStatus[props.session.id]?.type;
+    const running = props.isRunning || sessionStatus === 'busy' || sessionStatus === 'retry';
+    if (!running && !isWorking()) return null;
     const summary = props.diffSummary;
     const context = summary?.historyStatsUnavailable ? undefined : summary?.context;
     if (!context) return null;
@@ -2845,7 +2860,11 @@ function SessionListItem(props: {
       isCompleted: hasUnreadCompletion(),
     });
   const isTodo = () => state.todoSessionIds.includes(props.session.id);
-  const isWorking = () => state.workingSessionIds.includes(props.session.id);
+  const workingActionTitle = (label: string) => {
+    const percent = contextPercent();
+    const updated = `${label}\nUpdated ${new Date(props.session.time.updated).toLocaleString()}`;
+    return percent === null ? updated : `${updated}\n${formatContextUsageTitle(percent)}`;
+  };
   // Hover lets you close an active chat, or mark another one active, without opening its menu.
   const workingAction = () =>
     props.session.parentID ? null : isWorking() ? 'Close session' : 'Mark active';
@@ -3379,11 +3398,13 @@ function SessionListItem(props: {
             {(percent) => (
               <span
                 class={`session-item-age has-context-ring ${getContextUsageTone(percent())}`.trim()}
+                role="img"
+                aria-label={`Updated ${new Date(props.session.time.updated).toLocaleString()}, ${formatContextUsageTitle(percent())}`}
                 title={`${new Date(props.session.time.updated).toLocaleString()}\n${formatContextUsageTitle(percent())}`}
               >
-                {/* The ring overlays the age, so the age keeps its width and the row its layout. */}
+                {/* The ring covers the hidden age, so the age keeps its width and the row its layout. */}
                 <ContextUsageRing percent={percent()} class="session-item-age-ring" />
-                <span class="session-item-age-text">
+                <span class="session-item-age-text" aria-hidden="true">
                   {formatRelativeAge(props.session.time.updated, props.ageNow())}
                 </span>
               </span>
@@ -3392,12 +3413,12 @@ function SessionListItem(props: {
           <Show when={workingAction()}>
             {(label) => (
               // The context menu keeps this action for the keyboard, so it skips Tab. The
-              // tooltip keeps the exact time of the age it covers.
+              // tooltip keeps the exact time and context usage of the age it covers.
               <button
                 type="button"
                 class="session-item-working-action"
                 tabindex={-1}
-                title={`${label()}\nUpdated ${new Date(props.session.time.updated).toLocaleString()}`}
+                title={workingActionTitle(label())}
                 aria-label={`${label()}: ${normalizeSessionTitle(props.session.title) || 'Untitled'}`}
                 onPointerDown={handleWorkingActionPointerDown}
                 onClick={() => {

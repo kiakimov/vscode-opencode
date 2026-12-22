@@ -137,6 +137,7 @@ import {
 import { SessionTransferCatalog } from './session-transfer-catalog';
 import { StreamingTextCache } from './streaming-text-cache';
 import { logger } from './logger';
+import { isNotFoundError, mapWithConcurrency } from './rest-proxy/session-utils';
 import { openMermaidDiagramPanel } from './mermaid-diagram-panel';
 import { MessageRouter } from './message-router';
 import { ModelPreferencesStore } from './model-preferences-store';
@@ -318,6 +319,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private readonly pinnedSessions: PinnedSessionManager;
   private readonly todoSessions: TodoSessionManager;
   private readonly workingSessions: PinnedSessionManager;
+  /** Server whose missing working sessions are hidden or being checked. */
+  private checkedWorkingSessionsUrl: string | undefined;
   private readonly queuedMessages: QueuedMessageStore;
   private readonly sessionPermissionModes: SessionPermissionModeStore;
   private readonly sessionSelectedModels: SessionModelSelectionStore;
@@ -494,7 +497,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       return planName === 'pro 5x' || planName === 'pro 20x';
     };
     this.bridge = new SidebarProviderBridge(extensionUri);
-    this.sessionTrash = new SessionTrashManager(persistence);
+    this.sessionTrash = new SessionTrashManager(persistence, (sessionIDs) => {
+      void this.forgetDeletedWorkingSessions(sessionIDs);
+    });
     this.pinnedSessions = new PinnedSessionManager(persistence, (sessionIds) => {
       // A timed-out RPC can still finish persisting. Keep every view authoritative
       // independently of whether its original response is still being awaited.
@@ -869,6 +874,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         event.affectsConfiguration('varro.chat.fontSize') ||
         event.affectsConfiguration('varro.chat.showChangedFiles') ||
         event.affectsConfiguration('varro.chat.showSessionListNewMessage') ||
+        event.affectsConfiguration('varro.chat.showContextRingForActiveSessions') ||
         event.affectsConfiguration('varro.chat.sessionTicketPattern') ||
         event.affectsConfiguration('varro.chat.sessionDefaultAction') ||
         event.affectsConfiguration('varro.chat.sessionGroupsPerPage') ||
@@ -2756,6 +2762,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (msg.type === 'server/status' && msg.payload.state === 'running') {
       void this.recoverPendingPermissionModeFallbacks();
     }
+    if (msg.type === 'server/status') {
+      // Check once per connection; degraded and healthy statuses repeat for the same one.
+      if (msg.payload.state !== 'running') this.checkedWorkingSessionsUrl = undefined;
+      else if (this.checkedWorkingSessionsUrl !== msg.payload.url) {
+        this.checkedWorkingSessionsUrl = msg.payload.url;
+        void this.hideMissingWorkingSessions(msg.payload.url);
+      }
+    }
     if (msg.type === 'server/event') this.postQueuedSessionStatus(msg.payload);
     if (msg.type === 'server/event' && msg.payload.type === 'session.status') {
       const sessionId = msg.payload.properties?.sessionID;
@@ -2811,6 +2825,42 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         normalizeWorkspaceIdentity(folder.path),
       ]),
     ]);
+  }
+
+  /**
+   * Hides working sessions that the connected server does not have, such as sessions deleted
+   * while VS Code was closed, so the Active filter does not offer to load them. Storage keeps
+   * them, because the same workspace can attach to another server.
+   */
+  private async hideMissingWorkingSessions(serverUrl: string) {
+    const missing: string[] = [];
+    await mapWithConcurrency(this.workingSessions.listStored(), 4, async (sessionID) => {
+      try {
+        await this.server.request('GET', `/session/${encodeURIComponent(sessionID)}`, undefined, {
+          unscoped: true,
+        });
+      } catch (err: unknown) {
+        // Only a definite 404 proves the session is missing; other failures keep it listed.
+        if (isNotFoundError(err)) missing.push(sessionID);
+      }
+    });
+    if (this.checkedWorkingSessionsUrl !== serverUrl) return;
+    // A moved session keeps its Active row through the transfer catalog after the server forgets it.
+    this.workingSessions.setHidden(
+      missing.filter(
+        (sessionID) =>
+          !this.sessionTransferCatalog.get(serverUrl, this.sessionTransferRoots(), sessionID)
+      )
+    );
+  }
+
+  private async forgetDeletedWorkingSessions(sessionIDs: readonly string[]) {
+    // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection boundary.
+    await this.workingSessions.remove(sessionIDs).catch((err: unknown) => {
+      logger.warn(
+        `Failed to forget deleted active sessions: ${err instanceof Error ? err.message : String(err)}`
+      );
+    });
   }
 
   private sessionTransferRoots() {
@@ -3217,6 +3267,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       Promise.resolve().then(() =>
         this.sessionTransferCatalog.remove(this.server.url ?? '', sessionId)
       ),
+      this.workingSessions.remove([sessionId]),
     ]);
     void cleanup.catch(
       // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection reasons are normalized for logging at this boundary.

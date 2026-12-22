@@ -5612,8 +5612,15 @@ function buildInitialState(state: ScenarioState): InitialWebviewState {
     droppedFiles: [],
     emptyStateLogoUri: '/assets/icon.png',
     showFileDiffs: state.showFileDiffs,
+    // `working` marks the first three sessions active, as the context-ring spec needs.
+    workingSessionIds: new URLSearchParams(window.location.search).has('working')
+      ? state.sessions.slice(0, 3).map((session) => session.id)
+      : [],
     sessionList: {
       showComposer: true,
+      showContextRingForActiveSessions: !new URLSearchParams(window.location.search).has(
+        'hideContextRing'
+      ),
       grouping: 'none',
       ticketPattern: '',
       defaultAction: 'sidebar',
@@ -5902,7 +5909,8 @@ async function handleApiRequest(
     };
   }
 
-  // Session rows draw the context ring from the summary: normal, warning, error, then no data.
+  // Summaries for the context ring: normal, warning, and error for the active sessions, then
+  // the same fill for an inactive idle session and a running one.
   const contextRingMatch = path.match(/^\/varro\/session\/([^/]+)\/diff-summary$/);
   if (
     method === 'GET' &&
@@ -5910,7 +5918,9 @@ async function handleApiRequest(
     new URLSearchParams(window.location.search).has('contextRing')
   ) {
     const sessionId = decodeURIComponent(contextRingMatch[1]!);
-    const fill = [0.35, 0.75, 0.95][state.sessions.findIndex((entry) => entry.id === sessionId)];
+    const fill = [0.35, 0.75, 0.95, 0.35, 0.35][
+      state.sessions.findIndex((entry) => entry.id === sessionId)
+    ];
     const summary: SessionDiffSummary = {
       files: 2,
       additions: 12,

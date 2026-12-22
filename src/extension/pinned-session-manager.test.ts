@@ -26,6 +26,36 @@ describe('PinnedSessionManager', () => {
     expect(new PinnedSessionManager(persistence).list()).toEqual(['session-1', 'session-2']);
   });
 
+  it('removes several sessions in one write and skips the write when none is listed', async () => {
+    stored.value = ['session-1', 'session-2', 'session-3'];
+    const onChanged = vi.fn();
+    const manager = new PinnedSessionManager(persistence, onChanged);
+
+    await expect(manager.remove(['session-1', 'session-3', 'missing'])).resolves.toEqual([
+      'session-2',
+    ]);
+    await expect(manager.remove(['missing'])).resolves.toEqual(['session-2']);
+
+    expect(persistence.set).toHaveBeenCalledOnce();
+    expect(stored.value).toEqual(['session-2']);
+    expect(onChanged).toHaveBeenCalledExactlyOnceWith(['session-2']);
+  });
+
+  it('hides sessions from the list without changing storage', async () => {
+    stored.value = ['session-1', 'session-2'];
+    const onChanged = vi.fn();
+    const manager = new PinnedSessionManager(persistence, onChanged);
+
+    manager.setHidden(['session-1']);
+    manager.setHidden(['session-1']);
+    await manager.setPinned('session-3', true);
+
+    expect(manager.list()).toEqual(['session-3', 'session-2']);
+    expect(manager.listStored()).toEqual(['session-3', 'session-1', 'session-2']);
+    expect(stored.value).toEqual(['session-3', 'session-1', 'session-2']);
+    expect(onChanged.mock.calls).toEqual([[['session-2']], [['session-3', 'session-2']]]);
+  });
+
   it('persists pin and unpin changes', async () => {
     const manager = new PinnedSessionManager(persistence);
 
