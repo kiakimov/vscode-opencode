@@ -144,8 +144,6 @@ await writeFile(
   JSON.stringify({
     'varro.server.command': resolve(binary),
     'varro.server.mode': 'local',
-    // The fixture drives the sidebar chat; sessions open in an editor tab by default.
-    'varro.chat.sessionDefaultAction': 'sidebar',
     'security.workspace.trust.enabled': false,
     'workbench.startupEditor': 'none',
     'telemetry.telemetryLevel': 'off',

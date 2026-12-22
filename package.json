@@ -796,35 +796,29 @@
             "default": "right",
             "markdownDescription": "Which side of the Varro chat view shows the sessions pane on wide screens."
           },
-          "varro.chat.showSessionListNewMessage": {
-            "order": 10,
-            "type": "boolean",
-            "default": true,
-            "description": "Show the entire new-message area, including its controls and status line, beneath the session list."
-          },
           "varro.chat.showContextUsageForActiveSessions": {
-            "order": 11,
+            "order": 10,
             "type": "boolean",
             "default": true,
             "description": "In the session list, show how full the context window is, such as 18%, instead of the age for active and running sessions."
           },
           "varro.chat.sessionTicketPattern": {
-            "order": 12,
+            "order": 11,
             "type": "string",
             "scope": "application",
             "default": "\\b[A-Z][A-Z0-9]*-\\d+\\b",
             "description": "Case-insensitive regular expression for a complete ticket ID. Use alternatives to match different ticket prefixes."
           },
-          "varro.chat.sessionDefaultAction": {
-            "order": 13,
-            "type": "string",
-            "enum": ["editor", "sidebar"],
-            "enumItemLabels": ["Open in Editor", "Open in Sidebar"],
-            "default": "editor",
-            "description": "Where to open a chat when you click a session, press Enter in the session list, or click the new chat button."
+          "varro.chat.sessionArchiveAfterDays": {
+            "order": 12,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 365,
+            "default": 2,
+            "description": "Number of days without updates after which a session moves to the Archive section of the session list. Pinned, running, failed, and sessions that need attention stay in the main list."
           },
           "varro.chat.sessionGroupsPerPage": {
-            "order": 14,
+            "order": 13,
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
@@ -832,7 +826,7 @@
             "description": "Number of date or ticket groups to show initially and to reveal with the more button."
           },
           "varro.chat.fontSize": {
-            "order": 15,
+            "order": 14,
             "type": [
               "number",
               "null"

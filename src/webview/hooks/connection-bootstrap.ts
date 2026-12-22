@@ -336,6 +336,12 @@ async function restoreStartupView(
     return;
   }
 
+  // The sidebar is the session list: it never restores a chat it showed before a reload.
+  if (lastOpenedView?.type === 'sessions-list' || deps.prefersSessionList?.()) {
+    deps.setShowSessionPicker(true);
+    return;
+  }
+
   if (lastOpenedView?.type === 'session' && deps.hasSession(lastOpenedView.sessionId)) {
     deps.setShowSessionPicker(false);
     const directory =
@@ -348,16 +354,10 @@ async function restoreStartupView(
     return;
   }
 
-  // A draft started for an explicit folder keeps that folder, whatever the default action.
+  // A draft started for an explicit folder keeps that folder.
   if (lastOpenedView?.type === 'new-session' && lastOpenedView.directory) {
     deps.startNewSession?.(lastOpenedView.directory);
     deps.setShowSessionPicker(false);
-    return;
-  }
-
-  // With editor chats as the default, the sidebar is the session list: it opens no chat itself.
-  if (lastOpenedView?.type === 'sessions-list' || deps.prefersSessionList?.()) {
-    deps.setShowSessionPicker(true);
     return;
   }
 

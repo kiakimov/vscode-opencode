@@ -216,7 +216,7 @@ Use any of these flows to add more context.
 - Right-click a file or folder in Explorer and choose `Varro: Add to Context`, or run `Varro: Add to Context` from the Command Palette to add the active file.
 - With an editor selection, use the editor context menu entry that also appears as `Varro: Add to Context`, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
 - Select terminal text and choose `Varro: Add to Context` from the terminal context menu, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
-- `Varro: Add to Context` adds to the chat you focused last. With the single chat tab, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, the context goes where a session click opens chats. With `varro.chat.sessionDefaultAction` set to `editor`, Varro opens a new editor chat or reuses an unsent one.
+- `Varro: Add to Context` adds to the chat you focused last. With the single chat tab, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, Varro opens a new editor chat or reuses an unsent one.
 - Flat Review comments arrive the same way, as `review-comment-*.txt` attachments that you send with your prompt. See [Review comments API](review-comments-api.md).
 - Drag files or folders into the composer.
 
@@ -461,7 +461,9 @@ Use `Varro: Open Global AGENTS.md` to edit OpenCode's global instructions. `Varr
 
 ## Sessions
 
-Sessions from every open workspace root appear in one catalog. Use the folder filter above search to narrow the list; it defaults to `All folders`. Folder labels appear only when multiple roots are open. The default list is split into `Recent`, `Archive`, and `Recycle Bin`. `Archive` is a UI grouping for older ordinary sessions; opening it does not alter those sessions in OpenCode. Pinned and active-state sessions remain surfaced, while other sessions are ordered approximately by activity age.
+Sessions from every open workspace root appear in one catalog. Use the folder filter above search to narrow the list; it defaults to `All folders`. Folder labels appear only when multiple roots are open. The default list is split into `Recent`, `Archive`, and `Recycle Bin`. `Archive` is a UI grouping for ordinary sessions not updated for `varro.chat.sessionArchiveAfterDays` days, two by default; opening it does not alter those sessions in OpenCode. Pinned and active-state sessions remain surfaced, while other sessions are ordered approximately by activity age.
+
+The sidebar starts on the session list. A session row, `Enter`, and the new chat button open the chat in an editor tab. In the session list, `Escape` clears the search, then the status or sub-agent filter. It never opens a chat.
 
 If a workspace folder was deleted or renamed, the session list reports an incomplete load rather than
 interpreting that folder as empty history. Available roots still load; cached history and queues for
@@ -470,12 +472,13 @@ reopen its new location. Varro does not recreate folders, relocate conversations
 automatically. Incomplete status and pending-decision snapshots are rejected so existing state is not
 cleared by a failed read.
 
-- Start a fresh session with `Varro: New Session` or the new chat button. Right-click the button to choose `New Chat` or `New Chat in Editor`. Crafted composer text is kept for the new session, while file, image, terminal, and message-edit context is cleared.
+- The new chat button opens a new editor chat, or returns to the unsent editor draft. Right-click it to choose `New Chat Editor` or `New Chat Window`.
+- `Varro: New Session` starts a fresh session in the sidebar. Crafted composer text is kept for the new session, while file, image, terminal, and message-edit context is cleared.
 - Open the session list from the back button in the header.
 - Search uses OpenCode's native root-session search across loaded and older history and returns up to 30 results. Matching fields depend on the installed OpenCode version. Run `Varro: Search Sessions` to open and focus search directly.
 - Filter or jump to `Running`, `Needs attention`, `Failed`, and `Completed` sessions from the header badges.
 - Open sub-agent sessions with `Show sub-agent sessions` in a parent session's right-click menu, or with the sub-agent button beside the title of a parent chat open in the sidebar.
-- Top-level sessions can be renamed, pinned, or moved to the recycle bin. Drag a pinned session's handle, or focus it and press `ArrowUp` or `ArrowDown`, to reorder pinned sessions. Any session can open in an editor tab, a separate window, or the OpenCode TUI, and its ID can be copied. The session menu's `Open` action does the same as a click on the session row, so it follows `varro.chat.sessionDefaultAction` and reuses an open editor tab. OpenCode has discontinued sharing.
+- Top-level sessions can be renamed, pinned, or moved to the recycle bin. Drag a pinned session's handle, or focus it and press `ArrowUp` or `ArrowDown`, to reorder pinned sessions. Any session can open in an editor tab, a separate window, or the OpenCode TUI, and its ID can be copied. The session menu's `Open` action does the same as a click on the session row, so it opens an editor tab or reuses an open one. OpenCode has discontinued sharing.
 - The session menu can also open the session folder outside VS Code: `Reveal in Finder` (`Reveal in File Explorer` on Windows, `Open Containing Folder` on Linux), `Open in IntelliJ IDEA` (runs `idea <folder>`), and `Open in Sublime Merge` (runs `smerge <folder>`). The two app actions are also in the Explorer context menu for local folders. Install each app's command-line launcher and make sure it is on the `PATH` of the VS Code process. On Windows, the `idea` and `smerge` launchers are batch files that Varro cannot start.
 - Deleted session roots move into a recycle bin section where you can restore them or delete them permanently for 24 hours before they expire.
 - Stop the active run with `Varro: Abort Session`.
@@ -1090,7 +1093,7 @@ Recorded steps have limits:
 - `Varro: Use Single Chat Tab in This Window` or `Varro: Use Separate Chat Tabs in This Window` - also the pin button in the **OpenCode** view title. The single chat tab reuses one pinned editor tab for this window's chats. Each window keeps its own choice after a reload, and new windows start with separate tabs. The change applies to the next chat you open: tabs that are already open keep their chats until you close them. Switching sessions updates the tab title and keeps each chat's drafts, scroll position, and `/btw` dialog. Closing the tab keeps its conversation chats too: opening one of their conversations again brings its chat back with its draft, files, and images. PDFs, an open `/btw` dialog, and a New Chat that was never sent do not come back, and a message you were editing returns to the draft it replaced. Varro keeps the 20 most recently closed chats in memory until the window reloads. Only the single chat tab brings them back: with separate tabs, the conversation opens without the closed chat's draft, and Varro discards that draft. Closing the tab does not change **Active**, delete history, or stop running agents.
 - `Varro: Manage Skills`
 - `Varro: Manage MCPs`
-- `Varro: Manage Plugins` - lists the external plugins OpenCode loaded for the workspace and updates package plugins. Built-in OpenCode plugins are not listed. **Check for updates** queries the package registry. **Update** and **Update all** install the newer package and OpenCode reloads it. Local plugins have no **Update** button.
+- `Varro: Manage Plugins` - lists the external plugins OpenCode loaded for the workspace and updates package plugins. Built-in OpenCode plugins are not listed. **Check for updates** queries the package registry and shows **Update** beside each outdated package plugin. **Update** and **Update all** install the newer package, OpenCode reloads it, and the panel reports the new version or that the plugin was already up to date. Local plugins have no **Update** button.
 - `Varro: Open Global OpenCode Config`
 - `Varro: Abort Session`
 - `Varro: Previous Session`
@@ -1148,10 +1151,9 @@ Chat:
 - `varro.chat.remoteImages` - `off`, `ask`, or `on` for HTTPS Markdown image previews; user settings only; defaults to `ask`
 - `varro.chat.showChangedFiles` - show the [changed-files panel](#changed-files-panel) above the chat input; defaults to `false`
 - `varro.chat.sessionsPaneSide` - on large screens, show the sessions pane on the `left` or `right`; defaults to `right`
-- `varro.chat.showSessionListNewMessage` - show the entire new-message block below the session list, including controls and status. Defaults to `true`.
 - `varro.chat.showContextUsageForActiveSessions` - in the session list, replace the age of active and running sessions with how full the context window is, such as `18%`. It turns yellow at 70% and red at 90%, like the composer's context ring. Hover it for the exact time. Defaults to `true`.
-- `varro.chat.sessionDefaultAction` - open a session row in an `editor` tab (default) or the `sidebar`. With `editor`, the sidebar starts on the session list unless it showed a session last.
 - `varro.chat.sessionTicketPattern` - override the case-insensitive ticket pattern in User Settings, for example `"\\b(?:RLPR|OPS)-\\d+\\b"`.
+- `varro.chat.sessionArchiveAfterDays` - number of days without updates after which an ordinary session moves to `Archive`, from `1` through `365`. Defaults to `2`.
 - `varro.chat.sessionGroupsPerPage` - number of date or ticket groups to show at a time (default `10`). Use the ellipsis button to show the next batch.
 
 **Active** filters the loaded catalog to the working list. New conversations start active, and sending a message makes a conversation active again. Use **Close session** to remove a conversation from this list, or **Mark active** to bring it back. When you hover a conversation, its age changes to a button: × closes an active conversation, and a blue dot marks another one active. Outside the **Active** filter, the same blue dot as the filter marks active conversations that show no other status. Opening and closing editor tabs does not change the list. Searching still finds conversations outside it. A working-list change does not interrupt the agent or modify OpenCode history.

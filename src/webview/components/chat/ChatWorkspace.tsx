@@ -169,7 +169,6 @@ export function ChatWorkspace(props: {
   onOpenRunningSessions: () => void;
   onOpenActiveSessions: () => void;
   onOpenPendingSessions: () => void;
-  onSendFromPicker: () => void;
   onCreateSession: () => void;
 }) {
   let chatContentRef: HTMLDivElement | undefined;
@@ -521,21 +520,14 @@ export function ChatWorkspace(props: {
       <Show
         when={props.shouldRenderWorkspace}
         fallback={
-          <>
-            <SessionListView
-              rawSessionIndicators={props.rawSessionIndicators}
-              sessionFilter={props.sessionFilter}
-              subagentParentId={props.subagentParentId}
-              onOpenSubagents={props.onOpenSubagentSessions}
-              onPrimarySessionsCountChange={setVisiblePrimarySessionsCount}
-              onMarkAllReadChange={updateMarkAllRead}
-            />
-            <Show when={state.sessionList.showComposer}>
-              <div class="session-list-new-session">
-                <ChatInput newSession onBeforeSend={props.onSendFromPicker} />
-              </div>
-            </Show>
-          </>
+          <SessionListView
+            rawSessionIndicators={props.rawSessionIndicators}
+            sessionFilter={props.sessionFilter}
+            subagentParentId={props.subagentParentId}
+            onOpenSubagents={props.onOpenSubagentSessions}
+            onPrimarySessionsCountChange={setVisiblePrimarySessionsCount}
+            onMarkAllReadChange={updateMarkAllRead}
+          />
         }
       >
         <div

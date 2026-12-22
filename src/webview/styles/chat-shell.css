@@ -289,8 +289,7 @@ input:focus-visible {
     );
   }
 
-  .interactive-session .chat-main-column-shell .interactive-input-part,
-  .interactive-session .session-list-new-session .interactive-input-part {
+  .interactive-session .chat-main-column-shell .interactive-input-part {
     width: min(100%, var(--chat-content-max-width));
     margin: 0 auto 4px;
   }

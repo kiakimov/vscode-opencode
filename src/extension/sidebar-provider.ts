@@ -873,11 +873,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         event.affectsConfiguration('varro.chat.groupActiveEdits') ||
         event.affectsConfiguration('varro.chat.fontSize') ||
         event.affectsConfiguration('varro.chat.showChangedFiles') ||
-        event.affectsConfiguration('varro.chat.showSessionListNewMessage') ||
         event.affectsConfiguration('varro.chat.showContextUsageForActiveSessions') ||
         event.affectsConfiguration('varro.chat.sessionTicketPattern') ||
-        event.affectsConfiguration('varro.chat.sessionDefaultAction') ||
         event.affectsConfiguration('varro.chat.sessionGroupsPerPage') ||
+        event.affectsConfiguration('varro.chat.sessionArchiveAfterDays') ||
         event.affectsConfiguration('varro.chat.busySendMode') ||
         event.affectsConfiguration('varro.chat.cacheWarningTokens') ||
         event.affectsConfiguration('varro.chat.remoteImages') ||
@@ -2093,20 +2092,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   async openNewChatHere(uri: vscode.Uri) {
     const directory = await this.contextProvider.rememberSessionFolder(uri);
     this.post({ type: 'session/catalog-invalidated' });
-    if (this.readConfig().sessionList?.defaultAction !== 'sidebar') {
-      await this.openNewEditor(directory);
-    } else {
-      await vscode.commands.executeCommand('varro.chat.focusInput');
-      const endpoint = this.resolveContextEndpoint('sidebar');
-      this.setEndpointWorkspace(endpoint, directory);
-      this.reconcilePermissionAutomationOwners();
-      await this.contextProvider.selectWorkspace(directory);
-      endpoint.bridge.post({
-        type: 'context/update',
-        payload: this.withWorkspacePath(this.contextProvider.context, directory),
-      });
-      this.webviewSession.queueCommand({ type: 'command/new-session', payload: { directory } });
-    }
+    await this.openNewEditor(directory);
   }
 
   async openNewWindow() {
@@ -4426,9 +4412,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Returns the chat that receives new context. With editor chats as the default, a sidebar
-   * that shows no session hands the context to a new editor chat, as a session click would.
-   * `revealed` is true when this call already showed that editor chat.
+   * Returns the chat that receives new context. A sidebar that shows no session hands the
+   * context to a new editor chat, as a session click would. `revealed` is true when this call
+   * already showed that editor chat.
    */
   async prepareContextTarget(
     targetViewId: string,
@@ -4437,8 +4423,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const endpoint = this.resolveContextEndpoint(targetViewId);
     if (
       endpoint.surface !== 'sidebar' ||
-      (endpoint.route.type === 'session' && !endpoint.showsSessionList) ||
-      this.readConfig().sessionList?.defaultAction === 'sidebar'
+      (endpoint.route.type === 'session' && !endpoint.showsSessionList)
     ) {
       return { viewId: endpoint.viewId, revealed: false };
     }

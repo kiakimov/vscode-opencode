@@ -50,7 +50,10 @@ import {
   reloadSessions,
 } from '../../hooks/useOpenCode';
 import { normalizeSessionTitle } from '../../../shared/session-title';
-import type { SessionGrouping } from '../../../shared/session-list-options';
+import {
+  DEFAULT_SESSION_ARCHIVE_AFTER_DAYS,
+  type SessionGrouping,
+} from '../../../shared/session-list-options';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import type {
   RecycleBinEntry,
@@ -284,7 +287,10 @@ function SessionHistoryScopePicker(props: {
         }}
         class="session-history-scope-picker"
         onKeyDown={(event) => {
-          if (event.key === 'Escape') setOpen(false);
+          if (event.key !== 'Escape' || !open()) return;
+          // Closing the menu consumes Escape, so the list keeps its search and filter.
+          event.preventDefault();
+          setOpen(false);
         }}
       >
         <Tooltip content={selected().description} placement="left" disabled={open()}>
@@ -555,9 +561,10 @@ export type SessionStatusIndicatorKind =
   | 'pending'
   | 'completed';
 
-const SESSION_SHOW_MORE_AGE_MS = 24 * 60 * 60 * 1000;
-const MIN_RECENT_SESSIONS = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_ARCHIVE_PRELOAD_TARGET = 50;
+/** Session pages the list loads by itself before it waits for a scroll or a click. */
+const MAX_SESSION_LIST_PRELOADS = 4;
 const SUBAGENT_SESSION_PAGE_SIZE = 100;
 const MAX_SUBAGENT_SESSION_LIMIT = 1_000_000;
 // Deeper sub-agent levels share the last indent so titles keep usable width.
@@ -876,7 +883,8 @@ export function groupSessions(
   isNewlyCompleted: (session: (typeof state.sessions)[number]) => boolean,
   now: number,
   isPinned: (sessionId: string) => boolean = () => false,
-  pinnedSessionIds: readonly string[] = []
+  pinnedSessionIds: readonly string[] = [],
+  archiveAfterDays = DEFAULT_SESSION_ARCHIVE_AFTER_DAYS
 ): SessionGroups {
   const primaries: (typeof state.sessions)[number][] = [];
   const subagents: (typeof state.sessions)[number][] = [];
@@ -894,9 +902,9 @@ export function groupSessions(
   const newlyCompleted: SessionGroups['newlyCompleted'] = [];
   const surfacedOther: SessionGroups['surfacedOther'] = [];
   const overflowOther: SessionGroups['overflowOther'] = [];
-  const recentSessionCutoff = now - SESSION_SHOW_MORE_AGE_MS;
+  const recentSessionCutoff = now - archiveAfterDays * DAY_MS;
 
-  for (const [index, session] of orderedPrimaries.entries()) {
+  for (const session of orderedPrimaries) {
     if (isPinned(session.id)) {
       pinned.push(session);
       continue;
@@ -917,8 +925,7 @@ export function groupSessions(
         newlyCompleted.push(session);
         break;
       default:
-        if (index < MIN_RECENT_SESSIONS || session.time.updated >= recentSessionCutoff)
-          surfacedOther.push(session);
+        if (session.time.updated >= recentSessionCutoff) surfacedOther.push(session);
         else overflowOther.push(session);
         break;
     }
@@ -1218,6 +1225,8 @@ function SessionListWorkspaceSelector(props: {
     };
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      // Closing the menu consumes Escape, so the list keeps its search and filter.
+      event.preventDefault();
       setShowPicker(false);
       buttonRef?.focus();
     };
@@ -1307,7 +1316,6 @@ export function SessionListView(props: {
   const [frozenSessionOrder, setFrozenSessionOrder] = createSignal<string[] | null>(null);
   const [draggedPinnedSessionId, setDraggedPinnedSessionId] = createSignal<string | null>(null);
   const [dragOverPinnedSessionId, setDragOverPinnedSessionId] = createSignal<string | null>(null);
-  const [hasScrollableContent, setHasScrollableContent] = createSignal(false);
   let containerRef: HTMLDivElement | undefined;
   let searchInputRef: HTMLInputElement | undefined;
   let hasPointerInteraction = false;
@@ -1572,7 +1580,8 @@ export function SessionListView(props: {
       (session) => sessionIndicators().newlyCompletedIds.has(session.id),
       ageNow(),
       (sessionId) => state.pinnedSessionIds.includes(sessionId),
-      state.pinnedSessionIds
+      state.pinnedSessionIds,
+      state.sessionList.archiveAfterDays
     )
   );
   const overflowOtherSessions = () => groupedSessions().overflowOther;
@@ -1778,7 +1787,7 @@ export function SessionListView(props: {
       !state.sessionsPaginationError &&
       sessionGroups().length < groupLimit(),
     (needsGroups) => {
-      if (!needsGroups || groupPrefetches >= 4) return;
+      if (!needsGroups || groupPrefetches >= MAX_SESSION_LIST_PRELOADS) return;
       groupPrefetches += 1;
       void loadMoreSessions();
     }
@@ -1789,10 +1798,6 @@ export function SessionListView(props: {
     setRequestedGroupLimit(nextLimit);
     if (state.sessionsHasMore && sessionGroups().length < nextLimit) void loadMoreSessions();
   };
-  const hasSecondaryGroupedSection = createMemo(
-    () =>
-      isDefaultGroupedView() && availableGroupedSections().some((section) => section !== 'recent')
-  );
   const shouldPreloadArchive = createMemo(
     () =>
       isDefaultGroupedView() &&
@@ -1802,8 +1807,24 @@ export function SessionListView(props: {
       !state.sessionsLoadingMore &&
       !state.sessionsPaginationError
   );
+  // A long archive period can keep years of history recent. Bound the automatic loads, as for
+  // groups, so the list never scans the whole catalog, or retries an incomplete page forever.
+  let archivePreloads = 0;
+  createEffect(
+    () =>
+      [
+        sessionHistoryDirectory(),
+        sessionHistoryScope(),
+        state.sessionList.archiveAfterDays,
+      ] as const,
+    () => {
+      archivePreloads = 0;
+    }
+  );
   createEffect(shouldPreloadArchive, (shouldPreload) => {
-    if (shouldPreload) void loadMoreSessions();
+    if (!shouldPreload || archivePreloads >= MAX_SESSION_LIST_PRELOADS) return;
+    archivePreloads += 1;
+    void loadMoreSessions();
   });
   const directSessions = createMemo(() => {
     if (props.subagentParentId) return arrangedSubagentSessions().sessions;
@@ -1868,47 +1889,6 @@ export function SessionListView(props: {
     setDragOverPinnedSessionId(null);
     void reorderPinnedSession(sourceSessionId, targetSessionId);
   };
-
-  const updateScrollableContent = () => {
-    const scroll = containerRef?.querySelector<HTMLElement>('.session-list-scroll');
-    setHasScrollableContent(!!scroll && scroll.scrollHeight > scroll.clientHeight);
-  };
-  let scrollabilityUpdateScheduled = false;
-  let scrollabilityUpdateDisposed = false;
-  const scheduleScrollableContentUpdate = () => {
-    if (scrollabilityUpdateScheduled || scrollabilityUpdateDisposed) return;
-    scrollabilityUpdateScheduled = true;
-    queueMicrotask(() => {
-      scrollabilityUpdateScheduled = false;
-      if (!scrollabilityUpdateDisposed) updateScrollableContent();
-    });
-  };
-
-  createEffect(
-    () => [visibleSessions(), expandedGroupedSection(), sessionDiffSummaryCache()],
-    scheduleScrollableContentUpdate
-  );
-
-  onSettled(() => {
-    const cleanups: Array<() => void> = [];
-
-    const observer =
-      globalThis.ResizeObserver === undefined
-        ? null
-        : new ResizeObserver(scheduleScrollableContentUpdate);
-    if (containerRef) observer?.observe(containerRef);
-    window.addEventListener('resize', scheduleScrollableContentUpdate);
-    scheduleScrollableContentUpdate();
-    cleanups.push(() => {
-      scrollabilityUpdateDisposed = true;
-      observer?.disconnect();
-      window.removeEventListener('resize', scheduleScrollableContentUpdate);
-    });
-
-    return () => {
-      for (const cleanup of cleanups.toReversed()) cleanup();
-    };
-  });
 
   createEffect(
     () => new Set(visibleSessions().map((session) => session.id)),
@@ -2198,6 +2178,10 @@ export function SessionListView(props: {
             <Show when={expanded()}>
               <div class="session-list-scroll session-list-section-scroll">
                 {renderSessionItems(surfacedSessions, 0, true, true)}
+                {/* Until a loaded session is old enough for Archive, more recent ones may follow. */}
+                <Show when={overflowOtherSessions().length === 0}>
+                  <SessionListContinuation manual />
+                </Show>
               </div>
             </Show>
           </div>
@@ -2294,8 +2278,15 @@ export function SessionListView(props: {
 
   function handleKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
-      e.preventDefault();
-      if (!props.embedded) setShowSessionPicker(false);
+      // Escape narrows nothing and opens no chat: it clears the search, then the chat window
+      // handler clears a list filter. An open menu consumes it first.
+      if (e.defaultPrevented) return;
+      if (searchQuery()) {
+        e.preventDefault();
+        setSearchQuery('');
+        return;
+      }
+      if (props.embedded) e.preventDefault();
       return;
     }
     const sessions = visibleSessions();
@@ -2436,7 +2427,7 @@ export function SessionListView(props: {
       ref={(el) => {
         containerRef = el;
       }}
-      class={`session-list-view ${showAllModelDetails() ? 'show-all-model-details' : ''} ${hasSecondaryGroupedSection() || hasScrollableContent() ? 'has-bottom-separator' : ''} ${props.class || ''}`.trim()}
+      class={`session-list-view ${showAllModelDetails() ? 'show-all-model-details' : ''} ${props.class || ''}`.trim()}
       tabindex="-1"
       onPointerDown={() => {
         hasPointerInteraction = true;

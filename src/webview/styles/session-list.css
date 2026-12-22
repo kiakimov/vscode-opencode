@@ -342,15 +342,6 @@ body:not(.vscode-light):not(.vscode-high-contrast):not(.vscode-high-contrast-lig
   border-top: none;
 }
 
-.session-list-new-session {
-  flex-shrink: 0;
-  margin-top: auto;
-}
-
-.session-list-view.has-bottom-separator + .session-list-new-session {
-  border-top: 1px solid var(--color-vscode-border-soft);
-}
-
 .session-empty {
   padding: 48px 16px;
   font-size: 12px;

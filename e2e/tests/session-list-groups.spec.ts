@@ -197,12 +197,12 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
   });
   const settings: Partial<InitialWebviewState> = {
     sessionList: {
-      showComposer: false,
       showContextUsageForActiveSessions: true,
       grouping: 'day',
       ticketPattern: '',
       defaultAction: 'sidebar',
       groupsPerPage: 10,
+      archiveAfterDays: 2,
     },
     workingSessionIds: ['session-0'],
   };
@@ -211,7 +211,6 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
   }, settings);
   await page.goto('/e2e/harness/index.html?scenario=session-playback');
   await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
-  await expect(page.locator('.session-list-new-session')).toHaveCount(0);
   await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(10);
   const today = page.locator('.session-list-custom-groups > .session-list-section').first();
   await expect(today.getByText('Conversation 0', { exact: true })).toBeInViewport();

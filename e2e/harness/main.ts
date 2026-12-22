@@ -5672,7 +5672,6 @@ function buildInitialState(state: ScenarioState): InitialWebviewState {
       ? state.sessions.slice(0, 3).map((session) => session.id)
       : [],
     sessionList: {
-      showComposer: true,
       showContextUsageForActiveSessions: !new URLSearchParams(window.location.search).has(
         'hideContextUsage'
       ),
@@ -5680,6 +5679,7 @@ function buildInitialState(state: ScenarioState): InitialWebviewState {
       ticketPattern: '',
       defaultAction: 'sidebar',
       groupsPerPage: 10,
+      archiveAfterDays: 2,
     },
     // Problems context is off by default, as in VS Code; specs that need it pass `problems=1`.
     autoAttachProblems: new URLSearchParams(window.location.search).get('problems') === '1',
@@ -6273,12 +6273,6 @@ async function handleApiRequest(
       !startupOptions.has('startupCatalogRecovered')
     )
       throw new Error('Command catalog unavailable');
-    if (new URLSearchParams(window.location.search).get('skillCommand') === '1') {
-      return [{ name: 'control', template: 'Check machines', source: 'skill' }];
-    }
-    if (new URLSearchParams(window.location.search).get('goalCommand') === '1') {
-      return [{ name: 'goal', template: '', source: 'command', hints: ['objective'] }];
-    }
     if (new URLSearchParams(window.location.search).get('nativeCommand') === '1') {
       return [{ name: 'audit', source: 'command', description: '', template: '', hints: [] }];
     }
@@ -6588,11 +6582,11 @@ async function handleApiRequest(
     return session;
   }
 
-  const skillCommandMatch = path.match(/^\/session\/([^/]+)\/command$/);
-  if (skillCommandMatch && method === 'POST') {
+  const commandMatch = path.match(/^\/session\/([^/]+)\/command$/);
+  if (commandMatch && method === 'POST') {
     const capture = (window as HarnessWindow).varroPlaybackCapture;
     const payload = asRecord(body);
-    const sessionID = decodeURIComponent(skillCommandMatch[1]!);
+    const sessionID = decodeURIComponent(commandMatch[1]!);
     if (capture?.goal && capture.session.id === sessionID && payload.command === 'goal') {
       const action = payload.arguments;
       if (action !== 'pause' && action !== 'resume' && action !== 'clear')
@@ -6612,33 +6606,6 @@ async function handleApiRequest(
       return undefined;
     }
   }
-  if (
-    skillCommandMatch &&
-    method === 'POST' &&
-    (new URLSearchParams(window.location.search).get('skillCommand') === '1' ||
-      new URLSearchParams(window.location.search).get('goalCommand') === '1')
-  ) {
-    if (new URLSearchParams(window.location.search).get('skillCommandFailure') === '1') {
-      throw new Error('Skill command rejected');
-    }
-    if (new URLSearchParams(window.location.search).get('goalCommandFailure') === '1') {
-      throw new Error('Goal command rejected');
-    }
-    const sessionId = decodeURIComponent(skillCommandMatch[1]!);
-    const payload = asRecord(body);
-    const message = makeUserMessage(
-      sessionId,
-      `command-user-${state.nextSequence}`,
-      [`/${String(payload.command)} ${String(payload.arguments)}`],
-      nextTimestamp(state)
-    );
-    state.messagesBySessionId[sessionId] = [
-      ...(state.messagesBySessionId[sessionId] ?? []),
-      message,
-    ];
-    return payload.command === 'goal' ? undefined : message;
-  }
-
   const activationMatch = path.match(/^\/varro\/session\/([^/]+)\/activate$/);
   if (activationMatch && method === 'POST') {
     return getSession(state, decodeURIComponent(activationMatch[1]!));

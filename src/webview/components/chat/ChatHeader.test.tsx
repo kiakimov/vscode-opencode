@@ -888,11 +888,31 @@ describe('ActiveChatHeader', () => {
     expect(createPickerSession).toHaveBeenCalledTimes(2);
     pickerPlus.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     flushSolid();
-    expect(document.body.querySelector('[aria-label="New chat actions"]')).not.toBeNull();
+    menu = document.body.querySelector<HTMLElement>('[aria-label="New chat actions"]')!;
+    // Editor chats leave no in-place draft action in the sidebar menu.
+    expect(
+      Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).map((button) =>
+        button.textContent?.trim()
+      )
+    ).toEqual(['New Chat Editor', 'New Chat Window']);
     expect(send.mock.calls.filter(([message]) => message.type === 'chat/new-editor')).toEqual([
       [{ type: 'chat/new-editor' }],
       [{ type: 'chat/new-editor' }],
     ]);
+  });
+
+  it('opens no in-place draft when the editor chat request cannot reach the extension', () => {
+    // SAFETY: The fixture removes the bridge callback, so postMessage reports an undelivered message.
+    delete (window as { __sendToExtension?: (message: WebviewMessage) => void }).__sendToExtension;
+    const createSession = vi.fn();
+    setState(storePath('sessionList', readSessionListOptions({ defaultAction: 'editor' })));
+    renderHeader(null, { showActions: true, onCreateSession: createSession });
+    flushSolid();
+
+    container.querySelector<HTMLButtonElement>('[aria-label="New chat"]')!.click();
+    flushSolid();
+
+    expect(createSession).not.toHaveBeenCalled();
   });
 
   it('offers the sub-agent layout toggle only for nested sub-agent lists', () => {

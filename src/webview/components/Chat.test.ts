@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@solidjs/web';
 import type { AssistantMessage, MessageEntry, Session } from '../types';
 import type { WebviewMessage } from '../../shared/protocol';
+import { readSessionListOptions } from '../../shared/session-list-options';
 import * as openCodeModule from '../hooks/useOpenCode';
 import {
   Chat,
@@ -196,6 +197,11 @@ function sectionToggle(label: string) {
 function openSessionPicker() {
   setShowSessionPicker(true);
   flushSolid();
+}
+
+/** Opens chats in this webview, as the e2e harness does, instead of in editor tabs. */
+function openChatsInPlace() {
+  applyState(storePath('sessionList', readSessionListOptions({ defaultAction: 'sidebar' })));
 }
 
 function spyOnDeleteImmediately() {
@@ -430,6 +436,7 @@ afterEach(() => {
   applyState(storePath('streamingPartId', null));
   applyState(storePath('streamingText', ''));
   applyState(storePath('compactingSessionIds', []));
+  applyState(storePath('sessionList', readSessionListOptions()));
   setDesktopSessionPaneSide('left');
   flushSolid();
   setShowSessionPicker(false);
@@ -789,12 +796,14 @@ describe('groupSessions', () => {
     expect(groups.overflowOther).toEqual([]);
   });
 
-  it('keeps the top 50 old primary sessions recent and archives only the remainder', () => {
-    const primaries = Array.from({ length: 52 }, (_, index) =>
-      session(`old-${index}`, now - (index + 2) * 86_400_000)
-    );
+  it('archives sessions not updated for two days by default, however few there are', () => {
+    const sessions = [
+      session('one-day', now - 86_400_000),
+      session('two-days', now - 2 * 86_400_000),
+      session('older', now - 2 * 86_400_000 - 1),
+    ];
     const groups = groupSessions(
-      [session('subagent', now, { parentID: 'old-0' }), ...primaries.toReversed()],
+      [session('subagent', now, { parentID: 'older' }), ...sessions],
       () => false,
       () => false,
       () => false,
@@ -802,11 +811,38 @@ describe('groupSessions', () => {
       now
     );
 
-    expect(groups.surfacedOther).toEqual(primaries.slice(0, 50));
-    expect(groups.overflowOther).toEqual(primaries.slice(50));
+    expect(groups.surfacedOther.map((item) => item.id)).toEqual(['one-day', 'two-days']);
+    expect(groups.overflowOther.map((item) => item.id)).toEqual(['older']);
   });
 
-  it('keeps sessions updated within one day recent beyond the top 50', () => {
+  it.each([
+    { days: 1, recent: ['twelve-hours'] },
+    { days: 7, recent: ['twelve-hours', 'three-days'] },
+  ])('archives sessions after the configured $days days', ({ days, recent }) => {
+    const sessions = [
+      session('twelve-hours', now - 43_200_000),
+      session('three-days', now - 3 * 86_400_000),
+      session('ten-days', now - 10 * 86_400_000),
+    ];
+    const groups = groupSessions(
+      sessions,
+      () => false,
+      () => false,
+      () => false,
+      () => false,
+      now,
+      () => false,
+      [],
+      days
+    );
+
+    expect(groups.surfacedOther.map((item) => item.id)).toEqual(recent);
+    expect(groups.overflowOther.map((item) => item.id)).toEqual(
+      sessions.map((item) => item.id).filter((id) => !recent.includes(id))
+    );
+  });
+
+  it('keeps sessions updated within the archive age recent however many there are', () => {
     const sessions = Array.from({ length: 51 }, (_, index) =>
       session(`recent-${index}`, now - index * 1_000)
     );
@@ -2120,6 +2156,43 @@ describe('header status badges', () => {
     ).toBeNull();
   });
 
+  it('clears a session list filter on Escape and never leaves the list', async () => {
+    const now = Date.now();
+    applyState(storePath('sessions', [session('waiting', now), session('working', now)]));
+    applyState(storePath('activeSessionId', 'working'));
+    applyState(
+      storePath('sessionStatus', {
+        waiting: { type: 'busy', background: true, backgroundStartedAt: now - 60_000 },
+        working: { type: 'busy' },
+      })
+    );
+    openSessionPicker();
+    renderChat();
+    container?.querySelector<HTMLButtonElement>('.chat-header-pending-badge')?.click();
+    flushSolid();
+    expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe('Pending');
+
+    const pressEscape = async () => {
+      container
+        ?.querySelector('.session-list-view')
+        ?.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+        );
+      flushSolid();
+      await Promise.resolve();
+      flushSolid();
+    };
+    await pressEscape();
+    expect(container?.querySelector('.chat-header-filter-chip')).toBeNull();
+    expect(showSessionPicker()).toBe(true);
+
+    await pressEscape();
+    expect(showSessionPicker()).toBe(true);
+    expect(container?.querySelector('.session-list-view')).not.toBeNull();
+    expect(container?.querySelector('.chat-main-shell')).toBeNull();
+    expect(state.activeSessionId).toBe('working');
+  });
+
   it('keeps desktop session controls in the sessions sidebar instead of duplicating them', () => {
     applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
     applyState(storePath('activeSessionId', 'session-1'));
@@ -3163,6 +3236,7 @@ describe('header status badges', () => {
 
     applyState(storePath('sessions', [session('active', 500)]));
     applyState(storePath('activeSessionId', 'active'));
+    openChatsInPlace();
     openSessionPicker();
 
     renderChat();
@@ -3185,37 +3259,30 @@ describe('header status badges', () => {
     );
   });
 
-  it('keeps the created session active when sending from the restored sessions screen', async () => {
-    setConnectionInitialized(true);
-    flushSolid();
-    applyState(storePath('sessions', [session('existing', 500)]));
-    applyState(storePath('activeSessionId', null));
-    applyState(storePath('messagesLoading', false));
+  it('opens a new editor chat from the session list and keeps showing the list', () => {
+    applyState(storePath('sessions', [session('active', 500)]));
+    applyState(storePath('activeSessionId', 'active'));
     openSessionPicker();
-    setInputText('Continue work in this workspace');
-    flushSolid();
-    const send = vi
-      .spyOn(openCodeModule, 'sendMessage')
-      .mockImplementation(async (_text, options) => {
-        // A server update can advance the timestamp before optimistic publication.
-        setState(storePath('sessions', [session('created', Date.now()), session('existing', 500)]));
-        setState(storePath('activeSessionId', 'created'));
-        options?.onOptimisticPublish?.();
-        return true;
-      });
-
     renderChat();
-    const button = container?.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]');
-    expect(button).toBeInstanceOf(HTMLButtonElement);
-    click(button);
-    await waitFor(() => expect(send).toHaveBeenCalledOnce());
-    flushSolid();
 
-    expect(state.activeSessionId).toBe('created');
-    expect(container?.querySelector('.session-list-new-session')).toBeNull();
-    expect(container?.querySelector('.chat-main-shell')).not.toBeNull();
-    setInputText('');
-    flushSolid();
+    captureBridgeMessages((sent) => {
+      click(queryButton('.chat-header .chat-header-btn[aria-label="New chat"]'));
+
+      expect(sent.map((message) => message.type)).toContain('chat/new-editor');
+    });
+    expect(state.activeSessionId).toBe('active');
+    expect(showSessionPicker()).toBe(true);
+    expect(container?.querySelector('.session-list-view')).not.toBeNull();
+    expect(container?.querySelector('.chat-main-shell')).toBeNull();
+  });
+
+  it('shows no new-message area under the session list', () => {
+    applyState(storePath('sessions', [session('active', 500)]));
+    openSessionPicker();
+    renderChat();
+
+    expect(container?.querySelector('.session-list-view')).not.toBeNull();
+    expect(container?.querySelector('[aria-label="Send (Enter)"]')).toBeNull();
   });
 
   it('removes a busy streaming transcript when the new-chat button receives a pointer click', async () => {
@@ -3236,6 +3303,7 @@ describe('header status badges', () => {
     applyState(storePath('messages', [streamingMessage]));
     applyState(storePath('streamingPartId', 'text-streaming'));
     applyState(storePath('streamingText', 'Old streaming transcript'));
+    openChatsInPlace();
     startLoading();
     flushSolid();
 
@@ -3280,6 +3348,7 @@ describe('header status badges', () => {
     const now = Date.now();
     applyState(storePath('sessions', [untouchedSession('draft-session', now, 'New session')]));
     applyState(storePath('activeSessionId', 'draft-session'));
+    openChatsInPlace();
 
     renderChat();
 
@@ -3306,6 +3375,7 @@ describe('header status badges', () => {
     const now = Date.now();
     applyState(storePath('sessions', [untouchedSession('draft-session', now, 'New session')]));
     applyState(storePath('activeSessionId', 'draft-session'));
+    openChatsInPlace();
     openSessionPicker();
 
     renderChat();
@@ -3792,16 +3862,12 @@ describe('header status badges', () => {
     expect(state.selectedAgent).toBe('ask');
 
     click(queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]'));
-    expect(container?.querySelector('.session-list-new-session')).not.toBeNull();
     expect(state.selectedAgent).toBe('build');
     expect(state.selectedModel).toEqual(draftModel);
     expect(getSelectedAgentForSession('session-1')).toBe('ask');
-    click(queryButton('.session-list-new-session [aria-label="Select agent"]'));
-    const planOption = Array.from(container!.querySelectorAll('.agent-popover button')).find(
-      (option) =>
-        option.querySelector('.agent-picker-option-label > .truncate')?.textContent === 'Plan'
-    );
-    click(planOption);
+    // Agent commands still reach the list draft while the list owns the composer.
+    setSelectedAgent('plan');
+    flushSolid();
     expect(state.selectedAgent).toBe('plan');
     setInputText('Unsent plan');
     flushSolid();
@@ -4227,14 +4293,14 @@ describe('header status badges', () => {
       storePath('sessions', [
         session('recent-session', now - 1_000, { title: 'Recent session' }),
         ...Array.from({ length: 49 }, (_, index) => session(`recent-${index}`, now - 2_000)),
-        session('older-session', now - (24 * 60 * 60 * 1_000 + 1), { title: 'Older session' }),
+        session('older-session', now - (2 * 24 * 60 * 60 * 1_000 + 1), { title: 'Older session' }),
       ])
     );
     applyState(storePath('activeSessionId', 'recent-session'));
     applyState(
       storePath('lastSeenSessions', {
         'recent-session': now - 1_000,
-        'older-session': now - (24 * 60 * 60 * 1_000 + 1),
+        'older-session': now - (2 * 24 * 60 * 60 * 1_000 + 1),
       })
     );
     openSessionPicker();
@@ -4258,12 +4324,14 @@ describe('header status badges', () => {
     expect(scrollRegion?.querySelector('.session-list-section-header')).toBeNull();
   });
 
-  it('keeps showing sessions in the default list when all are older than one day', () => {
+  it('keeps showing sessions in the default list when all are older than the archive age', () => {
     const now = Date.now();
     applyState(
       storePath('sessions', [
-        session('older-session-a', now - (24 * 60 * 60 * 1_000 + 1), { title: 'Older session A' }),
-        session('older-session-b', now - (2 * 24 * 60 * 60 * 1_000 + 1), {
+        session('older-session-a', now - (2 * 24 * 60 * 60 * 1_000 + 1), {
+          title: 'Older session A',
+        }),
+        session('older-session-b', now - (3 * 24 * 60 * 60 * 1_000 + 1), {
           title: 'Older session B',
         }),
       ])
@@ -4271,8 +4339,8 @@ describe('header status badges', () => {
     applyState(storePath('activeSessionId', 'older-session-a'));
     applyState(
       storePath('lastSeenSessions', {
-        'older-session-a': now - (24 * 60 * 60 * 1_000 + 1),
-        'older-session-b': now - (2 * 24 * 60 * 60 * 1_000 + 1),
+        'older-session-a': now - (2 * 24 * 60 * 60 * 1_000 + 1),
+        'older-session-b': now - (3 * 24 * 60 * 60 * 1_000 + 1),
       })
     );
     openSessionPicker();
@@ -4289,14 +4357,14 @@ describe('header status badges', () => {
       storePath('sessions', [
         session('recent-session', now - 1_000),
         ...Array.from({ length: 49 }, (_, index) => session(`recent-${index}`, now - 2_000)),
-        session('older-session', now - (24 * 60 * 60 * 1_000 + 1)),
+        session('older-session', now - (2 * 24 * 60 * 60 * 1_000 + 1)),
       ])
     );
     applyState(storePath('activeSessionId', 'recent-session'));
     applyState(
       storePath('lastSeenSessions', {
         'recent-session': now - 1_000,
-        'older-session': now - (24 * 60 * 60 * 1_000 + 1),
+        'older-session': now - (2 * 24 * 60 * 60 * 1_000 + 1),
       })
     );
     openSessionPicker();
@@ -4325,14 +4393,14 @@ describe('header status badges', () => {
       storePath('sessions', [
         session('recent-session', now - 1_000, { title: 'Recent session' }),
         ...Array.from({ length: 49 }, (_, index) => session(`recent-${index}`, now - 2_000)),
-        session('older-session', now - (24 * 60 * 60 * 1_000 + 1), { title: 'Older session' }),
+        session('older-session', now - (2 * 24 * 60 * 60 * 1_000 + 1), { title: 'Older session' }),
       ])
     );
     applyState(storePath('activeSessionId', 'recent-session'));
     applyState(
       storePath('lastSeenSessions', {
         'recent-session': now - 1_000,
-        'older-session': now - (24 * 60 * 60 * 1_000 + 1),
+        'older-session': now - (2 * 24 * 60 * 60 * 1_000 + 1),
       })
     );
     openSessionPicker();

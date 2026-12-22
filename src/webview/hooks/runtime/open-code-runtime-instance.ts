@@ -2920,8 +2920,10 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     markInitialRouteConsumed: () => {
       initialRouteConsumed = true;
     },
+    // The sidebar starts on the list, and a reconnect keeps the list it shows. Only a chat that a
+    // command opened there after startup is restored.
     prefersSessionList: () =>
-      !startupViewChosen &&
+      (!startupViewChosen || uiStore.showSessionPicker()) &&
       readWebviewInstanceContext()?.surface === 'sidebar' &&
       appStore.state.sessionList.defaultAction !== 'sidebar',
     getSessionCount: () => appStore.state.sessions.length,

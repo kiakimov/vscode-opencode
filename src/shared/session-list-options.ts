@@ -1,6 +1,8 @@
 import { isNumber, isString, type UnknownRecord } from './type-utils';
 
 export const DEFAULT_SESSION_TICKET_PATTERN = '\\b[A-Z][A-Z0-9]*-\\d+\\b';
+export const DEFAULT_SESSION_ARCHIVE_AFTER_DAYS = 2;
+const MAX_SESSION_ARCHIVE_AFTER_DAYS = 365;
 
 export type SessionGrouping = 'none' | 'day' | 'ticket';
 
@@ -9,20 +11,25 @@ export function isSessionGrouping(value: unknown): value is SessionGrouping {
 }
 
 export type SessionListOptions = {
-  showComposer: boolean;
   /** Replace the age with the context usage percent for active and running sessions. */
   showContextUsageForActiveSessions: boolean;
   grouping: SessionGrouping;
   ticketPattern: string;
+  /**
+   * The extension always opens rows in editor tabs. Only the e2e harness, which renders the
+   * sidebar chat without an editor host, still opens rows in place with `sidebar`.
+   */
   defaultAction: 'editor' | 'sidebar';
   groupsPerPage: number;
+  /** Days without updates after which an ordinary session moves to the Archive section. */
+  archiveAfterDays: number;
 };
 
 export function readSessionListOptions(options?: UnknownRecord): SessionListOptions {
   const grouping = options?.grouping;
   const groupsPerPage = options?.groupsPerPage;
+  const archiveAfterDays = options?.archiveAfterDays;
   return {
-    showComposer: options?.showComposer !== false,
     showContextUsageForActiveSessions: options?.showContextUsageForActiveSessions !== false,
     grouping: isSessionGrouping(grouping) ? grouping : 'none',
     ticketPattern: isString(options?.ticketPattern)
@@ -36,5 +43,12 @@ export function readSessionListOptions(options?: UnknownRecord): SessionListOpti
       groupsPerPage <= 50
         ? groupsPerPage
         : 10,
+    archiveAfterDays:
+      isNumber(archiveAfterDays) &&
+      Number.isInteger(archiveAfterDays) &&
+      archiveAfterDays >= 1 &&
+      archiveAfterDays <= MAX_SESSION_ARCHIVE_AFTER_DAYS
+        ? archiveAfterDays
+        : DEFAULT_SESSION_ARCHIVE_AFTER_DAYS,
   };
 }

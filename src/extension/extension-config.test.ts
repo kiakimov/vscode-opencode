@@ -95,6 +95,16 @@ describe('readExtensionConfigState', () => {
     expect(readExtensionConfigState().sessionList?.grouping).toBe('none');
   });
 
+  it('reads the archive period and always opens session rows in editor tabs', () => {
+    mocks.values.set('varro.chat.sessionArchiveAfterDays', 7);
+    mocks.values.set('varro.chat.sessionDefaultAction', 'sidebar');
+
+    expect(readExtensionConfigState().sessionList).toMatchObject({
+      archiveAfterDays: 7,
+      defaultAction: 'editor',
+    });
+  });
+
   it('reads the VS Code chat font size and font family', () => {
     mocks.values.set('chat.fontSize', 15.5);
     mocks.values.set('chat.editor.fontSize', 16);

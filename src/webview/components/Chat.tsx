@@ -396,7 +396,8 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         (session) => indicators.newlyCompletedIds.has(session.id),
         sessionListNow(),
         (sessionId) => state.pinnedSessionIds.includes(sessionId),
-        state.pinnedSessionIds
+        state.pinnedSessionIds,
+        state.sessionList.archiveAfterDays
       )
     );
   });
@@ -995,7 +996,11 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           requestComposerFocus();
           return;
         }
-        if (showSessionPicker()) return;
+        if (showSessionPicker()) {
+          // The sidebar is the session list: Escape only widens it back to all sessions.
+          if (sessionFilter() || subagentParentId()) clearSessionListView();
+          return;
+        }
         void openAllSessions();
       });
     };
@@ -1264,7 +1269,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           onOpenRunningSessions={openRunningSessions}
           onOpenActiveSessions={() => void openSessionFilter('active')}
           onOpenPendingSessions={openPendingSessions}
-          onSendFromPicker={() => setShowSessionPicker(false)}
           onCreateSession={startNewChatDraft}
         />
       </Show>

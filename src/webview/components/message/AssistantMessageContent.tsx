@@ -610,11 +610,13 @@ export function AssistantMessageContent(props: {
       setReadModeOpen(false);
     };
 
-    window.addEventListener('keydown', handleKeydown);
+    // Capture runs before the chat's window Escape handler, which would otherwise leave the
+    // chat: a real key event runs microtasks between window listeners.
+    window.addEventListener('keydown', handleKeydown, true);
     document.body.classList.add('chat-read-mode-open');
 
     cleanups.push(() => {
-      window.removeEventListener('keydown', handleKeydown);
+      window.removeEventListener('keydown', handleKeydown, true);
       document.body.classList.remove('chat-read-mode-open');
     });
 

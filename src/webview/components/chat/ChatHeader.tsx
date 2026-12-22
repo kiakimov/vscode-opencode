@@ -171,8 +171,10 @@ function NewChatButton(props: { onCreateSession: () => void }) {
           }}
           class="chat-header-btn"
           onClick={() => {
+            // The sidebar is the session list, so a new chat always opens in an editor tab.
             if (state.sessionList.defaultAction === 'editor') {
-              if (postMessage({ type: 'chat/new-editor' })) return;
+              postMessage({ type: 'chat/new-editor' });
+              return;
             }
             props.onCreateSession();
           }}
@@ -205,16 +207,18 @@ function NewChatButton(props: { onCreateSession: () => void }) {
                 buttonRef?.focus();
               }}
             >
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  closeMenu();
-                  props.onCreateSession();
-                }}
-              >
-                New Chat
-              </button>
+              <Show when={state.sessionList.defaultAction === 'sidebar'}>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenu();
+                    props.onCreateSession();
+                  }}
+                >
+                  New Chat
+                </button>
+              </Show>
               <button
                 type="button"
                 role="menuitem"
@@ -354,6 +358,8 @@ function SiblingWorkspaceAlertsButton() {
       };
       const closeOnEscape = (event: KeyboardEvent) => {
         if (event.key !== 'Escape') return;
+        // Closing the menu consumes Escape, so the session list keeps its filter.
+        event.preventDefault();
         setShowMenu(false);
         buttonRef?.focus();
       };

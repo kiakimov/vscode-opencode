@@ -843,19 +843,38 @@ describe('SessionListView keyboard recovery', () => {
     expect(setIntervalSpy.mock.calls.some(([, delay]) => delay === 1_000)).toBe(type === 'busy');
   });
 
-  it.each([false, true])('handles Escape with no sessions, embedded=%s', (embedded) => {
+  it.each([false, true])('keeps the session list open on Escape, embedded=%s', (embedded) => {
     seedSessions([]);
     setShowSessionPicker(true);
     flushSolid();
     cleanup = render(() => <SessionListView embedded={embedded} />, container);
     flushSolid();
-    container
-      .querySelector('.session-list-view')!
-      .dispatchEvent(
-        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
-      );
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    container.querySelector('.session-list-view')!.dispatchEvent(event);
     flushSolid();
-    expect(showSessionPicker()).toBe(embedded);
+    expect(showSessionPicker()).toBe(true);
+    // The chat window handler clears a filter of the full list; the embedded list keeps the chat.
+    expect(event.defaultPrevented).toBe(embedded);
+  });
+
+  it('clears the search on Escape before anything else handles it', () => {
+    seedSessions([session('alpha', Date.now()), session('beta', Date.now())]);
+    setShowSessionPicker(true);
+    flushSolid();
+    cleanup = render(() => <SessionListView />, container);
+    flushSolid();
+    const search = container.querySelector<HTMLInputElement>('.session-list-search-input')!;
+    search.value = 'alpha';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSolid();
+
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    search.dispatchEvent(event);
+    flushSolid();
+
+    expect(search.value).toBe('');
+    expect(event.defaultPrevented).toBe(true);
+    expect(showSessionPicker()).toBe(true);
   });
 });
 
@@ -1451,6 +1470,43 @@ describe('SessionListView model details', () => {
     selector?.querySelector<HTMLButtonElement>('.workspace-popover-all')?.click();
     flushSolid();
     expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'workspace/select' }));
+  });
+
+  it('closes only the folder menu on Escape and keeps the search', () => {
+    applyState(
+      storePath('editorContext', {
+        workspacePath: '/repo-a',
+        workspaceFolders: [
+          { name: 'Repo A', path: '/repo-a' },
+          { name: 'Repo B', path: '/repo-b' },
+        ],
+        activeFile: null,
+        selection: null,
+        diagnostics: [],
+      })
+    );
+    applyState(storePath('sessions', [session('alpha', Date.now(), { directory: '/repo-a' })]));
+    setShowSessionPicker(true);
+    flushSolid();
+    cleanup = render(() => <SessionListView />, container);
+    flushSolid();
+    const search = container.querySelector<HTMLInputElement>('.session-list-search-input')!;
+    search.value = 'alpha';
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSolid();
+    const picker = container.querySelector<HTMLButtonElement>('.workspace-picker-button')!;
+    picker.click();
+    flushSolid();
+    expect(container.querySelector('.workspace-popover-all')).not.toBeNull();
+
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    picker.dispatchEvent(event);
+    flushSolid();
+
+    expect(container.querySelector('.workspace-popover-all')).toBeNull();
+    expect(event.defaultPrevented).toBe(true);
+    expect(search.value).toBe('alpha');
+    expect(showSessionPicker()).toBe(true);
   });
 
   it('shows the empty state when the selected folder has no sessions', () => {
@@ -3701,7 +3757,7 @@ describe('SessionListView actions', () => {
 
     seedSessions([
       session('session-1', now + 1, { title: 'Updated session' }),
-      session('archived-session', now - 2 * 24 * 60 * 60 * 1_000),
+      session('archived-session', now - 3 * 24 * 60 * 60 * 1_000),
     ]);
 
     expect(document.querySelector('[role="menu"]')).not.toBeNull();
@@ -3748,7 +3804,7 @@ describe('SessionListView actions', () => {
 
     seedSessions([
       session('session-1', now + 1, { title: 'Updated session' }),
-      session('archived-session', now - 2 * 24 * 60 * 60 * 1_000),
+      session('archived-session', now - 3 * 24 * 60 * 60 * 1_000),
     ]);
 
     await vi.waitFor(() => {
@@ -3941,49 +3997,12 @@ describe('SessionListView actions', () => {
 });
 
 describe('SessionListView load errors', () => {
-  it('shows the bottom separator only for secondary groups or overflowing sessions', async () => {
-    const now = Date.now();
-    applyState(storePath('sessions', [session('recent', now)]));
-    renderSessionList();
-
-    const list = container.querySelector<HTMLElement>('.session-list-view')!;
-    const scroll = container.querySelector<HTMLElement>('.session-list-scroll')!;
-    expect(list.classList).not.toContain('has-bottom-separator');
-
-    Object.defineProperties(scroll, {
-      clientHeight: { configurable: true, value: 100 },
-      scrollHeight: { configurable: true, value: 101 },
-    });
-    window.dispatchEvent(new Event('resize'));
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-    expect(list.classList).toContain('has-bottom-separator');
-
-    Object.defineProperty(scroll, 'scrollHeight', { configurable: true, value: 100 });
-    window.dispatchEvent(new Event('resize'));
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-    expect(list.classList).not.toContain('has-bottom-separator');
-
-    applyState(
-      storePath('sessions', [
-        ...Array.from({ length: 50 }, (_, index) => session(`recent-${index}`, now - index)),
-        session('archived', now - 2 * 86_400_000),
-      ])
-    );
-    await Promise.resolve();
-    flushSolid();
-    expect(list.classList).toContain('has-bottom-separator');
-  });
-
   it('loads an archive session instead of showing an unknown zero count', async () => {
     const now = Date.now();
     const recent = Array.from({ length: 50 }, (_, index) =>
       session(`recent-${index}`, now - index)
     );
-    const archived = session('archived', now - 2 * 86_400_000);
+    const archived = session('archived', now - 3 * 86_400_000);
     loadMoreSessionsMock.mockImplementationOnce(async () => {
       setState(storePath('sessions', [...recent, archived]));
       setState(storePath('sessionsHasMore', false));
@@ -4001,6 +4020,34 @@ describe('SessionListView load errors', () => {
       ).find((button) => button.textContent?.includes('Archive'));
       expect(archive?.textContent).toContain('1');
     });
+    flushSolid();
+  });
+
+  it('preloads at most four pages for Archive, then offers more recent sessions on request', async () => {
+    const now = Date.now();
+    // The server keeps reporting more sessions, but every loaded page stays recent.
+    loadMoreSessionsMock.mockImplementation(async () => {
+      setState(storePath('sessionsLoadingMore', true));
+      await Promise.resolve();
+      setState(storePath('sessionsLoadingMore', false));
+    });
+    applyState(storePath('sessions', [session('recent', now)]));
+    applyState(storePath('sessionsHasMore', true));
+    applyState(storePath('sessionList', readSessionListOptions({ archiveAfterDays: 365 })));
+    renderSessionList();
+
+    for (let index = 0; index < 20; index += 1) {
+      await Promise.resolve();
+      flushSolid();
+    }
+    expect(loadMoreSessionsMock).toHaveBeenCalledTimes(4);
+
+    const more = container.querySelector<HTMLButtonElement>(
+      '.session-list-section.expanded [aria-label="Show more sessions"]'
+    );
+    expect(more).toBeInstanceOf(HTMLButtonElement);
+    more!.click();
+    await vi.waitFor(() => expect(loadMoreSessionsMock).toHaveBeenCalledTimes(5));
     flushSolid();
   });
 
@@ -4097,7 +4144,7 @@ describe('SessionListView load errors', () => {
       fixture<typeof IntersectionObserver>(TestIntersectionObserver);
     const now = Date.now();
     const archivedSessions = Array.from({ length: 50 }, (_, index) =>
-      session(`archived-${index}`, now - (index + 2) * 86_400_000)
+      session(`archived-${index}`, now - (index + 3) * 86_400_000)
     );
     applyState(
       storePath('sessions', [
@@ -4129,7 +4176,7 @@ describe('SessionListView load errors', () => {
   it('loads another session window by default while Archive has fewer than 50 sessions', async () => {
     const now = Date.now();
     applyState(
-      storePath('sessions', [session('recent', now), session('archived', now - 2 * 86_400_000)])
+      storePath('sessions', [session('recent', now), session('archived', now - 3 * 86_400_000)])
     );
     applyState(storePath('sessionsHasMore', true));
 
@@ -4143,7 +4190,7 @@ describe('SessionListView load errors', () => {
     const now = Date.now();
     const loadedSessions = [
       ...Array.from({ length: 50 }, (_, index) => session(`recent-${index}`, now - index)),
-      session('archived', now - 2 * 86_400_000),
+      session('archived', now - 3 * 86_400_000),
     ];
     const searchOnlySession = session('deep-archive', now - 30 * 86_400_000, {
       title: 'Flick through old notes',

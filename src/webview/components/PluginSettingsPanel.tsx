@@ -13,6 +13,35 @@ const SOURCE_LABELS: Record<PluginSummary['source'], string> = {
   sdk: 'SDK',
 };
 
+/**
+ * Says which updated plugins changed version, which were already current, and which OpenCode
+ * reported without a version or still as outdated, so the panel never claims an unconfirmed result.
+ */
+function describeUpdate(before: PluginSummary[], after: PluginSummary[]): string {
+  const changed: string[] = [];
+  const current: string[] = [];
+  const unconfirmed: string[] = [];
+  for (const plugin of before) {
+    const next = after.find((candidate) => candidate.target === plugin.target);
+    if (!next?.version || !plugin.version || next.failed || next.updating) {
+      unconfirmed.push(plugin.name);
+    } else if (next.version !== plugin.version) {
+      changed.push(`${plugin.name} v${plugin.version} → v${next.version}`);
+    } else if (next.outdated) {
+      unconfirmed.push(plugin.name);
+    } else {
+      current.push(plugin.name);
+    }
+  }
+  const parts: string[] = [];
+  if (changed.length > 0) parts.push(`Updated ${changed.join(', ')}.`);
+  if (current.length > 0) parts.push(`Already up to date: ${current.join(', ')}.`);
+  if (unconfirmed.length > 0) {
+    parts.push(`OpenCode did not confirm a new version for ${unconfirmed.join(', ')}.`);
+  }
+  return parts.join(' ');
+}
+
 /** Lists the external plugins OpenCode loaded and updates package plugins on request. */
 export function PluginSettingsPanel() {
   const [plugins, setPlugins] = createSignal<PluginSummary[] | null>(null);
@@ -22,6 +51,8 @@ export function PluginSettingsPanel() {
   const [updating, setUpdating] = createSignal<ReadonlySet<string>>(new Set());
   const [query, setQuery] = createSignal('');
   const [error, setError] = createSignal('');
+  // Result of the last update, so an update that changed nothing still answers the click.
+  const [notice, setNotice] = createSignal('');
   let generation = 0;
   let disposed = false;
 
@@ -70,17 +101,22 @@ export function PluginSettingsPanel() {
       setError(cause instanceof Error ? cause.message : String(cause));
   }
 
-  /** Reads the plugin list. An update reload keeps the update error visible. */
-  async function load(clearError = true) {
+  /**
+   * Reads the plugin list. An update reload keeps the update error visible.
+   * Returns whether this read replaced the list.
+   */
+  async function load(clearError = true): Promise<boolean> {
     const request = ++generation;
     setLoading(true);
     if (clearError) setError('');
     try {
       const next = await client.plugin.list();
-      if (disposed || request !== generation) return;
+      if (disposed || request !== generation) return false;
       setPlugins(next);
+      return true;
     } catch (cause) {
       reportError(request, cause);
+      return false;
     } finally {
       if (!disposed && request === generation) setLoading(false);
     }
@@ -90,6 +126,7 @@ export function PluginSettingsPanel() {
     const request = generation;
     setChecking(true);
     setError('');
+    setNotice('');
     try {
       const next = await client.plugin.check();
       if (disposed || request !== generation) return;
@@ -104,10 +141,16 @@ export function PluginSettingsPanel() {
   async function update(targets: string[]) {
     if (targets.length === 0) return;
     const request = generation;
+    const before = sortedPlugins().filter(
+      (plugin) => plugin.target && targets.includes(plugin.target)
+    );
+    let updated = false;
     setUpdating((current) => new Set([...current, ...targets]));
     setError('');
+    setNotice('');
     try {
       await client.plugin.update(targets);
+      updated = true;
     } catch (cause) {
       reportError(request, cause);
     } finally {
@@ -119,7 +162,9 @@ export function PluginSettingsPanel() {
           return next;
         });
         // OpenCode reloaded the updated plugins; read their new versions and states.
-        void load(false);
+        void load(false).then((loaded) => {
+          if (loaded && updated) setNotice(describeUpdate(before, plugins() ?? []));
+        });
       }
     }
   }
@@ -131,6 +176,7 @@ export function PluginSettingsPanel() {
       setPlugins(null);
       setUpdating(new Set<string>());
       setChecking(false);
+      setNotice('');
       void load();
     }
   );
@@ -194,6 +240,11 @@ export function PluginSettingsPanel() {
                 </button>
               </Show>
             </div>
+            <Show when={notice()}>
+              <p class="mcp-settings-note" role="status">
+                {notice()}
+              </p>
+            </Show>
             <Show
               when={visiblePlugins().length > 0}
               fallback={
@@ -209,7 +260,8 @@ export function PluginSettingsPanel() {
                   {(plugin) => (
                     <div class="mcp-settings-server">
                       <span class="plugin-settings-name">{plugin.name}</span>
-                      <Show when={plugin.target}>
+                      {/* Check for updates marks outdated plugins; others have nothing to update. */}
+                      <Show when={plugin.outdated ? plugin.target : undefined}>
                         {(target) => (
                           <button
                             type="button"

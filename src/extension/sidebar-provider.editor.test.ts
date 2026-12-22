@@ -145,6 +145,14 @@ async function createRepoAProvider(options: { singleChatTab?: boolean } = {}) {
   return { ...instance, posted: attachTestView(instance.provider).posted };
 }
 
+/** Makes the sidebar report an open session, so it keeps the context it receives. */
+async function showSidebarSession(provider: TestProvider) {
+  await provider.handleMessage({
+    type: 'commands/state',
+    payload: { canAbort: false, canSwitchSessions: true, model: null, sessionId: 'session-1' },
+  });
+}
+
 async function openNewEditorPanel(provider: TestProvider) {
   const editor = createPanel();
   getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
@@ -1584,10 +1592,8 @@ describe('SidebarProvider editor panels', () => {
   });
 
   it('attaches review comments once per id, replaces their text, and removes them from drafts', async () => {
-    await getVscodeMock()
-      .workspace.getConfiguration('varro')
-      .update('chat.sessionDefaultAction', 'sidebar');
     const { provider, posted } = await createRepoAProvider();
+    await showSidebarSession(provider);
     const revealSidebar = vi.fn(async () => {});
     const comment = {
       id: 'comment-1',
@@ -1990,10 +1996,8 @@ describe('SidebarProvider editor panels', () => {
   });
 
   it('keeps review comments within the draft limit and attaches them when the reveal fails', async () => {
-    await getVscodeMock()
-      .workspace.getConfiguration('varro')
-      .update('chat.sessionDefaultAction', 'sidebar');
     const { provider } = await createRepoAProvider();
+    await showSidebarSession(provider);
     const big = (id: string) => ({
       id,
       repository: '/repo-a',
@@ -2096,10 +2100,8 @@ describe('SidebarProvider editor panels', () => {
   });
 
   it('replaces a review comment in the editor draft that holds it', async () => {
-    await getVscodeMock()
-      .workspace.getConfiguration('varro')
-      .update('chat.sessionDefaultAction', 'sidebar');
     const { provider, posted } = await createRepoAProvider();
+    await showSidebarSession(provider);
     const editor = await openNewEditorPanel(provider);
     editor.ready();
     const comment = {
@@ -2210,22 +2212,10 @@ describe('SidebarProvider editor panels', () => {
     }
   });
 
-  it('keeps context in the sidebar when it shows a session or sidebar chats are the default', async () => {
+  it('keeps context in the sidebar when it shows a session', async () => {
     const { provider } = await createRepoAProvider();
 
-    await getVscodeMock()
-      .workspace.getConfiguration('varro')
-      .update('chat.sessionDefaultAction', 'sidebar');
-    await expect(provider.prepareContextTarget('sidebar')).resolves.toEqual({
-      viewId: 'sidebar',
-      revealed: false,
-    });
-
-    await getVscodeMock().workspace.getConfiguration('varro').update('chat.sessionDefaultAction');
-    await provider.handleMessage({
-      type: 'commands/state',
-      payload: { canAbort: false, canSwitchSessions: true, model: null, sessionId: 'session-1' },
-    });
+    await showSidebarSession(provider);
     await expect(provider.prepareContextTarget('sidebar')).resolves.toEqual({
       viewId: 'sidebar',
       revealed: false,

@@ -100,10 +100,19 @@ describe('PluginSettingsPanel', () => {
         detail: 'Local · Failed to load',
         canUpdate: false,
       },
-      { name: 'mem', detail: 'Package · opencode-mem@latest · v1.0.0', canUpdate: true },
-      { name: 'tools', detail: 'Package · opencode-tools · v2.0.0', canUpdate: true },
+      { name: 'mem', detail: 'Package · opencode-mem@latest · v1.0.0', canUpdate: false },
+      { name: 'tools', detail: 'Package · opencode-tools · v2.0.0', canUpdate: false },
     ]);
     expect(container.textContent).not.toContain('Update all');
+  });
+
+  it('offers Update only for plugins that Check for updates marked outdated', async () => {
+    await renderPanel();
+
+    button('Check for updates').click();
+    await flush();
+
+    expect(rows().map((row) => row.canUpdate)).toEqual([false, true, false]);
   });
 
   it('says no external plugins are loaded when OpenCode loaded only built-in ones', async () => {
@@ -115,7 +124,8 @@ describe('PluginSettingsPanel', () => {
     expect(container.textContent).toContain('No external plugins are loaded.');
   });
 
-  it('updates one package plugin and reloads the list', async () => {
+  it('updates one package plugin, reloads the list, and reports the new version', async () => {
+    mocks.list.mockResolvedValue([TOOLS, LOCAL, { ...MEM, outdated: true }]);
     await renderPanel();
     mocks.list.mockResolvedValueOnce([{ ...MEM, version: '1.1.0' }]);
 
@@ -125,8 +135,24 @@ describe('PluginSettingsPanel', () => {
     expect(mocks.update).toHaveBeenCalledWith(['opencode-mem@latest']);
     expect(mocks.list).toHaveBeenCalledTimes(2);
     expect(rows()).toEqual([
-      { name: 'mem', detail: 'Package · opencode-mem@latest · v1.1.0', canUpdate: true },
+      { name: 'mem', detail: 'Package · opencode-mem@latest · v1.1.0', canUpdate: false },
     ]);
+    expect(container.querySelector('.mcp-settings-note[role="status"]')?.textContent).toBe(
+      'Updated mem v1.0.0 → v1.1.0.'
+    );
+  });
+
+  it('says an updated plugin was already up to date when its version did not change', async () => {
+    mocks.list.mockResolvedValue([TOOLS, LOCAL, { ...MEM, outdated: true }]);
+    await renderPanel();
+    mocks.list.mockResolvedValueOnce([MEM]);
+
+    button('Update mem').click();
+    await flush();
+
+    expect(container.querySelector('.mcp-settings-note[role="status"]')?.textContent).toBe(
+      'Already up to date: mem.'
+    );
   });
 
   it('checks for updates and updates every outdated plugin at once', async () => {
@@ -141,9 +167,28 @@ describe('PluginSettingsPanel', () => {
     expect(mocks.update).toHaveBeenCalledWith(['opencode-mem@latest']);
   });
 
+  it.each([
+    { name: 'still outdated', after: [{ ...MEM, outdated: true }] },
+    { name: 'without a version', after: [{ ...MEM, version: undefined }] },
+    { name: 'missing', after: [] },
+    { name: 'failing to load', after: [{ ...MEM, version: '1.1.0', failed: true }] },
+  ])('does not claim a result for a plugin reported $name after the update', async ({ after }) => {
+    mocks.list.mockResolvedValue([TOOLS, LOCAL, { ...MEM, outdated: true }]);
+    await renderPanel();
+    mocks.list.mockResolvedValueOnce(after);
+
+    button('Update mem').click();
+    await flush();
+
+    expect(container.querySelector('.mcp-settings-note[role="status"]')?.textContent).toBe(
+      'OpenCode did not confirm a new version for mem.'
+    );
+  });
+
   it('disables plugin actions while an update runs', async () => {
     let finish!: () => void;
     mocks.update.mockReturnValueOnce(new Promise<void>((resolve) => (finish = resolve)));
+    mocks.list.mockResolvedValue([{ ...TOOLS, outdated: true }, LOCAL, { ...MEM, outdated: true }]);
     await renderPanel();
 
     button('Update mem').click();
@@ -159,6 +204,7 @@ describe('PluginSettingsPanel', () => {
 
   it('enables actions for a new workspace while the old check is still running', async () => {
     mocks.check.mockReturnValueOnce(new Promise<PluginSummary[]>(() => {}));
+    mocks.list.mockResolvedValue([{ ...TOOLS, outdated: true }, LOCAL, MEM]);
     await renderPanel();
     button('Check for updates').click();
     await flush();
@@ -174,6 +220,7 @@ describe('PluginSettingsPanel', () => {
 
   it('shows an update failure and keeps the list', async () => {
     mocks.update.mockRejectedValueOnce(new Error('Failed to update plugin packages: mem'));
+    mocks.list.mockResolvedValue([TOOLS, LOCAL, { ...MEM, outdated: true }]);
     await renderPanel();
 
     button('Update mem').click();
@@ -182,6 +229,7 @@ describe('PluginSettingsPanel', () => {
     expect(container.querySelector('[role="alert"]')?.textContent).toContain(
       'Failed to update plugin packages: mem'
     );
+    expect(container.querySelector('.mcp-settings-note[role="status"]')).toBeNull();
     expect(rows()).toHaveLength(3);
   });
 

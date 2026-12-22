@@ -47,9 +47,9 @@ OpenCode V2 has no LSP service. VS Code Problems can still be attached as contex
 
 ## Sessions
 
-Browse workspace sessions in `Recent`, `Archive`, and `Recycle Bin`. Search history, filter by status, and open sessions in the sidebar, editor tabs, or OpenCode TUI. Rows show activity, changes, token use, and duration; child sessions stay linked to their parent.
+Browse workspace sessions in `Recent`, `Archive`, and `Recycle Bin`. Ordinary sessions move to `Archive` after two days without updates; change this with `varro.chat.sessionArchiveAfterDays`. Search history, filter by status, and open sessions in editor tabs or OpenCode TUI. Rows show activity, changes, token use, and duration; child sessions stay linked to their parent.
 
-Use **Active** as a working list: new chats start active, and **Close session** or **Mark active** changes the list without touching OpenCode history. Group the list **By day** or **By ticket** from the scope picker in the search field. Each open **New Chat Editor** draft has its own row until you send its first message. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. **Close session** in the draft row menu discards it. `varro.chat.sessionDefaultAction` chooses whether rows open in an editor tab or the sidebar, and the pin button in the **OpenCode** view title keeps the current window's editor chats in one pinned tab.
+Use **Active** as a working list: new chats start active, and **Close session** or **Mark active** changes the list without touching OpenCode history. Group the list **By day** or **By ticket** from the scope picker in the search field. Each open **New Chat Editor** draft has its own row until you send its first message. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. **Close session** in the draft row menu discards it. Rows open in an editor tab, and the pin button in the **OpenCode** view title keeps the current window's editor chats in one pinned tab.
 
 An orange dot marks a chat with a pending question or permission request, and a green dot marks an unread completed reply. Chat indicators and the status bar link to running sessions, requests needing attention, and completed work. When Varro is hidden, VS Code notifications report failures, permissions, and questions. See the [sessions guide](https://github.com/koltyakov/varro/blob/main/docs/usage.md#sessions).
 
@@ -109,7 +109,7 @@ Select **Manage** at the top of the MCP picker to open MCP settings. Use the **G
 
 Use **Manage Skills** in the view's `...` menu to see the skills OpenCode discovered and turn them on or off with the same **Global** and **This project** tabs. Turning a skill off adds a `skill` deny rule to OpenCode permission configuration, and **Use global** removes the project rule. **Open** shows a local skill's `SKILL.md`.
 
-Use **Manage Plugins** in the same menu to see the external plugins OpenCode loaded for the workspace, with their source, installed version, and load failures. **Check for updates** asks the package registry for newer versions. **Update** or **Update all** installs them, and OpenCode reloads the plugins. Local plugins cannot update from Varro.
+Use **Manage Plugins** in the same menu to see the external plugins OpenCode loaded for the workspace, with their source, installed version, and load failures. **Check for updates** asks the package registry for newer versions and shows **Update** beside each outdated plugin. **Update** or **Update all** installs them, OpenCode reloads the plugins, and the panel reports the new versions or that a plugin was already up to date. Local plugins cannot update from Varro.
 
 The MCP picker keeps its own session selection without changing defaults. On-demand servers stay visible and connect when selected. Connections are shared, so a server needed by a running session or child task remains connected until that work finishes. Selection is not per-session tool isolation.
 

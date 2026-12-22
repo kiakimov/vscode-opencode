@@ -31,18 +31,18 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 
 - Use **Active** as a working list. New chats start active. **Close session** removes a chat from the list, and **Mark active** returns it. Hover a chat to close it with the × that replaces its age, or to mark it active with a blue dot. Outside the Active filter, a blue dot marks active chats that show no other status. The list does not change OpenCode history.
 - Group the session list **By day** or **By ticket** from the scope picker. Set the ticket pattern with `varro.chat.sessionTicketPattern` and the group batch size with `varro.chat.sessionGroupsPerPage`.
-- Choose where a session opens with `varro.chat.sessionDefaultAction`: an editor tab (default) or the sidebar.
+- A session row, **Enter**, the new chat button, and **Varro: New Chat Here** open the chat in an editor tab. The sidebar starts on the session list after a reload, and the new-message area below the list is removed. `varro.chat.sessionDefaultAction` and `varro.chat.showSessionListNewMessage` are removed. `Escape` in the list clears the search or filter and no longer switches to a new chat.
+- Ordinary sessions move to **Archive** after two days without updates, however many sessions there are. Change the period with `varro.chat.sessionArchiveAfterDays`.
 - Turn on the pin button in the **OpenCode** view title to keep this window's editor chats in one pinned tab. Each window keeps its own choice, and new windows start with separate tabs. The change applies to the next chat you open. Each chat keeps its draft, scroll position, and `/btw` dialog when you switch.
 - The file diffs button moves from the **OpenCode** view title to the chat: the sidebar chat header and the editor chat tab title.
 - **Varro: Open Settings** moves from a gear button in the **OpenCode** view title to its **...** menu. **View on GitHub** and **About Varro** now close that menu, after a separator.
 - **OpenCode version history** in the **OpenCode** view's **...** menu opens the OpenCode release notes.
-- **Varro: Manage Plugins** in the **OpenCode** view's **...** menu lists external OpenCode plugins with their source, version, and load failures, checks for updates, and updates package plugins.
+- **Varro: Manage Plugins** in the **OpenCode** view's **...** menu lists external OpenCode plugins with their source, version, and load failures, checks for updates, and updates package plugins. **Update** appears only beside plugins with a newer version, and after an update the panel shows the new version or says the plugin was already up to date.
 - The **Varro: Usage Stats** command is removed. Run `/stats` in the chat for the same report.
 - Each open **New Chat Editor** draft has its own row in the session list. Select the row to return to the draft. The first message creates the session and replaces the row. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. The draft also appears under **Active**, and **Close session** in its row menu discards it.
 - Start a chat for a folder with **Varro: New Chat Here** in the Explorer context menu. Rename an editor chat with **Varro: Rename Session**.
 - The `...` menu of an editor chat tab has **Close Session** and **Move Session to Recycle Bin**. Both close the tab. When a tab shows a sub-agent, they act on its root session.
 - A session moved to the Recycle Bin from an editor tab leaves the sidebar list at once.
-- Hide the new-message area below the session list with `varro.chat.showSessionListNewMessage`.
 - Active and running sessions show how full their context window is, such as `18%`, in place of their age. Turn it off with `varro.chat.showContextUsageForActiveSessions`.
 - A renamed chat shows its new title in the session list right away.
 

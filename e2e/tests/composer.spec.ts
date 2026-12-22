@@ -11,6 +11,12 @@ import {
   waitForHarnessStartup,
 } from './helpers';
 
+/** Opens a new chat draft over the session-search catalog, so the composer can reference its sessions. */
+async function openDraftWithSessions(page: Page) {
+  await page.goto('/e2e/harness/index.html?scenario=session-search');
+  await page.getByRole('button', { name: 'New chat', exact: true }).click();
+}
+
 async function delayPromptRequest(page: Page, delayMs: number) {
   await page.evaluate((delay) => {
     const harness = window as Window & {
@@ -496,7 +502,7 @@ for (const platform of [
 test('paints reference icons when selection starts at the first visible character', async ({
   page,
 }) => {
-  await page.goto('/e2e/harness/index.html?scenario=session-search');
+  await openDraftWithSessions(page);
 
   const composer = page.locator('.rich-composer').first();
   await composer.fill('session:session-search-beta https://iconoir.com');
@@ -571,7 +577,7 @@ test('paints reference icons when selection starts at the first visible characte
 });
 
 test('replaces a selected session reference when pasting', async ({ page }) => {
-  await page.goto('/e2e/harness/index.html?scenario=session-search');
+  await openDraftWithSessions(page);
 
   const composer = page.locator('.rich-composer').first();
   await composer.fill('before session:session-search-beta after');
@@ -703,7 +709,7 @@ test('scrolls a multiline inline paste to keep the caret visible', async ({ page
 });
 
 test('undoes deleted decorated composer text without duplication', async ({ page }) => {
-  await page.goto('/e2e/harness/index.html?scenario=session-search');
+  await openDraftWithSessions(page);
 
   const composer = page.locator('.rich-composer').first();
   const original = 'session:session-search-beta session:session-search-beta\nhttps://iconoir.com';
