@@ -1745,7 +1745,7 @@ describe('SessionListView model details', () => {
     });
   });
 
-  describe('context ring instead of the age', () => {
+  describe('context usage instead of the age', () => {
     const context = { used: 180_000, providerID: 'openai', modelID: 'gpt-ring' };
     const provideModel = (limit?: { context: number; output: number }) => {
       const model: Provider['models'][string] = {
@@ -1762,7 +1762,7 @@ describe('SessionListView model details', () => {
       );
     };
 
-    const ringFor = async (setup: () => void) => {
+    const usageFor = async (setup: () => void) => {
       mockEmptyDiffSummary({ context, files: 1 });
       provideModel({ context: 200_000, output: 8_000 });
       applyState(storePath('sessions', [session('session-1', Date.now())]));
@@ -1776,10 +1776,10 @@ describe('SessionListView model details', () => {
         expect(container.querySelector('.session-item-meta')?.textContent).toContain('1 file');
       });
       flushSolid();
-      return container.querySelector('.session-item-age-ring');
+      return container.querySelector<HTMLElement>('.session-item-age.has-context-usage');
     };
 
-    it('draws the composer ring with its error tone for an active session', async () => {
+    it('shows the rounded percent with the error tone for an active session', async () => {
       const diffSummarySpy = mockEmptyDiffSummary({ context });
       provideModel({ context: 200_000, output: 8_000 });
       applyState(storePath('sessions', [session('session-1', Date.now() - 4 * 60_000)]));
@@ -1788,58 +1788,51 @@ describe('SessionListView model details', () => {
       renderSessionList();
 
       await vi.waitFor(() => {
-        expect(container.querySelector('.session-item-age-ring')).not.toBeNull();
+        expect(container.querySelector('.session-item-age.has-context-usage')).not.toBeNull();
       });
       flushSolid();
       const age = container.querySelector<HTMLElement>('.session-item-age')!;
       expect(age.classList.contains('error')).toBe(true);
-      expect(age.textContent).toBe('4m');
+      expect(age.textContent).toBe('90%');
       expect(age.title).toContain('Context usage (90%)');
-      expect(age.querySelector(':scope > .session-item-age-ring .progress-arc')).not.toBeNull();
-      expect(
-        Number(age.querySelector('.progress-arc')!.getAttribute('stroke-dashoffset'))
-      ).toBeCloseTo(87.96 * 0.1);
       expect(diffSummarySpy).toHaveBeenCalledTimes(1);
     });
 
-    it('keeps the context usage in the hover action that covers the ring', async () => {
-      await ringFor(() => applyState(storePath('workingSessionIds', ['session-1'])));
+    it('keeps the context usage in the hover action that covers the percent', async () => {
+      await usageFor(() => applyState(storePath('workingSessionIds', ['session-1'])));
 
-      const age = container.querySelector<HTMLElement>('.session-item-age')!;
-      expect(age.getAttribute('role')).toBe('img');
-      expect(age.getAttribute('aria-label')).toContain('Context usage (90%)');
       expect(
         container.querySelector('.session-item-working-action')?.getAttribute('title')
       ).toMatch(/^Close session\nUpdated .+\nContext usage \(90%\)$/);
     });
 
-    it('draws the ring for a running session that is not active', async () => {
-      const ring = await ringFor(() =>
+    it('shows the percent for a running session that is not active', async () => {
+      const usage = await usageFor(() =>
         applyState(storePath('sessionStatus', 'session-1', { type: 'busy' }))
       );
 
-      expect(ring).not.toBeNull();
+      expect(usage).not.toBeNull();
     });
 
     it('keeps the age for an idle session that is not active', async () => {
-      expect(await ringFor(() => undefined)).toBeNull();
+      expect(await usageFor(() => undefined)).toBeNull();
     });
 
     it('keeps the age for an active session when the setting is off', async () => {
-      const ring = await ringFor(() => {
+      const usage = await usageFor(() => {
         applyState(storePath('workingSessionIds', ['session-1']));
         applyState(
           storePath(
             'sessionList',
             readSessionListOptions({
               defaultAction: 'sidebar',
-              showContextRingForActiveSessions: false,
+              showContextUsageForActiveSessions: false,
             })
           )
         );
       });
 
-      expect(ring).toBeNull();
+      expect(usage).toBeNull();
     });
 
     it.each([
@@ -1850,7 +1843,7 @@ describe('SessionListView model details', () => {
         limit: true,
       },
       { name: 'the model limit is unknown', summary: { context }, limit: false },
-    ])('shows the age without a ring when $name', async ({ summary, limit }) => {
+    ])('shows the age without a percent when $name', async ({ summary, limit }) => {
       mockEmptyDiffSummary({ ...summary, files: 1 });
       provideModel(limit ? { context: 200_000, output: 8_000 } : undefined);
       applyState(storePath('sessions', [session('session-1', Date.now())]));
@@ -1864,8 +1857,7 @@ describe('SessionListView model details', () => {
       flushSolid();
       const age = container.querySelector<HTMLElement>('.session-item-age')!;
       expect(age.textContent).toBe('now');
-      expect(age.classList.contains('has-context-ring')).toBe(false);
-      expect(container.querySelector('.session-item-age-ring')).toBeNull();
+      expect(age.classList.contains('has-context-usage')).toBe(false);
     });
   });
 

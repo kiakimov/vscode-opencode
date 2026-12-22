@@ -1053,6 +1053,8 @@ Claude Code (the `claude-agent` provider) often edits files with shell commands,
 
 Naming a file is not proof that the command changed it: a command that only reads a file that another chat edited at the same time still lists it as edited. Completed steps fold these rows into `Explored`, which counts named files as edits and leaves the other files out unless they are all the group contains.
 
+Images that a tool returns, such as a screenshot the agent reads, stay visible under the `Explored` summary while it is collapsed. Select an image to open the preview. Replies also keep `<details>`, `<kbd>`, `<sub>`, `<sup>`, and `<mark>` written as HTML; other raw HTML tags, including `<img>`, are removed.
+
 The snapshots must be on this machine. With a remote or attach-only server, the rows show file names without line counts or diffs. Steps from other providers and steps without a shell command are unchanged.
 
 ### Changed-Files Panel
@@ -1147,7 +1149,7 @@ Chat:
 - `varro.chat.showChangedFiles` - show the [changed-files panel](#changed-files-panel) above the chat input; defaults to `false`
 - `varro.chat.sessionsPaneSide` - on large screens, show the sessions pane on the `left` or `right`; defaults to `right`
 - `varro.chat.showSessionListNewMessage` - show the entire new-message block below the session list, including controls and status. Defaults to `true`.
-- `varro.chat.showContextRingForActiveSessions` - in the session list, replace the age of active and running sessions with a ring that shows how full the context window is. Hover the ring for the exact time and usage. Defaults to `true`.
+- `varro.chat.showContextUsageForActiveSessions` - in the session list, replace the age of active and running sessions with how full the context window is, such as `18%`. It turns yellow at 70% and red at 90%, like the composer's context ring. Hover it for the exact time. Defaults to `true`.
 - `varro.chat.sessionDefaultAction` - open a session row in an `editor` tab (default) or the `sidebar`. With `editor`, the sidebar starts on the session list unless it showed a session last.
 - `varro.chat.sessionTicketPattern` - override the case-insensitive ticket pattern in User Settings, for example `"\\b(?:RLPR|OPS)-\\d+\\b"`.
 - `varro.chat.sessionGroupsPerPage` - number of date or ticket groups to show at a time (default `10`). Use the ellipsis button to show the next batch.

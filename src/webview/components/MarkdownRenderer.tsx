@@ -165,6 +165,7 @@ class MarkdownTokenizer extends Tokenizer {
 const tokenizer = new MarkdownTokenizer();
 let renderMarkdownContext: RenderMarkdownContext | null = null;
 const SHELL_LANGS = new Set(['', 'bash', 'console', 'shell', 'sh', 'zsh']);
+// Agents use details, kbd, sub, sup, and mark in replies; none of them can load or run anything.
 const ALLOWED_HTML_TAGS = [
   'a',
   'blockquote',
@@ -172,6 +173,7 @@ const ALLOWED_HTML_TAGS = [
   'button',
   'code',
   'del',
+  'details',
   'div',
   'em',
   'figcaption',
@@ -183,8 +185,10 @@ const ALLOWED_HTML_TAGS = [
   'h5',
   'h6',
   'hr',
+  'kbd',
   'li',
   'line',
+  'mark',
   'ol',
   'p',
   'path',
@@ -192,6 +196,9 @@ const ALLOWED_HTML_TAGS = [
   'pre',
   'span',
   'strong',
+  'sub',
+  'summary',
+  'sup',
   'svg',
   'table',
   'tbody',
@@ -222,6 +229,7 @@ const ALLOWED_HTML_ATTRIBUTES = [
   'fill',
   'height',
   'hidden',
+  'open',
   'href',
   'points',
   'role',

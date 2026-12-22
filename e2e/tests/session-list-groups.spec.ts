@@ -198,7 +198,7 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
   const settings: Partial<InitialWebviewState> = {
     sessionList: {
       showComposer: false,
-      showContextRingForActiveSessions: true,
+      showContextUsageForActiveSessions: true,
       grouping: 'day',
       ticketPattern: '',
       defaultAction: 'sidebar',

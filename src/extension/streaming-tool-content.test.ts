@@ -86,6 +86,39 @@ describe('streaming tool content', () => {
     }
   });
 
+  it('forwards completed tool images as deferred references under their snapshot IDs', () => {
+    const projection = new StreamingToolContent();
+    projection.project(event('input.started', { name: 'read' }));
+    const result = projection.project(
+      event('success', {
+        content: [
+          { type: 'text', text: 'Image read successfully' },
+          {
+            type: 'file',
+            uri: `data:image/png;base64,${'IMAGE'.repeat(1000)}`,
+            mime: 'image/png',
+            name: '/tmp/a.png',
+          },
+        ],
+      })
+    );
+
+    expect(JSON.stringify(result)).not.toContain('IMAGE');
+    // The V2 message projection names tool files `${toolID}:file:${index}`, so a later snapshot
+    // replaces this attachment instead of adding a second copy.
+    expect(asRecord(result.properties)?.attachments).toEqual([
+      {
+        id: 'c1:file:0',
+        sessionID: 's1',
+        messageID: 'm1',
+        type: 'file',
+        url: 'varro-content:/session/s1/message/m1/part/c1%3Afile%3A0?directory=%2Fworkspace',
+        mime: 'image/png',
+        filename: '/tmp/a.png',
+      },
+    ]);
+  });
+
   it('bounds cumulative pending input and preserves edit summaries after the complete input arrives', () => {
     const projection = new StreamingToolContent();
     projection.project(event('input.started', { name: 'apply_patch' }));

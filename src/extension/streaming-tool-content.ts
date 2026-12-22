@@ -157,6 +157,13 @@ export class StreamingToolContent {
           event.workspaceDirectory
         );
         properties.content = [{ type: 'text', text: part.state.output }];
+        // Deferred references only; the webview loads each image when it shows it.
+        if (messageID) {
+          const attachments = fileAttachments(source.content, sessionID, messageID, callID).map(
+            (file) => projectDeferredPart(file, event.workspaceDirectory)
+          );
+          if (attachments.length) properties.attachments = attachments;
+        }
         const { provider, result, ...summary } = part.state.metadata;
         properties.structured = Object.keys(summary).length > 0 ? summary : undefined;
         properties.provider = provider;
@@ -231,6 +238,24 @@ function parseInput(raw: string): UnknownRecord {
     // Incomplete tool input is expected until the called snapshot arrives.
     return {};
   }
+}
+
+/** Tool files under the IDs that the V2 message projection gives them, so snapshots replace them. */
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- Native content blocks are opaque JSON until their type is checked.
+function fileAttachments(value: unknown, sessionID: string, messageID: string, callID: string) {
+  if (!Array.isArray(value)) return [];
+  return value
+    .map(asRecord)
+    .flatMap((item) => (item?.type === 'file' ? [item] : []))
+    .map((item, index) => ({
+      id: `${callID}:file:${index}`,
+      sessionID,
+      messageID,
+      type: 'file',
+      url: string(item.uri),
+      mime: string(item.mime),
+      filename: string(item.name) || undefined,
+    }));
 }
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Native content blocks are opaque JSON until their type is checked.

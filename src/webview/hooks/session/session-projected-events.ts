@@ -1,5 +1,5 @@
 import { sessionStore } from '../../lib/stores/session-store';
-import type { MessageEntry, Part } from '../../types';
+import type { MessageEntry, Part, ToolPart } from '../../types';
 import type { FileChange } from '../../lib/tool-file-change';
 import {
   asToolInput,
@@ -351,7 +351,43 @@ export function createProjectedSessionEventHandler(ctx: ProjectedSessionEventCon
     if (eventName === 'session.next.tool.success') {
       pendingToolInput.delete(executionKey);
       const input = existingTool ? getToolStateInput(existingTool) : {};
+      // The host sends deferred file references, never file contents.
+      const attachments = Array.isArray(props.attachments)
+        ? props.attachments.flatMap((value) => {
+            const file = asRecord(value);
+            return file?.type === 'file' &&
+              isString(file.id) &&
+              isString(file.url) &&
+              isString(file.mime)
+              ? [
+                  {
+                    id: file.id,
+                    sessionID: sessionId,
+                    messageID,
+                    type: 'file' as const,
+                    url: file.url,
+                    mime: file.mime,
+                    filename: isString(file.filename) ? file.filename : undefined,
+                  },
+                ]
+              : [];
+          })
+        : [];
       const start = existingTool ? getToolStartTime(existingTool) : timestamp;
+      const completed: Extract<ToolPart['state'], { status: 'completed' }> = {
+        status: 'completed',
+        input,
+        output: toolOutputToString(props.content, props.structured),
+        title: toolName,
+        deferredFiles,
+        metadata: {
+          ...asToolMetadata(props.structured),
+          provider: props.provider,
+          result: props.result,
+        },
+        time: { start, end: timestamp },
+      };
+      if (attachments.length) completed.attachments = attachments;
       sessionStore.upsertPart({
         id: callID,
         sessionID: sessionId,
@@ -360,19 +396,7 @@ export function createProjectedSessionEventHandler(ctx: ProjectedSessionEventCon
         callID,
         tool: toolName,
         deferred,
-        state: {
-          status: 'completed',
-          input,
-          output: toolOutputToString(props.content, props.structured),
-          title: toolName,
-          deferredFiles,
-          metadata: {
-            ...asToolMetadata(props.structured),
-            provider: props.provider,
-            result: props.result,
-          },
-          time: { start, end: timestamp },
-        },
+        state: completed,
       });
       ctx.syncTodosFromMessages();
       return true;

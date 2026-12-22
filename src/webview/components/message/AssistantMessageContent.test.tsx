@@ -338,6 +338,80 @@ describe('AssistantMessageContent', () => {
     expect(container?.querySelectorAll('.assistant-activity-detail')).toHaveLength(5);
   });
 
+  function readWithImages(id: string, messageID: string, mimes: string[]): ToolPart {
+    const read = { ...toolPart(id, 'read', { path: '/tmp/shot.png' }), messageID };
+    if (read.state.status === 'completed')
+      read.state.attachments = mimes.map((mime, index) => ({
+        id: `${id}:file:${index}`,
+        sessionID: 'session-1',
+        messageID,
+        type: 'file' as const,
+        url: `varro-content:/session/session-1/message/${messageID}/part/${id}:file:${index}`,
+        mime,
+        filename: `/tmp/shot-${index}.png`,
+      }));
+    return read;
+  }
+  const mediaPartIds = () =>
+    [
+      ...(container?.querySelectorAll<HTMLElement>(
+        '.assistant-activity-media .message-part-mock'
+      ) ?? []),
+    ].map((element) => element.dataset.partId);
+
+  it('shows the whole group images under the collapsed summary, outside its details', () => {
+    const search = toolPart('search-first', 'grep', { pattern: 'x' });
+    // The image belongs to a later message, whose own row may never mount while collapsed.
+    const read = readWithImages('read-later', 'assistant-2', ['image/png', 'application/pdf']);
+    const group = {
+      key: 'activity-group-images',
+      ownerMessageId: search.messageID,
+      ownerPartId: search.id,
+      parts: [search, read],
+    };
+
+    renderAssistantMessageContent({ parts: [search], compactActivityGroups: [group] });
+    flushSolid();
+
+    const summary = container?.querySelector<HTMLButtonElement>('.assistant-activity-summary');
+    expect(summary?.getAttribute('aria-expanded')).toBe('false');
+    expect(mediaPartIds()).toEqual(['read-later:file:0']);
+    // Collapsing reserves only the details, so the images stay outside the group.
+    expect(
+      container?.querySelector('.assistant-activity-group .assistant-activity-media')
+    ).toBeNull();
+    summary?.click();
+    flushSolid();
+    expect(mediaPartIds()).toEqual(['read-later:file:0']);
+  });
+
+  it('shows images only once, from the message that owns the summary', () => {
+    const search = toolPart('search-owner', 'grep', { pattern: 'x' });
+    const read = readWithImages('read-member', 'assistant-1', ['image/png']);
+    const group = {
+      key: 'activity-group-member',
+      ownerMessageId: 'assistant-0',
+      ownerPartId: 'search-elsewhere',
+      parts: [{ ...search, id: 'search-elsewhere', messageID: 'assistant-0' }, read],
+    };
+
+    renderAssistantMessageContent({ parts: [read], compactActivityGroups: [group] });
+    flushSolid();
+
+    expect(mediaPartIds()).toEqual([]);
+  });
+
+  it('shows images of a tool outside Explored, such as in a subagent message', () => {
+    renderAssistantMessageContent({
+      info: createAssistantMessage({ mode: 'subagent' }),
+      parts: [readWithImages('read-subagent', 'assistant-1', ['image/png'])],
+    });
+    flushSolid();
+
+    expect(container?.querySelector('.assistant-activity-summary')).toBeNull();
+    expect(mediaPartIds()).toEqual(['read-subagent:file:0']);
+  });
+
   it('activates Explored on mousedown without toggling again on click', () => {
     renderAssistantMessageContent({ parts: [toolPart('read-1', 'read')] });
     flushSolid();

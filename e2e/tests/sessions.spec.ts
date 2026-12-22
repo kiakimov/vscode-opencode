@@ -1,4 +1,4 @@
-import { expect, test, type Locator } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import type { ServerEvent } from '../../src/shared/protocol';
 import type { MessageEntry } from '../../src/webview/types';
 import { waitForAnimationFrames } from './helpers';
@@ -373,7 +373,7 @@ test('keeps session row geometry unchanged with empty and hover-only metadata', 
 });
 
 for (const theme of ['dark', 'light'] as const) {
-  test(`replaces the age with the context ring for active and running sessions in ${theme}`, async ({
+  test(`replaces the age with context usage for active and running sessions in ${theme}`, async ({
     page,
   }, testInfo) => {
     const open = async (width: number, params: string) => {
@@ -382,102 +382,72 @@ for (const theme of ['dark', 'light'] as const) {
         `/e2e/harness/index.html?scenario=status-filters&working&theme=${theme}${params}`
       );
       await expect(page.locator('.session-item:visible')).toHaveCount(5);
+      // Wait for the summaries that carry the context usage.
+      await expect(page.locator('.session-item-meta').first()).toContainText('2 files');
     };
-    const layout = async (width: number, contextRing: boolean) => {
-      await open(width, contextRing ? '&contextRing' : '');
-      const rows = page.locator('.session-item:visible');
-      if (contextRing) await expect(page.locator('.session-item-age-ring')).toHaveCount(4);
-      await page.mouse.move(0, 0);
-      return rows.evaluateAll((elements) =>
+    const ages = () =>
+      page.locator('.session-item:visible .session-item-age').evaluateAll((elements) =>
         elements.map((element) => {
-          const row = element.getBoundingClientRect();
-          const age = element.querySelector('.session-item-age')!.getBoundingClientRect();
-          const title = element.querySelector('.session-item-title')!.getBoundingClientRect();
+          const style = getComputedStyle(element);
           return {
-            row: [row.top, row.height],
-            age: [age.left, age.top, age.width, age.height],
-            titleWidth: title.width,
+            text: element.textContent,
+            tone: ['warning', 'error'].find((tone) => element.classList.contains(tone)) ?? '',
+            font: `${style.fontSize} ${style.fontFamily}`,
+            color: style.color,
           };
         })
       );
-    };
 
     for (const width of [260, 450]) {
-      const plain = await layout(width, false);
-      const ringed = await layout(width, true);
-      expect(ringed).toEqual(plain);
-
-      // Active rows get the composer tones: normal, warning at 70%, error at 90%. The idle
-      // inactive row keeps its age, and the running row shows a ring although it is inactive.
-      const tones = await page
-        .locator('.session-item:visible .session-item-age')
-        .evaluateAll((elements) =>
-          elements.map((element) =>
-            element.querySelector('.session-item-age-ring')
-              ? ['warning', 'error'].find((tone) => element.classList.contains(tone)) || 'normal'
-              : 'none'
-          )
-        );
-      expect(tones).toEqual(['normal', 'warning', 'error', 'none', 'normal']);
-
-      // The ring has the composer ring's size, hides the age, and lines up with the ages.
-      const ringBox = await page
+      await open(width, '&contextUsage');
+      await page.mouse.move(0, 0);
+      const usage = await ages();
+      // Active rows show 35%, 75%, and 95%; the idle inactive row keeps its age; the running
+      // row shows its usage although it is not active.
+      expect(usage.map(({ text }) => text)).toEqual(['35%', '75%', '95%', 'now', '35%']);
+      expect(usage.map(({ tone }) => tone)).toEqual(['', 'warning', 'error', '', '']);
+      // The percent uses the age's font and the composer ring's colors.
+      expect(new Set(usage.map(({ font }) => font)).size).toBe(1);
+      const ringColors = await page.evaluate(() =>
+        ['--color-vscode-icon-fg', '--color-vscode-warning', '--color-vscode-error'].map(
+          (variable) => {
+            const probe = document.createElement('span');
+            probe.style.color = `var(${variable})`;
+            document.body.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          }
+        )
+      );
+      expect([usage[0]!.color, usage[1]!.color, usage[2]!.color]).toEqual(ringColors);
+      // The row button describes what the bare percent means.
+      const description = await page
         .locator('.session-item:visible')
         .first()
-        .evaluate((element) => {
-          const row = element.getBoundingClientRect();
-          const age = element.querySelector('.session-item-age')!.getBoundingClientRect();
-          const ring = element.querySelector('.session-item-age-ring')!.getBoundingClientRect();
-          const text = element.querySelector('.session-item-age-text')!;
-          return {
-            size: [ring.width, ring.height],
-            // The ring shares the row action's center, 6px left of the age's right edge.
-            rightOffset: ring.left + ring.width / 2 - (age.right - 6),
-            centerOffset: ring.top + ring.height / 2 - (age.top + age.height / 2),
-            textVisibility: getComputedStyle(text).visibility,
-            inside: ring.top >= row.top && ring.bottom <= row.bottom && ring.left >= age.left,
-          };
-        });
-      expect(ringBox.size).toEqual([16, 16]);
-      expect(Math.abs(ringBox.rightOffset)).toBeLessThan(0.5);
-      expect(Math.abs(ringBox.centerOffset)).toBeLessThan(0.5);
-      expect(ringBox.textVisibility).toBe('hidden');
-      expect(ringBox.inside).toBe(true);
+        .locator('[aria-describedby]')
+        .first()
+        .evaluate((button) =>
+          (button.getAttribute('aria-describedby') ?? '')
+            .split(' ')
+            .map((id) => document.getElementById(id)?.textContent ?? '')
+            .join(' ')
+        );
+      expect(description).toContain('Context usage (35%)');
       await page
         .locator('.session-list-view')
-        .screenshot({ path: testInfo.outputPath(`context-ring-${theme}-${width}.png`) });
+        .screenshot({ path: testInfo.outputPath(`context-usage-${theme}-${width}.png`) });
     }
 
-    // Hover swaps the ring for the row action, as it does the age. The ring, the × of an
-    // active row, and the dot of an inactive row share one center.
-    const center = (locator: Locator) =>
-      locator.evaluate((element) => {
-        const box = element.getBoundingClientRect();
-        return [box.left + box.width / 2, box.top + box.height / 2];
-      });
-    const rows = page.locator('.session-item:visible');
-    const rowTop = async (index: number) => (await rows.nth(index).boundingBox())!.y;
-    const ringCenter = await center(rows.first().locator('.session-item-age-ring'));
-    const first = rows.first();
+    // Hover swaps the percent for the row action, as it does the age.
+    const first = page.locator('.session-item:visible').first();
     await first.hover();
     await expect(first.locator('.session-item-working-action')).toBeVisible();
     await expect(first.locator('.session-item-age')).toBeHidden();
-    const closeCenter = await center(first.locator('.session-item-working-action > *'));
-    const inactive = rows.nth(3);
-    await inactive.hover();
-    const dotCenter = await center(inactive.locator('.session-item-working-dot'));
-    const offset = (await rowTop(3)) - (await rowTop(0));
-    for (const [x, y] of [closeCenter, [dotCenter[0]!, dotCenter[1]! - offset]]) {
-      expect(Math.abs(x! - ringCenter[0]!)).toBeLessThan(0.5);
-      expect(Math.abs(y! - ringCenter[1]!)).toBeLessThan(0.5);
-    }
 
-    // The setting turns the ring off everywhere.
-    await open(450, '&contextRing&hideContextRing');
-    // Wait for the summaries that would draw the rings.
-    await expect(page.locator('.session-item-meta').first()).toContainText('2 files');
-    await expect(page.locator('.session-item-age').first()).toBeVisible();
-    await expect(page.locator('.session-item-age-ring')).toHaveCount(0);
+    // The setting turns the percent off everywhere.
+    await open(450, '&contextUsage&hideContextUsage');
+    await expect(page.locator('.session-item-age.has-context-usage')).toHaveCount(0);
   });
 }
 

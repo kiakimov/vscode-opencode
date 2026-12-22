@@ -722,6 +722,18 @@
   margin-top: 8px;
 }
 
+/* Tool images sit side by side under the activity summary, as in OpenCode's timeline. */
+.assistant-activity-media {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assistant-activity-media .chat-image-figure {
+  flex: 1 1 240px;
+  max-width: 100%;
+}
+
 .assistant-activity-detail {
   --assistant-activity-tint: var(--color-vscode-fg-muted);
 
@@ -2324,6 +2336,35 @@ body:is(.vscode-light, .vscode-high-contrast-light) .chat-empty-logo {
   + [data-markdown-segment='tail']
   > :first-child {
   margin-top: 0;
+}
+
+/* Collapsible sections and inline marks that agents write as raw HTML. */
+.rendered-markdown details {
+  margin: 0 0 12px;
+}
+
+.rendered-markdown summary {
+  cursor: pointer;
+  color: var(--color-vscode-fg-soft);
+}
+
+.rendered-markdown details[open] > summary {
+  margin-bottom: 6px;
+}
+
+.rendered-markdown kbd {
+  padding: 0 4px;
+  border: 1px solid var(--color-vscode-widget-border);
+  border-radius: var(--radius-inset);
+  font-family: var(--font-mono, monospace);
+  font-size: 0.9em;
+}
+
+.rendered-markdown mark {
+  padding: 0 2px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--color-vscode-warning) 30%, transparent);
+  color: inherit;
 }
 
 .rendered-markdown blockquote {

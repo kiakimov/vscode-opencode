@@ -119,11 +119,7 @@ import {
   getWorkspaceCompactLabel,
   WorkspacePicker,
 } from '../chat-input/ToolbarPickers';
-import {
-  ContextUsageRing,
-  formatContextUsageTitle,
-  getContextUsageTone,
-} from '../chat-input/ContextUsageRing';
+import { formatContextUsageTitle, getContextUsageTone } from '../chat-input/ContextUsageRing';
 import { Tooltip } from '../Tooltip';
 import { sessionDiffSummaries } from './session-diff-summaries';
 import { sessionStore } from '../../lib/stores/session-store';
@@ -2787,6 +2783,7 @@ function SessionListItem(props: {
   const queuedMessageLabel = () =>
     `${props.queuedMessageCount} queued message${props.queuedMessageCount === 1 ? '' : 's'}`;
   const queuedMessageDescriptionId = createUniqueId();
+  const contextUsageDescriptionId = createUniqueId();
   const ralphSummary = () => {
     const run = ralphStore.getRun(props.session.id);
     if (!run) return null;
@@ -2805,9 +2802,9 @@ function SessionListItem(props: {
     return formatTurnCost((breakdown.session.cost ?? 0) + (breakdown.subagents.cost ?? 0));
   };
   const isWorking = () => state.workingSessionIds.includes(props.session.id);
-  // The ring replaces the age to show how full an active or running session's context is.
+  // The percent replaces the age to show how full an active or running session's context is.
   const contextPercent = createMemo(() => {
-    if (!state.sessionList.showContextRingForActiveSessions) return null;
+    if (!state.sessionList.showContextUsageForActiveSessions) return null;
     // Rows from extra subagent pages are not in the shared indicators, so read their own status
     // directly; a tree lookup per row would scan the whole list on every update.
     const sessionStatus = state.sessionStatus[props.session.id]?.type;
@@ -3198,7 +3195,14 @@ function SessionListItem(props: {
         type="button"
         class="session-item-main"
         aria-current={isHighlighted() ? 'page' : undefined}
-        aria-describedby={props.queuedMessageCount > 0 ? queuedMessageDescriptionId : undefined}
+        aria-describedby={
+          [
+            props.queuedMessageCount > 0 ? queuedMessageDescriptionId : '',
+            contextPercent() === null ? '' : contextUsageDescriptionId,
+          ]
+            .filter(Boolean)
+            .join(' ') || undefined
+        }
         onFocus={() => {
           if (!props.actions.sessionId()) props.setFocusedIndex(props.itemIndex());
         }}
@@ -3396,24 +3400,25 @@ function SessionListItem(props: {
             }
           >
             {(percent) => (
-              <span
-                class={`session-item-age has-context-ring ${getContextUsageTone(percent())}`.trim()}
-                role="img"
-                aria-label={`Updated ${new Date(props.session.time.updated).toLocaleString()}, ${formatContextUsageTitle(percent())}`}
-                title={`${new Date(props.session.time.updated).toLocaleString()}\n${formatContextUsageTitle(percent())}`}
-              >
-                {/* The ring covers the hidden age, so the age keeps its width and the row its layout. */}
-                <ContextUsageRing percent={percent()} class="session-item-age-ring" />
-                <span class="session-item-age-text" aria-hidden="true">
-                  {formatRelativeAge(props.session.time.updated, props.ageNow())}
+              // Context usage replaces the age; the exact time stays in the tooltip.
+              <>
+                <span
+                  class={`session-item-age has-context-usage ${getContextUsageTone(percent())}`.trim()}
+                  title={`${new Date(props.session.time.updated).toLocaleString()}\n${formatContextUsageTitle(percent())}`}
+                >
+                  {Math.round(percent())}%
                 </span>
-              </span>
+                {/* The row button reads this; the bare percent says nothing about context. */}
+                <span id={contextUsageDescriptionId} hidden>
+                  {`${formatContextUsageTitle(percent())}, updated ${new Date(props.session.time.updated).toLocaleString()}`}
+                </span>
+              </>
             )}
           </Show>
           <Show when={workingAction()}>
             {(label) => (
               // The context menu keeps this action for the keyboard, so it skips Tab. The
-              // tooltip keeps the exact time and context usage of the age it covers.
+              // tooltip keeps the exact time and context usage it covers.
               <button
                 type="button"
                 class="session-item-working-action"

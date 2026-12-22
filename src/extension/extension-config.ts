@@ -49,7 +49,7 @@ export function readExtensionConfigState(
     showChangedFiles: config.get<boolean>('chat.showChangedFiles', false),
     sessionList: readSessionListOptions({
       showComposer: config.get('chat.showSessionListNewMessage'),
-      showContextRingForActiveSessions: config.get('chat.showContextRingForActiveSessions'),
+      showContextUsageForActiveSessions: config.get('chat.showContextUsageForActiveSessions'),
       ticketPattern: config.inspect?.('chat.sessionTicketPattern')?.globalValue,
       defaultAction: config.get('chat.sessionDefaultAction'),
       groupsPerPage: config.get('chat.sessionGroupsPerPage'),

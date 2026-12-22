@@ -802,11 +802,11 @@
             "default": true,
             "description": "Show the entire new-message area, including its controls and status line, beneath the session list."
           },
-          "varro.chat.showContextRingForActiveSessions": {
+          "varro.chat.showContextUsageForActiveSessions": {
             "order": 11,
             "type": "boolean",
             "default": true,
-            "description": "In the session list, show a context-fill ring instead of the age for active and running sessions."
+            "description": "In the session list, show how full the context window is, such as 18%, instead of the age for active and running sessions."
           },
           "varro.chat.sessionTicketPattern": {
             "order": 12,

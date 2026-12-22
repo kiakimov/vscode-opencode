@@ -1074,6 +1074,15 @@ export function AssistantMessageContent(props: {
             questionRequestForTool={props.questionRequestForTool}
             permissionMatchForTool={props.permissionMatchForTool}
           />
+          {/* The summary owner shows the whole group's images; other messages' parts can be
+              collapsed away or not mounted at all. */}
+          <Show when={showSummary()}>
+            <ToolImages
+              parts={activityGroup().parts}
+              info={props.info}
+              lightweight={!!isLightweight()}
+            />
+          </Show>
         </div>
       );
     }
@@ -1217,6 +1226,9 @@ export function AssistantMessageContent(props: {
           }
           renderPermissionPrompt={false}
         />
+        <Show when={item().part.type === 'tool'}>
+          <ToolImages parts={[item().part]} info={props.info} lightweight={!!isLightweight()} />
+        </Show>
       </div>
     );
   };
@@ -1502,6 +1514,36 @@ function AssistantActivityGroup(props: {
         </div>
       </Show>
     </div>
+  );
+}
+
+/**
+ * Images that tools returned, such as a screenshot the agent read, as OpenCode's own timeline
+ * shows them. They stay visible while their tool cards are collapsed, so they sit outside the
+ * activity group whose details collapse.
+ */
+function ToolImages(props: {
+  parts: readonly Part[];
+  info: AssistantMessage;
+  lightweight: boolean;
+}) {
+  const images = createMemo(() =>
+    props.parts.flatMap((part) =>
+      part.type === 'tool' && part.state.status === 'completed'
+        ? (part.state.attachments ?? []).filter((file) => file.mime?.startsWith('image/'))
+        : []
+    )
+  );
+  return (
+    <Show when={images().length > 0}>
+      <div class="assistant-activity-media">
+        <For each={images()}>
+          {(file) => (
+            <MessagePart part={file} messageInfo={props.info} lightweight={props.lightweight} />
+          )}
+        </For>
+      </div>
+    </Show>
   );
 }
 

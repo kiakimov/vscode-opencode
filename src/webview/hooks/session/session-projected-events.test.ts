@@ -714,6 +714,29 @@ describe('projected tool execution', () => {
     expect(harness.syncTodosFromMessages).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps deferred tool images from a success event and drops malformed ones', () => {
+    const harness = createHarness();
+    emit(harness, 'session.next.tool.called', { name: 'read', timestamp: 1000 });
+    const image = {
+      id: 'call-1:file:0',
+      type: 'file',
+      url: 'varro-content:/session/s/message/m/part/call-1%3Afile%3A0',
+      mime: 'image/png',
+      filename: '/tmp/a.png',
+    };
+    emit(harness, 'session.next.tool.success', {
+      name: 'read',
+      content: [{ type: 'text', text: 'Image read successfully' }],
+      attachments: [image, { type: 'file', url: 'varro-content:/x' }, 'bad'],
+      timestamp: 1200,
+    });
+
+    const state = currentToolPart(harness).state;
+    expect(state.status === 'completed' ? state.attachments : undefined).toEqual([
+      expect.objectContaining({ id: image.id, url: image.url, mime: 'image/png', type: 'file' }),
+    ]);
+  });
+
   it('serializes structured output when success carries no content text', () => {
     const harness = createHarness();
     emit(harness, 'session.next.tool.called', { name: 'read', timestamp: 1000 });

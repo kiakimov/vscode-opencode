@@ -43,7 +43,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - The `...` menu of an editor chat tab has **Close Session** and **Move Session to Recycle Bin**. Both close the tab. When a tab shows a sub-agent, they act on its root session.
 - A session moved to the Recycle Bin from an editor tab leaves the sidebar list at once.
 - Hide the new-message area below the session list with `varro.chat.showSessionListNewMessage`.
-- Active and running sessions show how full their context window is with a ring in place of their age. Turn it off with `varro.chat.showContextRingForActiveSessions`.
+- Active and running sessions show how full their context window is, such as `18%`, in place of their age. Turn it off with `varro.chat.showContextUsageForActiveSessions`.
 - A renamed chat shows its new title in the session list right away.
 
 ### Status indicators
@@ -65,6 +65,8 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.
 - Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.
+- Replies keep collapsible `<details>` sections and `<kbd>`, `<sub>`, `<sup>`, and `<mark>` written as HTML. Raw `<img>` tags stay removed; Markdown images follow `varro.chat.remoteImages`.
+- Images that tools return, such as a screenshot the agent reads, show in the reply as in OpenCode's own timeline: under the **Explored** summary, even when it is collapsed, or under the tool card. They appear as soon as the tool finishes. Before, they were not shown at all.
 - A session that the server no longer has leaves the session list when you open or close it, or on the next connection, instead of failing with **404 Session not found**.
 - The Active filter no longer shows the more button when every active session is already listed. Varro removes deleted sessions from the Active list, including sessions deleted while VS Code was closed.
 - Chats start in a multi-root workspace again. A new chat for the whole workspace loads its agents from the workspace root instead of failing with **Failed to load OpenCode startup data**.

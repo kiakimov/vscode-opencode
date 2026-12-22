@@ -1080,6 +1080,27 @@ $$`,
     expect(fencedHtml).toContain('interactive-result-code-block');
   });
 
+  it('keeps safe raw HTML that agents write, such as details and kbd', () => {
+    const html = __parseMarkdownForTests(
+      '<details open><summary>Log</summary>Long output</details>\n\nPress <kbd>Ctrl</kbd>, H<sub>2</sub>O, x<sup>2</sup>, <mark>note</mark> <img src="https://example.com/x.png" onerror="alert(1)">',
+      { cacheByContent: false }
+    );
+    const root = document.createElement('div');
+    root.innerHTML = html;
+
+    expect(root.querySelector('details')?.hasAttribute('open')).toBe(true);
+    expect(root.querySelector('details > summary')?.textContent).toBe('Log');
+    expect([...root.querySelectorAll('kbd, sub, sup, mark')].map((node) => node.tagName)).toEqual([
+      'KBD',
+      'SUB',
+      'SUP',
+      'MARK',
+    ]);
+    // Raw images would bypass the remote image policy that Markdown images follow.
+    expect(root.querySelector('img')).toBeNull();
+    expect(root.innerHTML).not.toContain('onerror');
+  });
+
   it('renders raw HTML as text when HTML escaping is requested', () => {
     const html = __parseMarkdownForTests('**Review** <button type="button">Run</button>', {
       cacheByContent: true,

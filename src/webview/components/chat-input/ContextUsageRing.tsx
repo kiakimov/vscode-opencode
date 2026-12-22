@@ -2,13 +2,10 @@ const CONTEXT_USAGE_WARNING_PERCENT = 70;
 const CONTEXT_USAGE_ERROR_PERCENT = 90;
 const RING_CIRCUMFERENCE = 87.96;
 
-/** Circular context-window fill shared by the composer button and session list rows. */
-export function ContextUsageRing(props: { percent: number; class?: string }) {
+/** Circular context-window fill of the composer button. */
+export function ContextUsageRing(props: { percent: number }) {
   return (
-    <svg
-      class={props.class ? `circular-progress ${props.class}` : 'circular-progress'}
-      viewBox="0 0 36 36"
-    >
+    <svg class="circular-progress" viewBox="0 0 36 36">
       <circle class="progress-bg" cx="18" cy="18" r="14" />
       <circle
         class="progress-arc"

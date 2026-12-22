@@ -3985,3 +3985,29 @@ test('loaded sticky navigation takes ownership from a pending history request', 
     harness.__varroE2E?.releaseHistoryRequests?.();
   });
 });
+
+test('shows images that a tool returned under the collapsed Explored summary', async ({ page }) => {
+  await page.goto('/e2e/harness/index.html?scenario=tool-images');
+  const row = page.locator('[data-msg-id="message-tool-images-assistant"]');
+  const summary = row.locator('.assistant-activity-summary');
+  await expect(summary).toHaveAttribute('aria-expanded', 'false');
+  const images = row.locator('.assistant-activity-media img');
+  await expect(images).toHaveCount(2);
+  // Both images decode and keep the row height once loaded.
+  await expect
+    .poll(() =>
+      images.evaluateAll((nodes) => nodes.map((node) => (node as HTMLImageElement).naturalWidth))
+    )
+    .toEqual([320, 320]);
+  const loadedHeight = (await row.boundingBox())!.height;
+  await page.waitForTimeout(200);
+  expect((await row.boundingBox())!.height).toBe(loadedHeight);
+
+  // Expanding the tool details does not show the images a second time.
+  await summary.click();
+  await expect(summary).toHaveAttribute('aria-expanded', 'true');
+  await expect(row.locator('img.chat-image-img')).toHaveCount(2);
+
+  await row.locator('.assistant-activity-media .chat-image-preview-trigger').first().click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+});

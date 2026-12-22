@@ -68,6 +68,7 @@ const SCENARIO_NAMES = [
   'plan-ready',
   'automatic-messages',
   'mixed-image-tiles',
+  'tool-images',
   'sticky-preview',
   'sticky-preview-first-image',
   'sticky-preview-large-transcript',
@@ -1728,6 +1729,60 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     );
     openOnlySession(state, session, [user, assistant]);
     state.nextSequence = 55;
+    return state;
+  }
+
+  if (name === 'tool-images') {
+    // The agent read a screenshot; OpenCode returns it as a tool file, not as reply text.
+    const session = makeSession('session-tool-images', 'Tool images', BASE_TIME - 500);
+    const user = makeUserMessage(
+      session.id,
+      'message-tool-images-user',
+      ['Check the toolbar'],
+      BASE_TIME - 2_000
+    );
+    const assistant = makeAssistantMessage(
+      session.id,
+      'message-tool-images-assistant',
+      user.info.id,
+      'The toolbar shows the new button.',
+      BASE_TIME - 1_000
+    );
+    const image = (index: number) => ({
+      id: `tool-read-image:file:${index}`,
+      sessionID: session.id,
+      messageID: assistant.info.id,
+      type: 'file' as const,
+      mime: 'image/svg+xml',
+      filename: `/tmp/shot-${index}.svg`,
+      url:
+        'data:image/svg+xml,' +
+        encodeURIComponent(
+          `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#336"/><text x="20" y="96" fill="#fff">Screenshot ${index}</text></svg>`
+        ),
+    });
+    assistant.parts = [
+      {
+        id: 'tool-read-image',
+        sessionID: session.id,
+        messageID: assistant.info.id,
+        type: 'tool',
+        callID: 'tool-read-image',
+        tool: 'read',
+        state: {
+          status: 'completed',
+          input: { path: '/tmp/shot-0.svg' },
+          output: 'Image read successfully',
+          title: 'Read file',
+          metadata: {},
+          time: { start: BASE_TIME - 1_500, end: BASE_TIME - 1_400 },
+          attachments: [image(0), image(1)],
+        },
+      },
+      ...assistant.parts,
+    ];
+    openOnlySession(state, session, [user, assistant]);
+    state.nextSequence = 20;
     return state;
   }
 
@@ -5612,14 +5667,14 @@ function buildInitialState(state: ScenarioState): InitialWebviewState {
     droppedFiles: [],
     emptyStateLogoUri: '/assets/icon.png',
     showFileDiffs: state.showFileDiffs,
-    // `working` marks the first three sessions active, as the context-ring spec needs.
+    // `working` marks the first three sessions active, as the context-usage spec needs.
     workingSessionIds: new URLSearchParams(window.location.search).has('working')
       ? state.sessions.slice(0, 3).map((session) => session.id)
       : [],
     sessionList: {
       showComposer: true,
-      showContextRingForActiveSessions: !new URLSearchParams(window.location.search).has(
-        'hideContextRing'
+      showContextUsageForActiveSessions: !new URLSearchParams(window.location.search).has(
+        'hideContextUsage'
       ),
       grouping: 'none',
       ticketPattern: '',
@@ -5909,15 +5964,15 @@ async function handleApiRequest(
     };
   }
 
-  // Summaries for the context ring: normal, warning, and error for the active sessions, then
+  // Summaries for context usage: normal, warning, and error for the active sessions, then
   // the same fill for an inactive idle session and a running one.
-  const contextRingMatch = path.match(/^\/varro\/session\/([^/]+)\/diff-summary$/);
+  const contextUsageMatch = path.match(/^\/varro\/session\/([^/]+)\/diff-summary$/);
   if (
     method === 'GET' &&
-    contextRingMatch &&
-    new URLSearchParams(window.location.search).has('contextRing')
+    contextUsageMatch &&
+    new URLSearchParams(window.location.search).has('contextUsage')
   ) {
-    const sessionId = decodeURIComponent(contextRingMatch[1]!);
+    const sessionId = decodeURIComponent(contextUsageMatch[1]!);
     const fill = [0.35, 0.75, 0.95, 0.35, 0.35][
       state.sessions.findIndex((entry) => entry.id === sessionId)
     ];

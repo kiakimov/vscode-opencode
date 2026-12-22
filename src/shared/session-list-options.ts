@@ -10,8 +10,8 @@ export function isSessionGrouping(value: unknown): value is SessionGrouping {
 
 export type SessionListOptions = {
   showComposer: boolean;
-  /** Replace the age with the context-fill ring for active and running sessions. */
-  showContextRingForActiveSessions: boolean;
+  /** Replace the age with the context usage percent for active and running sessions. */
+  showContextUsageForActiveSessions: boolean;
   grouping: SessionGrouping;
   ticketPattern: string;
   defaultAction: 'editor' | 'sidebar';
@@ -23,7 +23,7 @@ export function readSessionListOptions(options?: UnknownRecord): SessionListOpti
   const groupsPerPage = options?.groupsPerPage;
   return {
     showComposer: options?.showComposer !== false,
-    showContextRingForActiveSessions: options?.showContextRingForActiveSessions !== false,
+    showContextUsageForActiveSessions: options?.showContextUsageForActiveSessions !== false,
     grouping: isSessionGrouping(grouping) ? grouping : 'none',
     ticketPattern: isString(options?.ticketPattern)
       ? options.ticketPattern

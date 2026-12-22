@@ -874,7 +874,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         event.affectsConfiguration('varro.chat.fontSize') ||
         event.affectsConfiguration('varro.chat.showChangedFiles') ||
         event.affectsConfiguration('varro.chat.showSessionListNewMessage') ||
-        event.affectsConfiguration('varro.chat.showContextRingForActiveSessions') ||
+        event.affectsConfiguration('varro.chat.showContextUsageForActiveSessions') ||
         event.affectsConfiguration('varro.chat.sessionTicketPattern') ||
         event.affectsConfiguration('varro.chat.sessionDefaultAction') ||
         event.affectsConfiguration('varro.chat.sessionGroupsPerPage') ||

@@ -1819,7 +1819,7 @@ describe('extension manifest', () => {
         'varro.chat.showChangedFiles',
         'varro.chat.sessionsPaneSide',
         'varro.chat.showSessionListNewMessage',
-        'varro.chat.showContextRingForActiveSessions',
+        'varro.chat.showContextUsageForActiveSessions',
         'varro.chat.sessionTicketPattern',
         'varro.chat.sessionDefaultAction',
         'varro.chat.sessionGroupsPerPage',
