@@ -63,6 +63,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 
 ### Fixes and reliability
 
+- The note field of **Annotate** shows its text caret, and the selected-text menu and note buttons show keyboard focus, also in themes with a transparent focus border, such as Flexoki. The menu takes the focus when it opens, so arrow keys and Enter work at once. The composer caret stays visible while a prompt completion loads.
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.
 - Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.
