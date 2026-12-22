@@ -181,6 +181,7 @@ export interface AppState {
   editorTabsOpen: boolean;
   /** Root session ids currently visible in editor tabs. */
   editorSessionIds: string[];
+  /** Root session of the editor chat that receives new context; the session list marks it. */
   activeEditorSessionId: string | null;
   /** Root session ids open in editor tabs, including hidden tabs. */
   openEditorSessionIds: string[];
@@ -188,6 +189,7 @@ export interface AppState {
   editorSessionTitles: Record<string, string>;
   /** Unsent New Chat Editor drafts listed above the sessions. */
   editorDraftViewIds: string[];
+  /** Unsent editor draft that receives new context; the session list marks it. */
   activeEditorDraftViewId: string | null;
   siblingWorkspaceAlerts: SiblingWorkspaceAlert[];
   /** Unfinished OpenCode V2 schedules in this view's folder; null hides the composer count. */

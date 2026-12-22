@@ -1090,6 +1090,7 @@ export type InitialWebviewState = {
   editorTabsOpen?: boolean;
   /** Root session ids currently visible in editor tabs. */
   editorSessionIds?: string[];
+  /** Root session id of the editor chat that receives new context. */
   activeEditorSessionId?: string | null;
   /** Root session ids open in editor tabs, including hidden tabs. */
   openEditorSessionIds?: string[];
@@ -1252,11 +1253,13 @@ export type ExtensionMessage =
         open: boolean;
         sessionIds: string[];
         openSessionIds: string[];
+        /** Root session of the editor chat that receives new context. */
         activeSessionId?: string | null;
         /** Titles shown in editor tabs, so the session list can update before its catalog does. */
         sessionTitles?: Record<string, string>;
         /** Unsent New Chat Editor drafts, in opening order. */
         draftViewIds?: string[];
+        /** Unsent editor draft that receives new context. */
         activeDraftViewId?: string;
       };
     }

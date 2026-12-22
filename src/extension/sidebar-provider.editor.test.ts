@@ -288,9 +288,16 @@ describe('SidebarProvider editor panels', () => {
       expect(shown()).toHaveLength(2);
       if (!first || !second) throw new Error('Expected two draft views');
       expect(first).not.toBe(second);
+      // The single tab shows the second draft, which therefore receives new context.
       expect(posted).toContainEqual({
         type: 'editor-tabs/state',
-        payload: { open: true, sessionIds: [], openSessionIds: [], draftViewIds: [first, second] },
+        payload: {
+          open: true,
+          sessionIds: [],
+          openSessionIds: [],
+          draftViewIds: [first, second],
+          activeDraftViewId: second,
+        },
       });
       await provider.handleMessage({ type: 'chat/reveal-draft', payload: { viewId: first } });
       await provider.handleMessage({ type: 'chat/reveal-draft', payload: { viewId: second } });
@@ -316,6 +323,7 @@ describe('SidebarProvider editor panels', () => {
       await provider.openNewEditor();
       await provider.openNewEditor('/repo');
       second.setActive(true);
+      second.receive({ type: 'webview/focus', payload: { focused: true } });
       const [firstId, secondId] = tabs()?.draftViewIds ?? [];
       if (!firstId || !secondId) throw new Error('Expected two draft views');
       expect(secondId).not.toBe(firstId);
@@ -339,6 +347,97 @@ describe('SidebarProvider editor panels', () => {
       expect(second.panel.reveal).not.toHaveBeenCalled();
       first.panel.dispose();
       expect(tabs()?.draftViewIds).toBeUndefined();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('marks the editor chat that receives context until another chat takes focus', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const first = createPanel();
+    const second = createPanel();
+    getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    const tabs = () =>
+      posted.map(parseExtensionMessage).findLast((message) => message?.type === 'editor-tabs/state')
+        ?.payload;
+    const openSession = async (editor: ReturnType<typeof createPanel>, sessionId: string) => {
+      await provider.openNewEditor();
+      editor.receive({
+        type: 'editor/route-changed',
+        payload: { route: { type: 'session', sessionId, title: sessionId } },
+      });
+      await waitFor(() => expect(tabs()?.openSessionIds).toContain(sessionId));
+    };
+    try {
+      await openSession(first, 'ses_first');
+      await openSession(second, 'ses_second');
+
+      // An active tab that never had focus does not receive context, so it is not marked.
+      first.setActive(true);
+      expect(tabs()?.activeSessionId).toBeUndefined();
+      expect(provider.captureContextTarget()).toBe('sidebar');
+
+      first.receive({ type: 'webview/focus', payload: { focused: true } });
+      await waitFor(() => expect(tabs()?.activeSessionId).toBe('ses_first'));
+      const target = provider.captureContextTarget();
+      expect(target).not.toBe('sidebar');
+
+      // Focus moves to a text editor, such as a Flat Review diff, that hides the chat tab.
+      first.receive({ type: 'webview/focus', payload: { focused: false } });
+      first.setActive(false);
+      first.setVisible(false);
+      expect(tabs()?.activeSessionId).toBe('ses_first');
+      expect(provider.captureContextTarget()).toBe(target);
+      first.setVisible(true);
+
+      second.receive({ type: 'webview/focus', payload: { focused: true } });
+      await waitFor(() => expect(tabs()?.activeSessionId).toBe('ses_second'));
+
+      // The sidebar, not an editor chat, decides where context goes after it had focus.
+      await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
+      expect(provider.captureContextTarget()).toBe('sidebar');
+      expect(tabs()?.activeSessionId).toBeUndefined();
+
+      first.receive({ type: 'webview/focus', payload: { focused: true } });
+      await waitFor(() => expect(tabs()?.activeSessionId).toBe('ses_first'));
+      expect(provider.captureContextTarget()).toBe(target);
+      first.panel.dispose();
+      await waitFor(() => expect(tabs()?.activeSessionId).toBeUndefined());
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('updates the session list when a draft becomes a session that another tab shows', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const { posted } = attachTestView(provider);
+    const existing = createPanel();
+    const draft = createPanel();
+    getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(existing.panel)
+      .mockReturnValueOnce(draft.panel);
+    const tabs = () =>
+      posted.map(parseExtensionMessage).findLast((message) => message?.type === 'editor-tabs/state')
+        ?.payload;
+    try {
+      await provider.openSessionInEditor('ses_shared', 'Shared');
+      await provider.openNewEditor();
+      draft.receive({ type: 'webview/focus', payload: { focused: true } });
+      await waitFor(() => expect(tabs()?.activeDraftViewId).toBeDefined());
+
+      draft.receive({
+        type: 'editor/route-changed',
+        payload: { route: { type: 'session', sessionId: 'ses_shared', title: 'Shared' } },
+      });
+
+      expect(draft.panel.dispose).toHaveBeenCalledOnce();
+      expect(existing.panel.reveal).toHaveBeenCalled();
+      expect(tabs()).toMatchObject({ openSessionIds: ['ses_shared'] });
+      expect(tabs()?.draftViewIds).toBeUndefined();
+      expect(tabs()?.activeDraftViewId).toBeUndefined();
     } finally {
       await provider.dispose();
     }
@@ -3925,7 +4024,7 @@ describe('SidebarProvider editor panels', () => {
     });
   });
 
-  it('publishes the active session even when both editor panels stay visible', async () => {
+  it('publishes the focused chat session even when both editor panels stay visible', async () => {
     const { provider } = await createSidebarProviderInstance();
     const { posted } = attachTestView(provider);
     const first = createPanel();
@@ -3936,8 +4035,10 @@ describe('SidebarProvider editor panels', () => {
     await provider.openSessionInEditor('session-1');
     await provider.openSessionInEditor('child', undefined, undefined, 'session-2');
     first.setActive(true);
+    first.receive({ type: 'webview/focus', payload: { focused: true } });
     first.setActive(false);
     second.setActive(true);
+    second.receive({ type: 'webview/focus', payload: { focused: true } });
 
     expect(
       posted.filter((message) => (message as { type?: string }).type === 'editor-tabs/state').at(-1)

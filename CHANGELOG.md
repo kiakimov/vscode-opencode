@@ -43,6 +43,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - Start a chat for a folder with **Varro: New Chat Here** in the Explorer context menu. Rename an editor chat with **Varro: Rename Session**.
 - The `...` menu of an editor chat tab has **Close Session** and **Move Session to Recycle Bin**. Both close the tab. When a tab shows a sub-agent, they act on its root session.
 - A session moved to the Recycle Bin from an editor tab leaves the sidebar list at once.
+- The session list marks the editor chat that receives Add to Context and Flat Review comments. The mark stays when you move to another editor, such as a diff, and follows the next chat you focus.
 - Active and running sessions show how full their context window is, such as `18%`, in place of their age. Turn it off with `varro.chat.showContextUsageForActiveSessions`.
 - A renamed chat shows its new title in the session list right away.
 

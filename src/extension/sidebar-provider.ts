@@ -1027,7 +1027,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         modelPreferencesMigrationPending: () => this.modelPreferences.needsMigration(),
         editorTabsOpen: () => this.editorPanels.size > 0,
         editorSessionIds: () => this.visibleEditorSessionIds(),
-        activeEditorSessionId: () => this.routeRootSessionId(this.activeEditorEndpoint()?.route),
+        activeEditorSessionId: () => this.routeRootSessionId(this.contextEditorEndpoint()?.route),
         openEditorSessionIds: () => this.openEditorSessionIds(),
         editorTabsDetails: () => this.editorTabsDetails(),
         permissionAutomation: () => this.permissionAutomationFor(webviewContext.viewId),
@@ -1354,7 +1354,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           this.macOSTray?.update();
         },
         setWebviewFocus: (focused) => {
-          if (focused) this.lastFocusedContextViewId = webviewContext.viewId;
+          if (focused) this.setContextTarget(webviewContext.viewId);
           if (endpointRef.endpoint) endpointRef.endpoint.focused = focused;
           if (focused) {
             for (const endpoint of this.endpoints) {
@@ -2191,7 +2191,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       },
       (viewId) => {
         // The chat the tab switched to receives new context, even before it reports focus.
-        this.lastFocusedContextViewId = viewId;
+        this.setContextTarget(viewId);
       }
     );
     this.singleChatTab = tab;
@@ -2439,13 +2439,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
     const nextKey = this.editorKey(route, viewId);
     if (nextKey !== endpoint.key) {
-      if (this.editorPanels.get(endpoint.key) === endpoint) this.editorPanels.delete(endpoint.key);
       const existing = this.editorPanels.get(nextKey);
       if (existing && existing !== endpoint) {
         existing.panel.reveal(existing.panel.viewColumn, false);
+        // The close handler still finds this tab, so it updates the session list.
         endpoint.panel.dispose();
         return;
       }
+      if (this.editorPanels.get(endpoint.key) === endpoint) this.editorPanels.delete(endpoint.key);
       endpoint.key = nextKey;
       this.editorPanels.set(nextKey, endpoint);
     }
@@ -2460,12 +2461,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private postEditorTabsState() {
     const sessionIds = this.visibleEditorSessionIds();
-    const route = this.activeEditorEndpoint()?.route;
-    const activeSessionId = this.routeRootSessionId(route);
+    const activeRoute = this.activeEditorEndpoint()?.route;
+    const activeSessionId = this.routeRootSessionId(this.contextEditorEndpoint()?.route);
     void vscode.commands.executeCommand(
       'setContext',
       'varro:activeEditorHasSession',
-      route?.type === 'session'
+      activeRoute?.type === 'session'
     );
     const payload: Extract<ExtensionMessage, { type: 'editor-tabs/state' }>['payload'] = {
       open: this.editorPanels.size > 0,
@@ -2501,14 +2502,31 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
     if (titles.length) details.sessionTitles = Object.fromEntries(titles);
     if (draftViewIds.length) details.draftViewIds = draftViewIds;
-    const active = this.activeEditorEndpoint();
-    if (draftViewIds.length && active?.route.type === 'new-session')
-      details.activeDraftViewId = active.viewId;
+    const target = this.contextEditorEndpoint();
+    if (draftViewIds.length && target?.route.type === 'new-session')
+      details.activeDraftViewId = target.viewId;
     return details;
   }
 
   private activeEditorEndpoint() {
     return [...this.editorPanels.values()].find((endpoint) => endpoint.panel.active);
+  }
+
+  /**
+   * The editor chat that receives new context. The session list marks it, so Add to Context and
+   * Flat Review comments have a visible target even after focus moves to another editor. Before
+   * any chat had focus, and after the sidebar had it, the sidebar or a new chat receives it, so no
+   * editor chat is marked.
+   */
+  private contextEditorEndpoint() {
+    const viewId = this.lastFocusedContextViewId;
+    return [...this.editorPanels.values()].find((endpoint) => endpoint.viewId === viewId);
+  }
+
+  private setContextTarget(viewId: string) {
+    if (this.lastFocusedContextViewId === viewId) return;
+    this.lastFocusedContextViewId = viewId;
+    this.postEditorTabsState();
   }
 
   async renameActiveEditorSession() {

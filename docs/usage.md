@@ -216,7 +216,7 @@ Use any of these flows to add more context.
 - Right-click a file or folder in Explorer and choose `Varro: Add to Context`, or run `Varro: Add to Context` from the Command Palette to add the active file.
 - With an editor selection, use the editor context menu entry that also appears as `Varro: Add to Context`, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
 - Select terminal text and choose `Varro: Add to Context` from the terminal context menu, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
-- `Varro: Add to Context` adds to the chat you focused last. With the single chat tab, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, Varro opens a new editor chat or reuses an unsent one.
+- `Varro: Add to Context` adds to the chat you focused last. With the single chat tab, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, Varro opens a new editor chat or reuses an unsent one. The session list marks the editor chat that receives context, and the mark stays when you move to another editor, such as a Flat Review diff.
 - Flat Review comments arrive the same way, as `review-comment-*.txt` attachments that you send with your prompt. See [Review comments API](review-comments-api.md).
 - Drag files or folders into the composer.
 
