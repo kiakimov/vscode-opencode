@@ -373,6 +373,17 @@ describe('createSidebarProviderActions', () => {
     }
   );
 
+  it('forgets a lost moved session before authorizing an editor open', async () => {
+    const { deps } = createActionFixture();
+    const forgetIfMissingTransfer = vi.fn(async () => true);
+    const guarded = createSidebarProviderActionsForTest({ ...deps, forgetIfMissingTransfer });
+
+    await guarded.openSessionInEditor('moved', 'Moved', undefined, undefined, '/outside');
+
+    expect(forgetIfMissingTransfer).toHaveBeenCalledWith('moved');
+    expect(deps.openSessionInEditor).not.toHaveBeenCalled();
+  });
+
   it('opens an OpenCode session in the terminal', async () => {
     const { actions, deps } = createActionFixture();
 

@@ -568,6 +568,63 @@ describe('transferred session authorization', () => {
   });
 });
 describe('RestProxy session-authorization', () => {
+  it.each([
+    {
+      name: 'OpenCode reports the session missing',
+      error: '404 Session not found: moved',
+      forgets: true,
+    },
+    { name: 'a route is missing', error: '404 Not Found', forgets: false },
+    { name: 'the server is unavailable', error: '503 Service Unavailable', forgets: false },
+  ])('closes a moved session row only when $name', async ({ error, forgets }) => {
+    const moved = transferredToOutside();
+    const forgetMissingSession = vi.fn();
+    const { proxy, callbacks } = createProxy({
+      getTransferredSessions: () => [moved],
+      forgetMissingSession,
+      server: callbackPart('server', {
+        request: vi.fn(async () => {
+          throw new Error(error);
+        }),
+      }),
+    });
+
+    await proxy.handleRequest(
+      makePayload(9030, 'POST', '/varro/session/moved/working?directory=%2Frepo', {
+        active: false,
+      })
+    );
+
+    if (forgets) {
+      expect(forgetMissingSession).toHaveBeenCalledExactlyOnceWith('moved');
+      expect(callbacks.workingSessions.setPinned).toHaveBeenCalledWith('moved', false);
+      expectApiResponse(callbacks, { id: 9030, data: [] });
+    } else {
+      expect(forgetMissingSession).not.toHaveBeenCalled();
+      expect(callbacks.workingSessions.setPinned).not.toHaveBeenCalled();
+    }
+  });
+
+  it('drops a moved session forgotten while the catalog snapshot was being built', async () => {
+    const moved = transferredToOutside();
+    let transfers = [moved];
+    const { proxy, callbacks } = createProxy({
+      getTransferredSessions: () => transfers,
+      server: callbackPart('server', {
+        request: vi.fn(async (method: string, path: string) => {
+          // The worktree lookup runs after the transfer rows join the snapshot.
+          if (path.includes('worktree')) transfers = [];
+          return method === 'GET' && path.startsWith('/session') ? [] : [];
+        }),
+      }),
+    });
+
+    await proxy.handleRequest(makePayload(9031, 'GET', '/session?limit=20&directory=%2Frepo'));
+
+    expect(transfers).toEqual([]);
+    expectApiResponse(callbacks, { id: 9031, data: { items: [], hasMore: false } });
+  });
+
   it('keeps a transferred session link in the originating folder catalog without authorizing execution', async () => {
     const moved = transferredToOutside();
     const { proxy, callbacks } = createProxy({

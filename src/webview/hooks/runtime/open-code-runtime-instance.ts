@@ -2650,6 +2650,15 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     }
   }
 
+  function forgetMissingTransfer(sessionId: string) {
+    const session = appStore.state.sessions.find((entry) => entry.id === sessionId);
+    if (!session?.transfer) return;
+    // Closing asks the host to confirm the 404 and forget the moved session's saved row.
+    void client.varro.session
+      .setWorkingSession(sessionId, false, session.transfer.originDirectory)
+      .catch(logError.bind(null, 'forgetMissingTransfer'));
+  }
+
   async function reconcileServerState() {
     // An initial SSE attachment must not supersede the snapshots bootstrap is
     // waiting for. Reconcile after that attempt, with fresh generation guards.
@@ -3090,6 +3099,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
   const sessionSyncOperations = new SessionSyncOperations(
     {
       removeUnavailableSession,
+      forgetMissingTransfer,
       getActiveSessionId: () => appStore.state.activeSessionId,
       setActiveSessionId: sessionStore.setActiveSessionId,
       clearPendingAbort,
@@ -3568,6 +3578,13 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
           err instanceof Error && isMissingWorkspaceDirectoryMessage(err.message)
             ? targetDirectory
             : undefined;
+        // A session the server lost leaves the list, as when its history fails to load.
+        if (
+          activation === sessionActivationGeneration &&
+          err instanceof Error &&
+          /^404\b.*session not found/i.test(err.message)
+        )
+          removeUnavailableSession(id);
         if (
           activation === sessionActivationGeneration &&
           getNewChatDraftGeneration() === draftGeneration &&

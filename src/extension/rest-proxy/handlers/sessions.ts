@@ -11,6 +11,7 @@ import {
   openPlanDocument,
 } from '../request-parsers';
 import type { RouteContext, RouteHandler } from '../request-context';
+import { isSessionNotFoundError } from '../session-utils';
 export function matchSessionChanges(
   { payload, method, requestGeneration, explicitWorkspaceDirectory }: RouteContext,
   callbacks: Pick<
@@ -28,6 +29,7 @@ export function matchSessionChanges(
     | 'assertSessionInWorkspace'
     | 'getCurrentWorkspacePath'
     | 'requireAuthorizedSessionDirectory'
+    | 'isSessionMissingOnServer'
   >
 ): RouteHandler | undefined {
   const recycleBinRequest = parseRecycleBinRequest(method, payload.path);
@@ -78,11 +80,23 @@ export function matchSessionChanges(
   const workingRequest = parseWorkingSessionRequest(method, payload.path, payload.body);
   if (workingRequest)
     return async () => {
-      await catalog.assertSessionInWorkspace(
-        workingRequest.sessionID,
-        explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath(),
-        explicitWorkspaceDirectory ?? undefined
-      );
+      try {
+        await catalog.assertSessionInWorkspace(
+          workingRequest.sessionID,
+          explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath(),
+          explicitWorkspaceDirectory ?? undefined
+        );
+      } catch (error) {
+        // Closing a session the server lost only drops it from the Active list. Its other saved
+        // state stays, because another server may still have it. A 404 for a session in another
+        // folder is not a loss, so the server must confirm it.
+        if (
+          workingRequest.active ||
+          !isSessionNotFoundError(error) ||
+          !(await catalog.isSessionMissingOnServer(workingRequest.sessionID))
+        )
+          throw error;
+      }
       const data = await callbacks.workingSessions.setPinned(
         workingRequest.sessionID,
         workingRequest.active

@@ -115,8 +115,7 @@ type IndexedMessageAttachment = {
 
 type DisplayMessageAttachment =
   | { type: 'message'; attachment: MessageAttachment }
-  | { type: 'file-part'; part: FilePart }
-  | { type: 'agent'; part: AgentPart };
+  | { type: 'file-part'; part: FilePart };
 
 type InlineRenderableAttachment =
   | { type: 'message-attachment'; attachment: MessageAttachment }
@@ -518,23 +517,12 @@ export function getUserMessagePreviewTextFromContent(parsed: ParsedUserMessageCo
 
 export function UserMessageContent(props: {
   parts: Part[];
-  leadingAgent?: string;
   promptNumber?: number | string;
   onMessageHoverChange?: (hovering: boolean) => void;
 }) {
   const parsed = createMemo(() => parseUserMessageContent(props.parts));
   const messageTexts = createMemo(() => getDisplayMessageTexts(parsed()));
   const agentParts = createMemo(() => getDisplayAgentParts(parsed()));
-  const leadingAgentPart = createMemo<AgentPart | null>(() => {
-    if (!props.leadingAgent) return null;
-    return {
-      id: `display-leading-agent-${props.leadingAgent}`,
-      sessionID: '',
-      messageID: '',
-      type: 'agent',
-      name: props.leadingAgent,
-    };
-  });
   const indexedAttachments = createMemo<IndexedMessageAttachment[]>(() =>
     parsed().attachments.map((attachment, index) => ({
       id: `attachment-${index}`,
@@ -565,20 +553,12 @@ export function UserMessageContent(props: {
         !inlineAttachmentIds().has(id) && attachment !== expandedTerminalAttachment()
     )
   );
-  const visibleAgentParts = createMemo(() => {
-    const leading = leadingAgentPart();
-    return agentParts().filter((part) => {
-      if (leading && part.name.toLowerCase() === leading.name.toLowerCase()) return false;
+  const visibleAgentParts = createMemo(() =>
+    agentParts().filter((part) => {
       const marker = part.source?.value || `@${part.name}`;
       return !parsed().messageTexts.some((text) => text.includes(marker));
-    });
-  });
-  const inlineAgentParts = createMemo(() => {
-    const leadingName = leadingAgentPart()?.name.toLowerCase();
-    return leadingName
-      ? agentParts().filter((part) => part.name.toLowerCase() !== leadingName)
-      : agentParts();
-  });
+    })
+  );
 
   const imageParts = createMemo(() =>
     parsed().fileParts.filter((part) => part.mime.startsWith('image/'))
@@ -594,7 +574,6 @@ export function UserMessageContent(props: {
     )
   );
   const displayAttachments = createMemo<DisplayMessageAttachment[]>(() => [
-    ...(leadingAgentPart() ? [{ type: 'agent' as const, part: leadingAgentPart()! }] : []),
     ...visibleAttachments().map(({ attachment }) => ({
       type: 'message' as const,
       attachment,
@@ -753,7 +732,7 @@ export function UserMessageContent(props: {
               attachments={indexedAttachments()}
               imageParts={imageParts()}
               fileParts={parsed().fileParts}
-              agentParts={inlineAgentParts()}
+              agentParts={agentParts()}
               onOpenImagePreview={openImagePreview}
             />
           }
@@ -775,7 +754,7 @@ export function UserMessageContent(props: {
               attachments={indexedAttachments()}
               imageParts={imageParts()}
               fileParts={parsed().fileParts}
-              agentParts={inlineAgentParts()}
+              agentParts={agentParts()}
               onOpenImagePreview={openImagePreview}
             />
           </div>
@@ -2180,26 +2159,17 @@ function MessageAttachmentRail(props: {
       >
         <For each={props.attachments}>
           {(attachment) => (
-            <span
-              class={`message-attachment-measure-item${attachment.type === 'agent' ? ' agent-attachment-chip' : ''}`}
-            >
+            <span class="message-attachment-measure-item">
               <Show
-                when={attachment.type === 'agent'}
-                fallback={
-                  <Show
-                    when={
-                      attachment.type === 'message' &&
-                      (attachment.attachment.type === 'database' ||
-                        (attachment.attachment.type === 'file-reference' &&
-                          !!attachment.attachment.database))
-                    }
-                    fallback={<FileTypeIcon path={getDisplayMessageAttachmentPath(attachment)} />}
-                  >
-                    <MaterialChipIcon kind="table" class="chip-icon" />
-                  </Show>
+                when={
+                  attachment.type === 'message' &&
+                  (attachment.attachment.type === 'database' ||
+                    (attachment.attachment.type === 'file-reference' &&
+                      !!attachment.attachment.database))
                 }
+                fallback={<FileTypeIcon path={getDisplayMessageAttachmentPath(attachment)} />}
               >
-                <MaterialChipIcon kind="agent" class="chip-icon" />
+                <MaterialChipIcon kind="table" class="chip-icon" />
               </Show>
               <span>{getDisplayMessageAttachmentLabel(attachment)}</span>
               <Show when={getDisplayMessageAttachmentDetail(attachment)}>
@@ -2217,15 +2187,11 @@ function DisplayMessageAttachmentItem(props: { attachment: DisplayMessageAttachm
   if (props.attachment.type === 'message') {
     return <MessageAttachmentChip attachment={props.attachment.attachment} />;
   }
-  if (props.attachment.type === 'agent') {
-    return <AgentChip part={props.attachment.part} />;
-  }
   return <MessageFileAttachment part={props.attachment.part} />;
 }
 
 function getDisplayMessageAttachmentLabel(attachment: DisplayMessageAttachment): string {
   if (attachment.type === 'message') return getAttachmentLabel(attachment.attachment);
-  if (attachment.type === 'agent') return formatAgentLabel(attachment.part.name);
   return getMessageFileAttachmentLabel(attachment.part);
 }
 
@@ -2262,7 +2228,6 @@ function getDisplayMessageAttachmentDetail(attachment: DisplayMessageAttachment)
 
 function getDisplayMessageAttachmentPath(attachment: DisplayMessageAttachment): string | undefined {
   if (attachment.type === 'message') return getMessageAttachmentPath(attachment.attachment);
-  if (attachment.type === 'agent') return undefined;
   return attachment.part.source?.path || attachment.part.filename;
 }
 

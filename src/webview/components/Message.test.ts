@@ -693,40 +693,24 @@ describe('Message user prompt rendering', () => {
     expect(scrollContainer?.querySelectorAll('.user-message-text')).toHaveLength(2);
   });
 
-  it('shows the plan agent above planning prompts only', () => {
-    mount(() => [
+  it('does not label planning prompts with the plan agent', () => {
+    mount(() =>
       Message({
         info: { ...userMessage('message-plan'), agent: 'plan' },
         parts: [
           textPart('text-plan', 'Draft an implementation plan'),
           filePart('file-1', 'one.pdf'),
-          filePart('file-2', 'two.pdf'),
-          filePart('file-3', 'three.pdf'),
-          filePart('file-4', 'four.pdf'),
         ],
-      }),
-      Message({
-        info: userMessage('message-chat'),
-        parts: [textPart('text-chat', 'Implement the change')],
-      }),
-    ]);
-
-    const cards = container?.querySelectorAll('.user-message-card');
-    const planRail = cards?.[0]?.querySelector(
-      '.message-file-attachments.message-attachments-leading'
+      })
     );
-    const planChip = planRail?.querySelector('.message-attachment-chip');
-    expect(planChip?.textContent).toContain('Plan');
-    expect(planChip?.getAttribute('title')).toBe('Agent: Plan');
-    expect(planChip?.classList).toContain('chat-attachment-chip');
-    expect(planRail).toBe(cards?.[0]?.querySelector('.rendered-markdown')?.firstElementChild);
+
+    const card = container?.querySelector('.user-message-card');
+    expect(card?.querySelector('[title="Agent: Plan"]')).toBeNull();
     expect(
-      Array.from(planRail?.querySelectorAll('.message-attachment-visible > *') ?? []).map((item) =>
+      Array.from(card?.querySelectorAll('.message-attachment-visible > *') ?? []).map((item) =>
         item.textContent?.trim()
       )
-    ).toEqual(['Plan', 'one.pdf', 'two.pdf']);
-    expect(planRail?.querySelector('.message-attachment-overflow-trigger')?.textContent).toBe('+2');
-    expect(cards?.[1]?.querySelector('.message-attachment-chip')).toBeNull();
+    ).toEqual(['one.pdf']);
   });
 
   it('fades overflowing user prompt text until it is scrolled to the end', () => {
@@ -1983,11 +1967,13 @@ describe('Message user editing', () => {
     const menu = document.querySelector<HTMLElement>(
       '[role="menu"][aria-label="Message actions"]'
     )!;
-    const fork = menu.querySelector<HTMLButtonElement>('button')!;
+    const fork = [...menu.querySelectorAll<HTMLButtonElement>('button')].find(
+      (button) => button.textContent === 'Fork from here'
+    )!;
     fork.focus();
     expect(document.activeElement).toBe(fork);
     applyState(storePath('sessionStatus', { 'session-1': { type: 'idle' } }));
-    expect(menu.querySelectorAll('button:enabled')).toHaveLength(2);
+    expect(menu.querySelectorAll('button:enabled')).toHaveLength(3);
     expect(document.activeElement).toBe(fork);
   });
 
@@ -2005,11 +1991,34 @@ describe('Message user editing', () => {
         '[aria-label="Message actions"] [role="menuitem"]'
       ),
     ];
-    expect(actions.map((action) => action.textContent)).toEqual(['Fork from here', 'Undo to here']);
-    expect(actions[1]?.disabled).toBe(true);
-    actions[0]?.click();
+    expect(actions.map((action) => action.textContent)).toEqual([
+      'Edit message',
+      'Fork from here',
+      'Undo to here',
+    ]);
+    expect(actions[0]?.disabled).toBe(true);
+    expect(actions[2]?.disabled).toBe(true);
+    actions[1]?.click();
     flushSolid();
     expect(forkSessionMock).toHaveBeenCalledWith('session-1', 'message-edit', { select: false });
+  });
+
+  it('edits the prompt from the message actions menu', () => {
+    renderEditableUserMessage();
+    flushSolid();
+    container!.querySelector<HTMLButtonElement>('.user-message-actions-trigger')!.click();
+    flushSolid();
+    const edit = [
+      ...document.querySelectorAll<HTMLButtonElement>(
+        '[aria-label="Message actions"] [role="menuitem"]'
+      ),
+    ].find((action) => action.textContent === 'Edit message');
+
+    edit?.click();
+    flushSolid();
+
+    expect(editingMessage()).toMatchObject({ messageId: 'message-edit', text: 'original prompt' });
+    expect(document.querySelector('[aria-label="Message actions"][role="menu"]')).toBeNull();
   });
 
   it('labels automatic continuation prompts and prevents editing them as user messages', () => {

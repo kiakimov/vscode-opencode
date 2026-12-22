@@ -186,6 +186,21 @@ describe('selection outcomes', () => {
     expect(deps.setMessagesIncremental).toHaveBeenCalled();
     expect(deps.requestMessageListScrollToBottom).not.toHaveBeenCalled();
   });
+  it('asks the host to forget a session the server lost', async () => {
+    const deps = createSelectionDependencies({
+      getActiveSessionId: () => 'session-1',
+      loadSession: async () => {
+        throw new Error('404 Session not found: session-1');
+      },
+      removeUnavailableSession: vi.fn(),
+      forgetMissingTransfer: vi.fn(),
+    });
+    expect(await selectSessionWithDependencies(deps, { next: () => 1 }, 'session-1')).toEqual({
+      state: 'unavailable',
+    });
+    expect(deps.forgetMissingTransfer).toHaveBeenCalledExactlyOnceWith('session-1');
+    expect(deps.removeUnavailableSession).toHaveBeenCalledExactlyOnceWith('session-1');
+  });
   it('reports a missed transfer without removing the session as unavailable', async () => {
     const message = 'Conversation moved to /outside. Try again.';
     const deps = createSelectionDependencies({

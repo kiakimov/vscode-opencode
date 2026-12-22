@@ -25,12 +25,13 @@ function createMapWorkspaceState(values: Map<string, unknown>) {
 
 describe('SidebarProvider session message responses', () => {
   it('hides active sessions the server does not have and forgets confirmed deletions', async () => {
-    const stored = ['live', 'gone', 'moved', 'unreachable', 'deleted-now'];
+    const stored = ['live', 'gone', 'unreachable', 'route-missing', 'deleted-now'];
     const values = new Map<string, unknown>([['varro.workingSessionIds', stored]]);
     const request = vi.fn(async (_method: string, path: string) => {
-      if (path === '/session/gone' || path === '/session/moved')
-        throw new Error('404 Session not found');
+      if (path === '/session/gone') throw new Error('404 Session not found');
       if (path === '/session/unreachable') throw new Error('503 Service Unavailable');
+      // A 404 for a route is not OpenCode saying the session is gone.
+      if (path === '/session/route-missing') throw new Error('404 Not Found');
       return { id: path.slice('/session/'.length) };
     });
     const { provider } = await createSidebarProviderInstance({
@@ -38,14 +39,6 @@ describe('SidebarProvider session message responses', () => {
       workspaceState: createMapWorkspaceState(values) as never,
     });
     const { posted } = attachTestView(provider);
-    const internals = provider as unknown as {
-      sessionTransferCatalog: {
-        get(server: string, roots: string[], id: string): { id: string } | undefined;
-      };
-    };
-    vi.spyOn(internals.sessionTransferCatalog, 'get').mockImplementation((_server, _roots, id) =>
-      id === 'moved' ? { id } : undefined
-    );
     const url = 'http://127.0.0.1:4096';
 
     provider.post({
@@ -60,7 +53,7 @@ describe('SidebarProvider session message responses', () => {
     await vi.waitFor(() => {
       expect(posted).toContainEqual({
         type: 'working-sessions/sync',
-        payload: { sessionIds: ['live', 'moved', 'unreachable', 'deleted-now'] },
+        payload: { sessionIds: ['live', 'unreachable', 'route-missing', 'deleted-now'] },
       });
     });
     // One check per connection, and the hidden session stays stored for other servers.
@@ -72,13 +65,68 @@ describe('SidebarProvider session message responses', () => {
       type: 'server/event',
       payload: { type: 'session.deleted', properties: { info: { id: 'deleted-now' } } } as never,
     });
-    provider.post({
-      type: 'server/event',
-      payload: { type: 'session.deleted', properties: { info: { id: 'moved' } } } as never,
-    });
     await vi.waitFor(() => {
-      expect(values.get('varro.workingSessionIds')).toEqual(['live', 'gone', 'unreachable']);
+      expect(values.get('varro.workingSessionIds')).toEqual([
+        'live',
+        'gone',
+        'unreachable',
+        'route-missing',
+      ]);
     });
+  });
+
+  it('forgets a moved session that the server lost, on connect and before it opens', async () => {
+    const url = 'http://127.0.0.1:4096';
+    const moved = (id: string) => ({
+      server: url,
+      origins: ['/repo'],
+      session: {
+        id,
+        projectID: 'project',
+        directory: '/repo/sub',
+        title: id,
+        version: '2',
+        time: { created: 1, updated: 1 },
+        transfer: { originDirectory: '/repo', available: false },
+      },
+    });
+    const values = new Map<string, unknown>([
+      ['varro.workingSessionIds', ['moved-gone']],
+      ['varro.sessionTransfers', [moved('moved-gone'), moved('moved-live')]],
+    ]);
+    let openedMissing = false;
+    const request = vi.fn(async (_method: string, path: string) => {
+      if (path === '/session/moved-gone' || (openedMissing && path === '/session/moved-live'))
+        throw new Error('404 Session not found');
+      return { id: path.slice('/session/'.length) };
+    });
+    const { provider } = await createSidebarProviderInstance({
+      server: createServer({ request }),
+      workspaceState: createMapWorkspaceState(values) as never,
+    });
+    const { posted } = attachTestView(provider);
+    const transferIds = () =>
+      (values.get('varro.sessionTransfers') as Array<{ session: { id: string } }>).map(
+        (entry) => entry.session.id
+      );
+
+    provider.post({ type: 'server/status', payload: { state: 'running', url } });
+
+    await vi.waitFor(() => {
+      expect(transferIds()).toEqual(['moved-live']);
+      expect(values.get('varro.workingSessionIds')).toEqual([]);
+    });
+    expect(posted).toContainEqual({
+      type: 'server/event',
+      payload: {
+        type: 'session.deleted',
+        properties: { sessionID: 'moved-gone', info: { id: 'moved-gone' } },
+      },
+    });
+
+    openedMissing = true;
+    await expect(provider.forgetIfMissingTransfer('moved-live')).resolves.toBe(true);
+    await vi.waitFor(() => expect(transferIds()).toEqual([]));
   });
 
   it('finishes the ready handshake while permission recovery is stalled', async () => {

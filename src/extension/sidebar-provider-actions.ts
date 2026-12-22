@@ -91,6 +91,8 @@ export interface SidebarProviderActionDeps {
     draftText?: string
   ): void | Promise<void>;
   openTransferredSession?(sessionId: string): Promise<void>;
+  /** Forgets a moved session's row when the server confirms the session is gone. */
+  forgetIfMissingTransfer?(sessionId: string): Promise<boolean>;
   openNewEditor: MessageRouterCallbacks['openNewEditor'];
   openNewWindow(): void | Promise<void>;
   revealEditorDraft: MessageRouterCallbacks['revealEditorDraft'];
@@ -216,6 +218,8 @@ export function createSidebarProviderActions(
       inWindow,
       draftText
     ) => {
+      // A moved session that the server lost fails authorization, so check before it.
+      if (await deps.forgetIfMissingTransfer?.(sessionId)) return;
       const directory = await getAuthorizedSessionDirectory(sessionId, requestedDirectory);
       const validatedDirectory = await assertSessionInCurrentWorkspace(
         deps.sessionServer ?? deps.server,

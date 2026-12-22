@@ -54,6 +54,11 @@ export function isNotFoundError(error: unknown) {
   return error instanceof Error && /^404\b/.test(error.message);
 }
 
+/** Only OpenCode's own answer proves a session is gone; a 404 for a route or location does not. */
+export function isSessionNotFoundError(error: unknown) {
+  return error instanceof Error && /^404\b.*session not found/i.test(error.message);
+}
+
 export async function mapWithConcurrency<T, R>(
   items: readonly T[],
   concurrency: number,

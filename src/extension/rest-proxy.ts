@@ -45,6 +45,7 @@ import {
   parseSessionCreationScope,
   parseForkParentSessionID,
   parseSessionHistoryScopeRequest,
+  parseWorkingSessionRequest,
 } from './rest-proxy/request-parsers';
 import { PromptRequests } from './rest-proxy/handlers/prompts';
 import { matchCitation, matchWorkspace } from './rest-proxy/handlers/workspace';
@@ -439,7 +440,18 @@ export class RestProxy {
             transfer.directory,
             this.catalog.generation
           )));
+      // Closing a session checks its workspace itself, so it can drop a session the server lost.
+      const closesWorkingSession =
+        parseWorkingSessionRequest(method, payload.path, payload.body)?.active === false;
       if (transfer && !transferAvailable && !transferRead) {
+        // A moved session's row is this server's record; once the server confirms the session is
+        // gone, closing the row forgets the record instead of failing.
+        if (closesWorkingSession && (await this.catalog.isSessionMissingOnServer(transfer.id))) {
+          this.callbacks.forgetMissingSession?.(transfer.id);
+          const data = await this.callbacks.workingSessions.setPinned(transfer.id, false);
+          this.callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
+          return;
+        }
         throw new Error(
           'Could not verify the current location of this conversation. Refresh and try again.'
         );
@@ -588,7 +600,7 @@ export class RestProxy {
         : payload.path;
       let forwardedBody = payload.body;
 
-      if (directSessionID && !activationRequest && !transferRead) {
+      if (directSessionID && !activationRequest && !transferRead && !closesWorkingSession) {
         const currentWorkspaceDirectory = this.catalog.getCurrentWorkspaceResolutionRoot();
         const sessionWorkspaceDirectory = explicitWorkspaceDirectory ?? currentWorkspaceDirectory;
         await this.catalog.assertSessionInWorkspace(

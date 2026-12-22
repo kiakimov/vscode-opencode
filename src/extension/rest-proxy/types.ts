@@ -172,6 +172,8 @@ export interface RestProxyCallbacks {
   cleanupExpiredRecycleBin(): Promise<void>;
   removeSessionImages(sessionIds: Iterable<string>): Promise<void>;
   closeSessionEditors?(sessionIds: readonly string[]): void;
+  /** Removes a session that the connected server confirmed it does not have, as its deletion would. */
+  forgetMissingSession?(sessionId: string): void;
   /** Lets every view refresh after a session leaves the catalog for the Recycle Bin. */
   sessionsMovedToRecycleBin?(): void;
   rememberServerMemoryPermissions(

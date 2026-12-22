@@ -39,6 +39,7 @@ export class PinnedSessionManager {
 
   async setPinned(sessionID: string, pinned: boolean) {
     return this.mutate(async () => {
+      if (!pinned && !this.ids.includes(sessionID)) return this.list();
       const next = this.ids.filter((id) => id !== sessionID);
       if (pinned) next.unshift(sessionID);
       await this.persistence.set(this.storageKey, next);

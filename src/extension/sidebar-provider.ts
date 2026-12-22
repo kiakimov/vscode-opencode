@@ -137,7 +137,7 @@ import {
 import { SessionTransferCatalog } from './session-transfer-catalog';
 import { StreamingTextCache } from './streaming-text-cache';
 import { logger } from './logger';
-import { isNotFoundError, mapWithConcurrency } from './rest-proxy/session-utils';
+import { isSessionNotFoundError, mapWithConcurrency } from './rest-proxy/session-utils';
 import { openMermaidDiagramPanel } from './mermaid-diagram-panel';
 import { MessageRouter } from './message-router';
 import { ModelPreferencesStore } from './model-preferences-store';
@@ -1085,6 +1085,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       workingSessions: this.workingSessions,
       reviewComments: this.reviewComments,
       closeSessionEditors: (sessionIds) => this.closeSessionEditors(sessionIds),
+      forgetMissingSession: (sessionId) => this.forgetMissingSession(sessionId),
       // The requesting editor closes before its own list update, so other views must reload.
       sessionsMovedToRecycleBin: () => this.post({ type: 'session/catalog-invalidated' }),
       hiddenSessions: this.hiddenSessions,
@@ -1328,6 +1329,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
     const messageRouter = new MessageRouter(
       createSidebarProviderActions({
+        forgetIfMissingTransfer: (sessionId) => this.forgetIfMissingTransfer(sessionId),
         dictationIntegration: this.dictationIntegration,
         contextProvider: this.contextProvider,
         extensionId: this.extensionId,
@@ -2562,7 +2564,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   /** Removes the active editor's session from the active list, as the chat menu's Close session does. */
   async closeActiveEditorSession() {
-    const target = await this.resolveActiveEditorRootSession();
+    const target = await this.resolveActiveEditorRootSession({ allowMissingRoute: true });
     if (!target) return;
     await this.workingSessions.setPinned(target.sessionId, false);
     // A restored tab can still key a sub-agent as its own root.
@@ -2589,7 +2591,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    * restored after a restart can show a sub-agent before its parent links load, so the route's
    * root can still be the sub-agent.
    */
-  private async resolveActiveEditorRootSession() {
+  private async resolveActiveEditorRootSession(options?: { allowMissingRoute?: boolean }) {
     const endpoint = this.activeEditorEndpoint();
     const route = endpoint?.route;
     if (!endpoint || route?.type !== 'session') return undefined;
@@ -2606,11 +2608,27 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     let sessionId = route.sessionId;
     while (!visited.has(sessionId)) {
       visited.add(sessionId);
-      const session = asRecord(
-        await this.server.request('GET', `/session/${encodeURIComponent(sessionId)}`, undefined, {
-          directory,
-        })
-      );
+      let response: unknown;
+      try {
+        response = await this.server.request(
+          'GET',
+          `/session/${encodeURIComponent(sessionId)}`,
+          undefined,
+          { directory }
+        );
+      } catch (err: unknown) {
+        // A tab whose own session is gone can still close. A missing parent says nothing about
+        // which root to close, so it fails as before.
+        if (
+          options?.allowMissingRoute &&
+          sessionId === route.sessionId &&
+          isSessionNotFoundError(err) &&
+          [...this.editorPanels.values()].includes(endpoint)
+        )
+          return { endpoint, sessionId, routeSessionId: route.sessionId };
+        throw err;
+      }
+      const session = asRecord(response);
       if (
         session?.id !== sessionId ||
         typeof session.directory !== 'string' ||
@@ -2828,30 +2846,69 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Hides working sessions that the connected server does not have, such as sessions deleted
-   * while VS Code was closed, so the Active filter does not offer to load them. Storage keeps
-   * them, because the same workspace can attach to another server.
+   * Reconciles saved sessions with the connected server. A moved session that the server no
+   * longer has is forgotten, because its transfer record belongs to this server. Other working
+   * sessions it does not have, such as sessions deleted while VS Code was closed, are only
+   * hidden: the same workspace can attach to another server that still has them.
    */
   private async hideMissingWorkingSessions(serverUrl: string) {
-    const missing: string[] = [];
-    await mapWithConcurrency(this.workingSessions.listStored(), 4, async (sessionID) => {
-      try {
-        await this.server.request('GET', `/session/${encodeURIComponent(sessionID)}`, undefined, {
-          unscoped: true,
-        });
-      } catch (err: unknown) {
-        // Only a definite 404 proves the session is missing; other failures keep it listed.
-        if (isNotFoundError(err)) missing.push(sessionID);
-      }
-    });
-    if (this.checkedWorkingSessionsUrl !== serverUrl) return;
-    // A moved session keeps its Active row through the transfer catalog after the server forgets it.
-    this.workingSessions.setHidden(
-      missing.filter(
-        (sessionID) =>
-          !this.sessionTransferCatalog.get(serverUrl, this.sessionTransferRoots(), sessionID)
-      )
+    const roots = this.sessionTransferRoots();
+    const transferred = new Set(
+      this.sessionTransferCatalog
+        .list(serverUrl, roots, { includeHidden: true })
+        .map((session) => session.id)
     );
+    const missing: string[] = [];
+    await mapWithConcurrency(
+      [...new Set([...this.workingSessions.listStored(), ...transferred])],
+      4,
+      async (sessionID) => {
+        try {
+          await this.server.request('GET', `/session/${encodeURIComponent(sessionID)}`, undefined, {
+            unscoped: true,
+          });
+        } catch (err: unknown) {
+          // Only OpenCode's own answer proves the session is missing; other failures keep it.
+          if (isSessionNotFoundError(err)) missing.push(sessionID);
+        }
+      }
+    );
+    if (this.checkedWorkingSessionsUrl !== serverUrl) return;
+    for (const sessionID of missing) {
+      if (transferred.has(sessionID)) this.forgetMissingSession(sessionID);
+    }
+    this.workingSessions.setHidden(missing.filter((sessionID) => !transferred.has(sessionID)));
+  }
+
+  /**
+   * A moved session's row comes from the transfer record, not the server. Opening it after the
+   * server lost it would show nothing, so the row is removed instead.
+   */
+  async forgetIfMissingTransfer(sessionID: string) {
+    const serverUrl = this.server.url ?? '';
+    if (!this.sessionTransferCatalog.get(serverUrl, this.sessionTransferRoots(), sessionID))
+      return false;
+    try {
+      await this.server.request('GET', `/session/${encodeURIComponent(sessionID)}`, undefined, {
+        unscoped: true,
+      });
+      return false;
+    } catch (err: unknown) {
+      if (!isSessionNotFoundError(err)) return false;
+    }
+    this.forgetMissingSession(sessionID);
+    return true;
+  }
+
+  /** Removes a session that the connected server confirmed it does not have, as its deletion would. */
+  private forgetMissingSession(sessionID: string) {
+    const event: ServerEvent = {
+      type: 'session.deleted',
+      properties: { sessionID, info: { id: sessionID } },
+    };
+    // Route before the state change, as for a deletion event from the server.
+    this.post({ type: 'server/event', payload: event });
+    this.sessionState.handleServerEvent(event);
   }
 
   private async forgetDeletedWorkingSessions(sessionIDs: readonly string[]) {

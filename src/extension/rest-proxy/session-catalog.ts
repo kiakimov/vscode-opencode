@@ -50,7 +50,12 @@ import {
   INTERNAL_HELPER_CLEANUP_QUEUE_LIMIT,
   InternalHelperCleanupCoordinator,
 } from './helper-cleanup';
-import { collectDescendantSessions, isNotFoundError, mapWithConcurrency } from './session-utils';
+import {
+  collectDescendantSessions,
+  isNotFoundError,
+  isSessionNotFoundError,
+  mapWithConcurrency,
+} from './session-utils';
 import {
   getExplicitWorkspaceDirectory,
   parseSessionPageLimit,
@@ -1941,6 +1946,27 @@ export class SessionCatalog {
     return Array.isArray(data) ? annotated : { ...page, items: annotated };
   }
 
+  /** Drops moved-session rows whose record was forgotten while the snapshot was being built. */
+  withoutForgottenTransfers(snapshot: unknown, serverData: unknown, path: string): unknown {
+    const listOf = (value: unknown) => (Array.isArray(value) ? value : asRecord(value)?.items);
+    const items = listOf(snapshot);
+    if (!Array.isArray(items)) return snapshot;
+    const serverItems = listOf(serverData);
+    const kept = new Set(
+      (Array.isArray(serverItems) ? serverItems : []).map((item) => asRecord(item)?.id)
+    );
+    // Only rows added from transfer records can be stale; skip the lookup without any.
+    if (items.every((item) => kept.has(asRecord(item)?.id))) return snapshot;
+    const directory = getExplicitWorkspaceDirectory(path);
+    const roots = directory ? [directory] : this.getOpenWorkspaceRoots();
+    for (const session of this.callbacks.getTransferredSessions?.(roots, { includeHidden: true }) ??
+      [])
+      kept.add(session.id);
+    const visible = items.filter((item) => kept.has(asRecord(item)?.id));
+    if (visible.length === items.length) return snapshot;
+    return Array.isArray(snapshot) ? visible : { ...asRecord(snapshot), items: visible };
+  }
+
   includeTransferredSessions(data: unknown, path: string): unknown {
     const url = new URL(path, 'http://localhost');
     const directory = getExplicitWorkspaceDirectory(path);
@@ -2745,6 +2771,18 @@ export class SessionCatalog {
       await this.callbacks.removeSessionImages([session.id]);
       this.sessionWorkspaceScopes.delete(session.id);
       return true;
+    }
+  }
+
+  /** True only when the server answers 404 for the session in every location. */
+  async isSessionMissingOnServer(sessionID: string) {
+    try {
+      await this.callbacks.server.request('GET', buildScopedSessionPath(sessionID), undefined, {
+        unscoped: true,
+      });
+      return false;
+    } catch (err) {
+      return isSessionNotFoundError(err);
     }
   }
 

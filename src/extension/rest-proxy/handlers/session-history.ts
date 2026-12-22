@@ -35,6 +35,7 @@ export function matchSessionHistory(
     | 'requestWorkspaceSessions'
     | 'annotateSessionWorktrees'
     | 'includeTransferredSessions'
+    | 'withoutForgottenTransfers'
     | 'requestWorkspaceSessionStatuses'
     | 'isHiddenSession'
     | 'getAuthorizedSession'
@@ -85,13 +86,15 @@ export function matchSessionHistory(
   if (isSessionListRequest(method, payload.path))
     return async () => {
       const data = await catalog.requestWorkspaceSessions(payload.path, requestSignal);
+      const snapshot = await catalog.annotateSessionWorktrees(
+        catalog.includeTransferredSessions(data, payload.path),
+        payload.path,
+        requestSignal
+      );
+      // A moved session forgotten while worktrees loaded must not come back with this snapshot.
       callbacks.postApiResponse(requestGeneration, {
         id: payload.id,
-        data: await catalog.annotateSessionWorktrees(
-          catalog.includeTransferredSessions(data, payload.path),
-          payload.path,
-          requestSignal
-        ),
+        data: catalog.withoutForgottenTransfers(snapshot, data, payload.path),
       });
     };
 

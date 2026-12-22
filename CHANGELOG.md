@@ -54,7 +54,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 ### Chat
 
 - Switch agents with Shift+Tab, or with **Varro: Next Agent** and **Varro: Previous Agent**.
-- Right-click your prompt to **Fork from here** or **Undo to here**. Forking works while the agent runs.
+- Right-click your prompt to **Edit message**, **Fork from here**, or **Undo to here**. Forking works while the agent runs. Prompts no longer show a **Plan** agent label.
 - Links in replies follow the VS Code `workbench.externalUriOpeners` setting, so you can open them in the integrated browser.
 - Anchor links such as `[R1](#r1)` and `[Back to top](#top)` scroll the chat to the anchor in the same reply or an earlier one. See [anchor links](docs/usage.md#anchor-links).
 - Math rendering loads on the first formula. The initial chat bundle is about 12% smaller.
@@ -65,6 +65,7 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.
 - Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.
+- A session that the server no longer has leaves the session list when you open or close it, or on the next connection, instead of failing with **404 Session not found**.
 - The Active filter no longer shows the more button when every active session is already listed. Varro removes deleted sessions from the Active list, including sessions deleted while VS Code was closed.
 - Chats start in a multi-root workspace again. A new chat for the whole workspace loads its agents from the workspace root instead of failing with **Failed to load OpenCode startup data**.
 

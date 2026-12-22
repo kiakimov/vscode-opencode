@@ -94,6 +94,8 @@ type SessionSelectionDeps = {
   stopLoading(): void;
   setError(message: string): void;
   removeUnavailableSession?(sessionId: string): void;
+  /** Lets the host forget a moved session's saved row after the server lost the session. */
+  forgetMissingTransfer?(sessionId: string): void;
 };
 
 export type SessionSelectionResult = {
@@ -200,6 +202,7 @@ export async function selectSessionWithDependencies(
       return { state: 'unavailable' };
     }
     if (error instanceof Error && /^404\b.*session not found/i.test(error.message)) {
+      deps.forgetMissingTransfer?.(id);
       deps.removeUnavailableSession?.(id);
       deps.setError('This conversation is unavailable on the connected OpenCode server.');
       return { state: 'unavailable' };

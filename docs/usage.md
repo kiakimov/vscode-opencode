@@ -1034,7 +1034,7 @@ Varro renders OpenCode output as structured UI instead of plain text only.
 - A slow-request banner when an OpenCode request has been waiting for more than 15 seconds
 - A jump-to-latest button when you scroll away from the bottom of the chat; clicking it returns to the newest message and re-enables auto-follow
 - Completed turn summaries expose `Copy final response` and `Fork chat from here` actions. Copying uses the final assistant text from that turn.
-- Right-click your prompt or use its **…** menu to choose **Fork from here** or **Undo to here**. You can fork while the agent works. Undo becomes available when the session is idle.
+- Right-click your prompt or use its **…** menu to choose **Edit message**, **Fork from here**, or **Undo to here**. **Edit message** appears for prompts that can be edited. You can fork while the agent works. Editing and undo become available when the session is idle.
 
 OpenCode controls automatic compaction through its own configuration and defaults. Varro does not override it. Use the compact action or `/compact` to request compaction on demand.
 

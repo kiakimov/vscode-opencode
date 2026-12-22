@@ -45,6 +45,43 @@ describe('RestProxy sessions', () => {
     expectApiResponse(callbacks, { id: 11, error: 'Invalid todo request' });
   });
 
+  it.each([
+    { name: 'the server confirms the session is missing', active: false, missing: true },
+    { name: 'the session exists in another folder', active: false, missing: false },
+    { name: 'the request marks it active', active: true, missing: true },
+  ])('closes a lost session only when $name', async ({ active, missing }) => {
+    const forgetMissingSession = vi.fn();
+    const serverRequest = vi.fn(
+      (_method: string, path: string, _body?: never, options?: { unscoped?: boolean }) => {
+        // The unscoped read is the deletion check; scoped reads find no session in this folder.
+        if (path === '/session/gone' && options?.unscoped)
+          return missing
+            ? Promise.reject(new Error('404 Session not found: gone'))
+            : Promise.resolve({ id: 'gone', directory: '/elsewhere' });
+        return Promise.reject(new Error('404 Session not found: gone'));
+      }
+    );
+    const { proxy, callbacks } = createProxy({
+      forgetMissingSession,
+      contextProvider: callbackPart('contextProvider', {
+        context: workspaceContext({ workspacePath: '/repo' }),
+      }),
+      server: serverWith(serverRequest),
+      sessionState: callbackPart('sessionState', { isSessionInWorkspace: vi.fn(() => false) }),
+    });
+
+    await proxy.handleRequest(makePayload(30, 'POST', '/varro/session/gone/working', { active }));
+
+    // An ordinary session only leaves the Active list; its saved state stays for other servers.
+    expect(forgetMissingSession).not.toHaveBeenCalled();
+    if (!active && missing) {
+      expect(callbacks.workingSessions.setPinned).toHaveBeenCalledWith('gone', false);
+      expectApiResponse(callbacks, { id: 30, data: [] });
+    } else {
+      expect(callbacks.workingSessions.setPinned).not.toHaveBeenCalled();
+    }
+  });
+
   it('closes a working session without deleting it or starting OpenCode', async () => {
     const closeSessionEditors = vi.fn();
     const { proxy, callbacks } = createProxy({ closeSessionEditors });

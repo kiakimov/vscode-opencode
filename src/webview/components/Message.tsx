@@ -689,8 +689,13 @@ export function Message(props: {
       return;
     }
 
-    if (!canEditUserMessage() || isEditingUserMessage()) return;
+    startUserMessageEdit();
+  };
+  // The menu opens only for user prompts, so editable content is the remaining condition.
+  const supportsUserMessageEdit = () => hasUserMessageEditableContent(normalizedParts());
+  const startUserMessageEdit = () => {
     const info = props.info;
+    if (info.role !== 'user' || !canEditUserMessage() || isEditingUserMessage()) return;
     const beginEdit = (parts: Part[]) =>
       startEditingMessage(
         info.id,
@@ -808,6 +813,25 @@ export function Message(props: {
                         label="Message actions"
                         onClose={() => setUserActions(undefined)}
                         items={[
+                          ...(supportsUserMessageEdit()
+                            ? [
+                                {
+                                  label: 'Edit message',
+                                  get disabled() {
+                                    return isActiveSessionWorking();
+                                  },
+                                  get title() {
+                                    return isActiveSessionWorking()
+                                      ? 'Wait for the agent to finish before editing'
+                                      : undefined;
+                                  },
+                                  onSelect: () => {
+                                    setUserActions(undefined);
+                                    startUserMessageEdit();
+                                  },
+                                },
+                              ]
+                            : []),
                           {
                             label: 'Fork from here',
                             onSelect: () => {
@@ -887,9 +911,6 @@ export function Message(props: {
                 >
                   <UserMessageContent
                     parts={normalizedParts()}
-                    leadingAgent={
-                      props.info.role === 'user' && props.info.agent === 'plan' ? 'plan' : undefined
-                    }
                     promptNumber={hasImageTextBubble() ? visiblePromptNumber() : undefined}
                     onMessageHoverChange={notifyUserMessageHoverChange}
                   />
