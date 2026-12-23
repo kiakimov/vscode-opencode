@@ -4167,6 +4167,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
               '- [Section 5](#section-5)',
               '- [Раздел](#%D1%80%D0%B0%D0%B7%D0%B4%D0%B5%D0%BB)',
               '- [R1](#r1)',
+              '- [Tracking R1](#tracking-r1)',
               '- [Missing](#missing-anchor)',
               '',
               ...Array.from(
@@ -4176,6 +4177,8 @@ function createScenarioState(name: ScenarioName): ScenarioState {
               '## Later section',
               '',
               'Later section body.',
+              '',
+              '<a id="tracking-r1">Tracking R1</a> and <a id="tracking-code">`tracking code`</a> receive links without being ones.',
               '',
               '[Back to top](#top)',
             ].join('\n'),

@@ -1,6 +1,10 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
-import { getListDistanceFromBottom, waitForAnimationFrames, waitForHarnessStartup } from './helpers';
+import {
+  getListDistanceFromBottom,
+  waitForAnimationFrames,
+  waitForHarnessStartup,
+} from './helpers';
 
 const latest = '[data-msg-id="message-large-assistant-239"]';
 
@@ -58,9 +62,7 @@ function link(page: Page, name: string) {
   return page.locator(latest).getByRole('link', { name, exact: true });
 }
 
-test('navigates within one response and prefers its own duplicate top anchor', async ({
-  page,
-}) => {
+test('navigates within one response and prefers its own duplicate top anchor', async ({ page }) => {
   const errors = await openTranscript(page);
 
   await link(page, 'Later section').click();
@@ -71,6 +73,49 @@ test('navigates within one response and prefers its own duplicate top anchor', a
   // The previous report also has #top, but the clicked response owns the nearest match.
   await expect(page.locator(latest)).toBeInViewport();
   expect(errors).toEqual([]);
+});
+
+test('renders a named anchor without an href as text, not as a link', async ({ page }) => {
+  await openTranscript(page);
+  // VS Code injects these unlayered defaults into every webview.
+  await page.addStyleTag({
+    content: [
+      'a { color: rgb(76, 160, 255); }',
+      'a:hover { color: rgb(1, 2, 3); }',
+      'a code { text-decoration: underline; }',
+    ].join('\n'),
+  });
+  const anchor = page.locator(`${latest} [data-varro-anchor="tracking-r1"]`);
+
+  // A fragment link still goes to the anchor.
+  await link(page, 'Tracking R1').click();
+  await expectAtVisibleTop(anchor);
+  await expect(anchor).toHaveText('Tracking R1');
+  await expect(anchor).not.toHaveAttribute('href');
+  const codeDecoration = await page
+    .locator(`${latest} [data-varro-anchor="tracking-code"] code`)
+    .evaluate((element) => getComputedStyle(element).textDecorationLine);
+  expect(codeDecoration).toBe('none');
+
+  await anchor.hover();
+  const styles = await anchor.evaluate((element) => {
+    const own = getComputedStyle(element);
+    const text = getComputedStyle(element.parentElement!);
+    return {
+      color: own.color,
+      textColor: text.color,
+      decoration: own.textDecorationLine,
+      cursor: own.cursor,
+    };
+  });
+  expect(styles.color).toBe(styles.textColor);
+  expect(styles.decoration).toBe('none');
+  expect(styles.cursor).not.toBe('pointer');
+
+  // A real link keeps the link color.
+  const backToTop = link(page, 'Back to top');
+  const linkColor = await backToTop.evaluate((element) => getComputedStyle(element).color);
+  expect(linkColor).not.toBe(styles.textColor);
 });
 
 test('scrolls up to earlier and unmounted responses', async ({ page }) => {

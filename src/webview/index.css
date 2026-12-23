@@ -25,6 +25,17 @@
 @import './styles/ralph.css' layer(components);
 @import './styles/motion.css' layer(overrides);
 
+/* Keep this host override unlayered: VS Code injects unlayered link and `a code` defaults.
+   A named anchor without href, such as <a id="r1">, only receives fragment links, so it stays text. */
+.rendered-markdown a:not([href]) {
+  color: inherit;
+  text-decoration: none;
+}
+
+.rendered-markdown a:not([href]) code {
+  text-decoration: none;
+}
+
 /* Keep this host override unlayered: older editors inject unlayered code defaults. */
 .interactive-result-code-block pre.code-block code {
   background: none;
