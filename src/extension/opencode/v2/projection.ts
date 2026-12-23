@@ -215,6 +215,8 @@ function projectTool(
 export type ProjectedV2Message = { info: UnknownRecord; parts: UnknownRecord[] };
 
 export type V2MessageContext = {
+  /** How each prompt was sent, by message ID, from local session annotations. */
+  prompts?: UnknownRecord;
   agent?: string;
   model?: ModelRef;
   parentID?: string;
@@ -447,9 +449,10 @@ export function projectV2Message(
     },
   };
   if (message.type === 'user') {
-    const followupTitle = parseFollowupTitle(message.metadata?.varroFollowupTitle);
+    const sent = asRecord(context.prompts?.[message.id]);
+    const followupTitle = parseFollowupTitle(sent?.followupTitle);
     if (followupTitle) info.followupTitle = followupTitle;
-    const delivery = message.metadata?.varroDelivery;
+    const delivery = sent?.delivery;
     if (delivery === 'steer' || delivery === 'queue') info.delivery = delivery;
     const prompt = splitPromptTextAttachments(message.text);
     const files = [

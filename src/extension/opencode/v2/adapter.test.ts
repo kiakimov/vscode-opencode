@@ -20,6 +20,7 @@ import {
 } from './projection';
 import { projectV2Event } from './events';
 import { OpenCodeV2Adapter } from './adapter';
+import { HOST_CONTEXT_MARKER } from '../../../shared/session-context-prompt';
 import { findProviderLimitAdapter } from '../../provider-limits/index';
 import { OpenCodeV2SessionState } from './session-state';
 import { OpenCodeTransport } from '../../open-code-transport';
@@ -783,7 +784,10 @@ describe('v2 session system instructions', () => {
         ]);
         return;
       }
-      for (const system of ['Workspace roots: /repo-a, /repo-b', 'Workspace roots: /repo-b']) {
+      for (const [index, system] of [
+        'Workspace roots: /repo-a, /repo-b',
+        'Workspace roots: /repo-b',
+      ].entries()) {
         calls.length = 0;
         await adapter.request('POST', `/session/ses_workspace/${action}`, {
           system,
@@ -793,15 +797,49 @@ describe('v2 session system instructions', () => {
         });
         expect(calls.map(({ method, path }) => `${method} ${path}`)).toEqual([
           'GET /api/session/ses_workspace',
+          // Stale host context entries are looked up once per session.
+          ...(index === 0
+            ? ['GET /api/experimental/session/ses_workspace/instructions/entries']
+            : []),
           'PUT /api/experimental/session/ses_workspace/instructions/entries/varro.system',
           ...(action === 'command' ? ['GET /api/command'] : []),
           `POST /api/session/ses_workspace/${action === 'command' ? 'command' : 'prompt'}`,
         ]);
-        expect(calls[1]?.body).toEqual({ value: system });
+        expect(calls.find(({ method }) => method === 'PUT')?.body).toEqual({ value: system });
         expect(calls.at(-1)?.body).toMatchObject({ text: 'What folders are in the workspace?' });
       }
     }
   );
+
+  it('removes stale host context entries once, keeping other instructions', async () => {
+    const calls: string[] = [];
+    const adapter = new OpenCodeV2Adapter(async (method, path) => {
+      calls.push(`${method} ${path}`);
+      if (path.endsWith('/instructions/entries'))
+        return {
+          data: [
+            { key: 'old.system', value: `Old context\n\n${HOST_CONTEXT_MARKER}, use paths.` },
+            { key: 'varro.system', value: `${HOST_CONTEXT_MARKER}, current.` },
+            { key: 'team.rules', value: 'Prefer small commits.' },
+          ],
+        };
+      return { data: { id: 'ses_stale' } };
+    });
+    const send = () =>
+      adapter.request('POST', '/session/ses_stale/prompt_async', {
+        system: 'Current context',
+        noReply: true,
+        parts: [{ type: 'text', text: 'Continue' }],
+      });
+
+    await send();
+    await send();
+
+    expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([
+      'DELETE /api/experimental/session/ses_stale/instructions/entries/old.system',
+    ]);
+    expect(calls.filter((call) => call.endsWith('/instructions/entries'))).toHaveLength(1);
+  });
 
   it('does not submit a prompt when saving its instructions fails', async () => {
     const wire = vi.fn(async (method: string) => {
@@ -815,7 +853,7 @@ describe('v2 session system instructions', () => {
         parts: [{ type: 'text', text: 'List the workspace roots' }],
       })
     ).rejects.toThrow('Instruction update failed');
-    expect(wire.mock.calls.map(([method]) => method)).toEqual(['GET', 'PUT']);
+    expect(wire.mock.calls.map(([method]) => method)).toEqual(['GET', 'GET', 'PUT']);
   });
 });
 
@@ -3580,6 +3618,47 @@ describe('v2 transcript and permission projection', () => {
       metadata,
     });
     await expect(state.read('../escape')).rejects.toThrow('Invalid OpenCode session ID');
+  });
+
+  it('keeps creation metadata on this machine instead of in the OpenCode session', async () => {
+    const directory = await annotationDirectory('create-annotations-');
+    const session: SessionInfo = {
+      id: 'ses_created',
+      title: 'Created',
+      projectID: 'project',
+      location: { directory: '/repo' },
+      time: { created: 1, updated: 2 },
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    };
+    const wire = vi.fn(async () => ({ data: session }));
+    const metadata = { varro: { workspaceScope: 'workspace', schemaVersion: 1 } };
+
+    const created = asRecord(
+      await new OpenCodeV2Adapter(wire, new OpenCodeV2SessionState(directory)).request(
+        'POST',
+        '/session',
+        { title: 'Created', metadata },
+        { directory: '/repo' }
+      )
+    );
+
+    expect(wire).toHaveBeenCalledWith(
+      'POST',
+      '/api/session',
+      expect.not.objectContaining({ metadata: expect.anything() }),
+      expect.anything()
+    );
+    expect(created?.metadata).toEqual(metadata);
+    expect(
+      asRecord(
+        await new OpenCodeV2Adapter(wire, new OpenCodeV2SessionState(directory)).request(
+          'GET',
+          '/session/ses_created',
+          undefined
+        )
+      )?.metadata
+    ).toEqual(metadata);
   });
 });
 

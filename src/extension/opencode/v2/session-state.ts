@@ -58,24 +58,45 @@ export class OpenCodeV2SessionState {
         const current = await this.read(sessionID);
         if (onlyIfMissing !== undefined && Object.hasOwn(current, onlyIfMissing)) return;
         signal?.throwIfAborted();
-        const next = {
-          ...current,
-          ...patch,
-          time: { ...asRecord(current.time), ...asRecord(patch.time) },
-        };
-        await mkdir(this.directory, { recursive: true, mode: 0o700 });
-        const path = this.path(sessionID);
-        const temporary = `${path}.${randomUUID()}.tmp`;
-        try {
-          await writeFile(temporary, JSON.stringify(next), { mode: 0o600, signal });
-          signal?.throwIfAborted();
-          await rename(temporary, path);
-        } finally {
-          await rm(temporary, { force: true });
-        }
+        await this.write(
+          sessionID,
+          {
+            ...current,
+            ...patch,
+            time: { ...asRecord(current.time), ...asRecord(patch.time) },
+          },
+          signal
+        );
       },
       signal
     );
+  }
+
+  /**
+   * Records how a prompt was sent, by message ID. These details stay on this machine, so OpenCode
+   * message metadata carries no extension fields.
+   */
+  async recordPrompt(sessionID: string, messageID: string, prompt: UnknownRecord): Promise<void> {
+    return this.mutate(sessionID, async () => {
+      const current = await this.read(sessionID);
+      await this.write(sessionID, {
+        ...current,
+        prompts: { ...asRecord(current.prompts), [messageID]: prompt },
+      });
+    });
+  }
+
+  private async write(sessionID: string, next: UnknownRecord, signal?: AbortSignal) {
+    await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    const path = this.path(sessionID);
+    const temporary = `${path}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, JSON.stringify(next), { mode: 0o600, signal });
+      signal?.throwIfAborted();
+      await rename(temporary, path);
+    } finally {
+      await rm(temporary, { force: true });
+    }
   }
 
   async remove(sessionID: string): Promise<void> {

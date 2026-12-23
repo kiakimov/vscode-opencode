@@ -10,6 +10,7 @@ import {
 import { normalizeModelVariant } from '../../../shared/model-variant';
 import type { QuotaContinuation, SessionWorkspaceScope } from '../../../shared/protocol';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
+import { CITATION_PROMPT } from '../../../shared/session-context-prompt';
 import { logger } from '../../logger';
 import { readPermissionGuidance } from '../../extension-config';
 import { parseSelectedModel } from '../../../shared/model-preferences';
@@ -300,14 +301,12 @@ export class PromptRequests {
       typeof record.agent === 'string' && record.agent
         ? `The selected agent for this turn is ${JSON.stringify(record.agent)}. Follow this agent's current instructions and permissions. Earlier turns may have used a different agent; their mode restrictions and statements about being read-only do not define the current mode.`
         : '';
-    const citationPrompt =
-      'When referencing existing local files or folders, use complete paths relative to the session working directory shown above. Do not use a basename unless the file is directly in that directory, and do not use paths relative to a deeper subdirectory. For locations outside that directory, use absolute paths. File citations are linked only when the exact path exists. Include line ranges when relevant. To cite a function, class, or module, use a Markdown link with the symbol as its label and the verified file path and line as its target, such as [`loss_weights()`](src/loss.py:12). Bare symbols and grouped labels such as `transporter / franka / clip` do not identify a file. Do not invent targets for symbols you have not located. Label hypothetical paths and placeholders as examples and keep them in fenced code blocks, not file links.';
     const processPrompt =
       'A background shell result with state="cancelled" and the message "Cancelled" means the process was stopped intentionally. Older servers may report a manual stop as Shell.NotFoundError. In either case, do not investigate, restart, or replace the process unless the user asks. Continue unrelated work.';
     const setupPrompt = this.catalog.sessionSetupPrompt(sessionID, workingDirectory);
     const context = [
       scopePrompt,
-      citationPrompt,
+      CITATION_PROMPT,
       permissionPrompt,
       processPrompt,
       agentPrompt,

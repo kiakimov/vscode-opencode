@@ -1,13 +1,16 @@
 /* oxlint-disable anti-slop/no-module-mocking -- The adapter's transport imports the VS Code output channel. */
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type {
   SessionInboxInfo,
   SessionInboxUser,
   SessionMessageInfo,
   SessionMessageUser,
 } from '@opencode/client';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { OpenCodeV2Adapter } from './adapter';
 import { projectV2Message } from './projection';
+import { OpenCodeV2SessionState } from './session-state';
 
 vi.mock('../../logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -44,6 +47,15 @@ const original: SessionMessageUser = {
   time: { created: 1 },
   text: 'Review the changes',
 };
+
+/** An isolated annotation directory under the AI test-data root, removed after the test. */
+async function annotationDirectory() {
+  const parent = resolve('artifacts/ai-test-data');
+  await mkdir(parent, { recursive: true });
+  const directory = await mkdtemp(join(parent, 'prompt-annotations-'));
+  onTestFinished(() => rm(directory, { recursive: true, force: true }));
+  return directory;
+}
 
 describe('v2 pending steering history', () => {
   it('restores a native lost-shell notice without waking its idle owner or creating a user input', async () => {
@@ -88,56 +100,76 @@ describe('v2 pending steering history', () => {
   });
 
   it.each([undefined, 'steer', 'queue'])(
-    'retains explicit delivery metadata for %s after reload',
+    'keeps explicit delivery %s on this machine and restores it after reload',
     async (delivery) => {
-      const wire = vi.fn(async () => ({ data: {} }));
-      const adapter = new OpenCodeV2Adapter(wire);
-      await adapter.request('POST', '/session/ses_one/prompt_async', {
-        messageID: 'msg_sent',
-        delivery,
-        parts: [{ type: 'text', text: 'Check the timer' }],
-      });
+      const directory = await annotationDirectory();
+      const wire = vi.fn(async (_method: string, path: string) =>
+        path.includes('/message?')
+          ? { data: [delivered] }
+          : { data: path.endsWith('/inbox') ? [] : {} }
+      );
+      await new OpenCodeV2Adapter(wire, new OpenCodeV2SessionState(directory)).request(
+        'POST',
+        '/session/ses_one/prompt_async',
+        { messageID: delivered.id, delivery, parts: [{ type: 'text', text: 'Check the timer' }] }
+      );
+      // OpenCode message metadata carries no extension fields.
       expect(wire).toHaveBeenCalledWith(
         'POST',
         '/api/session/ses_one/prompt',
-        expect.objectContaining({
-          metadata: delivery ? { varroDelivery: delivery } : undefined,
-        }),
+        expect.not.objectContaining({ metadata: expect.anything() }),
         expect.anything()
       );
-      const projected = projectV2Message(
-        { ...delivered, metadata: delivery ? { varroDelivery: delivery } : undefined },
-        'ses_one'
-      );
-      expect(projected.info.role).toBe('user');
-      if (projected.info.role === 'user') {
+      // SAFETY: The adapter projects a message page to an array of projected messages.
+      const [projected] = (await new OpenCodeV2Adapter(
+        wire,
+        new OpenCodeV2SessionState(directory)
+      ).request('GET', '/session/ses_one/message', undefined)) as ReturnType<
+        typeof projectV2Message
+      >[];
+      expect(projected?.info.role).toBe('user');
+      if (projected?.info.role === 'user') {
         expect(projected.info.delivery).toBe(delivery);
         expect(projected.info.pendingDelivery).toBeUndefined();
       }
     }
   );
   it.each([undefined, 'steer', 'queue'])(
-    'persists a clicked follow-up label with delivery %s and restores it from native history',
+    'keeps a clicked follow-up label with delivery %s on this machine and restores it',
     async (delivery) => {
-      const wire = vi.fn(async () => ({ data: {} }));
-      const adapter = new OpenCodeV2Adapter(wire);
-      await adapter.request('POST', '/session/ses_one/prompt_async', {
-        messageID: 'msg_followup',
-        delivery,
-        followupTitle: 'Inspect parser failures',
-        parts: [{ type: 'text', text: 'Investigate only the parser failures.' }],
-      });
-      const metadata: NonNullable<SessionMessageUser['metadata']> = {
-        varroFollowupTitle: 'Inspect parser failures',
-      };
-      if (delivery) metadata.varroDelivery = delivery;
+      const directory = await annotationDirectory();
+      const wire = vi.fn(async (_method: string, path: string) =>
+        path.includes('/message/') ? { data: delivered } : { data: {} }
+      );
+      await new OpenCodeV2Adapter(wire, new OpenCodeV2SessionState(directory)).request(
+        'POST',
+        '/session/ses_one/prompt_async',
+        {
+          messageID: delivered.id,
+          delivery,
+          followupTitle: 'Inspect parser failures',
+          parts: [{ type: 'text', text: 'Investigate only the parser failures.' }],
+        }
+      );
       expect(wire).toHaveBeenCalledWith(
         'POST',
         '/api/session/ses_one/prompt',
-        expect.objectContaining({ text: 'Investigate only the parser failures.', metadata }),
+        expect.objectContaining({ text: 'Investigate only the parser failures.' }),
         expect.anything()
       );
-      const projected = projectV2Message({ ...delivered, metadata }, 'ses_one');
+      expect(wire).toHaveBeenCalledWith(
+        'POST',
+        '/api/session/ses_one/prompt',
+        expect.not.objectContaining({ metadata: expect.anything() }),
+        expect.anything()
+      );
+      // SAFETY: The adapter projects a single message read to one projected message.
+      const projected = (await new OpenCodeV2Adapter(
+        wire,
+        new OpenCodeV2SessionState(directory)
+      ).request('GET', `/session/ses_one/message/${delivered.id}`, undefined)) as ReturnType<
+        typeof projectV2Message
+      >;
       expect(projected.info).toMatchObject({
         role: 'user',
         followupTitle: 'Inspect parser failures',
@@ -149,19 +181,22 @@ describe('v2 pending steering history', () => {
   it.each(['', 'x'.repeat(41), 'Fix\nall', 1, {}])(
     'does not trust malformed follow-up attribution %j',
     async (title) => {
+      const directory = await annotationDirectory();
       const wire = vi.fn(async () => ({ data: {} }));
-      await new OpenCodeV2Adapter(wire).request('POST', '/session/ses_one/prompt_async', {
-        followupTitle: title,
-        parts: [{ type: 'text', text: 'Normal prompt' }],
-      });
-      expect(wire).toHaveBeenCalledWith(
+      await new OpenCodeV2Adapter(wire, new OpenCodeV2SessionState(directory)).request(
         'POST',
-        '/api/session/ses_one/prompt',
-        expect.objectContaining({ text: 'Normal prompt', metadata: undefined }),
-        expect.anything()
+        '/session/ses_one/prompt_async',
+        {
+          messageID: delivered.id,
+          followupTitle: title,
+          parts: [{ type: 'text', text: 'Normal prompt' }],
+        }
       );
+      expect(await new OpenCodeV2SessionState(directory).read('ses_one')).toEqual({});
       expect(
-        projectV2Message({ ...delivered, metadata: { varroFollowupTitle: title } }, 'ses_one').info
+        projectV2Message(delivered, 'ses_one', '', '', {
+          prompts: { [delivered.id]: { followupTitle: title } },
+        }).info
       ).not.toHaveProperty('followupTitle');
     }
   );

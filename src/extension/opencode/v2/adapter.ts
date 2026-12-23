@@ -34,6 +34,7 @@ import { parseFollowupTitle } from '../../../shared/followups';
 import { parseSessionGoal } from '../../../shared/session-goal';
 import { compareVersions, extractVersion } from '../../server-utils';
 import { withStartupDeadline } from '../../../shared/startup';
+import { HOST_CONTEXT_MARKER } from '../../../shared/session-context-prompt';
 import { parseSkillAttachment } from '../../../shared/skill-reference';
 import { isNativeFormAnswer, parseNativeForm } from '../../../shared/native-form';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
@@ -117,6 +118,9 @@ import {
   normalizeV2Error,
   type V2MessageContext,
 } from './projection';
+
+/** The instruction entry that carries host context, because V2 prompt bodies have no system field. */
+const HOST_CONTEXT_ENTRY = 'varro.system';
 
 type WireRequest = (
   method: string,
@@ -450,6 +454,8 @@ export class OpenCodeV2Adapter {
   private readonly permissions = new Map<string, string>();
   private readonly forms = new Map<string, FormInfo>();
   private readonly formResponses = new Set<string>();
+  /** Sessions whose stale host context entries this adapter already removed. */
+  private readonly hostContextChecked = new Set<string>();
   private readonly messageParents = new Map<string, string>();
   private readonly contexts = new Map<string, V2MessageContext>();
   private readonly inputTypes = new Map<string, string>();
@@ -925,13 +931,16 @@ export class OpenCodeV2Adapter {
       const session = await data<SessionInfo>('POST', '/api/session', {
         title: input.title,
         id: input.id,
-        metadata: input.metadata,
         permissions: input.permission !== undefined ? v2Rules(input.permission) : undefined,
         model: v2ModelRef(input.model),
         agent: input.agent,
         location: directory ? { directory } : undefined,
       });
-      if (input.parentID) await this.annotations.update(session.id, { parentID: input.parentID });
+      // Extension metadata stays on this machine instead of in the OpenCode session.
+      const annotations: UnknownRecord = {};
+      if (input.parentID) annotations.parentID = input.parentID;
+      if (input.metadata !== undefined) annotations.metadata = input.metadata;
+      if (Object.keys(annotations).length) await this.annotations.update(session.id, annotations);
       return this.session(session, options);
     }
     if (route === '/permission' && method === 'GET') {
@@ -1583,7 +1592,9 @@ export class OpenCodeV2Adapter {
           (resource) => raw('GET', resource)
         );
         const context = { ...this.contexts.get(sessionID) };
+        const pendingPrompts = this.readPrompts(sessionID, options);
         if (!options.stripMessageParts) await restoreGenerationTiming(ordered);
+        const prompts = await pendingPrompts;
         const stepPlacement =
           !options.stripMessageParts && ordered.some(hasV2StepFiles)
             ? await this.readStepPlacement(sessionID, (resource) => data('GET', resource))
@@ -1598,7 +1609,7 @@ export class OpenCodeV2Adapter {
             sessionID,
             directories.get(message.id),
             parent,
-            { ...context, ...this.failures.get(message.id) },
+            { ...context, ...this.failures.get(message.id), prompts },
             options
           );
           if (isV2UserPrompt(message)) {
@@ -1657,7 +1668,7 @@ export class OpenCodeV2Adapter {
             sessionID,
             directory,
             '',
-            context,
+            { ...context, prompts },
             options
           );
           if (options.stripMessageParts) projected.parts = [];
@@ -1669,13 +1680,15 @@ export class OpenCodeV2Adapter {
       }
       if (action.startsWith('message/') && method === 'GET') {
         const message = await data<SessionMessageInfo>('GET', `${endpoint}/${action}`);
+        const pendingPrompts = this.readPrompts(sessionID, options);
         if (!options.stripMessageParts) await restoreGenerationTiming([message]);
+        const prompts = await pendingPrompts;
         const projected = projectV2Message(
           message,
           sessionID,
           directory,
           this.messageParents.get(message.id),
-          this.contexts.get(sessionID),
+          { ...this.contexts.get(sessionID), prompts },
           options
         );
         this.generationTiming.apply(projected);
@@ -1821,9 +1834,10 @@ export class OpenCodeV2Adapter {
           if (current.revert) await raw('POST', `${endpoint}/revert/commit`, {});
           // V2 prompt bodies have no system field; keep host context in a replaceable entry.
           if (isString(input.system)) {
+            await this.removeStaleHostContext(sessionID, raw);
             await raw(
               'PUT',
-              `/api/experimental/session/${encodeURIComponent(sessionID)}/instructions/entries/varro.system`,
+              `/api/experimental/session/${encodeURIComponent(sessionID)}/instructions/entries/${HOST_CONTEXT_ENTRY}`,
               { value: input.system }
             );
           }
@@ -1844,11 +1858,19 @@ export class OpenCodeV2Adapter {
                 promptTextAttachments.set(part, { name: part.filename, text: content });
             }
           }
+          // Record how the prompt was sent before OpenCode admits it, so history reads see it.
           const followupTitle = parseFollowupTitle(input.followupTitle);
-          const metadata: UnknownRecord = {};
+          const prompt: UnknownRecord = {};
           if (input.delivery === 'steer' || input.delivery === 'queue')
-            metadata.varroDelivery = input.delivery;
-          if (followupTitle) metadata.varroFollowupTitle = followupTitle;
+            prompt.delivery = input.delivery;
+          if (followupTitle) prompt.followupTitle = followupTitle;
+          if (Object.keys(prompt).length && isString(input.messageID)) {
+            try {
+              await this.annotations.recordPrompt(sessionID, input.messageID, prompt);
+            } catch {
+              // Best effort: a local write failure only loses the steer badge or follow-up title.
+            }
+          }
           const payload = {
             id: input.messageID,
             text:
@@ -1865,7 +1887,6 @@ export class OpenCodeV2Adapter {
             // Keep the prompt with pending context, including Plan mode's synthetic reminder.
             // Queuing by default lets the reminder run as a separate provider turn.
             delivery: input.delivery === 'queue' ? 'queue' : 'steer',
-            metadata: Object.keys(metadata).length ? metadata : undefined,
             resume: input.noReply ? false : undefined,
           };
           if (action === 'command') {
@@ -2673,6 +2694,62 @@ export class OpenCodeV2Adapter {
     }
   }
 
+  /**
+   * Removes host context entries that an earlier build saved under another key. Each prompt
+   * replaces only the current entry, so an old one would keep stale context, such as the agent.
+   * This is best effort and runs once per session.
+   */
+  private async removeStaleHostContext(
+    sessionID: string,
+    raw: (verb: string, path: string) => Promise<unknown>
+  ) {
+    if (this.hostContextChecked.has(sessionID)) return;
+    this.hostContextChecked.add(sessionID);
+    const entries = `/api/experimental/session/${encodeURIComponent(sessionID)}/instructions/entries`;
+    try {
+      const listed = asRecord(await raw('GET', entries))?.data;
+      for (const entry of Array.isArray(listed) ? listed : []) {
+        const { key, value } = asRecord(entry) ?? {};
+        if (
+          isString(key) &&
+          key !== HOST_CONTEXT_ENTRY &&
+          isString(value) &&
+          value.includes(HOST_CONTEXT_MARKER)
+        )
+          await raw('DELETE', `${entries}/${encodeURIComponent(key)}`);
+      }
+    } catch (error) {
+      logger.warn(
+        `Could not remove stale host context: ${error instanceof Error ? error.message : String(error)}`
+      );
+    }
+  }
+
+  /**
+   * How each prompt of the session was sent, by message ID. The details are optional, so a slow
+   * or failed local read never delays history.
+   */
+  private async readPrompts(
+    sessionID: string,
+    options: OpenCodeRequestOptions
+  ): Promise<UnknownRecord> {
+    try {
+      const annotations = await withStartupDeadline(
+        () => this.annotations.read(sessionID),
+        2000,
+        'Prompt annotation lookup',
+        options.signal
+      );
+      return asRecord(annotations.prompts) ?? {};
+    } catch (error) {
+      options.signal?.throwIfAborted();
+      logger.warn(
+        `Could not read optional prompt annotations: ${error instanceof Error ? error.message : String(error)}`
+      );
+      return {};
+    }
+  }
+
   private async session(
     value: SessionInfo,
     options: OpenCodeRequestOptions = {}
@@ -2697,6 +2774,7 @@ export class OpenCodeV2Adapter {
     // Timing belongs to transcript restoration, not session results. Including it
     // across full history can exceed the transport's projected-response budget.
     delete session.generationTiming;
+    delete session.prompts;
     if (value.parentID) session.parentID = value.parentID;
     return session;
   }
