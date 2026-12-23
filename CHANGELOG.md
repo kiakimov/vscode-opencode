@@ -65,6 +65,10 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 ### Fixes and reliability
 
 - The note field of **Annotate** shows its text caret, and the selected-text menu and note buttons show keyboard focus, also in themes with a transparent focus border, such as Flexoki. The menu takes the focus when it opens, so arrow keys and Enter work at once. The composer caret stays visible while a prompt completion loads.
+- Opening a session that the server no longer has from the session list shows **Conversation unavailable** and removes the row. Before, nothing happened. A chat tab that finds its session missing also removes it from the list.
+- The session list counts queued messages of every chat tab, not only the queues the list held itself.
+- Returning to a session with **Previous Session**, **Next Session**, or history navigation no longer replays the entrance animation of replies you already saw.
+- After a reconnect, a chat tab stays on the session it shows instead of returning to the session it first opened.
 - A named anchor in a reply, such as `<a id="r1">R1</a>`, shows as normal text. Before, it had the link color and a hover underline, although clicking it did nothing. Links to the anchor still go to it.
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.

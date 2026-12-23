@@ -90,7 +90,10 @@ checks and controller errors; it does not by itself prove a product defect. Cons
 individual results and `errors`. `frames.json` indexes native images by compositor timestamp;
 `dom-evidence.json` contains application-world identities, geometry, events, and mutations.
 
-The pixel checks currently require dark-theme, unscaled 1:1 native images. Text comparisons
+The pixel checks currently require dark-theme, unscaled 1:1 native images. Both scripts set
+`VARRO_AI_DEVICE_SCALE_FACTOR=1`, which starts the isolated host with
+`--force-device-scale-factor=1`, so a HiDPI display also produces 1:1 frames. The replay opens in
+an editor tab from the sidebar session list; the scripts select that tab's webview by its id. Text comparisons
 only cover stable bracketing DOM bounds; moving or clipped text remains outside their
 automatic coverage. Expanded diff previews have a separate recorded gate. A missing diff
 gate does not turn a text-only cold-scroll check into diff coverage. Review the images,

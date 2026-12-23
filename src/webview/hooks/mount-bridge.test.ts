@@ -536,6 +536,7 @@ describe('mount bridge helpers', () => {
     const createSession = vi.fn();
     const openSession = vi.fn();
     const trashSession = vi.fn();
+    const removeUnavailableSession = vi.fn();
     const focusComposer = vi.fn();
     const openAttentionSessions = vi.fn();
     const openCompletedSessions = vi.fn();
@@ -555,6 +556,7 @@ describe('mount bridge helpers', () => {
       createSession,
       openSession,
       trashSession,
+      removeUnavailableSession,
       requestComposerFocus: focusComposer,
       requestOpenAttentionSessions: openAttentionSessions,
       requestOpenCompletedSessions: openCompletedSessions,
@@ -612,6 +614,14 @@ describe('mount bridge helpers', () => {
       type: 'command/trash-session',
       payload: { sessionId: 'session-2' },
     });
+    handleExtensionMessageWithDependencies(deps, {
+      type: 'session/unavailable',
+      payload: { sessionId: 'session-3' },
+    });
+    handleExtensionMessageWithDependencies(deps, {
+      type: 'session/unavailable',
+      payload: { sessionId: 'session-4', requested: true },
+    });
     handleExtensionMessageWithDependencies(deps, { type: 'command/focus-input' });
     handleExtensionMessageWithDependencies(deps, { type: 'command/open-attention-sessions' });
     handleExtensionMessageWithDependencies(deps, { type: 'command/open-completed-sessions' });
@@ -662,6 +672,10 @@ describe('mount bridge helpers', () => {
     expect(createSession).toHaveBeenNthCalledWith(2, '/init');
     expect(openSession).toHaveBeenCalledWith('session-1', undefined);
     expect(trashSession).toHaveBeenCalledExactlyOnceWith('session-2');
+    expect(removeUnavailableSession.mock.calls).toEqual([
+      ['session-3', false],
+      ['session-4', true],
+    ]);
     expect(focusComposer).toHaveBeenCalledTimes(1);
     expect(openAttentionSessions).toHaveBeenCalledTimes(1);
     expect(openCompletedSessions).toHaveBeenCalledTimes(1);

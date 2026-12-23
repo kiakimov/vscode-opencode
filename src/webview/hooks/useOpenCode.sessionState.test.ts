@@ -6,6 +6,7 @@ import {
   assistantMessage,
   captureBridgeHandler,
   captureServerEventHandlers,
+  getBridgeMocks,
   getClientMocks,
   loadAndMountUseOpenCode,
   loadModules,
@@ -139,6 +140,32 @@ describe('useOpenCode session state flows', () => {
       expect(stateModule.inputText()).toBe('Keep this draft');
     } finally {
       dispose();
+      flushSolid();
+    }
+  });
+
+  it('tells the other views about a session that the server no longer has', async () => {
+    mockRuntimeBootstrap();
+    const missing = session('missing');
+    clientMocks.sessionList.mockResolvedValue([missing]);
+    clientMocks.sessionGet.mockRejectedValue(new Error('404 Session not found'));
+    clientMocks.sessionMessages.mockRejectedValue(new Error('404 Session not found'));
+    const { postMessage } = getBridgeMocks();
+    postMessage.mockClear();
+    const { stateModule, hookModule } = await loadModules();
+    flushSolid();
+    try {
+      stateModule.setState(storePath('sessions', [missing]));
+      flushSolid();
+      await hookModule.selectSession(missing.id);
+      flushSolid();
+
+      expect(stateModule.state.sessions.map((entry) => entry.id)).not.toContain(missing.id);
+      expect(postMessage).toHaveBeenCalledWith({
+        type: 'session/unavailable',
+        payload: { sessionId: missing.id },
+      });
+    } finally {
       flushSolid();
     }
   });

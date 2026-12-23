@@ -490,7 +490,7 @@ src/
     session-state-manager.ts
     logger.ts
     util/
-  webview/            Sidebar chat UI
+  webview/            Session list and editor chat UI
     components/       Solid UI components
     hooks/            OpenCode integration hook
     lib/              State, bridge, formatting, helpers

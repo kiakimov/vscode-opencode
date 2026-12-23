@@ -92,8 +92,11 @@ export interface SidebarProviderActionDeps {
   openTransferredSession?(sessionId: string): Promise<void>;
   /** Forgets a moved session's row when the server confirms the session is gone. */
   forgetIfMissingTransfer?(sessionId: string): Promise<boolean>;
+  /** True only when the connected server confirms it has no such session in any folder. */
+  isSessionMissing?(sessionId: string): Promise<boolean>;
   openNewEditor: MessageRouterCallbacks['openNewEditor'];
   openSetupChat: MessageRouterCallbacks['openSetupChat'];
+  forgetUnavailableSession: MessageRouterCallbacks['forgetUnavailableSession'];
   openNewWindow(): void | Promise<void>;
   revealEditorDraft: MessageRouterCallbacks['revealEditorDraft'];
   closeEditorDraft: MessageRouterCallbacks['closeEditorDraft'];
@@ -211,13 +214,26 @@ export function createSidebarProviderActions(
       draftText
     ) => {
       // A moved session that the server lost fails authorization, so check before it.
-      if (await deps.forgetIfMissingTransfer?.(sessionId)) return;
-      const directory = await getAuthorizedSessionDirectory(sessionId, requestedDirectory);
-      const validatedDirectory = await assertSessionInCurrentWorkspace(
-        deps.sessionServer ?? deps.server,
-        sessionId,
-        directory ?? undefined
-      );
+      if (await deps.forgetIfMissingTransfer?.(sessionId)) {
+        deps.post({ type: 'session/unavailable', payload: { sessionId, requested: true } });
+        return;
+      }
+      let validatedDirectory: string | undefined;
+      try {
+        const directory = await getAuthorizedSessionDirectory(sessionId, requestedDirectory);
+        validatedDirectory = await assertSessionInCurrentWorkspace(
+          deps.sessionServer ?? deps.server,
+          sessionId,
+          directory ?? undefined
+        );
+      } catch (error) {
+        // A folder-scoped 404 or a closed folder can also hide a session that still exists.
+        if (!(await deps.isSessionMissing?.(sessionId))) throw error;
+        // A stale catalog lists a session that the server lost; no view gets a deletion event.
+        deps.post({ type: 'session/unavailable', payload: { sessionId, requested: true } });
+        await deps.forgetUnavailableSession(sessionId);
+        return;
+      }
       await deps.openSessionInEditor(
         sessionId,
         title,
@@ -253,6 +269,7 @@ export function createSidebarProviderActions(
       deps.openTransferredSession?.(sessionId) ?? Promise.resolve(),
     openNewEditor: deps.openNewEditor,
     openSetupChat: deps.openSetupChat,
+    forgetUnavailableSession: deps.forgetUnavailableSession,
     openNewWindow: () => deps.openNewWindow(),
     revealEditorDraft: deps.revealEditorDraft,
     closeEditorDraft: deps.closeEditorDraft,

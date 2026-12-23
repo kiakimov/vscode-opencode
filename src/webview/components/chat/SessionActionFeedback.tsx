@@ -3,6 +3,7 @@ import { Show, createSignal, onCleanup, type Accessor } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { checkIcon, xmarkIcon } from '../../lib/ui-icons';
 import { UiIcon } from '../UiIcon';
+import { UNAVAILABLE_SESSION_MESSAGE } from '../../hooks/session/session-selection';
 
 const SUCCESS_VISIBLE_MS = 1_600;
 const WARNING_VISIBLE_MS = 5_000;
@@ -18,10 +19,7 @@ const COMPACT_MESSAGES = new Map<string, string>([
   ['Failed to update permissions', 'Permission update failed'],
   ['Wait for the permission mode update to finish before forking', 'Wait for mode update'],
   ['Select a model before compacting the session', 'Select model to compact'],
-  [
-    'This conversation is unavailable on the connected OpenCode server.',
-    'Conversation unavailable',
-  ],
+  [UNAVAILABLE_SESSION_MESSAGE, 'Conversation unavailable'],
   ['Init is only available for blank sessions', 'Init needs a blank chat'],
   ['Problems context is disabled in settings', 'Problems context disabled'],
   ['Problems already added to context', 'Problems already added'],

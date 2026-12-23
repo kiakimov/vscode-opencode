@@ -106,6 +106,7 @@ export const VALID_WEBVIEW_MESSAGES = {
       rootSessionId: 'root-1',
     },
   },
+  'session/unavailable': { type: 'session/unavailable', payload: { sessionId: 'session-1' } },
   'session/open-in-opencode': {
     type: 'session/open-in-opencode',
     payload: { sessionId: 'session-1' },

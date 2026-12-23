@@ -287,6 +287,12 @@ describe('parseExtensionMessage', () => {
     expectRejected({ type: 'command/new-session', payload: { prefill: 1 } });
     expectAccepted({ type: 'command/open-session', payload: { sessionId: 'session-1' } });
     expectRejected({ type: 'command/open-session', payload: { sessionId: 1 } });
+    expectAccepted({ type: 'session/unavailable', payload: { sessionId: 'session-1' } });
+    expectRejected({ type: 'session/unavailable', payload: { sessionId: '' } });
+    expectAccepted({
+      type: 'session/unavailable',
+      payload: { sessionId: 'session-1', requested: true },
+    });
     const setup = { guide: { kind: 'mcp', scope: 'project' }, request: 'Install docs' };
     expectAccepted({ type: 'command/start-setup', payload: setup });
     expectAccepted({
@@ -445,6 +451,14 @@ describe('parseExtensionMessage', () => {
     } as const;
 
     expectAccepted(message);
+    expectAccepted({
+      ...message,
+      payload: { ...message.payload, sessionCounts: { 'session-1': 2 } },
+    });
+    expectRejected({
+      ...message,
+      payload: { ...message.payload, sessionCounts: { 'session-1': 0 } },
+    });
     expectRejected({
       ...message,
       payload: {

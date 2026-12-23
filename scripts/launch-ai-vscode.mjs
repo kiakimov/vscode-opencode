@@ -92,6 +92,11 @@ const configuredSidebarWidth = Number(process.env.VARRO_AI_SIDEBAR_WIDTH ?? 486)
 if (!Number.isFinite(configuredSidebarWidth) || configuredSidebarWidth < 300) {
   throw new Error('VARRO_AI_SIDEBAR_WIDTH must be a number of at least 300 CSS pixels');
 }
+// Pixel oracles compare unscaled native frames, which a HiDPI display renders at 2x.
+const deviceScaleFactor = process.env.VARRO_AI_DEVICE_SCALE_FACTOR;
+if (deviceScaleFactor !== undefined && !(Number(deviceScaleFactor) > 0)) {
+  throw new Error('VARRO_AI_DEVICE_SCALE_FACTOR must be a positive number');
+}
 
 const environment = { ...process.env };
 delete environment.ELECTRON_RUN_AS_NODE;
@@ -123,6 +128,7 @@ const vscodeArgs = [
   `--user-data-dir=${userData}`,
   `--extensions-dir=${extensions}`,
   `--extensionDevelopmentPath=${projectRoot}`,
+  ...(deviceScaleFactor ? [`--force-device-scale-factor=${deviceScaleFactor}`] : []),
   workspace,
 ];
 const launchExecutable = process.platform === 'darwin' ? '/usr/bin/open' : executable;

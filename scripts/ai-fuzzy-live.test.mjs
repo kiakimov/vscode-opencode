@@ -17,7 +17,6 @@ import {
   classifyDiffToggle,
   DIFF_TOGGLE_TIMEOUT_MS,
   classifyPromptDisposition,
-  clickOpenInEditor,
   duplicateDeliveryFailures,
   executeActionPlan,
   findSessionDescendants,
@@ -27,21 +26,23 @@ import {
   missingLiveGates,
   modelDisplayName,
   multiWebviewScenarioFailures,
+  openSessionEditor,
   parseGitStatusPaths,
   parseRestartCount,
   persistFixtureExitEvidence,
   promptModelFailures,
   queueHandoffMatches,
   recordLivePreparationResult,
-  restoreSidebarSessionFromPicker,
+  returnEditorToParent,
   selectVarroTargetDescriptor,
   sendComposerPromptWithRetry,
-  sessionSnapshotMatches,
+  SESSION_LIST_TARGET,
   shouldRetryAi08WithFreshStream,
   shouldRetryActivityWithFreshStream,
   shouldRetryNestedHandoff,
   summarizeCanonicalDelivery,
   summarizeQueuedDelivery,
+  switchAwayAndBack,
   validateLiveModel,
   verifyActionEffect,
   waitForLiveGate,
@@ -83,7 +84,7 @@ test('frame and event evidence stay in the installed document when action worlds
   const controller = Object.assign(Object.create(CdpController.prototype), {
     targetId: 'iframe',
     frameId: 'content',
-    targetContext: { viewId: 'sidebar' },
+    targetContext: { viewId: 'editor-1' },
     contextId: 1,
     mainContextUniqueId: 'document-A',
   });
@@ -140,7 +141,7 @@ test('AI-08 retains completed action evidence and identifies the interrupted ste
   };
   const plan = [1, 2].map((step) => ({ step, action: 'wheel transcript', delta: 100 }));
   await assert.rejects(
-    executeActionPlan(cdp, plan, '', 0, {
+    executeActionPlan(cdp, plan, 0, {
       results,
       onActionStart: ({ step }) => started.push(step),
     }),
@@ -251,7 +252,7 @@ test('awaits asynchronous frame observations before returning their values', asy
 
 test('queue handoff readiness requires an enabled, exposed native steer control', async () => {
   const dom = new JSDOM(
-    '<div data-queued-message-id="queue" data-queued-message-owner="sidebar"><button aria-label="Play queued message"></button><button aria-label="Send as Steer" hidden></button></div>'
+    '<div data-queued-message-id="queue" data-queued-message-owner="editor-1"><button aria-label="Play queued message"></button><button aria-label="Send as Steer" hidden></button></div>'
   );
   try {
     const controller = Object.create(CdpController.prototype);
@@ -266,7 +267,7 @@ test('queue handoff readiness requires an enabled, exposed native steer control'
     button.disabled = false;
     const queueRow = await controller.readQueueRow('queue');
     assert.equal(queueRow.steerAvailable, true);
-    assert.equal(queueRow.ownerViewId, 'sidebar');
+    assert.equal(queueRow.ownerViewId, 'editor-1');
     assert.equal(queueRow.paused, true);
     button.getBoundingClientRect = () => ({ width: 0 });
     assert.equal((await controller.readQueueRow('queue')).steerAvailable, false);
@@ -325,32 +326,77 @@ test('retained activity navigation stops on missing scope, another route, and it
   assert.equal(result.actions.length, 2);
 });
 
-test('live snapshots use the folder-scoped sidebar route in a fresh profile', async () => {
+/** A controller whose main-world evaluations run against an editor chat's webview state. */
+function editorStateController(state) {
   const controller = Object.create(CdpController.prototype);
   controller.mainContextId = 1;
-  controller.evaluate = async () => ({ title: 'wanted' });
-  controller.call = async (_method, params) => ({
-    result: {
-      value: vm.runInNewContext(params.expression, {
-        __initialWebviewState: {
-          webviewContext: { surface: 'sidebar', viewId: 'sidebar' },
-          editorContext: { workspacePath: '/repo' },
-        },
-        __vscodeWebviewState: {
-          getState: () => ({
-            'varro.lastOpenedView:/repo': {
-              type: 'session',
-              sessionId: 'wanted',
-              directory: '/repo/nested',
-            },
-          }),
-        },
-        localStorage: { getItem: () => null },
-        document: { querySelectorAll: () => [] },
-      }),
-    },
+  controller.call = async (_method, params) => {
+    assert.equal(params.contextId, 1);
+    // CDP returns values by copy, not as objects of the page realm.
+    return {
+      result: {
+        value: JSON.parse(
+          JSON.stringify(
+            vm.runInNewContext(params.expression, {
+              __initialWebviewState: {
+                webviewContext: { surface: 'editor', viewId: 'editor-1' },
+                editorContext: { workspacePath: '/repo' },
+              },
+              __vscodeWebviewState: { getState: () => state },
+              localStorage: { getItem: () => null },
+              document: { querySelectorAll: () => [] },
+            }) ?? null
+          )
+        ),
+      },
+    };
+  };
+  return controller;
+}
+
+test('live snapshots identify the editor chat by its route, not a header title', async () => {
+  const controller = editorStateController({
+    'varro.lastOpenedView': { type: 'session', sessionId: 'wanted', directory: '/repo' },
   });
-  assert.equal((await controller.snapshot()).routeSessionId, 'wanted');
+  controller.evaluate = async () => ({ virtualized: true });
+  const snapshot = await controller.snapshot();
+  assert.equal(snapshot.routeSessionId, 'wanted');
+  assert.equal(snapshot.virtualized, true);
+  assert.equal('title' in snapshot, false);
+});
+
+test('action samples name the transcript session from the editor route', async () => {
+  const controller = editorStateController({
+    'varro.lastOpenedView': { type: 'session', sessionId: 'root' },
+  });
+  controller.evaluate = async () => ({ transcript: { sessionId: null, scrollTop: 0 } });
+  assert.equal((await controller.captureActionState()).transcript.sessionId, 'root');
+  // Without a bound document context, such as in DOM-only tests, the sample stays unnamed.
+  controller.mainContextId = null;
+  assert.equal((await controller.captureActionState()).transcript.sessionId, null);
+});
+
+test('reads the queue a view holds from its persisted state, defaulting to the session list', async () => {
+  const items = [
+    { id: 'q1', sessionId: 'root', text: '[Q1] edit', paused: true },
+    { id: 'q2', sessionId: 'root', text: '[Q2]', ownerViewId: 'editor-1' },
+  ];
+  assert.deepEqual(
+    await editorStateController({ 'varro.queuedMessages': items }).readOwnedQueue(),
+    [
+      { id: 'q1', ownerViewId: 'sidebar', sessionId: 'root', paused: true, text: '[Q1] edit' },
+      { id: 'q2', ownerViewId: 'editor-1', sessionId: 'root', paused: false, text: '[Q2]' },
+    ]
+  );
+  assert.deepEqual(
+    (
+      await editorStateController({
+        'varro.queuedMessages': JSON.stringify(items.slice(1)),
+      }).readOwnedQueue()
+    ).map((item) => item.id),
+    ['q2']
+  );
+  assert.deepEqual(await editorStateController({}).readOwnedQueue(), []);
 });
 
 test('diff toggles require a rendered visibility transition, not just command dispatch', () => {
@@ -502,7 +548,6 @@ test('a Show that mounts previews after the first sample is still verified', asy
   const [result] = await executeActionPlan(
     cdp,
     [{ step: 1, action: 'show file diffs' }],
-    '',
     0,
     fastDiffToggle
   );
@@ -520,7 +565,6 @@ test('a Hide that reaches the webview after the first sample is still verified',
   const [result] = await executeActionPlan(
     cdp,
     [{ step: 1, action: 'hide file diffs' }],
-    '',
     0,
     fastDiffToggle
   );
@@ -539,7 +583,6 @@ test('a diff toggle with no transition fails at the deadline and stops the plan'
       { step: 1, action: 'show file diffs' },
       { step: 2, action: 'hide file diffs' },
     ],
-    '',
     0,
     { ...fastDiffToggle, diffToggleTimeoutMs: 60 }
   );
@@ -563,7 +606,7 @@ test('a timed-out Show without a standalone edit card is a precondition, not a d
     compactEdits: { activeTray: 0, explored: 2 },
     explored: [{ edits: 2 }],
   });
-  const [result] = await executeActionPlan(cdp, [{ step: 1, action: 'show file diffs' }], '', 0, {
+  const [result] = await executeActionPlan(cdp, [{ step: 1, action: 'show file diffs' }], 0, {
     ...fastDiffToggle,
     diffToggleTimeoutMs: 30,
   });
@@ -1223,7 +1266,6 @@ test('dispatches editable-control keys to the composer during AI-08', async (t) 
         { step: 2, action: 'Space in composer' },
         { step: 3, action: 'Shift+Space in composer' },
       ],
-      'session',
       0
     )
   );
@@ -1264,7 +1306,6 @@ test('dispatches both native scrollbar destinations through the AI-08 executor',
         { step: 1, action: 'held scrollbar to top' },
         { step: 2, action: 'held scrollbar to bottom' },
       ],
-      'session',
       0
     )
   );
@@ -1297,7 +1338,7 @@ test('judges a held drag to bottom after release reveals output clipped during t
       },
     };
     const [result] = await withFakeClock(t, () =>
-      executeActionPlan(cdp, [{ step: 19, action: 'held scrollbar to bottom' }], 'session', 0, {
+      executeActionPlan(cdp, [{ step: 19, action: 'held scrollbar to bottom' }], 0, {
         isActive: async () => true,
       })
     );
@@ -1332,7 +1373,6 @@ test('stops the AI-08 action plan when the model stream settles', async () => {
   const results = await executeActionPlan(
     { wheel: async () => true },
     [{ step: 15, action: 'wheel transcript', delta: -32 }],
-    'session',
     0,
     { isActive: async () => false }
   );
@@ -1378,7 +1418,7 @@ test('verifies a bottom-pinned jump against its detached starting point', async 
   };
 
   const results = await withFakeClock(t, () =>
-    executeActionPlan(cdp, [{ step: 14, action: 'click sticky or jump to latest' }], 'session', 0)
+    executeActionPlan(cdp, [{ step: 14, action: 'click sticky or jump to latest' }], 0)
   );
 
   assert.deepEqual(calls, [
@@ -1497,7 +1537,7 @@ test('waits for the expanded diff to mount before closing it', async (t) => {
   };
 
   const results = await withFakeClock(t, () =>
-    executeActionPlan(cdp, [{ step: 13, action: 'focus and close diff' }], 'session', 0)
+    executeActionPlan(cdp, [{ step: 13, action: 'focus and close diff' }], 0)
   );
 
   assert.equal(overlayAttempts, 3);
@@ -1519,7 +1559,7 @@ test('retries diff expansion against fresh active-stream geometry', async (t) =>
   };
 
   const results = await withFakeClock(t, () =>
-    executeActionPlan(cdp, [{ step: 12, action: 'open file card and diff' }], 'session', 0)
+    executeActionPlan(cdp, [{ step: 12, action: 'open file card and diff' }], 0)
   );
 
   assert.equal(clicks, 2);
@@ -1903,11 +1943,88 @@ test('selects Varro targets by surface, stable viewId, and session route', () =>
   );
 });
 
-test('matches open sessions by recorded route ID rather than title alone', () => {
-  const snapshot = { routeSessionId: 'session-1', title: 'Duplicate title' };
+test('the session list target is the sidebar view, never an editor chat', () => {
+  const targets = [
+    { id: 'list', context: { surface: 'sidebar', viewId: 'sidebar' }, route: null },
+    {
+      id: 'editor',
+      context: { surface: 'editor', viewId: 'editor-a' },
+      route: { type: 'session', sessionId: 'root' },
+    },
+  ];
+  assert.equal(selectVarroTargetDescriptor(targets, SESSION_LIST_TARGET).id, 'list');
+});
 
-  assert.equal(sessionSnapshotMatches(snapshot, 'session-1', 'Duplicate title'), true);
-  assert.equal(sessionSnapshotMatches(snapshot, 'session-2', 'Duplicate title'), false);
+/** A session list that records its inputs; `rowVisible` reports whether the row is on screen. */
+function sessionListStub({ rowVisible = true, clicks = [true, true] } = {}) {
+  const inputs = [];
+  return {
+    inputs,
+    port: 9229,
+    point: async (selector) => {
+      inputs.push(['point', selector]);
+      return rowVisible ? { x: 1, y: 1 } : null;
+    },
+    click: async (selector) => {
+      inputs.push(['click', selector]);
+      rowVisible = true;
+      return true;
+    },
+    clickSession: async (sessionId, { keyboard }) => {
+      inputs.push([keyboard ? 'keyboard' : 'row', sessionId]);
+      return clicks[keyboard ? 1 : 0];
+    },
+  };
+}
+
+test('opens a session editor from its session-list row and returns the visible editor', async () => {
+  const sessionList = sessionListStub();
+  const editor = { viewId: 'editor-1' };
+  const searches = [];
+  const opened = await openSessionEditor(sessionList, 'root', {
+    timeoutMs: 9_000,
+    findEditor: async (port, sessionId, timeoutMs) => {
+      searches.push({ port, sessionId, timeoutMs });
+      return editor;
+    },
+  });
+  assert.equal(opened, editor);
+  assert.deepEqual(sessionList.inputs, [
+    ['point', '.session-item[data-session-id="root"] .session-item-main'],
+    ['row', 'root'],
+  ]);
+  assert.deepEqual(searches, [{ port: 9229, sessionId: 'root', timeoutMs: 3_000 }]);
+});
+
+test('leaves a filtered session list and retries an ineffective row click with the keyboard', async () => {
+  const sessionList = sessionListStub({ rowVisible: false });
+  const searches = [];
+  const editor = await openSessionEditor(sessionList, 'root', {
+    timeoutMs: 9_000,
+    findEditor: async (_port, _sessionId, timeoutMs) => {
+      searches.push(timeoutMs);
+      return searches.length === 2 ? { viewId: 'editor-1' } : null;
+    },
+  });
+  assert.deepEqual(editor, { viewId: 'editor-1' });
+  assert.deepEqual(
+    sessionList.inputs.map(([input, target]) => (input === 'click' ? target : input)),
+    ['point', '[aria-label="Back to sessions"]', 'point', 'row', 'keyboard']
+  );
+  // The keyboard retry gets the caller's full deadline.
+  assert.deepEqual(searches, [3_000, 9_000]);
+});
+
+test('fails to open a session editor when neither the row nor the keyboard opens it', async () => {
+  const sessionList = sessionListStub({ clicks: [false, true] });
+  await assert.rejects(
+    openSessionEditor(sessionList, 'root', { findEditor: async () => null }),
+    /Could not open session root in an editor from the session list/
+  );
+  assert.deepEqual(
+    sessionList.inputs.map(([input]) => input),
+    ['point', 'row', 'keyboard']
+  );
 });
 
 test('parses exact changed paths including both sides of a rename', () => {
@@ -1988,18 +2105,87 @@ test('records only verified action effects', () => {
   );
 });
 
-test('a measured sidebar width must change and reach the requested destination', () => {
-  const resize = (before, after) =>
+test('a sidebar resize must reach its width and measurably reflow the editor chat', () => {
+  const resize = (before, after, sidebarWidth = 486) =>
     verifyActionEffect(
       { action: 'resize sidebar', width: 486 },
       { width: before },
       { width: after },
+      { dispatched: true, sidebarWidth }
+    );
+  assert.deepEqual(resize(900, 900), {
+    verified: false,
+    reason: 'chat webview width did not measurably change',
+  });
+  assert.equal(resize(undefined, 900).verified, false);
+  assert.deepEqual(resize(900, 844, 480), {
+    verified: false,
+    reason: 'requested sidebar width was not measured',
+  });
+  assert.equal(
+    verifyActionEffect(
+      { action: 'resize sidebar', width: 486 },
+      { width: 900 },
+      { width: 844 },
       { dispatched: true }
-    ).verified;
-  assert.equal(resize(486, 486), false);
-  assert.equal(resize(undefined, 486), false);
-  assert.equal(resize(430, 480), false);
-  assert.equal(resize(430, 485), true);
+    ).verified,
+    false
+  );
+  // The editor chat beside the sidebar has its own width, not the sidebar's.
+  assert.deepEqual(resize(900, 844, 485), { verified: true });
+});
+
+test('switches the editor chat away with Next Session and back through session history', async (t) => {
+  let route = 'root';
+  const commands = [];
+  const cdp = { snapshot: async () => ({ routeSessionId: route }) };
+  const result = await withFakeClock(t, () =>
+    switchAwayAndBack(cdp, 'root', 9229, async (port, command) => {
+      commands.push([port, command]);
+      route = command === 'Varro: Next Session' ? 'other' : 'root';
+    })
+  );
+  assert.deepEqual(result, {
+    dispatched: true,
+    switchedAway: true,
+    returned: true,
+    awaySessionId: 'other',
+  });
+  assert.deepEqual(commands, [
+    [9229, 'Varro: Next Session'],
+    [9229, 'Varro: Go Back in Session History'],
+  ]);
+  assert.deepEqual(
+    verifyActionEffect({ action: 'switch session away and back' }, null, null, {
+      ...result,
+    }),
+    { verified: true }
+  );
+});
+
+test('does not claim a session switch the editor route never showed', async (t) => {
+  const commands = [];
+  const cdp = { snapshot: async () => ({ routeSessionId: 'root' }) };
+  const stayed = await withFakeClock(t, () =>
+    switchAwayAndBack(cdp, 'root', 9229, async (_port, command) => commands.push(command), 500)
+  );
+  assert.deepEqual(stayed, {
+    dispatched: true,
+    switchedAway: false,
+    returned: false,
+    awaySessionId: 'root',
+  });
+  // No history step without a switch: going back would leave the original session.
+  assert.deepEqual(commands, ['Varro: Next Session']);
+  assert.equal(
+    verifyActionEffect({ action: 'switch session away and back' }, null, null, stayed).verified,
+    false
+  );
+  const unavailable = await switchAwayAndBack(cdp, 'root', 9229, async () => {
+    throw new Error('VS Code command could not be selected: Varro: Next Session');
+  });
+  assert.equal(unavailable.dispatched, false);
+  assert.match(unavailable.error, /could not be selected/);
 });
 
 test('rejects opposite wheel movement and a delayed reversal', () => {
@@ -2754,7 +2940,6 @@ test('reads canonical order when Home leaves both mounted windows', async () => 
       key: async () => true,
     },
     [{ step: 45, action: 'key on transcript', key: 'Home' }],
-    'session',
     0,
     {
       readMessageOrder: async () => {
@@ -2775,92 +2960,23 @@ test('reads canonical order when Home leaves both mounted windows', async () => 
   );
 });
 
-test('uses the current editor action label', async () => {
-  let clickedText = null;
-  const clicked = await clickOpenInEditor({
+test('returns a managed child editor through its footer before using Escape', async () => {
+  const inputs = [];
+  const editor = (footer) => ({
     clickText: async (text) => {
-      clickedText = text;
+      inputs.push(text);
+      return footer;
+    },
+    key: async (selector, key) => {
+      inputs.push(`${selector}:${key}`);
       return true;
     },
   });
-
-  assert.equal(clicked, true);
-  assert.equal(clickedText, 'Open in Editor');
-});
-
-test('returns the sidebar from a managed child before using the session picker fallback', async (t) => {
-  const root = { routeSessionId: 'root', title: 'Root' };
-  let active = { routeSessionId: 'child', title: 'Child' };
-  let escaped = false;
-  const restored = await withFakeClock(t, () =>
-    restoreSidebarSessionFromPicker(
-      {
-        snapshot: async () => active,
-        clickText: async (text) => {
-          assert.equal(text, 'Return to parent');
-          active = root;
-          return true;
-        },
-        click: async () => false,
-        key: async () => {
-          escaped = true;
-          return true;
-        },
-      },
-      'root',
-      'Root'
-    )
-  );
-
-  assert.equal(restored, true);
-  assert.equal(escaped, false);
-});
-
-test('restores the exact sidebar session when Escape returns to an unrelated route', async (t) => {
-  const root = { routeSessionId: 'root', title: 'Root' };
-  let active = { routeSessionId: 'unrelated', title: 'Unrelated' };
-  const actions = [];
-  const at = {};
-  let snapshots = 0;
-  const restored = await withFakeClock(t, () =>
-    restoreSidebarSessionFromPicker(
-      {
-        // Restoring needs 22 snapshots. The bound turns a poll loop that stops yielding to the
-        // fake clock into a failure instead of a hang.
-        snapshot: async () => {
-          snapshots += 1;
-          if (snapshots > 30) throw new Error('too many sidebar polls');
-          return active;
-        },
-        clickText: async () => false,
-        click: async (selector) => {
-          actions.push(selector);
-          at[selector] = Date.now();
-          return selector === '[aria-label="Back to sessions"]';
-        },
-        key: async () => {
-          at.escape = Date.now();
-          return true;
-        },
-        clickSession: async (sessionId) => {
-          actions.push(sessionId);
-          assert.equal(sessionId, 'root');
-          active = root;
-          return true;
-        },
-      },
-      'root',
-      'Root'
-    )
-  );
-
-  assert.equal(restored, true);
-  assert.deepEqual(actions.slice(-2), ['[aria-label="Back to sessions"]', 'root']);
-  // Escape follows the failed parent return after a settle, and the picker fallback starts only
-  // once Escape's 5 s window, polled every 250 ms, has run out.
-  assert.ok(at.escape - at['[aria-label^="Back to parent session"]'] >= 250);
-  const escapeWindow = at['[aria-label="Back to sessions"]'] - at.escape;
-  assert.ok(escapeWindow >= 5_000 && escapeWindow <= 5_250, `waited ${escapeWindow} ms`);
+  assert.equal(await returnEditorToParent(editor(true)), true);
+  assert.deepEqual(inputs, ['Return to parent']);
+  inputs.length = 0;
+  assert.equal(await returnEditorToParent(editor(false)), true);
+  assert.deepEqual(inputs, ['Return to parent', '.interactive-list:Escape']);
 });
 
 test('retains a failed live run when recording its replay', () => {
@@ -2912,7 +3028,6 @@ test('scopes AI-08 disclosure actions to current-turn message identities', async
         },
       },
       [{ step: 9, action: 'expand disclosure' }],
-      'session',
       0,
       { scope }
     )
@@ -2946,7 +3061,6 @@ test('targets a visible current-turn disclosure before a hidden retained disclos
         },
       },
       [{ step: 9, action: 'expand disclosure' }],
-      'session',
       0,
       { scope }
     )
@@ -3011,22 +3125,26 @@ test('defines and judges the AI-18 multi-webview controller plan', () => {
   assert.deepEqual(
     plan.map(({ action }) => action),
     [
-      'target sidebar',
+      'target session list',
+      'open root editor from session list',
       'create and inventory child session',
-      'select model and permission in sidebar',
-      'route root into editor',
-      'route child then root through same editor viewId',
+      'select model and permission in editor',
       'start real root stream',
-      'queue from sidebar',
       'queue from editor',
-      'hide editor and verify queue handoff',
-      'reveal editor by stable viewId',
+      'queue again from editor',
+      'hide editor and verify session list queue handoff',
+      'reveal editor from session list and verify queue return',
+      'route child then root through same editor viewId',
       'toggle inline file changes off and on',
       'reload and restore editor by stable viewId',
       'queue a fresh editor close-handoff item',
       'close editor and verify target disappearance and queue handoff',
-      'sample delivery, counts, leakage, and focus',
+      'reopen root editor and sample delivery, counts, leakage, and focus',
     ]
+  );
+  // The sidebar shows no chat, so no step may send or queue from it.
+  assert.ok(
+    plan.every(({ action }) => !/(?:queue|send|select).*(?:sidebar|session list)/.test(action))
   );
   const passing = {
     targets: { sidebarViewId: 'sidebar', editorViewId: 'editor-1' },
@@ -3038,14 +3156,14 @@ test('defines and judges the AI-18 multi-webview controller plan', () => {
       childTitleRouted: true,
     },
     synchronization: {
-      samples: ['sidebar-source', 'editor-root', 'editor-root-return', 'editor-reload'].map(
+      samples: ['editor-source', 'editor-revealed', 'editor-root-return', 'editor-reload'].map(
         (phase) => ({ phase, model: true, permissionMode: true })
       ),
     },
     queues: {
       sessionId: 'root',
       enqueueOrder: [
-        { id: 'q1', sourceViewId: 'sidebar' },
+        { id: 'q1', sourceViewId: 'editor-1' },
         { id: 'q2', sourceViewId: 'editor-1' },
         { id: 'q3', sourceViewId: 'editor-1' },
       ],
@@ -3055,6 +3173,14 @@ test('defines and judges the AI-18 multi-webview controller plan', () => {
           { id: 'q1', ownerViewId: 'sidebar', sessionId: 'root' },
           { id: 'q2', ownerViewId: 'sidebar', sessionId: 'root' },
         ],
+      },
+      revealedHandoff: {
+        displayedCount: 2,
+        queueItems: [
+          { id: 'q1', ownerViewId: 'editor-1', sessionId: 'root' },
+          { id: 'q2', ownerViewId: 'editor-1', sessionId: 'root' },
+        ],
+        heldBySessionList: [],
       },
       closedHandoff: {
         displayedCount: 1,
@@ -3084,6 +3210,78 @@ test('defines and judges the AI-18 multi-webview controller plan', () => {
   assert.match(
     multiWebviewScenarioFailures({ ...passing, counts: { accurate: false } })[0],
     /counts/
+  );
+  const withQueues = (queues) =>
+    multiWebviewScenarioFailures({ ...passing, queues: { ...passing.queues, ...queues } });
+  const revealFailure = /revealed editor did not take back its queued items/;
+  const handoffFailure = /editor queue ownership and hidden\/closed handoff/;
+  // The revealed tab must own its items again, and the session list must hold none of them.
+  assert.match(
+    withQueues({
+      revealedHandoff: { ...passing.queues.revealedHandoff, queueItems: [] },
+    }).join('\n'),
+    revealFailure
+  );
+  assert.match(
+    withQueues({
+      revealedHandoff: {
+        queueItems: [{ id: 'q1', ownerViewId: 'sidebar', sessionId: 'root' }],
+        heldBySessionList: [],
+      },
+    }).join('\n'),
+    revealFailure
+  );
+  assert.match(
+    withQueues({
+      revealedHandoff: {
+        ...passing.queues.revealedHandoff,
+        heldBySessionList: [{ id: 'q2', ownerViewId: 'sidebar', sessionId: 'root' }],
+      },
+    }).join('\n'),
+    revealFailure
+  );
+  // A partial return, such as only q1 back in the editor, does not count.
+  assert.match(
+    withQueues({
+      revealedHandoff: {
+        ...passing.queues.revealedHandoff,
+        queueItems: [{ id: 'q1', ownerViewId: 'editor-1', sessionId: 'root' }],
+      },
+    }).join('\n'),
+    revealFailure
+  );
+  // The list must count the returned queue, not only the queue it holds itself.
+  assert.match(
+    withQueues({ revealedHandoff: { ...passing.queues.revealedHandoff, displayedCount: 0 } }).join(
+      '\n'
+    ),
+    revealFailure
+  );
+  // Every item comes from the tab under test, and both handoffs go to the session list.
+  assert.match(
+    withQueues({
+      enqueueOrder: [
+        { id: 'q1', sourceViewId: 'sidebar' },
+        ...passing.queues.enqueueOrder.slice(1),
+      ],
+    }).join('\n'),
+    handoffFailure
+  );
+  assert.match(
+    withQueues({
+      closedHandoff: {
+        ...passing.queues.closedHandoff,
+        queueItems: [{ id: 'q3', ownerViewId: 'editor-1', sessionId: 'root' }],
+      },
+    }).join('\n'),
+    handoffFailure
+  );
+  assert.match(
+    multiWebviewScenarioFailures({
+      ...passing,
+      synchronization: { samples: passing.synchronization.samples.slice(1) },
+    }).join('\n'),
+    /model and permission mode were not kept/
   );
 });
 
@@ -3178,14 +3376,15 @@ test('judges the AI-19 permission, queue handoff, steer, and draft lifecycle', (
       orphanedDraftCleared: true,
     },
     permissions: {
-      sidebarFullReachedEditor: true,
-      editorAutoReachedSidebar: true,
+      fullSurvivedReveal: true,
+      autoSurvivedReveal: true,
     },
     queue: {
       initialOwner: true,
       paused: true,
       edited: true,
       transferredToSidebar: true,
+      returnedToEditor: true,
       steerDispatched: true,
       removedAfterSteer: true,
     },
@@ -3204,6 +3403,26 @@ test('judges the AI-19 permission, queue handoff, steer, and draft lifecycle', (
       editor: { ...passing.editor, orphanedDraftCleared: false },
     })[0],
     /ordinary draft/
+  );
+  for (const [permissions, reason] of [
+    [{ ...passing.permissions, fullSurvivedReveal: false }, /full permission mode/],
+    [{ ...passing.permissions, autoSurvivedReveal: false }, /auto permission mode/],
+  ]) {
+    assert.match(lifecycleScenarioFailures({ ...passing, permissions })[0], reason);
+  }
+  assert.match(
+    lifecycleScenarioFailures({
+      ...passing,
+      queue: { ...passing.queue, transferredToSidebar: false },
+    })[0],
+    /hidden editor to the session list/
+  );
+  assert.match(
+    lifecycleScenarioFailures({
+      ...passing,
+      queue: { ...passing.queue, returnedToEditor: false },
+    })[0],
+    /revealed editor did not take back the paused queue row/
   );
 
   const turn = { promptMarker: '[LATE-STEER]', responseMarker: 'LATE-STEER-END' };

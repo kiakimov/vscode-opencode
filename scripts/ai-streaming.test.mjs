@@ -20,6 +20,7 @@ import {
   DEFAULT_MAX_GAP_MS,
   installObserver,
   inspectCapture,
+  isSessionEditorContext,
   isSidebarContext,
   loopbackPortOpen,
   ownedProcessExists,
@@ -299,7 +300,7 @@ test('route evidence reads the current folder sidebar route instead of a stale s
 
 test('route verification rejects a wrong selected session despite the correct frame and composer', async () => {
   const evidence = {
-    context: { surface: 'sidebar', viewId: 'sidebar' },
+    context: { surface: 'editor', viewId: 'editor-1' },
     route: { type: 'session', sessionId: 'wrong' },
     composerCount: 1,
   };
@@ -675,6 +676,41 @@ test('bootstrap proxy supplies only synthetic providers, streams replay, and ref
   const result = await replay.start();
   assert.equal(result.canonicalMatch, true);
   assert.equal(result.scheduler.appliedEvents, 1);
+});
+
+test('route verification never accepts the sidebar session list as the conversation', async () => {
+  const evidence = {
+    context: { surface: 'sidebar', viewId: 'sidebar' },
+    route: { type: 'session', sessionId: 'wanted' },
+    composerCount: 1,
+  };
+  await assert.rejects(
+    waitForSessionRoute({ evaluate: async () => evidence }, 'wanted', AbortSignal.timeout(5)),
+    /aborted|timeout/i
+  );
+});
+
+test('replay editor selection matches only the editor tab of the replay session', () => {
+  const matches = isSessionEditorContext('ses-1');
+  assert.equal(
+    matches({
+      surface: 'editor',
+      viewId: 'editor-1',
+      initialRoute: { type: 'session', sessionId: 'ses-1' },
+    }),
+    true
+  );
+  for (const context of [
+    null,
+    { surface: 'sidebar', viewId: 'sidebar' },
+    { surface: 'editor', viewId: 'editor-1', initialRoute: { type: 'new-session' } },
+    {
+      surface: 'editor',
+      viewId: 'editor-1',
+      initialRoute: { type: 'session', sessionId: 'ses-2' },
+    },
+  ])
+    assert.equal(matches(context), false);
 });
 
 test('sidebar selection uses both identity fields, never arbitrary frames', () => {

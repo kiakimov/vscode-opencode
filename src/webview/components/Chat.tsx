@@ -100,6 +100,7 @@ import { readWebviewInstanceContext } from '../lib/state-stored-values';
 import { clearSetupChatRequest, setupChatRequest } from '../lib/setup-chat-request';
 import { startSetupSession } from '../lib/session-setup';
 import { isSessionTransferHidden } from '../lib/session-transfer';
+import type { WebviewRoute } from '../../shared/protocol';
 
 type HeaderSessionCounts = {
   running: number;
@@ -127,6 +128,12 @@ function isDirectlyRunningSession(session: Session, compactingSessionIds: Readon
     (session.id === state.activeSessionId && isLoading())
   );
 }
+
+/**
+ * Initial editor routes this document already restored. The chat shell remounts after a server
+ * stop or error, and must not return the tab to the session it first opened.
+ */
+const reconciledInitialRoutes = new WeakSet<WebviewRoute>();
 
 export function Chat(props: { firstConnection?: boolean } = {}) {
   const webviewContext = readWebviewInstanceContext();
@@ -479,7 +486,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     }
   );
 
-  let initialEditorRouteReconciled = false;
   let preRestoreSessionId: string | null | undefined;
   const [restoreSettled, setRestoreSettled] = createSignal(false);
   createEffect(
@@ -499,8 +505,8 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     (route) => {
       if (!route) return;
       const { sessionId, title, directory, rootSessionId, initialRoute } = route;
-      if (!initialEditorRouteReconciled) {
-        initialEditorRouteReconciled = true;
+      if (!reconciledInitialRoutes.has(initialRoute)) {
+        reconciledInitialRoutes.add(initialRoute);
         if (initialRoute.type === 'session' && initialRoute.sessionId !== sessionId) {
           preRestoreSessionId = sessionId;
           void (

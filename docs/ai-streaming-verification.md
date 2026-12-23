@@ -193,8 +193,10 @@ change production session metadata. Only an explicit user request for those prod
 authorizes a separate repair or migration; a streaming-test request does not.
 
 The command prints a private `control.json` path immediately and reports `phase: armed` after it has
-opened the replay session in the exact Varro sidebar. The run's `run.json` identifies the host,
-debugging endpoint, inner frame, session route, workspace, and profile. Use only those targets for
+clicked the replay session in the Varro sidebar session list and bound the editor tab that the click
+opened. The sidebar never shows the conversation. The run's `run.json` identifies the host, debugging
+endpoint, inner frame (`frame.surface` is `editor`, with its `viewId`), session route, workspace, and
+profile. Use only those targets for
 inspection and native input. An absent or ambiguous target is a failure, not permission to use the
 production editor or a browser preview.
 

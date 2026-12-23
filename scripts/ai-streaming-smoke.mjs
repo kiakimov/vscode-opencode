@@ -180,9 +180,10 @@ try {
       const runInfo = JSON.parse(await readFile(path.join(runDirectory, 'run.json'), 'utf8'));
       const launch = JSON.parse(await readFile(runInfo.launchMetadataPath, 'utf8'));
       port = launch.remoteDebuggingPort;
+      // The replay conversation renders in the editor tab that the session list opened.
       editor = await CdpController.connect(port, {
-        surface: 'sidebar',
-        viewId: 'sidebar',
+        surface: 'editor',
+        viewId: runInfo.frame.viewId,
         sessionId: state.sessionID,
       });
       initialZoom = await editor.evaluate('devicePixelRatio');

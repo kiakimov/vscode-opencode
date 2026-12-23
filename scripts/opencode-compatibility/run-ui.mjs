@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -239,13 +239,13 @@ const serverInfo = async () => {
   });
   return response.ok ? response.json() : api('GET', '/api/status');
 };
-const findFrame = async () => {
+/** Finds the visible webview frame in which `locate` finds a visible element. */
+const findVisibleFrame = async (locate, description) => {
   for (let attempt = 0; attempt < 150; attempt++) {
     for (const page of browser.contexts().flatMap((context) => context.pages())) {
       for (const candidate of page.frames()) {
         if (
-          await candidate
-            .locator('.model-picker-btn')
+          await locate(candidate)
             .first()
             .isVisible()
             .catch(() => false)
@@ -255,7 +255,46 @@ const findFrame = async () => {
     }
     await delay(200);
   }
-  throw new Error('The isolated Varro composer did not appear');
+  throw new Error(`The isolated Varro ${description} did not appear`);
+};
+// Chats open in editor tabs; the sidebar only shows the session list.
+const findFrame = () =>
+  findVisibleFrame((candidate) => candidate.locator('.model-picker-btn'), 'editor chat');
+let listFrame;
+const showSessionList = async () => {
+  await executeVscodeCommand(debugPort, 'Varro: Search Sessions');
+  listFrame = await findVisibleFrame(
+    (candidate) => candidate.getByLabel('Search sessions', { exact: true }),
+    'session list'
+  );
+  return listFrame;
+};
+/**
+ * Covers the open chat with another editor, so a list row click must reveal it again. Without
+ * this, a row click that does nothing would still find the chat on screen.
+ */
+const coverChat = async () => {
+  const covered = frame;
+  await executeVscodeCommand(debugPort, 'File: New Untitled Text File');
+  await expect.poll(() => isChatShown(covered), { timeout: 10000 }).toBe(false);
+};
+/**
+ * A retained webview keeps its DOM, and the test host keeps it rendering, while VS Code hides it.
+ * Only the workbench iframe that hosts it shows whether the chat is on screen.
+ */
+const isChatShown = async (chat) => {
+  let hosted = chat;
+  while (hosted.parentFrame() && hosted.parentFrame() !== chat.page().mainFrame()) {
+    hosted = hosted.parentFrame();
+  }
+  return (await hosted.frameElement()).isVisible();
+};
+/** Opens a list row in its editor tab and returns the chat frame that shows it. */
+const openFromList = async (row) => {
+  await row.click();
+  frame = await findFrame();
+  await expect.poll(() => isChatShown(frame), { timeout: 10000 }).toBe(true);
+  return frame;
 };
 let outcome;
 try {
@@ -295,7 +334,10 @@ try {
     } catch {}
     await delay(200);
   }
-  assert.ok(lease?.password, 'The v2 fixture service did not publish an authenticated registration');
+  assert.ok(
+    lease?.password,
+    'The v2 fixture service did not publish an authenticated registration'
+  );
   assert.equal(lease.url, serverUrl);
   assert.equal(await realpath(database), database);
   assert.equal((await stat(database)).nlink, 1);
@@ -347,15 +389,14 @@ try {
   });
   await expect(frame.locator('.chat-turn-assistant').last()).toBeVisible();
   await frame.page().screenshot({ path: join(root, 'healthy.png') });
-  await frame
-    .locator('.chat-header-session-title')
-    .filter({ visible: true })
-    .first()
-    .click({ button: 'right' });
-  await expect(frame.getByRole('menu', { name: 'Session actions' })).toBeVisible();
-  await expect(frame.getByRole('menuitem', { name: /^(?:Unshare|Share) session$/ })).toHaveCount(0);
-  await frame.page().screenshot({ path: join(root, 'unsupported-actions-hidden.png') });
-  await frame.page().keyboard.press('Escape');
+  await showSessionList();
+  await listFrame.locator('.session-item').first().click({ button: 'right' });
+  await expect(listFrame.getByRole('menu', { name: 'Session actions' })).toBeVisible();
+  await expect(
+    listFrame.getByRole('menuitem', { name: /^(?:Unshare|Share) session$/ })
+  ).toHaveCount(0);
+  await listFrame.page().screenshot({ path: join(root, 'unsupported-actions-hidden.png') });
+  await listFrame.page().keyboard.press('Escape');
 
   const approvalSession = (await api('GET', '/api/session')).data[0];
   assert.ok(approvalSession?.id);
@@ -375,8 +416,9 @@ try {
       signal: AbortSignal.timeout(30000),
     }).then(async (response) => ({ status: response.status, body: await response.json() }));
     await expect(frame.locator('.permission-prompt')).toBeVisible({ timeout: 10000 });
-    await frame.getByLabel('Back to sessions').first().click();
-    await frame.locator('.session-item').first().click();
+    // Opening the row from the list reveals the covered chat tab with its pending prompt.
+    await coverChat();
+    await openFromList(listFrame.locator('.session-item').first());
     await expect(frame.locator('.permission-prompt')).toBeVisible();
     await frame.getByRole('button', { name: action, exact: true }).click();
     await pending;
@@ -400,10 +442,10 @@ try {
     })
   ).data;
   // A form field with options renders as a select; only question forms use radio choices.
+  await expect(frame.getByRole('combobox', { name: /Choose a rollout/ })).toBeVisible();
+  await coverChat();
+  await openFromList(listFrame.locator('.session-item').first());
   const rollout = frame.getByRole('combobox', { name: /Choose a rollout/ });
-  await expect(rollout).toBeVisible();
-  await frame.getByLabel('Back to sessions').first().click();
-  await frame.locator('.session-item').first().click();
   await rollout.click();
   await frame.getByRole('option', { name: 'Canary' }).click();
   await frame.getByRole('button', { name: 'Submit', exact: true }).click();
@@ -455,8 +497,12 @@ try {
   });
   await expect(frame.locator('.chat-turn-assistant').last()).toBeVisible();
   await expect(frame.locator('.chat-turn-user')).toHaveCount(4);
-  await frame.getByLabel('Back to sessions').first().click();
-  await frame.locator('.session-item').first().click();
+  // Close the chat tab and reopen the session from the list to load its history again.
+  const closedFrame = frame;
+  await executeVscodeCommand(debugPort, 'View: Close Editor');
+  await expect.poll(() => closedFrame.isDetached(), { timeout: 15000 }).toBe(true);
+  await showSessionList();
+  await openFromList(listFrame.locator('.session-item').first());
   await expect(frame.locator('.assistant-message-flow-item-error')).toHaveCount(2, {
     timeout: 10000,
   });
@@ -482,33 +528,30 @@ try {
   ownedServerPids.add(renewed.pid);
   authorization = `Basic ${Buffer.from(`opencode:${renewed.password}`).toString('base64')}`;
   assert.equal((await serverInfo()).pid, renewed.pid);
-  await frame.getByLabel('Back to sessions').first().click();
-  const activeSession = frame.locator('.session-item:not(.recycle-bin-item)').first();
+  const list = await showSessionList();
+  const activeSession = list.locator('.session-item:not(.recycle-bin-item)').first();
   await activeSession.click({ button: 'right' });
-  await expect(frame.getByRole('menuitem', { name: /^(?:Unshare|Share) session$/ })).toHaveCount(0);
-  await frame.getByText('Move to Recycle Bin', { exact: true }).click();
-  await expect(frame.locator('.session-item:not(.recycle-bin-item)')).toHaveCount(0);
-  if (await frame.getByLabel('Expand Recycle Bin', { exact: true }).isVisible())
-    await frame.getByLabel('Expand Recycle Bin', { exact: true }).click();
-  await expect(frame.locator('.recycle-bin-item')).toHaveCount(1);
-  await frame.locator('.recycle-bin-item').getByLabel('Restore', { exact: true }).click();
+  await expect(list.getByRole('menuitem', { name: /^(?:Unshare|Share) session$/ })).toHaveCount(0);
+  await list.getByText('Move to Recycle Bin', { exact: true }).click();
+  await expect(list.locator('.session-item:not(.recycle-bin-item)')).toHaveCount(0);
+  if (await list.getByLabel('Expand Recycle Bin', { exact: true }).isVisible())
+    await list.getByLabel('Expand Recycle Bin', { exact: true }).click();
+  await expect(list.locator('.recycle-bin-item')).toHaveCount(1);
+  await list.locator('.recycle-bin-item').getByLabel('Restore', { exact: true }).click();
   await expect(activeSession).toBeVisible();
-  await activeSession.click();
+  await openFromList(activeSession);
   await expect(frame.locator('.chat-turn-user')).toHaveCount(4);
-  await frame.getByLabel('Back to sessions').first().click();
+  await showSessionList();
   await activeSession.click({ button: 'right' });
-  await frame.getByText('Move to Recycle Bin', { exact: true }).click();
-  await expect(frame.locator('.session-item:not(.recycle-bin-item)')).toHaveCount(0);
-  if (await frame.getByLabel('Expand Recycle Bin', { exact: true }).isVisible())
-    await frame.getByLabel('Expand Recycle Bin', { exact: true }).click();
-  await frame
-    .locator('.recycle-bin-item')
-    .getByLabel('Delete permanently', { exact: true })
-    .click();
-  await frame.getByLabel('Confirm permanent delete', { exact: true }).click();
-  await expect(frame.locator('.session-item')).toHaveCount(0);
+  await list.getByText('Move to Recycle Bin', { exact: true }).click();
+  await expect(list.locator('.session-item:not(.recycle-bin-item)')).toHaveCount(0);
+  if (await list.getByLabel('Expand Recycle Bin', { exact: true }).isVisible())
+    await list.getByLabel('Expand Recycle Bin', { exact: true }).click();
+  await list.locator('.recycle-bin-item').getByLabel('Delete permanently', { exact: true }).click();
+  await list.getByLabel('Confirm permanent delete', { exact: true }).click();
+  await expect(list.locator('.session-item')).toHaveCount(0);
   assert.equal((await api('GET', '/api/session')).data.length, 0);
-  await frame.page().screenshot({ path: join(root, 'deleted.png') });
+  await list.page().screenshot({ path: join(root, 'deleted.png') });
   const unavailable = (
     await api('POST', '/api/session', {
       title: 'Unavailable backend fixture',
@@ -516,7 +559,7 @@ try {
     })
   ).data;
   sessions.add(unavailable.id);
-  const unavailableRow = frame
+  const unavailableRow = list
     .locator('.session-item')
     .filter({ hasText: 'Unavailable backend fixture' });
   await expect(unavailableRow).toBeVisible();
@@ -528,14 +571,18 @@ try {
     fixtureDatabase.close();
   }
   await unavailableRow.click();
-  // The session feedback shows the compact form of the unavailable-conversation message.
-  await expect(frame.getByText('Conversation unavailable', { exact: true })).toBeVisible();
+  // The list that asked to open it shows the compact unavailable-conversation message and drops the row.
+  await expect(list.getByText('Conversation unavailable', { exact: true })).toBeVisible();
   await expect(unavailableRow).toHaveCount(0);
-  await expect(frame.getByLabel('Search sessions', { exact: true })).toBeVisible();
-  await frame.page().screenshot({ path: join(root, 'unavailable-session.png') });
+  await expect(list.getByLabel('Search sessions', { exact: true })).toBeVisible();
+  await list.page().screenshot({ path: join(root, 'unavailable-session.png') });
   outcome = { passed: true };
 } catch (error) {
   outcome = { passed: false, error: error.stack };
+  // The VS Code profile is removed below, so keep its logs, including the Varro output, as evidence.
+  await cp(join(profile, 'user', 'logs'), join(root, 'vscode-logs'), { recursive: true }).catch(
+    () => {}
+  );
   if (browser)
     await writeFile(
       join(root, 'frames.json'),

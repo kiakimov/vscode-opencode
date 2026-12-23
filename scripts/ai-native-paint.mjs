@@ -26,6 +26,9 @@ import {
   verdict,
 } from './ai-native-paint-oracles.mjs';
 
+// The pixel oracle needs unscaled 1:1 native frames, also on a HiDPI display.
+process.env.VARRO_AI_DEVICE_SCALE_FACTOR ??= '1';
+
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
 const options = {};
@@ -265,9 +268,11 @@ try {
   }, 'armed isolated host');
   result.launch = JSON.parse(await readFile(path.join(runDirectory, 'launch.json'), 'utf8'));
   control = JSON.parse(await readFile(path.join(runDirectory, 'control.json'), 'utf8'));
+  // The replay conversation renders in the editor tab that the session list opened.
+  const armed = JSON.parse(await readFile(path.join(runDirectory, 'run.json'), 'utf8'));
   cdp = await CdpController.connect(result.launch.remoteDebuggingPort, {
-    surface: 'sidebar',
-    viewId: 'sidebar',
+    surface: 'editor',
+    viewId: armed.frame.viewId,
   });
   await controlRequest(control, 'start');
   const paused = await until(async () => {
@@ -301,7 +306,8 @@ try {
   workbench = createCdpRequestClient(socket, 20_000);
   const hosts = (
     await workbench.call('Runtime.evaluate', {
-      expression: `[...document.querySelectorAll('iframe')].map(f=>{const r=f.getBoundingClientRect();return {
+      // The session list iframe is large too; select the replay editor tab by its webview id.
+      expression: `[...document.querySelectorAll('iframe')].filter(f=>f.src.includes(${JSON.stringify(`id=${new URL(armed.frame.url).searchParams.get('id')}`)})).map(f=>{const r=f.getBoundingClientRect();return {
       x:r.x,y:r.y,width:r.width,height:r.height}}).filter(r=>r.width>400&&r.height>600)`,
       returnByValue: true,
     })

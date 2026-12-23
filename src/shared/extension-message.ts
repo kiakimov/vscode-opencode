@@ -78,6 +78,7 @@ const KNOWN_TYPES = new Set<string>([
   'command/new-session',
   'command/open-session',
   'command/start-setup',
+  'session/unavailable',
   'command/trash-session',
   'command/highlight-session',
   'command/focus-input',
@@ -176,6 +177,15 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
         return null;
       return { type, payload: { diagnostics: payload.diagnostics } };
     }
+    case 'session/unavailable': {
+      const payload = asRecord(record.payload);
+      const sessionId = payload?.sessionId;
+      if (!isString(sessionId) || !sessionId) return null;
+      return payload?.requested === true
+        ? { type, payload: { sessionId, requested: true } }
+        : { type, payload: { sessionId } };
+    }
+
     case 'command/start-setup': {
       const payload = asRecord(record.payload);
       const guide = parseSessionSetupGuide(payload?.guide);
@@ -607,6 +617,13 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
       const payload = asRecord(record.payload);
       if (!payload || !Array.isArray(payload.messages)) return null;
       if (payload.mutationId !== undefined && !isString(payload.mutationId)) return null;
+      const counts = asRecord(payload.sessionCounts);
+      if (payload.sessionCounts !== undefined && !counts) return null;
+      const sessionCounts: Record<string, number> = {};
+      for (const [sessionId, count] of Object.entries(counts ?? {})) {
+        if (!isNumber(count) || !Number.isSafeInteger(count) || count <= 0) return null;
+        sessionCounts[sessionId] = count;
+      }
       for (const message of payload.messages) {
         const item = asRecord(message);
         const queuedContext = asRecord(item?.queuedContext);
@@ -630,17 +647,16 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
           return null;
         }
       }
-      return {
-        type,
-        payload: {
-          // SAFETY: The extension owns this snapshot; routing-critical queue fields are validated above.
-          messages: payload.messages as Extract<
-            ExtensionMessage,
-            { type: 'queued-messages/sync' }
-          >['payload']['messages'],
-          mutationId: payload.mutationId,
-        },
+      const synced: Extract<ExtensionMessage, { type: 'queued-messages/sync' }>['payload'] = {
+        // SAFETY: The extension owns this snapshot; routing-critical queue fields are validated above.
+        messages: payload.messages as Extract<
+          ExtensionMessage,
+          { type: 'queued-messages/sync' }
+        >['payload']['messages'],
+        mutationId: payload.mutationId,
       };
+      if (counts) synced.sessionCounts = sessionCounts;
+      return { type, payload: synced };
     }
 
     case 'queued-messages/session-status': {

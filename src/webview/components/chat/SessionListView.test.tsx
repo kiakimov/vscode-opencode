@@ -2066,6 +2066,23 @@ describe('SessionListView model details', () => {
 });
 
 describe('SessionListView queued messages', () => {
+  it('counts the queues that editor chats hold from the host counts', () => {
+    const now = Date.now();
+    applyState(storePath('sessions', [session('session-1', now), session('session-2', now - 1)]));
+    applyState(storePath('queuedMessages', []));
+    applyState(storePath('queuedSessionCounts', { 'session-2': 2 }));
+    try {
+      renderSessionList();
+      const row = (id: string) =>
+        container.querySelector<HTMLElement>(`.session-item[data-session-id="${id}"]`)!;
+
+      expect(row('session-2').querySelector('[aria-label="2 queued messages"]')).not.toBeNull();
+      expect(row('session-1').querySelector('.session-item-queued-counter')).toBeNull();
+    } finally {
+      applyState(storePath('queuedSessionCounts', null));
+    }
+  });
+
   it('shows reactive per-session queue counts with the outcome icon', async () => {
     const now = Date.now();
     applyState(

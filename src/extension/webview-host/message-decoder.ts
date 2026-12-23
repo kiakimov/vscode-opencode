@@ -508,6 +508,13 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       return { type, payload: parsedPayload };
     }
 
+    case 'session/unavailable': {
+      const sessionId = getBoundedString(asRecord(message?.payload)?.sessionId, 512);
+      return sessionId && /^[A-Za-z0-9_-]+$/.test(sessionId)
+        ? { type, payload: { sessionId } }
+        : null;
+    }
+
     case 'session/open-in-opencode': {
       const payload = asRecord(message?.payload);
       const sessionId = getBoundedString(payload?.sessionId, 512);

@@ -843,10 +843,6 @@ export class CdpController {
       const stickyMessageId = document.querySelector('[data-sticky-msg-id]')?.getAttribute('data-sticky-msg-id') ?? null;
       const markerMessageId = markerRow?.getAttribute('data-msg-id') ?? null;
       return {
-        title:
-          document.querySelector('.chat-header-title-text')?.textContent?.trim() ||
-          document.body.innerText.split('\\n')[0] ||
-          '',
         virtualized: !!document.querySelector('.interactive-list-track.virtualized'),
         transcript: transcript ? {
           scrollTop: transcript.scrollTop,
@@ -880,6 +876,11 @@ export class CdpController {
         jumpToLatest: !!document.querySelector('[aria-label="Scroll to latest message"]'),
       };
     })()`);
+    return { ...snapshot, routeSessionId: await this.readRouteSessionId() };
+  }
+
+  /** The session of this view's persisted route; editor chats have no title header. */
+  async readRouteSessionId() {
     if (!this.mainContextId) throw new Error('default content execution context is unavailable');
     const route = await this.call('Runtime.evaluate', {
       contextId: this.mainContextId,
@@ -892,7 +893,37 @@ export class CdpController {
     if (route.exceptionDetails) {
       throw new Error(route.exceptionDetails.exception?.description ?? route.exceptionDetails.text);
     }
-    return { ...snapshot, routeSessionId: route.result.value ?? null };
+    return route.result.value ?? null;
+  }
+
+  /**
+   * Queued items this view owns, from its persisted webview state. The sidebar session list
+   * has no queue rows, so this is the only evidence of the items it holds for hidden or
+   * closed editor tabs. Items with images or PDFs are not persisted there.
+   */
+  async readOwnedQueue() {
+    if (!this.mainContextId) throw new Error('default content execution context is unavailable');
+    const result = await this.call('Runtime.evaluate', {
+      contextId: this.mainContextId,
+      expression: `(() => {
+        const stored = globalThis.__vscodeWebviewState?.getState()?.['varro.queuedMessages'];
+        const items = typeof stored === 'string' ? JSON.parse(stored) : stored;
+        return (Array.isArray(items) ? items : []).map((item) => ({
+          id: item.id,
+          ownerViewId: item.ownerViewId ?? 'sidebar',
+          sessionId: item.sessionId,
+          paused: item.paused === true,
+          text: item.text ?? '',
+        }));
+      })()`,
+      returnByValue: true,
+    });
+    if (result.exceptionDetails) {
+      throw new Error(
+        result.exceptionDetails.exception?.description ?? result.exceptionDetails.text
+      );
+    }
+    return result.result.value ?? [];
   }
 
   async point(selector, edge = 'center', scope = null) {
@@ -1056,22 +1087,17 @@ export class CdpController {
     return true;
   }
 
-  async clickSession(sessionId) {
-    const point = await this.evaluate(`(() => {
-      const sessionId = ${JSON.stringify(sessionId)};
-      const row = [...document.querySelectorAll('.session-item')].find(
-        (candidate) => candidate.getAttribute('data-session-id') === sessionId
+  /**
+   * Activates a session-list row, which opens or reveals the session's editor tab. The list
+   * keeps its own route, so the caller verifies the editor. The keyboard path focuses the
+   * row with Tab and presses Enter, for a click that did not reach the row.
+   */
+  async clickSession(sessionId, { keyboard = false } = {}) {
+    if (!keyboard) {
+      return this.click(
+        `.session-item[data-session-id=${JSON.stringify(sessionId)}] .session-item-main`
       );
-      const control = row?.querySelector('.session-item-main');
-      if (!control) return null;
-      const rect = control.getBoundingClientRect();
-      return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-    })()`);
-    if (!point) return false;
-    await dispatchCdpClick(this, point);
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    if ((await this.snapshot()).routeSessionId === sessionId) return true;
-
+    }
     await executeVscodeCommand(this.port, 'View: Focus into Secondary Side Bar');
     await this.refreshContext();
     for (let attempt = 0; attempt < 40; attempt += 1) {
@@ -1150,13 +1176,6 @@ export class CdpController {
       })()`);
     if (!(await remainsActionable())) return true;
 
-    if (
-      !(await this.evaluate('document.hasFocus()')) &&
-      this.targetContext?.surface === 'sidebar'
-    ) {
-      await executeVscodeCommand(this.port, 'View: Focus into Secondary Side Bar');
-      await this.refreshContext();
-    }
     for (let attempt = 0; attempt < 60; attempt += 1) {
       const focused = await this.evaluate(`(() => {
         const active = document.activeElement;
@@ -1455,8 +1474,8 @@ export class CdpController {
     })()`);
   }
 
-  captureActionState(scope = null, measureParagraphs = false) {
-    return this.evaluate(`(() => {
+  async captureActionState(scope = null, measureParagraphs = false) {
+    const state = await this.evaluate(`(() => {
       const scope = ${JSON.stringify(scope)};
       const transcript = document.querySelector('.interactive-list');
       const scoped = (selector) => [...document.querySelectorAll(selector)].filter((element) => {
@@ -1532,7 +1551,7 @@ export class CdpController {
         width: innerWidth,
         focusOwner,
         transcript: transcript ? {
-          sessionId: document.querySelector('.session-item.active[data-session-id]')?.getAttribute('data-session-id') ?? null,
+          sessionId: null,
           mountedMessageIds: [...transcript.querySelectorAll('[data-msg-id]')].map((element) => element.getAttribute('data-msg-id')),
           scrollTop: transcript.scrollTop,
           scrollHeight: transcript.scrollHeight,
@@ -1574,6 +1593,11 @@ export class CdpController {
         }),
       };
     })()`);
+    // An editor chat has no session list beside its transcript; its route names the session.
+    if (state?.transcript && this.mainContextId) {
+      state.transcript.sessionId = await this.readRouteSessionId();
+    }
+    return state;
   }
 
   async dragTranscriptScrollbar(fraction) {
@@ -1865,64 +1889,66 @@ export async function persistFixtureExitEvidence({
   return fixture;
 }
 
-export function sessionSnapshotMatches(snapshot, sessionId, title) {
-  return snapshot?.routeSessionId === sessionId && snapshot.title === title;
+/** The sidebar is the session list; chats render only in editor tabs. */
+export const SESSION_LIST_TARGET = Object.freeze({ surface: 'sidebar', viewId: 'sidebar' });
+
+/** Connects to the visible editor chat that shows `sessionId`, or returns null at the deadline. */
+async function findVisibleSessionEditor(port, sessionId, timeoutMs) {
+  const deadline = Date.now() + timeoutMs;
+  do {
+    let editor = null;
+    try {
+      editor = await CdpController.connect(
+        port,
+        { surface: 'editor', sessionId },
+        Math.max(200, Math.min(2_000, deadline - Date.now()))
+      );
+      if (
+        (await editor.isDocumentVisible()) &&
+        (await editor.snapshot()).routeSessionId === sessionId
+      )
+        return editor;
+    } catch {}
+    editor?.close();
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  } while (Date.now() < deadline);
+  return null;
 }
 
-async function openRunSession(cdp, sessionId, title) {
-  let snapshot = await cdp.snapshot();
-  if (sessionSnapshotMatches(snapshot, sessionId, title)) return;
-  const deadline = Date.now() + 5_000;
-  let opened = false;
-  while (Date.now() < deadline && !opened) {
-    await cdp.click('[aria-label="Back to sub-agent sessions"]');
-    await cdp.click('[aria-label^="Clear Sub-agents"]');
-    await cdp.click('[aria-label="Back to sessions"]');
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    opened = await cdp.clickSession(sessionId);
+/**
+ * Opens or reveals the editor chat of `sessionId` through its row in the sidebar session list
+ * and returns a controller for that editor. A click that does not open the editor is retried
+ * once with the keyboard.
+ */
+export async function openSessionEditor(
+  sessionList,
+  sessionId,
+  { timeoutMs = 20_000, findEditor = findVisibleSessionEditor } = {}
+) {
+  const row = `.session-item[data-session-id=${JSON.stringify(sessionId)}] .session-item-main`;
+  // A sub-agent list, a status filter, or a search can hide the row. Clear them one at a time.
+  for (let attempt = 0; attempt < 3 && !(await sessionList.point(row)); attempt++) {
+    const cleared =
+      (await sessionList.click('[aria-label="Back to sessions"]')) ||
+      (await sessionList.click('[aria-label^="Clear "][aria-label$=" filter"]')) ||
+      (await sessionList.key('[aria-label="Search sessions"]', 'Escape'));
+    if (!cleared) break;
+    await new Promise((resolve) => setTimeout(resolve, 150));
   }
-  if (!opened) {
-    throw new Error(`Run session ${title} is not visible in the dedicated host session list`);
+  for (const keyboard of [false, true]) {
+    if (!(await sessionList.clickSession(sessionId, { keyboard }))) continue;
+    const editor = await findEditor(sessionList.port, sessionId, keyboard ? timeoutMs : 3_000);
+    if (editor) return editor;
   }
-  const openDeadline = Date.now() + 5_000;
-  while (Date.now() < openDeadline) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    snapshot = await cdp.snapshot();
-    if (sessionSnapshotMatches(snapshot, sessionId, title)) return;
-  }
-  throw new Error(`Could not open run session ${title}`);
+  throw new Error(`Could not open session ${sessionId} in an editor from the session list`);
 }
 
-export async function restoreSidebarSessionFromPicker(cdp, sessionId, title) {
-  if (sessionSnapshotMatches(await cdp.snapshot(), sessionId, title)) return true;
-  const returnedToParent =
-    (await cdp.clickText('Return to parent')) ||
-    (await cdp.click('[aria-label^="Back to parent session"]'));
-  if (returnedToParent) {
-    const parentDeadline = Date.now() + 5_000;
-    while (Date.now() < parentDeadline) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      if (sessionSnapshotMatches(await cdp.snapshot(), sessionId, title)) return true;
-    }
-  }
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  // A pending route can remove the picker between the snapshot and the click.
-  // Judge restoration by the resulting route even when the picker is already gone.
-  await cdp.key('.session-list-view', 'Escape');
-  const deadline = Date.now() + 5_000;
-  while (Date.now() < deadline) {
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    if (sessionSnapshotMatches(await cdp.snapshot(), sessionId, title)) return true;
-  }
-  // Escape restores the previous sidebar route, which may be another session.
-  await cdp.click('[aria-label="Back to sessions"]');
-  if (!(await cdp.clickSession(sessionId))) return false;
-  const explicitDeadline = Date.now() + 5_000;
-  while (Date.now() < explicitDeadline) {
-    if (sessionSnapshotMatches(await cdp.snapshot(), sessionId, title)) return true;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
+/** Returns an editor chat from a child session to its parent through the footer or Escape. */
+export async function returnEditorToParent(editor) {
+  return (
+    (await editor.clickText('Return to parent')) ||
+    (await editor.key('.interactive-list', 'Escape'))
+  );
 }
 
 export async function waitForLiveGate({
@@ -2117,33 +2143,35 @@ async function nestedHandoff(cdp, marker = '', scope = null) {
   };
 }
 
-async function switchAwayAndBack(cdp, currentSessionId, currentTitle) {
-  if (!(await cdp.click('[aria-label="Back to sessions"]'))) {
-    return { dispatched: false, switchedAway: false, returned: false };
+/**
+ * Switches the editor chat to another session and back. `Varro: Next Session` and session
+ * history act on the editor chat focused last, so the tab keeps its viewId.
+ */
+export async function switchAwayAndBack(
+  cdp,
+  sessionId,
+  port,
+  executeCommand = executeVscodeCommand,
+  timeoutMs = 5_000
+) {
+  const waitForRoute = (accept) =>
+    waitForObservation(async () => (await cdp.snapshot()).routeSessionId, accept, timeoutMs);
+  try {
+    await executeCommand(port, 'Varro: Next Session');
+  } catch (error) {
+    return {
+      dispatched: false,
+      switchedAway: false,
+      returned: false,
+      error: controllerErrorMessage(error),
+    };
   }
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  const alternate = await cdp.evaluate(`(() => {
-    const currentSessionId = ${JSON.stringify(currentSessionId)};
-    const row = [...document.querySelectorAll('.session-item')].find((candidate) =>
-      candidate.getAttribute('data-session-id') !== currentSessionId
-    );
-    if (!row) return null;
-    const rect = row.getBoundingClientRect();
-    return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
-  })()`);
-  if (!alternate) return { dispatched: false, switchedAway: false, returned: false };
-  await dispatchCdpClick(cdp, alternate);
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  const switchedAway = (await cdp.snapshot()).title !== currentTitle;
-  await cdp.click('[aria-label="Back to sessions"]');
-  await new Promise((resolve) => setTimeout(resolve, 250));
-  const reopened = await cdp.clickSession(currentSessionId);
-  if (reopened) await new Promise((resolve) => setTimeout(resolve, 500));
-  return {
-    dispatched: true,
-    switchedAway,
-    returned: reopened && (await cdp.snapshot()).title === currentTitle,
-  };
+  const awaySessionId = await waitForRoute((id) => !!id && id !== sessionId);
+  const switchedAway = !!awaySessionId && awaySessionId !== sessionId;
+  if (!switchedAway) return { dispatched: true, switchedAway, returned: false, awaySessionId };
+  await executeCommand(port, 'Varro: Go Back in Session History');
+  const returned = (await waitForRoute((id) => id === sessionId)) === sessionId;
+  return { dispatched: true, switchedAway, returned, awaySessionId };
 }
 
 async function clickWithRetry(cdp, selector, scope = null) {
@@ -2152,10 +2180,6 @@ async function clickWithRetry(cdp, selector, scope = null) {
     if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return false;
-}
-
-export function clickOpenInEditor(cdp) {
-  return cdp.clickText('Open in Editor');
 }
 
 export async function sendComposerPromptWithRetry(
@@ -2349,15 +2373,16 @@ export function verifyActionEffect(action, before, after, details = {}) {
       : { verified: false, reason: 'composer focus ownership was not verified' };
   }
   if (action.action === 'resize sidebar') {
+    // The chat is an editor tab beside the sidebar, so it reflows to the remaining width.
     if (
       !Number.isFinite(before?.width) ||
       !Number.isFinite(after?.width) ||
       Math.abs(after.width - before.width) <= 1
     )
-      return { verified: false, reason: 'webview width did not measurably change' };
-    return Math.abs(after.width - (action.width ?? 430)) <= 1
+      return { verified: false, reason: 'chat webview width did not measurably change' };
+    return Math.abs(details.sidebarWidth - (action.width ?? 430)) <= 1
       ? { verified: true }
-      : { verified: false, reason: 'requested webview width was not measured' };
+      : { verified: false, reason: 'requested sidebar width was not measured' };
   }
   if (action.action === 'expand disclosure' || action.action === 'collapse disclosure') {
     const expected = action.action === 'expand disclosure';
@@ -2459,7 +2484,7 @@ export function classifyDiffToggle(action, evidence, verified) {
     : 'unknown: no timeline recorded';
 }
 
-export async function executeActionPlan(cdp, plan, currentTitle, port, options = {}) {
+export async function executeActionPlan(cdp, plan, port, options = {}) {
   const results = options.results ?? [];
   for (const action of plan) {
     options.onActionStart?.(action);
@@ -2530,10 +2555,16 @@ export async function executeActionPlan(cdp, plan, currentTitle, port, options =
         drag.arrivalMs = Date.now() - start;
       }
     } else if (action.action === 'switch session away and back') {
-      const switched = await switchAwayAndBack(cdp, options.sessionId, currentTitle);
+      const switched = await switchAwayAndBack(
+        cdp,
+        options.sessionId,
+        port,
+        options.executeCommand
+      );
       dispatched = switched.dispatched;
       details.switchedAway = switched.switchedAway;
       details.returned = switched.returned;
+      details.switch = switched;
     } else if (action.action === 'wheel verified nested scroller, then outer transcript') {
       details.handoff = await nestedHandoff(cdp, options.marker, options.scope);
       dispatched = !!details.handoff.before;
@@ -2548,7 +2579,7 @@ export async function executeActionPlan(cdp, plan, currentTitle, port, options =
       // Record a missed sash drag as this action's failure instead of discarding the
       // verified results of every earlier action.
       try {
-        await resizeVscodeSidebar(port, action.width ?? 430);
+        details.sidebarWidth = await resizeVscodeSidebar(port, action.width ?? 430);
         dispatched = true;
       } catch (error) {
         details.resizeError = error instanceof Error ? error.message : String(error);
@@ -2686,6 +2717,8 @@ export async function executeActionPlan(cdp, plan, currentTitle, port, options =
     if (details.navigationStart) result.navigationStart = details.navigationStart;
     if (details.streaming !== undefined) result.streaming = details.streaming;
     if (details.resizeError) result.resizeError = details.resizeError;
+    if (details.sidebarWidth !== undefined) result.sidebarWidth = details.sidebarWidth;
+    if (details.switch) result.sessionSwitch = details.switch;
     if (details.diffToggle) {
       // Diagnostic only: the verdict above uses the polled state; this records the view after it.
       details.diffToggle.atVerdict = await cdp.captureDiffToggleState(options.scope);
@@ -2714,21 +2747,21 @@ export async function executeActionPlan(cdp, plan, currentTitle, port, options =
 export function buildMultiWebviewScenarioPlan(seed, promptRun = 1) {
   const marker = `[VFZ:${seed}:AI18:R${String(promptRun)}`;
   return [
-    { step: 1, action: 'target sidebar', viewId: 'sidebar' },
-    { step: 2, action: 'create and inventory child session', marker: `${marker}:CHILD]` },
-    { step: 3, action: 'select model and permission in sidebar' },
-    { step: 4, action: 'route root into editor' },
-    { step: 5, action: 'route child then root through same editor viewId' },
-    { step: 6, action: 'start real root stream', marker: `${marker}:STREAM]` },
-    { step: 7, action: 'queue from sidebar', marker: `${marker}:Q1]` },
-    { step: 8, action: 'queue from editor', marker: `${marker}:Q2]` },
-    { step: 9, action: 'hide editor and verify queue handoff' },
-    { step: 10, action: 'reveal editor by stable viewId' },
+    { step: 1, action: 'target session list', viewId: 'sidebar' },
+    { step: 2, action: 'open root editor from session list' },
+    { step: 3, action: 'create and inventory child session', marker: `${marker}:CHILD]` },
+    { step: 4, action: 'select model and permission in editor' },
+    { step: 5, action: 'start real root stream', marker: `${marker}:STREAM]` },
+    { step: 6, action: 'queue from editor', marker: `${marker}:Q1]` },
+    { step: 7, action: 'queue again from editor', marker: `${marker}:Q2]` },
+    { step: 8, action: 'hide editor and verify session list queue handoff' },
+    { step: 9, action: 'reveal editor from session list and verify queue return' },
+    { step: 10, action: 'route child then root through same editor viewId' },
     { step: 11, action: 'toggle inline file changes off and on' },
     { step: 12, action: 'reload and restore editor by stable viewId' },
     { step: 13, action: 'queue a fresh editor close-handoff item' },
     { step: 14, action: 'close editor and verify target disappearance and queue handoff' },
-    { step: 15, action: 'sample delivery, counts, leakage, and focus' },
+    { step: 15, action: 'reopen root editor and sample delivery, counts, leakage, and focus' },
   ];
 }
 
@@ -2760,8 +2793,9 @@ export function queueHandoffMatches(
 
 export function multiWebviewScenarioFailures(evidence) {
   const failures = [];
-  if (evidence?.targets?.sidebarViewId !== 'sidebar' || !evidence?.targets?.editorViewId) {
-    failures.push('sidebar and editor targets were not identified by explicit viewId');
+  const editorViewId = evidence?.targets?.editorViewId;
+  if (evidence?.targets?.sidebarViewId !== 'sidebar' || !editorViewId) {
+    failures.push('session list and editor targets were not identified by explicit viewId');
   }
   if (!evidence?.editor?.opened || !evidence.editor.revealed || !evidence.editor.restored) {
     failures.push('editor open, reveal, and reload restoration were not all verified');
@@ -2775,18 +2809,36 @@ export function multiWebviewScenarioFailures(evidence) {
       .map((sample) => sample.phase) ?? []
   );
   if (
-    !['sidebar-source', 'editor-root', 'editor-root-return', 'editor-reload'].every((phase) =>
+    !['editor-source', 'editor-revealed', 'editor-root-return', 'editor-reload'].every((phase) =>
       synchronizedPhases.has(phase)
     )
   ) {
-    failures.push('model and permission mode were not synchronized across views');
+    failures.push(
+      'model and permission mode were not kept across reveal, child routing, and reload'
+    );
   }
   const enqueueOrder = evidence?.queues?.enqueueOrder ?? [];
   const enqueueIds = enqueueOrder.map((entry) => entry.id);
+  // One editor tab shows a root session, so every item comes from that tab's stable viewId.
+  // Ownership still moves: to the session list while the tab is hidden or closed, and back.
+  if (
+    !queueHandoffMatches(
+      evidence?.queues?.revealedHandoff,
+      enqueueIds.slice(0, 2),
+      editorViewId,
+      2,
+      evidence?.queues?.sessionId
+    ) ||
+    (evidence.queues.revealedHandoff.heldBySessionList ?? []).some(
+      (item) => item.sessionId === evidence.queues.sessionId
+    )
+  ) {
+    failures.push('the revealed editor did not take back its queued items from the session list');
+  }
   if (
     enqueueOrder.length !== 3 ||
     new Set(enqueueIds).size !== 3 ||
-    new Set(enqueueOrder.map((entry) => entry.sourceViewId)).size < 2 ||
+    !enqueueOrder.every((entry) => entry.sourceViewId === editorViewId) ||
     !queueHandoffMatches(
       evidence?.queues?.hiddenHandoff,
       enqueueIds.slice(0, 2),
@@ -2803,7 +2855,7 @@ export function multiWebviewScenarioFailures(evidence) {
     ) ||
     evidence?.queues?.closedHandoff?.targetDisappeared !== true
   ) {
-    failures.push('multi-view queue ownership and hidden/closed handoff were not verified');
+    failures.push('editor queue ownership and hidden/closed handoff were not verified');
   }
   if (!evidence?.fileDiffs?.hidden || !evidence.fileDiffs.shown) {
     failures.push('inline file changes did not respond to both command-palette toggles');
@@ -2842,7 +2894,7 @@ export function multiWebviewScenarioFailures(evidence) {
   }
   if (evidence?.counts?.accurate !== true) failures.push('queue counts were not accurate');
   if (evidence?.focus?.usable !== true)
-    failures.push('composer focus was not usable after handoff');
+    failures.push('reopened editor composer focus was not usable after handoff');
   if ((evidence?.unexpectedDescendants?.length ?? 0) > 0) {
     failures.push('the bounded stream created uninventoryed descendants');
   }
@@ -3001,26 +3053,15 @@ async function waitForSessionSnapshot(cdp, title, sessionId, port, timeoutMs = 1
   while (Date.now() < deadline) {
     snapshot = await cdp.snapshot();
     if (snapshot.routeSessionId === sessionId) {
+      // Editor chats have no title header; the editor tab shows the session title.
       const nativeTitle = await readActiveVscodeTabTitle(port);
-      const observed = { ...snapshot, webviewTitle: snapshot.title, title: nativeTitle };
+      const observed = { ...snapshot, title: nativeTitle };
       if (nativeTitle === title) return observed;
       snapshot = observed;
     }
     await new Promise((resolve) => setTimeout(resolve, 100));
   }
   return snapshot;
-}
-
-async function varroEditorTargetIds(port) {
-  const targets = await listCdpTargets(port);
-  return targets
-    .filter(
-      (target) =>
-        target.type === 'iframe' &&
-        target.url.includes('extensionId=koltyakov.varro') &&
-        !target.url.includes('purpose=webviewView')
-    )
-    .map((target) => target.id);
 }
 
 async function closeVscodeSessionEditorTabs(port, titles) {
@@ -3058,99 +3099,6 @@ async function closeVscodeSessionEditorTabs(port, titles) {
     socket.close();
   }
   return closed;
-}
-
-async function waitForNoVarroEditorTargets(port, timeoutMs) {
-  const deadline = Date.now() + timeoutMs;
-  while (Date.now() < deadline) {
-    if ((await varroEditorTargetIds(port)).length === 0) return true;
-    await new Promise((resolve) => setTimeout(resolve, 100));
-  }
-  return false;
-}
-
-async function openAi18SidebarSession(cdp, sessionId, title, port, sessionTitles) {
-  if (sessionSnapshotMatches(await cdp.snapshot(), sessionId, title)) return;
-  let lastTitle = null;
-  for (let attempt = 0; attempt < 4; attempt += 1) {
-    const returnedToParent =
-      (await cdp.clickText('Return to parent')) ||
-      (await cdp.click('[aria-label^="Back to parent session"]'));
-    if (returnedToParent) {
-      const parentDeadline = Date.now() + 5_000;
-      while (Date.now() < parentDeadline) {
-        await new Promise((resolve) => setTimeout(resolve, 250));
-        const snapshot = await cdp.snapshot();
-        lastTitle = snapshot.title;
-        if (sessionSnapshotMatches(snapshot, sessionId, title)) return;
-      }
-    }
-    await closeVscodeSessionEditorTabs(port, sessionTitles);
-    if (!(await waitForNoVarroEditorTargets(port, 10_000))) {
-      throw new Error('AI-18 stale editor target did not close before opening the sidebar');
-    }
-    await new Promise((resolve) => setTimeout(resolve, 2_000));
-    await cdp.rebind();
-    await cdp.click('[aria-label="Back to sessions"]');
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    if (!(await cdp.clickSession(sessionId))) continue;
-    const deadline = Date.now() + 3_000;
-    while (Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      const snapshot = await cdp.snapshot();
-      lastTitle = snapshot.title;
-      if (sessionSnapshotMatches(snapshot, sessionId, title)) return;
-      if ((await varroEditorTargetIds(port)).length > 0) break;
-    }
-  }
-  throw new Error(
-    `Could not open AI-18 root in the sidebar; last sidebar title was ${String(lastTitle)}`
-  );
-}
-
-async function openSessionEditorWithRetry(
-  sidebar,
-  port,
-  sessionId,
-  title,
-  sessionTitles,
-  timeoutMs = 20_000
-) {
-  try {
-    const existing = await waitForTarget(port, { surface: 'editor', sessionId }, 1_000);
-    if (await existing.isDocumentVisible()) return existing;
-    existing.close();
-  } catch {}
-
-  let lastError = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
-    if (attempt > 0) {
-      await openAi18SidebarSession(sidebar, sessionId, title, port, sessionTitles);
-    }
-    try {
-      if (!(await sidebar.contextClick('.chat-header-session-title'))) {
-        throw new Error(`Could not open the ${title} session actions`);
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-      if (!(await clickOpenInEditor(sidebar))) {
-        throw new Error(`Could not open ${title} in an editor`);
-      }
-      return await waitForTarget(port, { surface: 'editor', sessionId }, timeoutMs);
-    } catch (error) {
-      lastError = error;
-      await closeVscodeSessionEditorTabs(port, [title, ...sessionTitles]);
-      if (!(await waitForNoVarroEditorTargets(port, 10_000))) {
-        throw new Error(`The stale ${title} editor target did not close before retrying`, {
-          cause: error,
-        });
-      }
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      await sidebar.rebind();
-    }
-  }
-  throw new Error(
-    `Could not open ${title} in a usable editor after retrying: ${lastError instanceof Error ? lastError.message : String(lastError)}`
-  );
 }
 
 async function waitForScopedCount(cdp, selector, scope, accept, timeoutMs = 5_000) {
@@ -3226,7 +3174,8 @@ async function waitForSessionQuiescence(client, controller, sessionId, timeoutMs
 }
 
 async function runMultiWebviewScenario({
-  cdp: sidebar,
+  cdp,
+  sessionList,
   client,
   launch,
   manifest,
@@ -3247,19 +3196,9 @@ async function runMultiWebviewScenario({
     throw new Error('--permission-mode must be default, auto, or full');
   }
   const plan = buildMultiWebviewScenarioPlan(manifest.seed, promptRun);
-  const runSessionTitles = manifest.runSessions
-    .filter((session) => !session.deleted)
-    .map((session) => session.title);
-  const openTrackedSession = () =>
-    openAi18SidebarSession(
-      sidebar,
-      tracked.id,
-      tracked.title,
-      launch.remoteDebuggingPort,
-      runSessionTitles
-    );
-  await openTrackedSession();
-  if (!(await waitForSessionQuiescence(client, sidebar, tracked.id, timeoutMs * 3))) {
+  // runLive opened the root editor from the session list; the scenario rebinds it as it moves.
+  let editor = cdp;
+  if (!(await waitForSessionQuiescence(client, editor, tracked.id, timeoutMs * 3))) {
     throw new Error('AI-18 root session and queue did not become quiescent before replay');
   }
   const childTitle = `VFZ ${manifest.seed} AI-18 child`;
@@ -3277,12 +3216,12 @@ async function runMultiWebviewScenario({
   if (!child) {
     // V2's compatibility parent annotation is private to the creating client.
     // Use real delegation so the editor and controller see the same ancestry.
-    await sidebar.selectExactModel(requestedModel);
-    await sidebar.selectPermissionMode('auto');
+    await editor.selectExactModel(requestedModel);
+    await editor.selectPermissionMode('auto');
     markModelMayEdit();
     if (
       !(await sendComposerPromptWithRetry(
-        sidebar,
+        editor,
         `[VFZ:${manifest.seed}:AI-18:CHILD] Launch exactly one general subagent using ${requestedModel}. Ask it to reply AI18-CHILD-READY without tools, edits or further delegation. Wait for it and finish AI18-PARENT-READY. Do not use any other tools or change files.`
       ))
     )
@@ -3314,7 +3253,7 @@ async function runMultiWebviewScenario({
     await client.request('PATCH', `/session/${encodeURIComponent(child.id)}`, {
       title: childTitle,
     });
-    if (!(await waitForSessionQuiescence(client, sidebar, tracked.id, timeoutMs * 3))) {
+    if (!(await waitForSessionQuiescence(client, editor, tracked.id, timeoutMs * 3))) {
       throw new Error('AI-18 child preparation did not settle');
     }
   }
@@ -3322,7 +3261,7 @@ async function runMultiWebviewScenario({
   const evidence = {
     plan,
     targets: {
-      sidebarViewId: sidebar.targetContext?.viewId ?? null,
+      sidebarViewId: sessionList.targetContext?.viewId ?? null,
       editorViewId: null,
     },
     editor: {
@@ -3338,6 +3277,7 @@ async function runMultiWebviewScenario({
       sessionId: tracked.id,
       enqueueOrder: [],
       hiddenHandoff: null,
+      revealedHandoff: null,
       closedHandoff: null,
       samples: [],
     },
@@ -3409,29 +3349,7 @@ async function runMultiWebviewScenario({
     return entry;
   };
 
-  let editor = null;
   try {
-    await openTrackedSession();
-    await sidebar.selectPermissionMode(permissionMode);
-    await sampleConfiguration(sidebar, 'sidebar-source');
-    const streamPrompt = `${streamMarker} Produce 120 numbered paragraphs of 35-45 words each. Emit every paragraph in order and end with ${responseMarker}-STREAM-END. Do not use tools, spawn subagents, delegate work, or change files.`;
-    markModelMayEdit();
-    if (!(await sendComposerPromptWithRetry(sidebar, streamPrompt))) {
-      throw new Error('AI-18 could not send the real stream from the sidebar');
-    }
-    if (!(await waitForBusy(client, tracked.id, Math.min(timeoutMs, 15_000)))) {
-      throw new Error('AI-18 did not observe the root stream become busy');
-    }
-    await enqueueTurn(sidebar, 'sidebar', queueTurns[0], 'sidebar-enqueue');
-
-    editor = await openSessionEditorWithRetry(
-      sidebar,
-      launch.remoteDebuggingPort,
-      tracked.id,
-      tracked.title,
-      runSessionTitles,
-      20_000
-    );
     const editorViewId = editor.targetContext?.viewId;
     if (!editorViewId) throw new Error('AI-18 editor target has no stable viewId');
     evidence.targets.editorViewId = editorViewId;
@@ -3445,51 +3363,100 @@ async function runMultiWebviewScenario({
     evidence.editor.samples.push({ phase: 'opened-root', snapshot: openedRoot });
     evidence.editor.rootTitleRouted =
       openedRoot.title === tracked.title && openedRoot.routeSessionId === tracked.id;
-    if (!(await restoreSidebarSessionFromPicker(sidebar, tracked.id, tracked.title))) {
-      throw new Error(
-        'AI-18 could not restore the root session in the sidebar after opening the editor'
-      );
+    await editor.selectPermissionMode(permissionMode);
+    await sampleConfiguration(editor, 'editor-source');
+    const streamPrompt = `${streamMarker} Produce 120 numbered paragraphs of 35-45 words each. Emit every paragraph in order and end with ${responseMarker}-STREAM-END. Do not use tools, spawn subagents, delegate work, or change files.`;
+    markModelMayEdit();
+    if (!(await sendComposerPromptWithRetry(editor, streamPrompt))) {
+      throw new Error('AI-18 could not send the real stream from the editor');
     }
-    await sampleConfiguration(editor, 'editor-root');
-    await enqueueTurn(editor, editorViewId, queueTurns[1], 'editor-enqueue');
+    if (!(await waitForBusy(client, tracked.id, Math.min(timeoutMs, 15_000)))) {
+      throw new Error('AI-18 did not observe the root stream become busy');
+    }
+    await enqueueTurn(editor, editorViewId, queueTurns[0], 'editor-enqueue');
+    await enqueueTurn(editor, editorViewId, queueTurns[1], 'editor-enqueue-again');
+    // The list counts the queue of the visible editor too, not only the queue it holds.
+    const visibleCount = await waitForSessionQueueCount(sessionList, tracked.id, 2, 5_000);
+    evidence.counts.samples.push({ phase: 'visible-editor', count: visibleCount.count });
 
+    // A hidden editor tab gives its queue to the session list, which shows only a counter.
     await executeVscodeCommand(launch.remoteDebuggingPort, 'File: New Untitled Text File');
     await new Promise((resolve) => setTimeout(resolve, 500));
-    await sidebar.rebind();
-    const hiddenCount = await waitForSessionQueueCount(sidebar, tracked.id, 2, 5_000);
+    await sessionList.rebind();
+    const hiddenCount = await waitForSessionQueueCount(sessionList, tracked.id, 2, 5_000);
     evidence.counts.samples.push({ phase: 'hidden', count: hiddenCount.count });
-    await openTrackedSession();
-    const hiddenQueue = await sidebar.captureActionState();
+    const hiddenIds = evidence.queues.enqueueOrder.map((entry) => entry.id);
+    const hiddenQueue = await waitForObservation(
+      () => sessionList.readOwnedQueue(),
+      (items) =>
+        queueHandoffMatches(
+          { displayedCount: 2, queueItems: items },
+          hiddenIds,
+          'sidebar',
+          2,
+          tracked.id
+        ),
+      5_000
+    );
     evidence.queues.hiddenHandoff = {
       displayedCount: hiddenCount.count,
-      queueItems: hiddenQueue.queueItems,
+      queueItems: hiddenQueue,
     };
-    evidence.queues.samples.push({ phase: 'hidden-handoff', state: hiddenQueue });
+    evidence.queues.samples.push({
+      phase: 'hidden-handoff',
+      state: hiddenCount.state,
+      held: hiddenQueue,
+    });
 
-    await sidebar.click('[aria-label="Back to sessions"]');
-    await new Promise((resolve) => setTimeout(resolve, 250));
+    // The session list row reveals the same tab, which takes its queue back.
+    editor.close();
+    editor = null;
+    editor = await openSessionEditor(sessionList, tracked.id);
+    evidence.editor.revealed = editor.targetContext?.viewId === editorViewId;
+    const revealedQueue = await waitForObservation(
+      async () => ({
+        queueItems: (await editor.captureActionState()).queueItems,
+        heldBySessionList: await sessionList.readOwnedQueue(),
+      }),
+      (sample) =>
+        queueHandoffMatches(
+          { displayedCount: 2, queueItems: sample.queueItems },
+          hiddenIds,
+          editorViewId,
+          2,
+          tracked.id
+        ) && !sample.heldBySessionList.some((item) => item.sessionId === tracked.id),
+      5_000
+    );
+    const revealedCount = await waitForSessionQueueCount(sessionList, tracked.id, 2, 5_000);
+    evidence.counts.samples.push({ phase: 'revealed', count: revealedCount.count });
+    evidence.queues.revealedHandoff = { ...revealedQueue, displayedCount: revealedCount.count };
+    evidence.queues.samples.push({ phase: 'revealed-handoff', ...revealedQueue });
+    await sampleConfiguration(editor, 'editor-revealed');
+
     // The list has no sub-agent column; the row's actions menu opens the sub-agent list.
     if (
-      !(await sidebar.contextClick(
+      !(await sessionList.contextClick(
         `.session-item[data-session-id=${JSON.stringify(tracked.id)}] .session-item-main`
       )) ||
-      !(await sidebar.clickText('Show sub-agent sessions'))
+      !(await sessionList.clickText('Show sub-agent sessions'))
     ) {
       throw new Error('AI-18 could not open the root sub-agent list');
     }
     await new Promise((resolve) => setTimeout(resolve, 250));
-    // This click routes the existing editor. Waiting for a sidebar route here
-    // would steal focus back from the child and activate the row a second time.
-    if (!(await sidebar.clickSessionControl(child.id, '.session-item-main'))) {
+    // A child opens in its root's editor tab, so this click routes the same viewId.
+    if (!(await sessionList.clickSessionControl(child.id, '.session-item-main'))) {
       throw new Error('AI-18 could not reveal the child session in the editor');
     }
     editor.close();
+    editor = null;
     editor = await waitForTarget(
       launch.remoteDebuggingPort,
       { surface: 'editor', viewId: editorViewId, sessionId: child.id },
       20_000
     );
-    evidence.editor.revealed = true;
+    // Later queue counters are read from the root row of the full list.
+    await sessionList.click('[aria-label="Back to sessions"]');
     const childSnapshot = await waitForSessionSnapshot(
       editor,
       childTitle,
@@ -3635,15 +3602,11 @@ async function runMultiWebviewScenario({
         `document.body.innerText.includes(${JSON.stringify(childTurn.promptMarker)})`
       ));
 
-    const returnedEditorToRoot =
-      (await editor.clickText('Return to parent')) ||
-      (await editor.click(
-        '[aria-label^="Back to parent session"], [aria-label="Back to parent session"]'
-      ));
-    if (!returnedEditorToRoot) {
+    if (!(await returnEditorToParent(editor))) {
       throw new Error('AI-18 could not return the managed child editor to its root session');
     }
     editor.close();
+    editor = null;
     editor = await waitForTarget(
       launch.remoteDebuggingPort,
       { surface: 'editor', viewId: editorViewId, sessionId: tracked.id },
@@ -3670,13 +3633,10 @@ async function runMultiWebviewScenario({
           entry?.info?.role === 'user' &&
           entry.parts?.some((part) => part?.type === 'text' && part.text?.includes(streamMarker))
       );
-    if (!(await restoreSidebarSessionFromPicker(sidebar, tracked.id, tracked.title))) {
-      throw new Error('AI-18 could not restore the root sidebar after child routing');
-    }
 
     await editor.key('.interactive-list', 'End');
     await reloadVscodeWindow(launch.remoteDebuggingPort, 20_000, editor.targetId);
-    await sidebar.rebind();
+    await sessionList.rebind();
     await editor.rebind();
     const restoredRoot = await waitForSessionSnapshot(
       editor,
@@ -3732,17 +3692,33 @@ async function runMultiWebviewScenario({
     );
     editor.close();
     editor = null;
-    await sidebar.rebind();
-    const closedCount = await waitForSessionQueueCount(sidebar, tracked.id, 1, 5_000);
+    // The session list holds the closed tab's queue and dispatches it when the root is idle.
+    await sessionList.rebind();
+    const closedCount = await waitForSessionQueueCount(sessionList, tracked.id, 1, 5_000);
     evidence.counts.samples.push({ phase: 'closed', count: closedCount.count });
-    await openTrackedSession();
-    const closedQueue = await sidebar.captureActionState();
+    const closedIds = evidence.queues.enqueueOrder.slice(2).map((entry) => entry.id);
+    const closedQueue = await waitForObservation(
+      () => sessionList.readOwnedQueue(),
+      (items) =>
+        queueHandoffMatches(
+          { displayedCount: 1, queueItems: items },
+          closedIds,
+          'sidebar',
+          1,
+          tracked.id
+        ),
+      5_000
+    );
     evidence.queues.closedHandoff = {
       displayedCount: closedCount.count,
-      queueItems: closedQueue.queueItems,
+      queueItems: closedQueue,
       targetDisappeared,
     };
-    evidence.queues.samples.push({ phase: 'closed-handoff', state: closedQueue });
+    evidence.queues.samples.push({
+      phase: 'closed-handoff',
+      state: closedCount.state,
+      held: closedQueue,
+    });
 
     const queuedDelivery = await waitForQueuedDelivery(
       client,
@@ -3771,18 +3747,20 @@ async function runMultiWebviewScenario({
       ...queuedDelivery.delivery,
       reloadRowCounts,
     };
-    const finalQueue = await sidebar.captureActionState();
-    await sidebar.click('[aria-label="Back to sessions"]');
-    await new Promise((resolve) => setTimeout(resolve, 250));
-    const finalCount = await waitForSessionQueueCount(sidebar, tracked.id, 0, 5_000);
+    const finalHeld = await sessionList.readOwnedQueue();
+    const finalCount = await waitForSessionQueueCount(sessionList, tracked.id, 0, 5_000);
     evidence.counts.samples.push({ phase: 'final', count: finalCount.count });
     evidence.counts.accurate =
-      finalQueue.queueItems.length === 0 &&
+      !finalHeld.some((item) => item.sessionId === tracked.id) &&
       JSON.stringify(evidence.counts.samples.map((sample) => sample.count)) ===
-        JSON.stringify([2, 1, 0]);
-    await openTrackedSession();
-    await sidebar.key('.interactive-list', 'End');
-    const finalRowCounts = await sidebar.evaluate(`(() => {
+        JSON.stringify([2, 2, 2, 1, 0]);
+    // Reopening the closed root from the session list creates a new editor tab.
+    editor = await openSessionEditor(sessionList, tracked.id);
+    evidence.editor.reopenedViewId = editor.targetContext?.viewId ?? null;
+    // Count rows only after the reopened tab loaded its history up to the last reply.
+    const lastReplyId = evidence.delivery.assistantIds.findLast(Boolean);
+    if (lastReplyId) await goToLatest(editor, { sessionId: tracked.id, messageId: lastReplyId });
+    const finalRowCounts = await editor.evaluate(`(() => {
       const ids = ${JSON.stringify([
         ...evidence.delivery.userIds,
         ...evidence.delivery.assistantIds,
@@ -3797,12 +3775,12 @@ async function runMultiWebviewScenario({
       finalRowCounts.every((count) => count <= 1) &&
       finalRowCounts[queueTurns.length - 1] === 1 &&
       finalRowCounts[queueTurns.length * 2 - 1] === 1;
-    evidence.leakage.childAbsentFromRoot &&= !(await sidebar.evaluate(
+    evidence.leakage.childAbsentFromRoot &&= !(await editor.evaluate(
       `document.body.innerText.includes(${JSON.stringify(childTurn.promptMarker)})`
     ));
     evidence.leakage.rootPresentInRoot &&= evidence.delivery.userCounts[2] === 1;
-    await sidebar.click('[aria-label="Message composer"]');
-    evidence.focus.usable = (await sidebar.captureActionState()).focusOwner === 'composer';
+    await editor.click('[aria-label="Message composer"]');
+    evidence.focus.usable = (await editor.captureActionState()).focusOwner === 'composer';
     const descendantInventory = inventoryVerifiedDescendants(
       manifest,
       await client.listSessions(),
@@ -3864,17 +3842,21 @@ export function lifecycleScenarioFailures(evidence) {
   if (!evidence.editor.opened || !evidence.editor.revealed || !evidence.editor.sameViewId) {
     failures.push('editor did not hide and reveal through the same stable viewId');
   }
-  if (!evidence.permissions.sidebarFullReachedEditor) {
-    failures.push('sidebar full permission mode did not reach the editor');
+  // A session has one view, its editor tab, so the mode must survive the tab being hidden.
+  if (!evidence.permissions.fullSurvivedReveal) {
+    failures.push('full permission mode did not survive an editor hide and reveal');
   }
-  if (!evidence.permissions.editorAutoReachedSidebar) {
-    failures.push('editor auto permission mode did not reach the sidebar');
+  if (!evidence.permissions.autoSurvivedReveal) {
+    failures.push('auto permission mode did not survive the queue handoff and reveal');
   }
   if (!evidence.queue.initialOwner || !evidence.queue.paused) {
     failures.push('editor queue row did not preserve its exact owner and paused state');
   }
   if (!evidence.queue.edited || !evidence.queue.transferredToSidebar) {
-    failures.push('edited queue row did not transfer from the hidden editor to the sidebar');
+    failures.push('edited queue row did not transfer from the hidden editor to the session list');
+  }
+  if (!evidence.queue.returnedToEditor) {
+    failures.push('revealed editor did not take back the paused queue row');
   }
   if (!evidence.queue.steerDispatched || !evidence.queue.removedAfterSteer) {
     failures.push('paused queue row was not dispatched manually as a steer');
@@ -3898,7 +3880,8 @@ export function lifecycleScenarioFailures(evidence) {
 }
 
 async function runLifecycleScenario({
-  cdp: sidebar,
+  cdp,
+  sessionList,
   client,
   launch,
   manifest,
@@ -3912,17 +3895,9 @@ async function runLifecycleScenario({
   markModelMayEdit,
   timeoutMs,
 }) {
-  const runSessionTitles = manifest.runSessions
-    .filter((session) => !session.deleted)
-    .map((session) => session.title);
-  await openAi18SidebarSession(
-    sidebar,
-    tracked.id,
-    tracked.title,
-    launch.remoteDebuggingPort,
-    runSessionTitles
-  );
-  if (!(await waitForSessionQuiescence(client, sidebar, tracked.id, timeoutMs * 3))) {
+  // runLive opened the root editor from the session list; hide and reveal rebind it.
+  let editor = cdp;
+  if (!(await waitForSessionQuiescence(client, editor, tracked.id, timeoutMs * 3))) {
     throw new Error('AI-19 root session and queue did not become quiescent before replay');
   }
 
@@ -3940,8 +3915,8 @@ async function runLifecycleScenario({
       viewId: null,
     },
     permissions: {
-      sidebarFullReachedEditor: false,
-      editorAutoReachedSidebar: false,
+      fullSurvivedReveal: false,
+      autoSurvivedReveal: false,
       samples: [],
     },
     queue: {
@@ -3950,6 +3925,7 @@ async function runLifecycleScenario({
       paused: false,
       edited: false,
       transferredToSidebar: false,
+      returnedToEditor: false,
       steerDispatched: false,
       removedAfterSteer: false,
       samples: [],
@@ -3957,44 +3933,39 @@ async function runLifecycleScenario({
     delivery: null,
     unexpectedDescendants: [],
   };
+  // A new untitled file covers the chat tab in its editor group.
+  const hideEditor = async () => {
+    await executeVscodeCommand(launch.remoteDebuggingPort, 'File: New Untitled Text File');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sessionList.rebind();
+  };
+  const revealEditor = async () => {
+    editor.close();
+    editor = null;
+    editor = await openSessionEditor(sessionList, tracked.id);
+    return editor.targetContext?.viewId === evidence.editor.viewId;
+  };
 
-  let editor = null;
   try {
-    editor = await openSessionEditorWithRetry(
-      sidebar,
-      launch.remoteDebuggingPort,
-      tracked.id,
-      tracked.title,
-      runSessionTitles,
-      20_000
-    );
     const editorViewId = editor.targetContext?.viewId;
     if (!editorViewId) throw new Error('AI-19 editor target has no stable viewId');
     evidence.editor.opened = true;
     evidence.editor.viewId = editorViewId;
-    if (!(await restoreSidebarSessionFromPicker(sidebar, tracked.id, tracked.title))) {
-      throw new Error('AI-19 could not restore the root in the sidebar');
-    }
 
-    await sidebar.selectPermissionMode('full');
-    const editorFull = await waitForObservation(
+    await editor.selectPermissionMode('full');
+    await hideEditor();
+    let sameViewId = await revealEditor();
+    const fullAfterReveal = await waitForObservation(
       () => editor.readComposerConfiguration(),
       (configuration) => configuration?.permissionMode === 'full'
     );
-    evidence.permissions.samples.push({ phase: 'sidebar-full', editor: editorFull });
-    evidence.permissions.sidebarFullReachedEditor = editorFull?.permissionMode === 'full';
-
+    evidence.permissions.samples.push({ phase: 'full-after-reveal', editor: fullAfterReveal });
+    evidence.permissions.fullSurvivedReveal = fullAfterReveal?.permissionMode === 'full';
     await editor.selectPermissionMode('auto');
-    const sidebarAuto = await waitForObservation(
-      () => sidebar.readComposerConfiguration(),
-      (configuration) => configuration?.permissionMode === 'auto'
-    );
-    evidence.permissions.samples.push({ phase: 'editor-auto', sidebar: sidebarAuto });
-    evidence.permissions.editorAutoReachedSidebar = sidebarAuto?.permissionMode === 'auto';
 
     markModelMayEdit();
     const streamPrompt = `${streamMarker} Produce 120 numbered paragraphs of 35-45 words each and end with VFZ-AI19-R${String(promptRun)}-STREAM-END. Do not use tools, spawn subagents, delegate work, or change files.`;
-    if (!(await sendComposerPromptWithRetry(sidebar, streamPrompt))) {
+    if (!(await sendComposerPromptWithRetry(editor, streamPrompt))) {
       throw new Error('AI-19 could not start the root stream');
     }
     if (!(await waitForBusy(client, tracked.id, Math.min(timeoutMs, 15_000)))) {
@@ -4045,27 +4016,56 @@ async function runLifecycleScenario({
       edited?.row?.editing === true && edited.composerText.includes(queueTurn.promptMarker);
     evidence.queue.samples.push({ phase: 'editing', ...edited });
 
-    await executeVscodeCommand(launch.remoteDebuggingPort, 'File: New Untitled Text File');
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    await sidebar.rebind();
+    // The session list holds the hidden tab's row. It has no queue rows, only its own state.
+    await hideEditor();
     const transferred = await waitForObservation(
-      () => sidebar.readQueueRow(queued.item.id),
-      (row) => row?.ownerViewId === 'sidebar' && row.paused === true
+      async () =>
+        (await sessionList.readOwnedQueue()).find((item) => item.id === queued.item.id) ?? null,
+      (item) =>
+        item?.ownerViewId === 'sidebar' &&
+        item.paused === true &&
+        item.text.includes(queueTurn.promptMarker)
     );
     evidence.queue.transferredToSidebar =
-      transferred?.ownerViewId === 'sidebar' && transferred.paused === true;
+      transferred?.ownerViewId === 'sidebar' &&
+      transferred.paused === true &&
+      transferred.text.includes(queueTurn.promptMarker);
     evidence.queue.samples.push({ phase: 'hidden-transfer', row: transferred });
 
-    await executeVscodeCommand(launch.remoteDebuggingPort, 'View: Focus into Secondary Side Bar');
-    await sidebar.refreshContext();
-    const steerReady = await waitForObservation(
-      () => sidebar.readQueueRow(queued.item.id),
-      (row) => row?.ownerViewId === 'sidebar' && row.paused && !row.editing && row.steerAvailable,
+    sameViewId = (await revealEditor()) && sameViewId;
+    const restored = await waitForSessionSnapshot(
+      editor,
+      tracked.title,
+      tracked.id,
+      launch.remoteDebuggingPort
+    );
+    evidence.editor.revealed =
+      (await editor.isDocumentVisible()) && restored.routeSessionId === tracked.id;
+    evidence.editor.sameViewId = sameViewId;
+    const returned = await waitForObservation(
+      async () => ({
+        row: await editor.readQueueRow(queued.item.id),
+        held: await sessionList.readOwnedQueue(),
+      }),
+      (sample) =>
+        sample.row?.ownerViewId === editorViewId &&
+        sample.row.paused &&
+        !sample.row.editing &&
+        sample.row.steerAvailable &&
+        !sample.held.some((item) => item.id === queued.item.id),
       15_000
     );
-    evidence.queue.samples.push({ phase: 'sidebar-steer-ready', row: steerReady });
-    if (!steerReady) {
-      evidence.queue.steerReadinessFailure = await sidebar.evaluate(`(() => {
+    evidence.queue.samples.push({ phase: 'returned-to-editor', ...returned });
+    evidence.queue.returnedToEditor =
+      returned?.row?.ownerViewId === editorViewId &&
+      returned.row.paused === true &&
+      !returned.row.editing &&
+      !returned.held.some((item) => item.id === queued.item.id);
+    const autoAfterReveal = await editor.readComposerConfiguration();
+    evidence.permissions.samples.push({ phase: 'auto-after-reveal', editor: autoAfterReveal });
+    evidence.permissions.autoSurvivedReveal = autoAfterReveal?.permissionMode === 'auto';
+    if (!returned?.row?.steerAvailable) {
+      evidence.queue.steerReadinessFailure = await editor.evaluate(`(() => {
         const row = [...document.querySelectorAll('[data-queued-message-id]')].find(
           element => element.getAttribute('data-queued-message-id') === ${JSON.stringify(queued.item.id)}
         );
@@ -4075,36 +4075,11 @@ async function runLifecycleScenario({
             width: button.getBoundingClientRect().width, display: getComputedStyle(button).display,
           })) };
       })()`);
-      throw new Error('AI-19 sidebar steer control did not become actionable after handoff');
+      throw new Error('AI-19 editor steer control did not become actionable after the handoff');
     }
-    evidence.queue.steerDispatched = await sidebar.clickQueueControl(
+    evidence.queue.steerDispatched = await editor.clickQueueControl(
       queued.item.id,
       'Send as Steer'
-    );
-    const removed = await waitForObservation(
-      () => sidebar.readQueueRow(queued.item.id),
-      (row) => row === null
-    );
-    evidence.queue.removedAfterSteer = removed === null;
-
-    if (!(await sidebar.contextClick('.chat-header-session-title'))) {
-      throw new Error('AI-19 could not reopen the root session actions');
-    }
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    if (!(await clickOpenInEditor(sidebar))) {
-      throw new Error('AI-19 could not reveal the root editor');
-    }
-    const visible = await waitForObservation(
-      () => editor.isDocumentVisible(),
-      (isVisible) => isVisible === true,
-      20_000
-    );
-    await editor.rebind();
-    const restored = await waitForSessionSnapshot(
-      editor,
-      tracked.title,
-      tracked.id,
-      launch.remoteDebuggingPort
     );
     const cleared = await waitForObservation(
       async () => ({
@@ -4113,8 +4088,8 @@ async function runLifecycleScenario({
       }),
       (sample) => sample?.row === null && !sample.composerText.includes(queueTurn.promptMarker)
     );
-    evidence.editor.revealed = visible === true && restored.routeSessionId === tracked.id;
-    evidence.editor.sameViewId = editor.targetContext?.viewId === editorViewId;
+    evidence.queue.removedAfterSteer = cleared?.row === null;
+    // The edit ended when the tab lost the row; its text must not remain as a draft.
     evidence.editor.orphanedDraftCleared =
       cleared?.row === null && !cleared.composerText.includes(queueTurn.promptMarker);
 
@@ -4508,27 +4483,21 @@ async function runLive(options) {
     await writeJsonAtomic(manifestPath, manifest);
   }
   const requestedModel = validateLiveModel(options.model ?? DEFAULT_MODEL);
-  const targetSurface = options.surface ?? 'sidebar';
-  if (!['sidebar', 'editor'].includes(targetSurface)) {
-    throw new Error('--surface must be sidebar or editor');
+  // The sidebar shows only the session list, so every scenario drives an editor chat.
+  if ((options.surface ?? 'editor') !== 'editor') {
+    throw new Error('--surface must be editor; the sidebar shows only the session list');
   }
-  const targetViewId = options['view-id'] ?? (targetSurface === 'sidebar' ? 'sidebar' : null);
-  if (targetSurface === 'editor' && !targetViewId) {
-    throw new Error('--view-id is required when --surface is editor');
-  }
-  if (
-    ['AI-18', 'AI-19'].includes(scenario) &&
-    (targetSurface !== 'sidebar' || targetViewId !== 'sidebar')
-  ) {
-    throw new Error(`${scenario} must start from --surface sidebar --view-id sidebar`);
+  if (options['session-id'] !== undefined && options['session-id'] !== tracked.id) {
+    throw new Error('--session-id must be the manifest run session');
   }
   const requestedTarget = {
-    surface: targetSurface,
-    viewId: targetViewId,
-    sessionId: options['session-id'] ?? tracked.id,
-    allowSessionNavigation: targetSurface === 'sidebar',
+    surface: 'editor',
+    viewId: options['view-id'] ?? null,
+    sessionId: tracked.id,
   };
-  const cdp = await CdpController.connect(launch.remoteDebuggingPort, requestedTarget);
+  const sessionList = await CdpController.connect(launch.remoteDebuggingPort, SESSION_LIST_TARGET);
+  // The editor chat, bound after any AI-17 reloads.
+  let cdp = null;
   const promptRun = beginLivePreparationRun(manifest, scenario);
   const attempts = [];
   let best = null;
@@ -4551,32 +4520,31 @@ async function runLive(options) {
     await (async () => {
       if (scenario === 'AI-17') {
         for (let restart = 0; restart < restartCount; restart += 1) {
-          await reloadVscodeWindow(launch.remoteDebuggingPort, 20_000, cdp.targetId);
-          await cdp.rebind();
+          await reloadVscodeWindow(launch.remoteDebuggingPort, 20_000, sessionList.targetId);
+          await sessionList.rebind();
         }
       }
-      if (scenario === 'AI-18') {
-        await openAi18SidebarSession(
-          cdp,
-          tracked.id,
-          tracked.title,
-          launch.remoteDebuggingPort,
-          manifest.runSessions.filter((session) => !session.deleted).map((session) => session.title)
-        );
-      } else {
-        await openRunSession(cdp, tracked.id, tracked.title);
-      }
+      // An explicit viewId selects an open editor chat; otherwise the session list opens one.
+      cdp = requestedTarget.viewId
+        ? await CdpController.connect(launch.remoteDebuggingPort, requestedTarget)
+        : await openSessionEditor(sessionList, tracked.id);
       // Numbered navigation or a partial AI-08 plan can leave the sidebar at the
       // next attempt's first resize target (430 px), or leave previews hidden.
       const restoreLiveLayout = async () => {
         await resizeVscodeSidebar(launch.remoteDebuggingPort, 486);
-        // The workbench sash can reach its target before the webview sees the last drag step.
-        const width = await waitForObservation(
-          () => cdp.evaluate('innerWidth'),
-          (value) => Math.abs(value - 486) <= 8,
+        // The workbench sash can reach its target before the editor chat beside it sees the
+        // last drag step. Wait for two equal width samples.
+        let previousWidth = null;
+        await waitForObservation(
+          async () => {
+            const width = await cdp.evaluate('innerWidth');
+            const stable = width === previousWidth;
+            previousWidth = width;
+            return stable;
+          },
+          (stable) => stable,
           1_000
         );
-        if (Math.abs(width - 486) > 8) throw new Error(`Live sidebar width remained ${width}`);
         if (scenario !== 'AI-08') return;
         // Hidden/unmounted previews do not describe the setting. VS Code exposes the
         // opposite exclusive command when this setting is already enabled.
@@ -4729,6 +4697,7 @@ async function runLive(options) {
       if (scenario === 'AI-18') {
         return await runMultiWebviewScenario({
           cdp,
+          sessionList,
           client,
           launch,
           manifest,
@@ -4749,6 +4718,7 @@ async function runLive(options) {
       if (scenario === 'AI-19') {
         return await runLifecycleScenario({
           cdp,
+          sessionList,
           client,
           launch,
           manifest,
@@ -4895,30 +4865,24 @@ async function runLive(options) {
         }
 
         attemptRecord.actions = actions;
-        await executeActionPlan(
-          cdp,
-          manifest.actionPlan,
-          tracked.title,
-          launch.remoteDebuggingPort,
-          {
-            results: actions,
-            onActionStart: (action) => {
-              attemptRecord.lastActionStarted = {
-                ...action,
-                targetId: cdp.targetId,
-                frameId: cdp.frameId,
-                actionContextId: cdp.contextId,
-                documentContextId: cdp.mainContextUniqueId,
-              };
-            },
-            isActive: () => client.isBusy(tracked.id),
-            readMessageOrder: async () =>
-              (await client.messages(tracked.id, 1000)).map((message) => message.info.id),
-            marker: gate.marker,
-            sessionId: tracked.id,
-            scope,
-          }
-        );
+        await executeActionPlan(cdp, manifest.actionPlan, launch.remoteDebuggingPort, {
+          results: actions,
+          onActionStart: (action) => {
+            attemptRecord.lastActionStarted = {
+              ...action,
+              targetId: cdp.targetId,
+              frameId: cdp.frameId,
+              actionContextId: cdp.contextId,
+              documentContextId: cdp.mainContextUniqueId,
+            };
+          },
+          isActive: () => client.isBusy(tracked.id),
+          readMessageOrder: async () =>
+            (await client.messages(tracked.id, 1000)).map((message) => message.info.id),
+          marker: gate.marker,
+          sessionId: tracked.id,
+          scope,
+        });
         const attemptActionFailure = actions.find((action) => !action.executed);
         if (!shouldRetryAi08WithFreshStream(attemptActionFailure, attempt, maxPrompts)) break;
       }
@@ -5119,7 +5083,8 @@ async function runLive(options) {
     }
   }
   try {
-    cdp.close();
+    cdp?.close();
+    sessionList.close();
   } catch (error) {
     controllerError ??= error;
   }

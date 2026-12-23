@@ -253,6 +253,8 @@ export interface AppState {
   skippedPlanSessions: Record<string, number>;
   compactingSessionIds: string[];
   queuedMessages: QueuedMessage[];
+  /** Queued items per session in every view, from the host; the session list counts them. */
+  queuedSessionCounts: Record<string, number> | null;
   queuedMessageDispatchingId: string | null;
   failedQueuedMessageIds: string[];
   queuedMessageEdit: { id: string; sessionId: string } | null;
@@ -618,6 +620,7 @@ export function createAppState(): AppStateInstance {
     skippedPlanSessions: initialSkippedPlanSessions,
     compactingSessionIds: [],
     queuedMessages: initialQueuedMessages,
+    queuedSessionCounts: null,
     queuedMessageDispatchingId: null,
     failedQueuedMessageIds: [],
     queuedMessageEdit: initialQueuedMessageEdit,

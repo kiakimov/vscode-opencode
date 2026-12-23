@@ -2,6 +2,9 @@ import { createEffect, createSignal, type Accessor } from 'solid-js';
 import { state } from '../../lib/state';
 import { VIRTUALIZE_THRESHOLD } from './virtualization';
 
+/** Recent sessions whose shown parts a return visit does not animate again. */
+const REVEALED_SESSION_LIMIT = 20;
+
 export function getNewlyAppendedMessageIds(
   previousIds: readonly string[],
   currentIds: readonly string[]
@@ -22,7 +25,9 @@ export function createItemEntrances(host: ItemEntrancesOptions) {
   const { mountedMessageRows, messageIds } = host;
 
   const claimedEntranceMessageIds = new Set<string>();
-  const revealedFlowItemKeys = new Map<string, Set<string>>();
+  // Returning to a recent session must not replay entrances of parts that were already shown.
+  const revealedFlowItemKeysBySession = new Map<string, Map<string, Set<string>>>();
+  let revealedFlowItemKeys = new Map<string, Set<string>>();
 
   // Eager computation: entering ids must be captured per update flush. A lazy memo
   // would collapse "appended while scrolled up" and "scrolled back down" into one
@@ -38,9 +43,22 @@ export function createItemEntrances(host: ItemEntrancesOptions) {
   function syncAssistantItemRevealSession(sessionId: string | null) {
     if (revealSessionId === sessionId) return;
     revealSessionId = sessionId;
-    revealedFlowItemKeys.clear();
+    revealedFlowItemKeys = sessionRevealedFlowItemKeys(sessionId);
     assistantItemRevealReady = false;
     assistantItemRevealReadyVersion += 1;
+  }
+
+  function sessionRevealedFlowItemKeys(sessionId: string | null) {
+    if (!sessionId) return new Map<string, Set<string>>();
+    const keys = revealedFlowItemKeysBySession.get(sessionId) ?? new Map<string, Set<string>>();
+    // Keep the most recently shown sessions last, and forget the oldest beyond the limit.
+    revealedFlowItemKeysBySession.delete(sessionId);
+    revealedFlowItemKeysBySession.set(sessionId, keys);
+    for (const oldest of revealedFlowItemKeysBySession.keys()) {
+      if (revealedFlowItemKeysBySession.size <= REVEALED_SESSION_LIMIT) break;
+      revealedFlowItemKeysBySession.delete(oldest);
+    }
+    return keys;
   }
 
   function scheduleAssistantItemRevealReady(sessionId: string | null) {
@@ -91,15 +109,22 @@ export function createItemEntrances(host: ItemEntrancesOptions) {
     }
   );
 
-  createEffect(messageIds, (ids) => {
-    const currentIds = new Set(ids);
-    for (const id of claimedEntranceMessageIds) {
-      if (!currentIds.has(id)) claimedEntranceMessageIds.delete(id);
+  createEffect(
+    () => [state.activeSessionId, messageIds()] as const,
+    ([sessionId, ids]) => {
+      // Prune the reveals of the session these ids belong to, even before the session effect runs.
+      syncAssistantItemRevealSession(sessionId);
+      const currentIds = new Set(ids);
+      for (const id of claimedEntranceMessageIds) {
+        if (!currentIds.has(id)) claimedEntranceMessageIds.delete(id);
+      }
+      // A switch shows no messages until the next transcript loads; keep that session's reveals.
+      if (currentIds.size === 0) return;
+      for (const id of revealedFlowItemKeys.keys()) {
+        if (!currentIds.has(id)) revealedFlowItemKeys.delete(id);
+      }
     }
-    for (const id of revealedFlowItemKeys.keys()) {
-      if (!currentIds.has(id)) revealedFlowItemKeys.delete(id);
-    }
-  });
+  );
 
   function claimMessageEntrance(messageId: string) {
     if (!enteringMessageIds().has(messageId) || claimedEntranceMessageIds.has(messageId)) {

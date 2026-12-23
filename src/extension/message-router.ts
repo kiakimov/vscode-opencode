@@ -89,6 +89,7 @@ export interface MessageRouterCallbacks {
   clearTerminalSelection(): void;
   runInTerminal(command: string, title?: string): void | Promise<void>;
   openSessionInOpenCode(sessionId: string, directory?: string): void | Promise<void>;
+  forgetUnavailableSession(sessionId: string): void | Promise<void>;
   openSessionInEditor(
     sessionId: string,
     title?: string,
@@ -274,6 +275,9 @@ export class MessageRouter {
           break;
         case 'terminal/run':
           await this.handleTerminalRunMessage(msg);
+          break;
+        case 'session/unavailable':
+          await this.callbacks.forgetUnavailableSession(msg.payload.sessionId);
           break;
         case 'session/open-in-opencode':
           await (msg.payload.directory

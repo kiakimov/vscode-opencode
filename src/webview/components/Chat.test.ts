@@ -2377,6 +2377,36 @@ describe('header status badges', () => {
     });
   });
 
+  it('keeps the current session when the chat shell remounts after a server stop', () => {
+    hostWindow.__initialWebviewState = {
+      webviewContext: {
+        viewId: 'editor-1',
+        surface: 'editor',
+        initialRoute: { type: 'session', sessionId: 'session-1' },
+      },
+    };
+    const selectSession = vi
+      .spyOn(openCodeModule, 'selectSession')
+      .mockImplementation(async (id) => {
+        setState(storePath('activeSessionId', id));
+      });
+    setConnectionInitialized(true);
+    flushSolid();
+    renderChat();
+    expect(selectSession).toHaveBeenCalledExactlyOnceWith('session-1');
+
+    // The user switches the tab, then a stopped server unmounts and remounts the chat shell.
+    setState(storePath('activeSessionId', 'session-2'));
+    flushSolid();
+    cleanup?.();
+    cleanup = undefined;
+    flushSolid();
+    renderChat();
+
+    expect(selectSession).toHaveBeenCalledOnce();
+    expect(state.activeSessionId).toBe('session-2');
+  });
+
   it('preserves the saved editor route during directory activation and publishes the fallback if it fails', async () => {
     const savedRoute = { type: 'session', sessionId: 'to-restore' };
     let webviewState: TestWebviewState = { 'varro.lastOpenedView': savedRoute };

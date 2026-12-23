@@ -23,6 +23,10 @@ import {
   withStartupDeadline,
 } from '../../../shared/startup';
 
+/** Shown when the connected server no longer has a session that a view lists. */
+export const UNAVAILABLE_SESSION_MESSAGE =
+  'This conversation is unavailable on the connected OpenCode server.';
+
 type SessionSelectionDeps = {
   getActiveSessionId(): string | null;
   loadingStartedAt(): number | null;
@@ -204,7 +208,7 @@ export async function selectSessionWithDependencies(
     if (error instanceof Error && /^404\b.*session not found/i.test(error.message)) {
       deps.forgetMissingTransfer?.(id);
       deps.removeUnavailableSession?.(id);
-      deps.setError('This conversation is unavailable on the connected OpenCode server.');
+      deps.setError(UNAVAILABLE_SESSION_MESSAGE);
       return { state: 'unavailable' };
     }
     deps.setError(

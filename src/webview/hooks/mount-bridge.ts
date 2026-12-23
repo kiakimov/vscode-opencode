@@ -58,6 +58,8 @@ export function createMountBridgeOperations(deps: {
   isInitialized(): boolean;
   createSession(prefill?: string, directory?: string): void;
   openSession?(sessionId: string, directory?: string, preserveTranscript?: boolean): void;
+  /** Drops a session that the server no longer has, without deleting its saved settings. */
+  removeUnavailableSession?(sessionId: string, requested?: boolean): void;
   trashSession?(sessionId: string): void;
   abortSession(): void;
   refreshMcps(): void;
@@ -280,6 +282,7 @@ export function handleExtensionMessageWithDependencies(
     removeContextFile(path: string): void;
     createSession(prefill?: string, directory?: string): void;
     openSession?(sessionId: string, directory?: string): void;
+    removeUnavailableSession?(sessionId: string, requested?: boolean): void;
     trashSession?(sessionId: string): void;
     sessionTransferred?(
       payload: Extract<ExtensionMessage, { type: 'session/transferred' }>['payload']
@@ -423,6 +426,9 @@ export function handleExtensionMessageWithDependencies(
       if (msg.payload?.directory) deps.createSession(msg.payload.prefill, msg.payload.directory);
       else deps.createSession(msg.payload?.prefill);
       break;
+    case 'session/unavailable':
+      deps.removeUnavailableSession?.(msg.payload.sessionId, msg.payload.requested === true);
+      break;
     case 'command/open-session':
       deps.openSession?.(msg.payload.sessionId, msg.payload.directory);
       break;
@@ -510,6 +516,9 @@ export function handleExtensionMessageWithDependencies(
       break;
     case 'queued-messages/sync':
       applyQueuedMessagesSnapshot(msg.payload.messages, msg.payload.mutationId);
+      if (msg.payload.sessionCounts) {
+        appStore.setState(storePath('queuedSessionCounts', msg.payload.sessionCounts));
+      }
       break;
     case 'queued-messages/claim-result':
       applyQueuedMessageClaimResult(msg.payload);

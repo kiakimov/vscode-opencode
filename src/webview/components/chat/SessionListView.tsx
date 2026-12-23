@@ -1497,6 +1497,9 @@ export function SessionListView(props: {
       : createOwnRawSessionIndicators()
   );
   const queuedMessageCounts = createMemo(() => {
+    // The host counts every view's queue; without its counts, count the queue this view holds.
+    const hostCounts = state.queuedSessionCounts;
+    if (hostCounts) return new Map(Object.entries(hostCounts));
     const counts = new Map<string, number>();
     for (const item of state.queuedMessages) {
       counts.set(item.sessionId, (counts.get(item.sessionId) ?? 0) + 1);

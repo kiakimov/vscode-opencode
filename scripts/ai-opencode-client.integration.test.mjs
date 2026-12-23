@@ -363,21 +363,31 @@ test(
         const launch = JSON.parse(await readFile(stdout.match(/Launch metadata: (.+)/)[1], 'utf8'));
         let cdp;
         try {
-          cdp = await CdpController.connect(launch.remoteDebuggingPort, {
+          // The sidebar lists sessions; a row click opens the chat in an editor tab.
+          const list = await CdpController.connect(launch.remoteDebuggingPort, {
             surface: 'sidebar',
             viewId: 'sidebar',
           });
+          try {
+            const row = `.session-item[data-session-id="${session.id}"] .session-item-main`;
+            const rowDeadline = Date.now() + 10000;
+            while (Date.now() < rowDeadline && !(await list.point(row))) await delay(250);
+            assert.ok(await list.click(row));
+          } finally {
+            list.close();
+          }
+          cdp = await CdpController.connect(launch.remoteDebuggingPort, {
+            surface: 'editor',
+            sessionId: session.id,
+          });
           const sessionIsOpen = (snapshot) =>
-            snapshot.title === title &&
+            snapshot.routeSessionId === session.id &&
             snapshot.turnMessageIds.some((id) =>
               messages.some((message) => message.info.id === id)
             );
           const openDeadline = Date.now() + 10000;
-          while (Date.now() < openDeadline && !sessionIsOpen(await cdp.snapshot())) {
-            await cdp.click('[aria-label="Back to sessions"]');
-            await cdp.click(`.session-item[data-session-id="${session.id}"] .session-item-main`);
+          while (Date.now() < openDeadline && !sessionIsOpen(await cdp.snapshot()))
             await delay(250);
-          }
           const opened = await cdp.snapshot();
           await writeFile(path.join(root, 'editor-open.json'), JSON.stringify(opened, null, 2));
           assert.ok(sessionIsOpen(opened), JSON.stringify(opened));

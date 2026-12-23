@@ -12,7 +12,7 @@ import test from 'node:test';
 import { chromium } from '@playwright/test';
 import { AiOpenCodeClient } from './ai-opencode-client.mjs';
 import { requireIsolatedTestServer } from './ai-test-isolation.mjs';
-import { CdpController, clickOpenInEditor } from './ai-fuzzy-live.mjs';
+import { CdpController } from './ai-fuzzy-live.mjs';
 import { cleanupOwnedHost } from './ai-streaming.mjs';
 import { reloadVscodeWindow, reserveLoopbackPort } from './vscode-launch-process.mjs';
 
@@ -208,7 +208,9 @@ test(
     let exited;
     let logs = '';
     let launch;
+    // The editor chat tab of the opened session; the sidebar only lists sessions.
     let cdp;
+    let chatViewId;
     const wait = async (predicate, description, timeout = 15_000) => {
       const deadline = Date.now() + timeout;
       while (Date.now() < deadline) {
@@ -355,24 +357,7 @@ test(
       await writeFile(path.join(root, `${name}.json`), JSON.stringify(state, null, 2));
       return state;
     };
-    const readSnapshot = async (controller = cdp) => {
-      const snapshot = await controller.snapshot();
-      if (!snapshot.routeSessionId) {
-        // Sidebar persistence is workspace-scoped; the older controller fallback
-        // only reads the unscoped key used by editor tabs.
-        const route = await controller.call('Runtime.evaluate', {
-          contextId: controller.mainContextId,
-          expression: `(() => {
-            const key = ${JSON.stringify(`varro.lastOpenedView:${workspace}`)};
-            const saved = globalThis.__vscodeWebviewState?.getState?.()?.[key] ?? JSON.parse(localStorage.getItem(key) || 'null');
-            return saved?.type === 'session' ? saved.sessionId : null;
-          })()`,
-          returnByValue: true,
-        });
-        snapshot.routeSessionId = route.result?.value ?? null;
-      }
-      return snapshot;
-    };
+    const readSnapshot = (controller = cdp) => controller.snapshot();
     const run = async (name, operation, options = {}) =>
       t.test(name, options, async () => {
         const result = {
@@ -441,29 +426,38 @@ test(
         }
       );
       launch = JSON.parse(await readFile(stdout.match(/Launch metadata: (.+)/)[1], 'utf8'));
-      cdp = await CdpController.connect(launch.remoteDebuggingPort, {
+    }
+    /** Reconnects to the same chat tab, which VS Code restores after a window reload. */
+    const reconnectChat = async () => {
+      cdp = await CdpController.connect(launch.remoteDebuggingPort, { viewId: chatViewId });
+    };
+    /** Opens the session from the sidebar list in its editor chat tab. */
+    const open = async (session) => {
+      if (!launch) return;
+      if (cdp && (await readSnapshot()).routeSessionId === session.id) return;
+      const list = await CdpController.connect(launch.remoteDebuggingPort, {
         surface: 'sidebar',
         viewId: 'sidebar',
       });
-    }
-    const open = async (session) => {
-      if (!cdp) return;
-      if ((await readSnapshot()).title === session.title) return;
-      await cdp.click('[aria-label="Back to sessions"]');
+      try {
+        const row = `.session-item[data-session-id="${session.id}"] .session-item-main`;
+        await wait(() => list.point(row), 'session appears');
+        assert.ok(await list.click(row));
+      } finally {
+        list.close();
+      }
+      cdp?.close();
+      cdp = await CdpController.connect(launch.remoteDebuggingPort, {
+        surface: 'editor',
+        sessionId: session.id,
+      });
+      chatViewId = cdp.targetContext.viewId;
       await wait(
-        async () =>
-          (await readSnapshot()).title === session.title ||
-          (await cdp.point(`.session-item[data-session-id="${session.id}"] .session-item-main`)),
-        'session appears'
-      );
-      if ((await readSnapshot()).title === session.title) return;
-      assert.ok(
-        await cdp.click(`.session-item[data-session-id="${session.id}"] .session-item-main`)
-      );
-      await wait(
-        async () => (await readSnapshot()).title === session.title,
+        async () => (await readSnapshot()).routeSessionId === session.id,
         'correct session route'
       );
+      // A new editor tab stays hidden until its first layout settles.
+      await wait(() => cdp.point('[aria-label="Message composer"]'), 'visible composer');
     };
 
     for (const signal of ['SIGTERM', 'SIGKILL'])
@@ -485,18 +479,7 @@ test(
         );
         result.claimBefore = claim(session.id);
         assert.notEqual(result.claimBefore.time_suspended, null);
-        let editor;
-        let editorViewId;
-        if (cdp && signal === 'SIGKILL') {
-          assert.ok(await cdp.contextClick('.chat-header-session-title'));
-          assert.ok(await clickOpenInEditor(cdp));
-          editor = await CdpController.connect(launch.remoteDebuggingPort, {
-            surface: 'editor',
-            sessionId: session.id,
-          });
-          editorViewId = editor.targetContext.viewId;
-          result.viewIds = ['sidebar', editorViewId];
-        }
+        if (cdp) result.viewIds = [chatViewId];
         const beforePid = child.pid;
         await capture(`${signal}-before`, session.id);
         await stop(signal);
@@ -510,27 +493,15 @@ test(
         );
         await wait(() => idle(session.id), 'native terminal outcome');
         if (cdp) {
-          editor?.close();
           cdp.close();
           await reloadVscodeWindow(launch.remoteDebuggingPort);
-          cdp = await CdpController.connect(launch.remoteDebuggingPort, { viewId: 'sidebar' });
-          if (editorViewId) {
-            editor = await CdpController.connect(launch.remoteDebuggingPort, {
-              viewId: editorViewId,
-            });
-            assert.equal((await readSnapshot(editor)).routeSessionId, session.id);
-            await wait(
-              () => editor.evaluate(`document.body.textContent.includes('RECOVERY-RESUMED')`),
-              'second webview recovered transcript'
-            );
-            result.editorAfter = await readSnapshot(editor);
-            editor.close();
-          } else {
-            await wait(
-              () => cdp.evaluate(`document.body.textContent.includes('RECOVERY-RESUMED')`),
-              'restored recovered transcript'
-            );
-          }
+          await reconnectChat();
+          assert.equal((await readSnapshot()).routeSessionId, session.id);
+          await wait(
+            () => cdp.evaluate(`document.body.textContent.includes('RECOVERY-RESUMED')`),
+            'restored recovered transcript'
+          );
+          result.editorAfter = await readSnapshot();
         }
         const state = await capture(`${signal}-after`, session.id);
         assert.equal(
@@ -612,7 +583,7 @@ test(
         if (cdp) {
           cdp.close();
           await reloadVscodeWindow(launch.remoteDebuggingPort);
-          cdp = await CdpController.connect(launch.remoteDebuggingPort, { viewId: 'sidebar' });
+          await reconnectChat();
           await wait(() => cdp.point(`[data-msg-id="${input.id}"]`), 'native pending fallback');
         }
         const state = await capture('pending-after', session.id);
@@ -728,7 +699,7 @@ test(
         if (cdp) {
           cdp.close();
           await reloadVscodeWindow(launch.remoteDebuggingPort);
-          cdp = await CdpController.connect(launch.remoteDebuggingPort, { viewId: 'sidebar' });
+          await reconnectChat();
           await wait(
             () => cdp.point('[aria-label="Allow once"]'),
             'parent actionable child fallback'
@@ -800,7 +771,7 @@ test(
           result.reattachedAfterListenerLoss = true;
           cdp.close();
           await reloadVscodeWindow(launch.remoteDebuggingPort);
-          cdp = await CdpController.connect(launch.remoteDebuggingPort, { viewId: 'sidebar' });
+          await reconnectChat();
         }
         // Rapid deaths can leave SSE at its existing 30-second maximum backoff.
         // Include admission/snapshot time without changing transport or native retry limits.

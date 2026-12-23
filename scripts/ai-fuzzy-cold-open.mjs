@@ -130,6 +130,10 @@ const trials = [];
 const pages = [];
 let gate;
 const coldOpen = {
+  // The editor tab opens on the click; hold its history until the observer runs there.
+  arm() {
+    gate = Promise.withResolvers();
+  },
   async beforeMessagePage(before) {
     // Reload can request messages before CDP sees the recreated iframe.
     if (gate) await gate.promise;

@@ -53,8 +53,9 @@ if (process.platform === 'win32') {
   ).trim();
 } else {
   const platform = process.platform === 'darwin' ? 'darwin-arm64' : 'linux-x64';
+  // Request the pinned build; the update endpoint only serves the latest release.
   const response = await fetch(
-    `https://update.code.visualstudio.com/api/update/${platform}/stable/latest`
+    `https://update.code.visualstudio.com/api/versions/1.146.0/${platform}/stable`
   );
   if (!response.ok) throw new Error(`VS Code update service returned ${response.status}`);
   const update = await response.json();

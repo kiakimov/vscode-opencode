@@ -5073,6 +5073,60 @@ describe('SidebarProvider editor panels', () => {
     );
   });
 
+  it('gives the session list the queue counts of every view', async () => {
+    const { provider, posted } = await createRepoAProvider();
+    const editor = await openNewEditorPanel(provider);
+    try {
+      editor.ready();
+      await waitFor(() =>
+        expect(editor.panel.webview.postMessage).toHaveBeenCalledWith(
+          expect.objectContaining({ type: 'config/update' })
+        )
+      );
+      editor.receive({
+        type: 'queued-messages/update',
+        payload: {
+          mutationId: 'enqueue-1',
+          messages: [
+            {
+              id: 'queue-1',
+              sessionId: 'session-1',
+              text: 'Continue',
+              droppedFiles: [],
+              clipboardImages: [],
+              terminalSelection: null,
+            },
+          ],
+        },
+      });
+
+      await waitFor(() =>
+        expect(posted).toContainEqual({
+          type: 'queued-messages/sync',
+          payload: { messages: [], sessionCounts: { 'session-1': 1 } },
+        })
+      );
+      expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({
+          type: 'queued-messages/sync',
+          payload: expect.objectContaining({ sessionCounts: expect.anything() }),
+        })
+      );
+
+      // A session list that starts later receives the counts with its boot messages.
+      posted.length = 0;
+      await provider.handleMessage({ type: 'ready' });
+      await waitFor(() =>
+        expect(posted).toContainEqual({
+          type: 'queued-messages/sync',
+          payload: { messages: [], sessionCounts: { 'session-1': 1 } },
+        })
+      );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
   it('transfers an editor queue to the next ready view when hidden', async () => {
     const { provider } = await createSidebarProviderInstance();
     const { first, second } = await restoreTwoEditors(provider);
@@ -6290,6 +6344,42 @@ describe('SidebarProvider chat commands', () => {
         })
       );
       expect(sentTypes(draft)).not.toContain('command/new-session');
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('tells the session list about a session that an editor chat found missing', async () => {
+    const { provider, posted, server } = await createRepoAProvider();
+    server.request.mockImplementation(async (_method: string, path: string) => {
+      if (path === '/session/session-other-folder') return { id: 'session-other-folder' };
+      throw new Error('404 Session not found: session-gone');
+    });
+    const editor = await openNewEditorPanel(provider);
+    try {
+      editor.ready();
+      // A folder-scoped 404 for a session that another folder still has is not forwarded.
+      editor.receive({
+        type: 'session/unavailable',
+        payload: { sessionId: 'session-other-folder' },
+      });
+      editor.receive({ type: 'session/unavailable', payload: { sessionId: 'session-gone' } });
+
+      await waitFor(() =>
+        expect(posted).toContainEqual({
+          type: 'session/unavailable',
+          payload: { sessionId: 'session-gone' },
+        })
+      );
+      expect(server.request).toHaveBeenCalledWith('GET', '/session/session-gone', undefined, {
+        unscoped: true,
+      });
+      expect(posted).not.toContainEqual(
+        expect.objectContaining({ payload: { sessionId: 'session-other-folder' } })
+      );
+      expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'session/unavailable' })
+      );
     } finally {
       await provider.dispose();
     }

@@ -187,6 +187,7 @@ function createActionFixture() {
     openSessionInEditor: vi.fn(),
     openNewEditor: vi.fn(),
     openSetupChat: vi.fn(),
+    forgetUnavailableSession: vi.fn(),
     openNewWindow: vi.fn(),
     revealEditorDraft: vi.fn(),
     closeEditorDraft: vi.fn(),
@@ -383,6 +384,11 @@ describe('createSidebarProviderActions', () => {
 
     expect(forgetIfMissingTransfer).toHaveBeenCalledWith('moved');
     expect(deps.openSessionInEditor).not.toHaveBeenCalled();
+    // The list that asked to open it learns why nothing opens.
+    expect(deps.post).toHaveBeenCalledWith({
+      type: 'session/unavailable',
+      payload: { sessionId: 'moved', requested: true },
+    });
   });
 
   it('opens an OpenCode session in the terminal', async () => {
@@ -523,6 +529,39 @@ describe('createSidebarProviderActions', () => {
       'Session does not belong to the current workspace'
     );
     expect(deps.openSessionInEditor).not.toHaveBeenCalledWith('session-foreign');
+  });
+
+  it('reports a session that the server lost instead of opening an editor tab', async () => {
+    const { deps, server } = createActionFixture();
+    server.request.mockRejectedValue(new Error('404 Session not found: session-gone'));
+    const isSessionMissing = vi.fn(async () => true);
+    const actions = createSidebarProviderActionsForTest({ ...deps, isSessionMissing });
+
+    await actions.openSessionInEditor('session-gone', 'Gone');
+    expect(isSessionMissing).toHaveBeenCalledWith('session-gone');
+
+    expect(deps.openSessionInEditor).not.toHaveBeenCalled();
+    expect(deps.post).toHaveBeenCalledWith({
+      type: 'session/unavailable',
+      payload: { sessionId: 'session-gone', requested: true },
+    });
+    expect(deps.forgetUnavailableSession).toHaveBeenCalledWith('session-gone');
+  });
+
+  it('keeps the open error for a session that another folder still has', async () => {
+    const { deps, server } = createActionFixture();
+    server.request.mockRejectedValue(new Error('404 Session not found: session-foreign'));
+    const actions = createSidebarProviderActionsForTest({
+      ...deps,
+      isSessionMissing: vi.fn(async () => false),
+    });
+
+    await expect(actions.openSessionInEditor('session-foreign')).rejects.toThrow('404');
+
+    expect(deps.post).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'session/unavailable' })
+    );
+    expect(deps.forgetUnavailableSession).not.toHaveBeenCalled();
   });
 
   it('reveals and opens only the folder of a session in the current workspace', async () => {

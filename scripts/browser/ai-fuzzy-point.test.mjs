@@ -329,7 +329,6 @@ test('expands a painted disclosure instead of a hidden retained summary in the s
   const actions = await executeActionPlan(
     controller,
     [{ step: 9, action: 'expand disclosure' }],
-    'test',
     0,
     {
       scope: { messageIds: ['current'] },
@@ -362,7 +361,6 @@ test('refreshes disclosure targeting when the first retained summary is occluded
   const actions = await executeActionPlan(
     controller,
     [{ step: 9, action: 'expand disclosure' }],
-    'test',
     0,
     { scope: { messageIds: ['current'] } }
   );

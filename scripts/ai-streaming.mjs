@@ -379,6 +379,14 @@ export function isSidebarContext(context) {
   return context?.surface === 'sidebar' && context?.viewId === 'sidebar';
 }
 
+/** Matches the editor tab that a session list click opened for `sessionID`. */
+export function isSessionEditorContext(sessionID) {
+  return (context) =>
+    context?.surface === 'editor' &&
+    context.initialRoute?.type === 'session' &&
+    context.initialRoute.sessionId === sessionID;
+}
+
 export function readRouteEvidence() {
   const initial = globalThis.__initialWebviewState;
   const context = initial?.webviewContext ?? null;
@@ -454,8 +462,9 @@ export async function waitForSessionRoute(frame, sessionID, signal) {
     signal.throwIfAborted();
     const evidence = await frame.evaluate(readRouteEvidence);
     signal.throwIfAborted();
+    // The sidebar only lists sessions; the selected conversation renders in an editor tab.
     if (
-      isSidebarContext(evidence.context) &&
+      evidence.context?.surface === 'editor' &&
       evidence.route?.type === 'session' &&
       evidence.route.sessionId === sessionID &&
       evidence.composerCount === 1
@@ -633,7 +642,8 @@ export function readReplaySnapshot() {
   };
 }
 
-export async function connectFrameTarget(target, signal) {
+/** Connects to the one content context of `target` that `matchesContext` accepts. */
+export async function connectFrameTarget(target, signal, matchesContext = isSidebarContext) {
   signal.throwIfAborted();
   const socket = new Socket(target.webSocketDebuggerUrl, { handshakeTimeout: 5_000 });
   const requests = createCdpRequestClient(socket, 5_000);
@@ -673,10 +683,10 @@ export async function connectFrameTarget(target, signal) {
         expression: 'globalThis.__initialWebviewState?.webviewContext',
         returnByValue: true,
       });
-      if (isSidebarContext(result.result?.value)) matches.push(context);
+      if (matchesContext(result.result?.value)) matches.push(context);
     }
     if (matches.length !== 1)
-      throw new Error(`Expected one exact sidebar content context, found ${matches.length}`);
+      throw new Error(`Expected one exact Varro content context, found ${matches.length}`);
     const evaluate = async (fn, argument) => {
       const result = await requests.call('Runtime.evaluate', {
         contextId: matches[0].id,
@@ -697,40 +707,34 @@ export async function connectFrameTarget(target, signal) {
       url: () => target.url,
       targetID: target.id,
       pendingCount: requests.pendingCount,
+      // Clicks the session list row, which opens the conversation in its editor tab.
       clickSession: async (sessionID, beforeSessionClick) => {
         const deadline = Date.now() + 15_000;
-        const actions = [];
         while (Date.now() < deadline) {
           const point = await evaluate((id) => {
             const controls = [...document.querySelectorAll('.session-item[data-session-id]')]
               .filter((row) => row.getAttribute('data-session-id') === id)
               .map((row) => row.querySelector('.session-item-main'));
             if (controls.length > 1) throw new Error('Ambiguous replay session buttons');
-            for (const [action, control] of [
-              ['session', controls[0]],
-              ['back', document.querySelector('button[aria-label="Back to sessions"]')],
-            ]) {
-              if (!control) continue;
-              const rect = control.getBoundingClientRect();
-              const x = rect.x + rect.width / 2,
-                y = rect.y + rect.height / 2;
-              if (rect.width && rect.height && control.contains(document.elementFromPoint(x, y)))
-                return { x, y, action };
-            }
-            return null;
+            const control = controls[0];
+            if (!control) return null;
+            const rect = control.getBoundingClientRect();
+            const x = rect.x + rect.width / 2,
+              y = rect.y + rect.height / 2;
+            return rect.width && rect.height && control.contains(document.elementFromPoint(x, y))
+              ? { x, y }
+              : null;
           }, sessionID);
           if (!point) {
             await sleep(100);
             continue;
           }
-          // A restored route may need a Back click first. Its outgoing rows and the
-          // empty sessions picker are not frames of the selected conversation.
-          if (point.action === 'session') await beforeSessionClick?.();
+          await beforeSessionClick?.();
           await dispatchCdpClick(requests, { x: point.x, y: point.y });
-          actions.push(point.action);
-          if (point.action === 'session')
-            return { actions, selector: '.session-item[data-session-id] .session-item-main' };
-          await sleep(100);
+          return {
+            actions: ['session'],
+            selector: '.session-item[data-session-id] .session-item-main',
+          };
         }
         throw new Error('Expected one visible, unobscured replay session button');
       },
@@ -743,7 +747,8 @@ export async function connectFrameTarget(target, signal) {
   }
 }
 
-async function findSidebar(port, signal) {
+/** Finds the one Varro frame whose content context `matchesContext` accepts. */
+async function findVarroFrame(port, signal, matchesContext = isSidebarContext) {
   while (true) {
     signal.throwIfAborted();
     const matches = [];
@@ -763,11 +768,11 @@ async function findSidebar(port, signal) {
         (entry) => entry.type === 'iframe' && entry.url.includes('extensionId=koltyakov.varro')
       )) {
         signal.throwIfAborted();
-        const frame = await connectFrameTarget(target, signal).catch(() => null);
+        const frame = await connectFrameTarget(target, signal, matchesContext).catch(() => null);
         if (frame) matches.push(frame);
         signal.throwIfAborted();
       }
-      if (matches.length > 1) throw new Error('Multiple exact Varro sidebar frames');
+      if (matches.length > 1) throw new Error('Multiple exact Varro frames');
     } catch (error) {
       for (const frame of matches) frame.close();
       throw error;
@@ -1181,7 +1186,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
       timeout: 5_000,
     });
     setupSignal.throwIfAborted();
-    sidebarSearch = findSidebar(launch.remoteDebuggingPort, setupSignal).then((found) => {
+    sidebarSearch = findVarroFrame(launch.remoteDebuggingPort, setupSignal).then((found) => {
       if (setupSignal.aborted) {
         found.close();
         setupSignal.throwIfAborted();
@@ -1190,12 +1195,24 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
       return found;
     });
     frame = await bounded(sidebarSearch, setupTimeout, 'Sidebar', setupSignal);
+    // AI-05 holds history until its observer runs in the editor tab that the click opens.
     metadata.nativeNavigation = await bounded(
-      frame.clickSession(metadata.sessionID, coldOpen && (() => coldOpen.observe(frame))),
+      frame.clickSession(metadata.sessionID, coldOpen && (() => coldOpen.arm())),
       setupTimeout,
       'Open replay session',
       setupSignal
     );
+    const sessionList = frame;
+    frame = null;
+    sessionList.close();
+    const isReplayEditor = isSessionEditorContext(metadata.sessionID);
+    frame = await bounded(
+      findVarroFrame(launch.remoteDebuggingPort, setupSignal, isReplayEditor),
+      setupTimeout,
+      'Replay editor tab',
+      setupSignal
+    );
+    if (coldOpen) await coldOpen.observe(frame);
     routeSearch = waitForSessionRoute(frame, metadata.sessionID, setupSignal);
     metadata.routeBefore = await bounded(
       routeSearch,
@@ -1211,7 +1228,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
       frame.close();
       frame = null;
       await reloadVscodeWindow(launch.remoteDebuggingPort, 30_000, previousTarget);
-      frame = await findSidebar(launch.remoteDebuggingPort, setupSignal);
+      frame = await findVarroFrame(launch.remoteDebuggingPort, setupSignal, isReplayEditor);
       await coldOpen.observe(frame);
       routeSearch = waitForSessionRoute(frame, metadata.sessionID, setupSignal);
       metadata.routeAfterReload = await bounded(
@@ -1230,8 +1247,8 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
     metadata.frame = {
       url: frame.url(),
       targetID: frame.targetID,
-      surface: 'sidebar',
-      viewId: 'sidebar',
+      surface: 'editor',
+      viewId: await frame.evaluate(() => globalThis.__initialWebviewState?.webviewContext?.viewId),
     };
     metadata.phase = 'armed';
     await json(path.join(output, 'run.json'), metadata);

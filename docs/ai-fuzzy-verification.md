@@ -306,6 +306,8 @@ as copies or regenerated in isolated storage before use. Old production-backed m
    Apply and verify this selection before every live scenario, not only duplicate-delivery checks.
 4. Start with the secondary sidebar between 430 and 500 CSS pixels wide and the window at least 800
    CSS pixels high. Record window size, zoom, sidebar side, panel visibility, theme, and font scaling.
+   The sidebar shows only the session list. Chats open in editor tabs beside it, so also record the
+   editor chat width.
 5. Use a new Varro session titled `VFZ <seed>` unless the scenario requires reopening a prepared long
    session.
 6. Observe the complete run directly in the tracked Extension Development Host. Record the scenario,
@@ -327,7 +329,9 @@ as copies or regenerated in isolated storage before use. Old production-backed m
 9. When more than one Varro iframe exists, enumerate all matching CDP targets and inspect
    `__initialWebviewState.webviewContext`. Select the requested `surface`, stable `viewId`, and session
    route. An absent or ambiguous match is a failure. Never choose the first matching iframe. After an
-   editor hides, reveals, or reloads, bind its recreated iframe by the same `viewId`.
+   editor hides, reveals, or reloads, bind its recreated iframe by the same `viewId`. The sidebar
+   iframe (`surface=sidebar`, `viewId=sidebar`) is the session list and never shows a chat. Chat
+   actions target an editor iframe (`surface=editor`) whose route is the session under test.
 
 The existing F5 host can preserve extension state. For cold-load checks, close the Extension
 Development Host, start it again, and do not warm the target session by opening or scrolling it first.
@@ -554,12 +558,18 @@ decorative Markdown. The timed observation must include all of these if the mode
 - completion transitions from active tools into Explored/Worked plus final response text
 
 Do not rely on one general prompt and then mark the scenario blocked. Use the bounded live controller
-after opening the run fork in the dedicated host:
+in the dedicated host:
 
 ```sh
 node scripts/ai-fuzzy-live.mjs run --manifest <manifest-path> --launch <launch.json> --scenario AI-07
 node scripts/ai-fuzzy-live.mjs run --manifest <manifest-path> --launch <launch.json> --scenario AI-08
 ```
+
+The controller clicks the run fork's row in the sidebar session list. That opens the fork in its
+editor tab, or reveals the tab when it is already open, and the controller drives that editor chat.
+It identifies the chat by its editor route; editor chats have no title header. To bind an editor
+chat that is already open instead, pass `--view-id <editor-view-id>`. `--surface` accepts only
+`editor`.
 
 The controller allows three prompts by default and at most four when explicitly requested. Every prompt
 is a new turn and must request the complete minimum gate set: a virtualized active stream, sticky marked
@@ -687,7 +697,8 @@ Pass invariants:
 
 Precondition: the same session, detached near the middle with a marker at a recorded viewport offset.
 
-1. Resize the sidebar through the seeded width sequence, including `360` and `720` CSS pixels.
+1. Resize the sidebar through the seeded width sequence, including `360` and `720` CSS pixels, so
+   the editor chat beside it reflows. Record the chat width at each step.
 2. Toggle the VS Code bottom panel and primary sidebar twice.
 3. Change VS Code zoom out one step, back to the original zoom, then in one step and back.
 4. Toggle `/thinking`, expand a Thinking or Explored disclosure, and toggle inline file previews if
@@ -735,13 +746,13 @@ Precondition: the long session has complete prompt-number history.
 1. Hold `Alt` or `Option` until absolute prompt badges appear.
 2. Record three target numbers selected by seed: one near the beginning, one near the middle, and one
    in the newest window.
-3. If the conversation-turn navigation controls are hidden at the baseline narrow width, widen the same
-   tracked sidebar until they appear (currently at least `1100` CSS pixels). Keep the same surface,
-   `viewId`, and session route, and record both widths.
+3. If the conversation-turn navigation controls are hidden at the baseline width, widen the same
+   tracked editor chat until they appear (currently at least `1100` CSS pixels), for example by
+   narrowing the sidebar. Keep the same surface, `viewId`, and session route, and record both widths.
 4. Use the visible prompt-number navigation behavior to visit each target, including an unloaded old
    target when the UI offers it.
 5. During one settle, click or wheel at the destination to cancel programmatic ownership.
-6. Navigate back to the newest selected prompt, then restore the baseline narrow width.
+6. Navigate back to the newest selected prompt, then restore the baseline width.
 
 Pass invariants:
 
@@ -754,7 +765,7 @@ Pass invariants:
 If the current UI exposes prompt numbers but no direct numbered navigation action at any supported
 width, mark the direct navigation step `BLOCKED`, verify badge stability and sticky click navigation,
 and record the missing interaction rather than inventing one. Do not mark the step blocked only because
-responsive layout hides the controls at the baseline narrow width.
+responsive layout hides the controls at the baseline width.
 
 ### AI-05 Cold Scroll To Real Top
 
@@ -766,8 +777,9 @@ node scripts/ai-fuzzy-cold-open.mjs artifacts/ai-fuzzy/<seed>/cold-open-<attempt
 ```
 
 It replays a busy 502-message turn whose newest page collapses to less than one viewport. It delays
-older pages by 390 ms, observes before opening the chat, runs **Developer: Reload Window**, and
-attaches to the recreated sidebar before releasing its history. No model call or production database
+older pages by 390 ms and holds the history until its observer runs in the editor tab that the
+session list click opens. It then runs **Developer: Reload Window** and attaches to the restored
+editor tab before releasing its history. No model call or production database
 is involved. Review both screenshots and the frame series in `open.json` and `reload.json`. Record
 the first visible frame, page sizes, maximum gap, missing replies, reply-bottom drift and final sticky
 prompt separately for each trial. Require a filled viewport at reveal, no clipped or missing latest
@@ -920,7 +932,7 @@ Perform exactly those 50 actions and ensure the sequence contains at least one o
 - upward and downward wheel input
 - `PageDown`, `Space`, and `Shift+Space` on the transcript
 - the same keys while the composer is focused; settled inline-edit coverage belongs to AI-03 and AI-10
-- sidebar width resize
+- sidebar width resize that reflows the editor chat
 - disclosure expansion and collapse
 - file-card and diff expansion, focus, and collapse
 - file-diff visibility toggles at bottom and while detached
@@ -937,6 +949,10 @@ Scope disclosure, diff, file-card, and activity actions to message IDs, part IDs
 the current marked turn. Count an action only after its pre/post samples prove the intended effect, such
 as changed expansion state, correct focus owner, transcript movement, or measured
 width. A successfully dispatched mouse or key event is not an executed action by itself.
+A resize counts when the sidebar reaches the requested width and the editor chat width measurably
+changes. The session switch runs `Varro: Next Session` and then `Varro: Go Back in Session History`.
+Both act on the editor chat focused last, so the same tab must show another session and then the
+original route again.
 
 For transcript keys and wheels, compare hit-tested Markdown blocks within the same message before
 input, after dispatch and at settle. Match unique text prefixes so repeated lines cannot substitute
@@ -992,7 +1008,8 @@ node scripts/ai-fuzzy-live.mjs run --manifest <manifest-path> --launch <launch.j
 ```
 
 The controller reloads the Extension Development Host through the native command palette, reconnects
-to the recreated Varro iframe, sends one marked prompt through native composer input, requests 21
+to the recreated session list, opens the run session in its editor tab from the session list, sends
+one marked prompt through native composer input, requests 21
 unique tokens, and samples the real Varro DOM on every animation frame until the stream settles.
 Use `--restart-count <1-10>` to perform consecutive workbench reloads before the single observed send
 when investigating listener or state accumulation across restarts.
@@ -1014,14 +1031,21 @@ controller:
 
 ```sh
 node scripts/ai-fuzzy-live.mjs run --manifest <manifest-path> --launch <launch.json> --scenario AI-18 \
-  --surface sidebar --view-id sidebar --model openai/gpt-6-luna-fast
+  --model openai/gpt-6-luna-fast
 ```
 
 Precondition: the fixture is at its clean baseline or matches the latest recorded fixture exit evidence,
 including content hash. Prepare a real file-change card for the diff-toggle step; this requires a fixture
-edit, not a successful AI-07 scrolling verdict. The root session is openable in the sidebar. The controller creates
-and inventories one child session for route testing. Cleanup must remove that run-created child and
-verify its recorded ancestry.
+edit, not a successful AI-07 scrolling verdict. The root session has a row in the sidebar session list.
+The controller creates and inventories one child session for route testing. Cleanup must remove that
+run-created child and verify its recorded ancestry.
+
+The sidebar shows only the session list, and each root session has one editor tab. AI-18 therefore
+no longer queues from a sidebar chat and an editor chat of the same session. Instead, all items come
+from the root's editor tab, and the scenario follows their ownership in both directions: to the
+session list while the tab is hidden or closed, and back to the tab when it is revealed. The session
+list has no queue rows. The controller reads the items it holds from its persisted webview state and
+the row's queue counter.
 
 The child appends one uniquely marked comment to `packages/util/src/bom.ts`. Use
 `--fixture-edit-path <workspace-relative-path>` for a different pinned fixture layout. The controller
@@ -1037,35 +1061,42 @@ undoing its own edit.
 The controller records its deterministic plan before acting, then performs these operations through the
 real webviews and native VS Code workbench commands:
 
-1. Select the sidebar by `surface=sidebar`, `viewId=sidebar`, and the prepared root route.
-2. Select and verify the requested Luna Fast or Sol model and permission mode in the sidebar.
-3. Open the root in a chat editor, record its stable editor `viewId`, then route the child and root through
-   that same editor. Verify the editor title and transcript route each time.
-4. Start a real root stream. Queue marked turns from the sidebar and editor while that stream remains
-   active, recording source view IDs, queue item IDs, displayed counts, and enqueue order.
-5. Hide the editor with a native workbench command, verify ownership transfers to another ready view,
-   reveal it through the real session UI, and bind the recreated iframe by its stable `viewId`.
-6. Toggle Hide and Show File Diffs through the command palette and sample the current turn's
+1. Select the session list by `surface=sidebar` and `viewId=sidebar`. Click the root's row to open
+   its editor tab, and record the stable editor `viewId`, the editor tab title, and the route.
+2. Select and verify the requested Luna Fast or Sol model and permission mode in the editor.
+3. Start a real root stream. Queue two marked turns from the editor while that stream remains active,
+   recording source view IDs, queue item IDs, displayed counts, and enqueue order. Verify that the
+   session list row counts both items while the visible editor owns them.
+4. Hide the editor with a native workbench command. Verify that the session list holds both items
+   with owner `sidebar` and that its row counter shows them. Reveal the editor from its session-list
+   row and verify the same `viewId` takes back exactly both items and the row still counts them.
+5. Open the child from the root row's `Show sub-agent sessions` list. It opens in the root's editor
+   tab. Toggle Hide and Show File Diffs through the command palette and sample the child turn's
    actual file-change rendering before and after each command.
+6. Return with the child's `Return to parent` button, or `Escape`. Verify the editor title and
+   transcript route each time.
 7. Reload the workbench, restore and rebind the editor by `viewId`, and sample marked rows for duplicate
-   delivery. Close the editor while queued work remains and verify the final handoff.
-8. Wait for ordered dispatch and settlement. Compare canonical messages with the recorded queue order,
-   sample both session routes for leakage, verify queue counts, and focus the surviving composer.
+   delivery. Queue a third turn during a new stream, close the editor tab, and verify that the session
+   list holds the item.
+8. Wait for ordered dispatch and settlement; the session list sends the closed tab's item. Compare
+   canonical messages with the recorded queue order and verify the row counts 2, 2, 2, 1, and 0.
+   Reopen the root from the session list in a new editor tab, wait for its last reply, sample it for
+   leakage and duplicates, and focus its composer.
 
 Pass invariants:
 
-- Sidebar and editor evidence names the requested `surface`, stable `viewId`, and session route. No target
-  selection is ambiguous or based on target-list order.
+- Session list and editor evidence names the requested `surface`, stable `viewId`, and session route.
+  No target selection is ambiguous or based on target-list order.
 - Opening, revealing, reload restoration, root title routing, and child title routing all use real editor
   panels and preserve the editor `viewId`.
-- Model and permission mode remain synchronized across the sidebar and editor.
-- At least two distinct view IDs enqueue during a real stream. Hidden and closed editor handoffs preserve
-  every item and dispatch claim.
+- Model and permission mode stay selected after the reveal, the child round trip, and the reload.
+- Every item comes from the root's editor tab during a real stream. Hidden and closed editor handoffs
+  give every item to the session list, and the revealed editor takes the hidden items back.
 - Canonical marked users and linked assistants appear exactly once in recorded enqueue order. Displayed
   queue counts equal the recorded queue and reach zero after dispatch.
 - Root content never appears in the child route, and child content never appears in the root route.
 - Inline file changes hide and return on the exact current-turn file card.
-- Reload sampling finds no duplicate marked user or assistant rows, and the surviving composer accepts
+- Reload sampling finds no duplicate marked user or assistant rows, and the reopened composer accepts
   focus and input.
 
 ### AI-19 Permission And Queued-Edit Lifecycle
@@ -1074,25 +1105,33 @@ Run the focused lifecycle controller with Luna Fast or Sol:
 
 ```sh
 node scripts/ai-fuzzy-live.mjs run --manifest <manifest-path> --launch <launch.json> --scenario AI-19 \
-  --surface sidebar --view-id sidebar --model openai/gpt-6-luna-fast
+  --model openai/gpt-6-luna-fast
 ```
 
 Precondition: the fixture is at its clean baseline or matches the latest recorded fixture exit evidence,
 including content hash. AI-19 prepares its own live queue state and does not require AI-07.
 
-The controller opens the same root in the sidebar and an editor, changes permission mode from each
-surface, starts a real stream, pauses and edits an editor-owned queue row, hides the editor, and sends
-the transferred paused row manually as a steer from the sidebar. It then reveals the same editor by its
-stable `viewId` and checks the composer and canonical session history.
+The controller opens the root from its session-list row in an editor tab. It selects Full access,
+hides and reveals the tab, and checks the mode; then it selects Auto. It starts a real stream, pauses
+and edits an editor-owned queue row, and hides the editor. The session list holds the paused row. The
+controller reveals the same editor from the session-list row, checks that the row came back, and sends
+it manually as a steer from the editor. It then checks the composer and canonical session history.
+
+Before chats moved to editor tabs, AI-19 changed the permission mode in a sidebar chat and an editor
+chat of the same session, and steered the transferred row from the sidebar. A session now has one view,
+and the session list has no composer or queue controls. The permission check therefore covers the mode
+surviving a hide and reveal, and the steer runs in the revealed editor.
 
 Pass invariants:
 
-- A sidebar permission change reaches the editor, and a later editor permission change reaches the
-  sidebar.
+- Full access survives an editor hide and reveal, and Auto survives the queue handoff and reveal.
 - The queue row retains its exact ID, owner, paused state, and edit content through the hide handoff.
-- Manual steer dispatch removes the paused transferred row and creates exactly one canonical user and
-  one valid linked assistant.
-- Revealing the same editor does not restore the removed queued edit as an ordinary composer draft.
+  The session list holds it with owner `sidebar` while the tab is hidden and does not send it.
+- The revealed editor owns the row again, still paused and no longer in edit mode, and the session list
+  no longer holds it.
+- Manual steer dispatch removes the paused row and creates exactly one canonical user and one valid
+  linked assistant.
+- The revealed editor does not keep the queued edit as an ordinary composer draft.
 - The model remains exact, no descendant session appears, and the repository fixture remains unchanged.
 
 ## Failure Oracle
@@ -1205,11 +1244,12 @@ For AI-07 and AI-08, also record the realistic task, actual reasoning/tool/edit/
 observed, changed OpenCode paths, and frame-level flicker sampling points. Synthetic Markdown-only
 streaming cannot satisfy those scenarios.
 For AI-18, attach the full controller plan and evidence for target selection, root/child routing,
-model/permission synchronization, queue source views and item IDs, hidden/closed handoffs, inline-file
-toggle samples, reload duplicate samples, canonical delivery order, queue counts, leakage checks, and
-final focus owner.
-For AI-19, attach permission synchronization samples, the exact queue item and owner IDs, paused/edit
-state samples, hide/reveal `viewId` evidence, manual-steer delivery, and the final composer draft check.
+model/permission samples, queue source views and item IDs, hidden, revealed, and closed handoffs,
+inline-file toggle samples, reload duplicate samples, canonical delivery order, queue counts, leakage
+checks, and final focus owner.
+For AI-19, attach permission samples after each reveal, the exact queue item and owner IDs,
+paused/edit state samples, the row the session list held, hide/reveal `viewId` evidence, manual-steer
+delivery, and the final composer draft check.
 Apply the [results and recommendations contract](ai-test-workflow.md#results-and-recommendations).
 Evidenced issues make the overall result `FAIL`; blocked required cases only make coverage incomplete.
 An overall `PASS` describes the exercised checks, not untested scenarios. Use `BLOCKED` when no relevant

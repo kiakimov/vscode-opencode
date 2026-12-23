@@ -153,6 +153,8 @@ export class WebviewSession {
       onHidden(): void;
       resetStatusBarCache(): void;
       queuedMessages(): InitialWebviewState['queuedMessages'];
+      /** Queued items per session in every view; only the session list receives them. */
+      queuedSessionCounts?(): Record<string, number> | undefined;
       sessionPermissionModes(): InitialWebviewState['sessionPermissionModes'];
       permissionModeRecoverySessionIds(): string[];
       sessionSelectedModels(): InitialWebviewState['sessionSelectedModels'];
@@ -694,10 +696,12 @@ export class WebviewSession {
     });
     this.bridge.post({ type: 'server/status', payload: status });
     this.postThemeUpdate();
-    this.bridge.post({
-      type: 'queued-messages/sync',
-      payload: { messages: this.deps.queuedMessages() ?? [] },
-    });
+    const queued: Extract<ExtensionMessage, { type: 'queued-messages/sync' }>['payload'] = {
+      messages: this.deps.queuedMessages() ?? [],
+    };
+    const sessionCounts = this.deps.queuedSessionCounts?.();
+    if (sessionCounts) queued.sessionCounts = sessionCounts;
+    this.bridge.post({ type: 'queued-messages/sync', payload: queued });
     this.bridge.post({
       type: 'working-sessions/sync',
       payload: { sessionIds: this.deps.workingSessionIds?.() ?? [] },

@@ -33,6 +33,7 @@ export const WEBVIEW_MESSAGE_TYPES = {
   'session/open-in-app': true,
   'chat/new-editor': true,
   'chat/new-setup': true,
+  'session/unavailable': true,
   'chat/new-window': true,
   'chat/reveal-draft': true,
   'chat/close-draft': true,

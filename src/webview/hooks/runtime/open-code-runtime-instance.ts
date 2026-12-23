@@ -29,6 +29,7 @@ import {
   workspaceDirectoryRecoveryMessage,
 } from '../../../shared/workspace-directory-error';
 import { onMessage, postMessage } from '../../lib/bridge';
+import { UNAVAILABLE_SESSION_MESSAGE } from '../session/session-selection';
 import { isChatDocumentVisible } from '../../lib/chat-visibility';
 import * as clientModule from '../../lib/client';
 import type { SelectedModel, SessionSelectionOptions } from '../../lib/app-state-types';
@@ -1642,6 +1643,10 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
           }
           void selectSession(sessionId, { directory, preserveTranscript }, true);
         },
+        removeUnavailableSession: (sessionId, requested) => {
+          removeUnavailableSession(sessionId, false);
+          if (requested) uiStore.setError(UNAVAILABLE_SESSION_MESSAGE);
+        },
         trashSession: (sessionId) => {
           void deleteSession(sessionId);
         },
@@ -2634,9 +2639,11 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     }
   }
 
-  function removeUnavailableSession(sessionId: string) {
+  function removeUnavailableSession(sessionId: string, report = true) {
     // A missing record on another server is not a deletion of its saved drafts or settings.
     sessionStore.setSessions(appStore.state.sessions.filter((session) => session.id !== sessionId));
+    // The session list that opened this chat is another view and has no deletion event to apply.
+    if (report) postMessage({ type: 'session/unavailable', payload: { sessionId } });
     if (appStore.state.activeSessionId === sessionId) {
       sessionLifecycleOperations.clearActiveSessionState();
       uiStore.setShowSessionPicker(true);

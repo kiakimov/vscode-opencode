@@ -146,7 +146,11 @@ export async function measurePerformance({
   );
   const target = targets.find((item) => item.id === state.frame.targetID);
   if (!target) throw new Error('Owned replay frame is unavailable');
-  const frame = await connectFrameTarget(target, signal);
+  const frame = await connectFrameTarget(
+    target,
+    signal,
+    (context) => context?.viewId === state.frame.viewId
+  );
   let socket, browser, probe, report;
   try {
     await frame.call('Performance.enable');

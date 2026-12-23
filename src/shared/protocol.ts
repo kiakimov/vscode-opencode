@@ -1207,7 +1207,12 @@ export type ExtensionMessage =
     }
   | {
       type: 'queued-messages/sync';
-      payload: { messages: QueuedMessageSnapshot[]; mutationId?: string };
+      payload: {
+        messages: QueuedMessageSnapshot[];
+        mutationId?: string;
+        /** Queued items per session in every view, which the session list counts. */
+        sessionCounts?: Record<string, number>;
+      };
     }
   | {
       type: 'queued-messages/session-status';
@@ -1284,6 +1289,11 @@ export type ExtensionMessage =
       payload?: { prefill?: string; directory?: string; plan?: ChatPlanDraft };
     }
   | { type: 'command/open-session'; payload: { sessionId: string; directory?: string } }
+  /**
+   * The server no longer has this session. `requested` marks the view that asked to open it,
+   * which tells the user.
+   */
+  | { type: 'session/unavailable'; payload: { sessionId: string; requested?: true } }
   /** Starts an installation chat that the session list requested. */
   | { type: 'command/start-setup'; payload: SessionSetupRequest }
   /** Moves a session to the Recycle Bin from the editor tab menu. */
@@ -1369,6 +1379,8 @@ export type WebviewMessage =
       };
     }
   | { type: 'session/open-in-opencode'; payload: { sessionId: string; directory?: string } }
+  /** Reports a session that the server no longer has, so other views drop it from their lists. */
+  | { type: 'session/unavailable'; payload: { sessionId: string } }
   | { type: 'session/reveal-folder'; payload: { sessionId: string; directory: string } }
   | {
       type: 'session/open-in-app';

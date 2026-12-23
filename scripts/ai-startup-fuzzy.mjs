@@ -436,7 +436,8 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
   async function sample() {
     const snapshot = await frame.evaluate(`(() => {
       const loading = document.querySelector('[aria-label="Loading workspace"]');
-      const composer = document.querySelector('[aria-label="Message composer"]');
+      // The sidebar shows the session list, or first-run setup without a connected provider.
+      const composer = document.querySelector('[aria-label="Message composer"], [aria-label="Search sessions"], .setup-card');
       const painted = node => { if (!node) return false; const r=node.getBoundingClientRect(); return r.width>0 && r.height>0 && r.bottom>0 && r.top<innerHeight && getComputedStyle(node).visibility!=='hidden'; };
       return {time:Date.now(), loading:painted(loading), waiting:painted(loading) && loading.innerText.includes('Waiting for OpenCode plugins'), ready:!loading && !!composer, error:document.querySelector('.session-action-feedback-message')?.getAttribute('aria-label') || '', visible:document.visibilityState, width:innerWidth};
     })()`);
@@ -492,7 +493,8 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
     );
     result.steps.push({ event: 'native-hide-verified', side, time: Date.now() });
     frame.close();
-    await executeVscodeCommand(host.remoteDebuggingPort, 'Varro: Focus Chat');
+    // Focus Chat opens an editor chat; Search Sessions reveals the sidebar session list.
+    await executeVscodeCommand(host.remoteDebuggingPort, 'Varro: Search Sessions');
     frame = await CdpController.connect(
       host.remoteDebuggingPort,
       { surface: 'sidebar', viewId: 'sidebar' },

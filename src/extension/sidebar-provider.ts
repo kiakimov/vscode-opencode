@@ -1017,6 +1017,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           this.lastStatusBarStateKey = '';
         },
         queuedMessages: () => this.queuedMessagesFor(webviewContext.viewId),
+        queuedSessionCounts: () =>
+          webviewContext.surface === 'sidebar' ? this.queuedSessionCounts() : undefined,
         sessionPermissionModes: () => this.sessionPermissionModes.list(),
         permissionModeRecoverySessionIds: () =>
           this.sessionPermissionModes.pendingSafeFallbackSessionIds(),
@@ -1334,6 +1336,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const messageRouter = new MessageRouter(
       createSidebarProviderActions({
         forgetIfMissingTransfer: (sessionId) => this.forgetIfMissingTransfer(sessionId),
+        isSessionMissing: (sessionId) => this.isSessionMissing(sessionId),
         dictationIntegration: this.dictationIntegration,
         contextProvider: this.contextProvider,
         extensionId: this.extensionId,
@@ -1505,6 +1508,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             plan ? (endpointRef.endpoint?.workspacePath ?? undefined) : undefined,
             plan
           ),
+        forgetUnavailableSession: (sessionId) =>
+          this.forgetUnavailableSession(sessionId, webviewContext.viewId),
         openSetupChat: (request) =>
           this.openSetupChat(request, endpointRef.endpoint?.workspacePath ?? undefined),
         openNewWindow: () => this.openNewWindow(),
@@ -2925,16 +2930,25 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const serverUrl = this.server.url ?? '';
     if (!this.sessionTransferCatalog.get(serverUrl, this.sessionTransferRoots(), sessionID))
       return false;
+    if (!(await this.isSessionMissing(sessionID))) return false;
+    this.forgetMissingSession(sessionID);
+    return true;
+  }
+
+  /**
+   * True only when the connected server confirms it has no such session in any folder. Folder
+   * scoping also answers 404 for a session of another folder, so ask without a folder scope.
+   */
+  async isSessionMissing(sessionID: string) {
+    const serverUrl = this.server.url;
     try {
       await this.server.request('GET', `/session/${encodeURIComponent(sessionID)}`, undefined, {
         unscoped: true,
       });
       return false;
     } catch (err: unknown) {
-      if (!isSessionNotFoundError(err)) return false;
+      return isSessionNotFoundError(err) && this.server.url === serverUrl;
     }
-    this.forgetMissingSession(sessionID);
-    return true;
   }
 
   /** Removes a session that the connected server confirmed it does not have, as its deletion would. */
@@ -4659,6 +4673,18 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     );
   }
 
+  /**
+   * Drops a session that one view found missing on the server from the other views. A stale
+   * catalog has no deletion event, and the list that opened it is another view than the chat.
+   */
+  private async forgetUnavailableSession(sessionId: string, reportingViewId: string) {
+    if (!(await this.isSessionMissing(sessionId))) return;
+    for (const endpoint of this.endpoints) {
+      if (endpoint.viewId === reportingViewId) continue;
+      endpoint.bridge.post({ type: 'session/unavailable', payload: { sessionId } });
+    }
+  }
+
   /** Starts an installation chat from the session list in its own editor tab. */
   async openSetupChat(request: SessionSetupRequest, directory?: string) {
     const target = await this.openNewEditorEndpoint(directory, undefined, false, true);
@@ -4855,15 +4881,24 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private readonly queuedMessageMutationIds = new Map<string, string>();
 
+  /** Queued items per session in every view. The session list counts them; editors own most. */
+  private queuedSessionCounts() {
+    const sessionCounts: Record<string, number> = {};
+    for (const message of this.queuedMessages.list() ?? []) {
+      sessionCounts[message.sessionId] = (sessionCounts[message.sessionId] ?? 0) + 1;
+    }
+    return sessionCounts;
+  }
+
   private postQueuedMessageSnapshots() {
+    const sessionCounts = this.queuedSessionCounts();
     for (const endpoint of this.endpoints) {
-      endpoint.bridge.post({
-        type: 'queued-messages/sync',
-        payload: {
-          messages: this.queuedMessagesFor(endpoint.viewId) ?? [],
-          mutationId: this.queuedMessageMutationIds.get(endpoint.viewId),
-        },
-      });
+      const payload: Extract<ExtensionMessage, { type: 'queued-messages/sync' }>['payload'] = {
+        messages: this.queuedMessagesFor(endpoint.viewId) ?? [],
+        mutationId: this.queuedMessageMutationIds.get(endpoint.viewId),
+      };
+      if (endpoint.surface === 'sidebar') payload.sessionCounts = sessionCounts;
+      endpoint.bridge.post({ type: 'queued-messages/sync', payload });
     }
   }
 
