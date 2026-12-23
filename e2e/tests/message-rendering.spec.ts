@@ -3,6 +3,23 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { getE2EState, postWebviewMessage } from './helpers';
 
+/** Waits until the editor chat shows the session; editor chats have no title header. */
+async function expectActiveSession(page: Page, sessionId: string) {
+  await expect
+    .poll(() =>
+      getE2EState(
+        page,
+        () =>
+          (
+            window as Window & {
+              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+            }
+          ).__varroE2E?.getComposerState?.().activeSessionId
+      )
+    )
+    .toBe(sessionId);
+}
+
 async function expectSelectionEdgeContinuity(
   page: Page,
   screenshot: Buffer,
@@ -194,9 +211,7 @@ test('opens read mode for long assistant answers and preserves rendered content'
 }) => {
   await page.goto('/e2e/harness/index.html?scenario=message-rendering');
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText(
-    'Rendered message actions'
-  );
+  await expectActiveSession(page, 'session-message-rendering');
   await expect(page.getByRole('link', { name: 'release notes' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Copy code' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Open read mode' })).toHaveCount(0);
@@ -248,9 +263,7 @@ test('opens read mode for long assistant answers and preserves rendered content'
 test('closes read mode with escape', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=message-rendering');
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText(
-    'Rendered message actions'
-  );
+  await expectActiveSession(page, 'session-message-rendering');
   await page.keyboard.down('Alt');
   await page.getByRole('button', { name: 'Open read mode' }).click();
   await page.keyboard.up('Alt');

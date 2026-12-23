@@ -1,10 +1,24 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: These E2E checks inspect controlled restart state exposed by the harness browser global. */
 import { expect, test } from '@playwright/test';
-import { getE2EState, postWebviewMessage } from './helpers';
+import type { Page } from '@playwright/test';
+import { getE2EState, openSessionFromList, postWebviewMessage, showSessionList } from './helpers';
+
+/** Reads the session that the editor chat shows. */
+function activeSessionId(page: Page) {
+  return getE2EState(
+    page,
+    () =>
+      (
+        window as Window & {
+          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+        }
+      ).__varroE2E?.getComposerState?.().activeSessionId ?? null
+  );
+}
 
 test('shows restored chat while optional startup status never settles', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=mcp-pickers&startupBackgroundPending');
-  await expect(page.getByLabel('Back to sessions')).toBeVisible();
+  await expect.poll(() => activeSessionId(page)).toBe('session-mcp-picker');
   await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeVisible();
   await expect(page.getByText('Restoring workspace', { exact: true })).toHaveCount(0);
   await expect
@@ -86,10 +100,12 @@ test('finishes startup when catalog events supersede the first routing loads', a
     .toBeGreaterThanOrEqual(2);
 });
 
-test('offers a public model, lets users cancel account setup and opens the existing chat', async ({
+test('offers a public model, lets users cancel account setup and opens a chat from the list', async ({
   page,
 }) => {
   await page.goto('/e2e/harness/index.html?scenario=free-model-setup');
+  // First-run setup belongs to the sidebar. A URL surface would keep later list opens there too.
+  await showSessionList(page);
   await expect(page.getByRole('heading', { name: 'OpenCode is ready' })).toBeVisible();
   await expect(page.getByText('Public Chat', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Connect my own account instead' }).click();
@@ -109,15 +125,21 @@ test('offers a public model, lets users cancel account setup and opens the exist
   await page.getByRole('button', { name: 'Choose another service' }).click();
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'Start chatting for free' }).click();
-  await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeVisible();
+  const newChat = page.getByRole('button', { name: 'New chat', exact: true });
+  await expect(newChat).toBeVisible();
   await expect(page.locator('.server-status-surface')).toHaveCount(0);
   await page.reload();
+  await expect(newChat).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'OpenCode is ready' })).toHaveCount(0);
+  // The sidebar shows only the session list; its New chat button opens the chat in an editor tab.
+  await openSessionFromList(page, newChat);
   await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'OpenCode / Public Chat' })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'OpenCode is ready' })).toHaveCount(0);
 });
 
 test('offers provider setup only after empty provider reads are confirmed', async ({ page }) => {
-  await page.goto('/e2e/harness/index.html?scenario=no-providers');
+  await page.goto('/e2e/harness/index.html?scenario=no-providers&surface=sidebar');
   const banner = page.locator('.chat-provider-setup-banner');
 
   await expect(page.getByRole('heading', { name: 'Checking available models...' })).toBeVisible();
@@ -189,9 +211,7 @@ test('recovers when the webview reloads while startup is still in progress', asy
     if (!harness?.releaseStartup) throw new Error('Startup release gate was not installed');
     harness.releaseStartup();
   });
-  await expect(
-    page.getByLabel('Back to sessions').locator('..').getByText('Startup handoff')
-  ).toBeVisible();
+  await expect.poll(() => activeSessionId(page)).toBe('session-dispose-during-start');
   await expect(
     page.getByText('Startup completed without losing the restored session.', { exact: true })
   ).toBeVisible();
@@ -241,10 +261,7 @@ test('recovers when the first startup connection attempt loses the race', async 
   await expect(page.getByText('Failed to connect to OpenCode server', { exact: true })).toHaveCount(
     0
   );
-  await expect(page.getByLabel('Back to sessions')).toBeVisible();
-  await expect(
-    page.getByLabel('Back to sessions').locator('..').getByText('Startup race recovery')
-  ).toBeVisible();
+  await expect.poll(() => activeSessionId(page)).toBe('session-startup-race');
   await expect(
     page.getByText('The second startup attempt connected and restored the session state.', {
       exact: true,

@@ -42,7 +42,6 @@ interface AvailabilityOptions {
     ReturnType<typeof createComposerCommands>,
     'isPauseSlashCommand' | 'sideQuestionSendUnavailableReason'
   >;
-  props: { newSession?: boolean };
   setShowBusyMenu: Setter<boolean>;
   workspaceSendPending: Accessor<boolean>;
   composerSessionId: () => string | null;
@@ -58,7 +57,6 @@ interface AvailabilityOptions {
 }
 export function createSendAvailability(options: AvailabilityOptions) {
   const {
-    props,
     setShowBusyMenu,
     workspaceSendPending,
     composerSessionId,
@@ -207,7 +205,6 @@ export function createSendAvailability(options: AvailabilityOptions) {
   const hasPendingApproval = () => composerHasActiveQuestion() || composerHasActivePermission();
   const isSideQuestionDraft = createMemo(() => getSideQuestionText(inputText()) !== null);
   const canAskSideQuestion = () =>
-    !props.newSession &&
     !!composerSessionId() &&
     !composerEditingMessage() &&
     !queuedMessageEdit() &&

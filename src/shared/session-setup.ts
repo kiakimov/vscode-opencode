@@ -25,7 +25,11 @@ function isSetupScope<T>(value: T): value is T & McpConfigScope {
 }
 
 export function getSessionSetupGuideFromMetadata<T>(metadata: T): SessionSetupGuide | null {
-  const setup = asRecord(asRecord(asRecord(metadata)?.varro)?.setup);
+  return parseSessionSetupGuide(asRecord(asRecord(metadata)?.varro)?.setup);
+}
+
+export function parseSessionSetupGuide<T>(value: T): SessionSetupGuide | null {
+  const setup = asRecord(value);
   return setup && isSetupKind(setup.kind) && isSetupScope(setup.scope)
     ? { kind: setup.kind, scope: setup.scope }
     : null;

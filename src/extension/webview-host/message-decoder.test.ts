@@ -211,20 +211,21 @@ describe('webview message validation', () => {
     ).toBeNull();
   });
 
-  it('accepts only a boolean session-list owner in command state', () => {
+  it('drops the removed session-list owner from command state', () => {
     const payload = { canAbort: false, canSwitchSessions: false, model: null, sessionId: 'ses_1' };
     expect(
       parseWebviewMessage({
         type: 'commands/state',
         payload: { ...payload, listOwnsComposer: true },
       })
-    ).toEqual({ type: 'commands/state', payload: { ...payload, listOwnsComposer: true } });
-    expect(
-      parseWebviewMessage({
-        type: 'commands/state',
-        payload: { ...payload, listOwnsComposer: 'yes' },
-      })
-    ).toBeNull();
+    ).toEqual({ type: 'commands/state', payload });
+  });
+
+  it.each([
+    { type: 'config/update', payload: { desktopSessionPaneSide: 'right' } },
+    { type: 'config/show-file-diffs', payload: { showFileDiffs: true } },
+  ])('rejects the removed $type message', (message) => {
+    expect(parseWebviewMessage(message)).toBeNull();
   });
 
   it('accepts only known external apps', () => {
@@ -1313,13 +1314,7 @@ describe('webview message validation', () => {
     ).toBeNull();
 
     expect(
-      parseWebviewMessage({
-        type: 'config/update',
-        payload: {
-          desktopSessionPaneSide: 'bottom',
-          defaultPermissionMode: 'full',
-        },
-      })
+      parseWebviewMessage({ type: 'config/session-grouping', payload: { grouping: 'week' } })
     ).toBeNull();
 
     expect(

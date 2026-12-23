@@ -3,12 +3,7 @@ import { type JSX, dynamic, Portal } from '@solidjs/web';
 
 import { client } from '../../lib/client';
 import { logError } from '../../lib/log';
-import {
-  desktopSessionPaneSide,
-  getStoredVariantForModel,
-  isSessionAwaitingInput,
-  state,
-} from '../../lib/state';
+import { getStoredVariantForModel, isSessionAwaitingInput, state } from '../../lib/state';
 import { deleteSession, deleteSessionImmediately, selectSession } from '../../hooks/useOpenCode';
 import { getSessionPermissionRulesForMode } from '../../hooks/permission-rules';
 import type { RalphConfig, RalphSelectedModel } from '../../../shared/ralph';
@@ -404,7 +399,7 @@ export function RalphForm() {
   return (
     <Show when={ralphStore.showRalphForm()}>
       <Portal>
-        <div class={`ralph-form-overlay ralph-form-overlay-pane-${desktopSessionPaneSide()}`}>
+        <div class="ralph-form-overlay">
           <div
             ref={(() => {
               let element: HTMLDivElement | undefined;

@@ -1,5 +1,6 @@
 import { MAX_PASTED_TEXT_BYTES, pastedTextBytes } from './pasted-text';
 import { readSessionListOptions } from './session-list-options';
+import { parseSessionSetupGuide } from './session-setup';
 import { isExtensionContexts } from './extension-context';
 import {
   isDatabaseAttachment,
@@ -13,7 +14,6 @@ import {
   type ChatModelSelection,
   type ClipboardImageSnapshot,
   type ContextLineRange,
-  type DesktopSessionPaneSide,
   type DroppedFile,
   type EditorContext,
   type InlineProblemAttachment,
@@ -77,6 +77,7 @@ const KNOWN_TYPES = new Set<string>([
   'recovery/interrupted-sessions',
   'command/new-session',
   'command/open-session',
+  'command/start-setup',
   'command/trash-session',
   'command/highlight-session',
   'command/focus-input',
@@ -175,6 +176,27 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
         return null;
       return { type, payload: { diagnostics: payload.diagnostics } };
     }
+    case 'command/start-setup': {
+      const payload = asRecord(record.payload);
+      const guide = parseSessionSetupGuide(payload?.guide);
+      if (!guide || !isString(payload?.request)) return null;
+      const model = asRecord(payload.model);
+      if (payload.model === undefined)
+        return { type, payload: { guide, request: payload.request } };
+      if (!model || !isString(model.providerID) || !isString(model.modelID)) return null;
+      if (model.variant !== undefined && !isString(model.variant)) return null;
+      return {
+        type,
+        payload: {
+          guide,
+          request: payload.request,
+          model: isString(model.variant)
+            ? { providerID: model.providerID, modelID: model.modelID, variant: model.variant }
+            : { providerID: model.providerID, modelID: model.modelID },
+        },
+      };
+    }
+
     case 'command/new-session': {
       if (record.payload === undefined) return { type };
       const payload = asRecord(record.payload);
@@ -428,7 +450,6 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
       const payload = asRecord(record.payload);
       if (
         !payload ||
-        !isDesktopSessionPaneSide(payload.desktopSessionPaneSide) ||
         !isPermissionMode(payload.defaultPermissionMode) ||
         !isChatFontSize(payload.chatFontSize) ||
         !isChatFontSize(payload.chatEditorFontSize) ||
@@ -437,7 +458,6 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
         return null;
       }
       const config: Extract<ExtensionMessage, { type: 'config/update' }>['payload'] = {
-        desktopSessionPaneSide: payload.desktopSessionPaneSide,
         defaultPermissionMode: payload.defaultPermissionMode,
         chatFontSize: payload.chatFontSize,
         chatEditorFontSize: payload.chatEditorFontSize,
@@ -1030,10 +1050,6 @@ function isServerStatus(value: UnknownRecord | null): value is ServerStatus {
     default:
       return false;
   }
-}
-
-function isDesktopSessionPaneSide<T>(value: T): value is T & DesktopSessionPaneSide {
-  return value === 'left' || value === 'right';
 }
 
 function isWebviewThemeKind<T>(value: T): value is T & WebviewThemeKind {

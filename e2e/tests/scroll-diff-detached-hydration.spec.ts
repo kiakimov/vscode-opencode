@@ -147,7 +147,6 @@ function setShowFileDiffs(page: Page, showFileDiffs: boolean) {
   return postWebviewMessage(page, {
     type: 'config/update',
     payload: {
-      desktopSessionPaneSide: 'left',
       defaultPermissionMode: 'default',
       chatFontSize: 13,
       chatEditorFontSize: 12,
@@ -289,7 +288,6 @@ function showAndSample(
         {
           type: 'config/update',
           payload: {
-            desktopSessionPaneSide: 'left',
             defaultPermissionMode: 'default',
             chatFontSize: 13,
             chatEditorFontSize: 12,

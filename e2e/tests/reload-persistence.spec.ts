@@ -1,13 +1,32 @@
 import { expect, test } from '@playwright/test';
-import { getE2EState, getFirstPromptParts, postWebviewMessage } from './helpers';
+import {
+  getE2EState,
+  getFirstPromptParts,
+  openSessionFromList,
+  postWebviewMessage,
+} from './helpers';
 
 const SESSION_ID = 'session-reload-persistence';
 
 test('restores the main chat in a folder after a month away', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=session-search');
-  await page.locator('.session-item').filter({ hasText: 'Beta rollout notes' }).click();
-  const title = page.getByLabel('Back to sessions').locator('..').getByText('Beta rollout notes');
-  await expect(title).toBeVisible();
+  await openSessionFromList(
+    page,
+    page.locator('.session-item').filter({ hasText: 'Beta rollout notes' })
+  );
+  // Editor chats have no title header, so check which session the chat shows.
+  const activeSessionId = () =>
+    getE2EState(
+      page,
+      () =>
+        // SAFETY: The isolated harness exposes its composer state on the page window.
+        (
+          window as Window & {
+            __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+          }
+        ).__varroE2E?.getComposerState?.().activeSessionId
+    );
+  await expect.poll(activeSessionId).toBe('session-search-beta');
 
   await page.evaluate(() => {
     localStorage.setItem(
@@ -21,7 +40,7 @@ test('restores the main chat in a folder after a month away', async ({ page }) =
     );
   });
   await page.reload();
-  await expect(title).toBeVisible();
+  await expect.poll(activeSessionId).toBe('session-search-beta');
 });
 
 test('keeps selected model, agent, MCP, and permission mode after reload', async ({ page }) => {

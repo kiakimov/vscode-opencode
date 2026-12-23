@@ -15,10 +15,7 @@ describe('readSessionListOptions', () => {
     }
   );
 
-  it('defaults to two days and opens rows in editor tabs', () => {
-    expect(readSessionListOptions()).toMatchObject({
-      archiveAfterDays: 2,
-      defaultAction: 'editor',
-    });
+  it('defaults to two days', () => {
+    expect(readSessionListOptions().archiveAfterDays).toBe(2);
   });
 });

@@ -82,7 +82,20 @@ test('persistent status pulses visibly alternate between held states', async ({ 
 test('large transcripts keep rendered rows bounded while scrolling', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=large-transcript');
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Large transcript');
+  // Editor chats have no title header, so check which session the chat shows.
+  await expect
+    .poll(() =>
+      getE2EState(
+        page,
+        () =>
+          (
+            window as Window & {
+              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+            }
+          ).__varroE2E?.getComposerState?.().activeSessionId
+      )
+    )
+    .toBe('session-large-transcript');
   const list = page.locator('.interactive-list');
   await expect(list).toBeVisible();
 

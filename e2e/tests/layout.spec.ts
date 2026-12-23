@@ -56,7 +56,6 @@ test('switches full-screen layouts without a capped or squeezed transcript frame
     await page.setViewportSize({ width, height: 900 });
     await expect(page.locator('#root')).toHaveCSS('max-width', 'none');
     await expect.poll(() => getListDistanceFromBottom(page)).toBeLessThan(1);
-    await expect(page.locator('.chat-session-sidebar')).toBeVisible({ visible: width >= 1400 });
   }
   const samples = await page.evaluate(
     () =>
@@ -340,7 +339,8 @@ test('bounds active tools and moves completed tools into Explored without collap
 });
 
 test('keeps active-tray wheel input local before outer transcript movement', async ({ page }) => {
-  await page.setViewportSize({ width: 480, height: 320 });
+  // Editor chats have no 36px title header, so a shorter view keeps the transcript scrollable.
+  await page.setViewportSize({ width: 480, height: 284 });
   await page.goto('/e2e/harness/index.html?scenario=tool-cards&activeTray=1');
   // An expanded item normally lifts the tray's cap and scroller; force both back so the
   // nested-scroller wheel ownership in MessageList is still exercised.
@@ -3775,7 +3775,6 @@ test('sticky and visible-row geometry survive inline-file-change values and widt
       const initial = (
         window as Window & {
           __initialWebviewState?: {
-            desktopSessionPaneSide?: 'left' | 'right';
             defaultPermissionMode?: 'default' | 'auto' | 'full';
           };
         }
@@ -3787,7 +3786,6 @@ test('sticky and visible-row geometry survive inline-file-change values and widt
             payload: {
               showFileDiffs: nextLayout.inline,
               showChangedFiles: false,
-              desktopSessionPaneSide: initial?.desktopSessionPaneSide ?? 'right',
               defaultPermissionMode: initial?.defaultPermissionMode ?? 'auto',
             },
           },

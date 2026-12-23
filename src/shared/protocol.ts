@@ -5,9 +5,10 @@ import type { ContextBreakdownSegment } from './context-breakdown';
 import type { NativePdfAttachment } from './native-pdf';
 import type { LearnedPromptCacheLifetimes } from './prompt-cache-lifetime';
 import type { ServerEventPropertiesByName, WorkspaceStatusEntry } from './opencode-types';
-import type { ExtensionConfigSnapshot, WebviewConfigUpdatePayload } from './provider-limit-config';
+import type { ExtensionConfigSnapshot } from './provider-limit-config';
 import type { SessionGrouping, SessionListOptions } from './session-list-options';
 import type { RemoteImageMode } from './remote-images';
+import type { SessionSetupGuide } from './session-setup';
 import type { RalphConfig, RalphRun, RalphSelectedModel } from './ralph';
 import type { ReviewCommentDraftEntry } from './review-comments';
 import { asRecord, isNumber, isString } from './type-utils';
@@ -945,12 +946,18 @@ export type WindowChatTheme = {
   counterpart: { name: string; kind: WebviewThemeKind; colors: Record<string, string> } | null;
 };
 
-export type DesktopSessionPaneSide = 'left' | 'right';
 /** How plain Enter delivers a message while the session is busy; Cmd/Ctrl+Enter uses the other. */
 export type BusySendMode = 'queue' | 'steer';
 export type SessionHistoryScope = 'directory' | 'descendants' | 'project';
 
 export type ChatPlanDraft = { prompt: string; text?: string };
+
+/** An MCP or skill installation chat that the session list asks a new editor tab to start. */
+export type SessionSetupRequest = {
+  guide: SessionSetupGuide;
+  request: string;
+  model?: ChatModelSelection;
+};
 
 export type WebviewRoute =
   | {
@@ -1074,7 +1081,6 @@ export type InitialWebviewState = {
   promptCacheWarningTokens?: number;
   autoAttachProblems?: boolean;
   autoAttachActiveFile?: boolean;
-  desktopSessionPaneSide?: DesktopSessionPaneSide;
   defaultPermissionMode?: PermissionMode;
   chatFontSize: number;
   chatEditorFontSize: number;
@@ -1278,6 +1284,8 @@ export type ExtensionMessage =
       payload?: { prefill?: string; directory?: string; plan?: ChatPlanDraft };
     }
   | { type: 'command/open-session'; payload: { sessionId: string; directory?: string } }
+  /** Starts an installation chat that the session list requested. */
+  | { type: 'command/start-setup'; payload: SessionSetupRequest }
   /** Moves a session to the Recycle Bin from the editor tab menu. */
   | { type: 'command/trash-session'; payload: { sessionId: string } }
   | {
@@ -1335,8 +1343,6 @@ export type WebviewMessage =
         model: ChatModelSelection | null;
         modelVisible?: boolean;
         sessionId?: string | null;
-        /** The session list covers the chat, even though `sessionId` stays selected behind it. */
-        listOwnsComposer?: boolean;
       };
     }
   | { type: 'session/seen'; payload: { sessionId: string } }
@@ -1369,6 +1375,8 @@ export type WebviewMessage =
       payload: { sessionId: string; directory: string; app: ExternalApp };
     }
   | { type: 'chat/new-editor'; payload?: ChatPlanDraft }
+  /** Asks for a new editor tab that starts this installation chat. */
+  | { type: 'chat/new-setup'; payload: SessionSetupRequest }
   | { type: 'chat/new-window' }
   | { type: 'chat/reveal-draft'; payload: { viewId: string } }
   | { type: 'chat/close-draft'; payload: { viewId: string } }
@@ -1506,13 +1514,7 @@ export type WebviewMessage =
         view?: 'markdown-preview';
       };
     }
-  | {
-      type: 'config/update';
-      payload: WebviewConfigUpdatePayload;
-    }
   | { type: 'config/session-grouping'; payload: { grouping: SessionGrouping } }
-  /** Switches line-by-line edits in file change cards from the chat header. */
-  | { type: 'config/show-file-diffs'; payload: { showFileDiffs: boolean } }
   | { type: 'ready'; payload?: { documentId: number; instanceId?: string } }
   | {
       type: 'api/request';

@@ -39,6 +39,13 @@ type PartialDiffProbe = {
 
 type PartialDiffWindow = typeof window & { partialDiffProbe: PartialDiffProbe };
 
+/**
+ * Keeps the 631 px transcript these reader fixtures were built for. In a taller one, the reader's
+ * 113 px target is past the transcript end, or the resizing top row exposes its prose above the
+ * hidden diff, and that prose correctly owns the anchor instead of the prompt below it.
+ */
+const READER_ANCHOR_VIEWPORT = { width: 486, height: 757 };
+
 type LateDiffStepWindow = typeof window & {
   __sendToExtension: (message: WebviewMessage) => void;
   __varroE2E: {
@@ -69,7 +76,6 @@ function setShowFileDiffs(page: Page, showFileDiffs: boolean) {
   return postWebviewMessage(page, {
     type: 'config/update',
     payload: {
-      desktopSessionPaneSide: 'left',
       defaultPermissionMode: 'default',
       chatFontSize: 13,
       chatEditorFontSize: 12,
@@ -678,7 +684,7 @@ test.describe('diff preview anchoring', () => {
     test(`preserves the native prose destination for ${gesture} while details are pending`, async ({
       page,
     }) => {
-      await page.setViewportSize({ width: 486, height: 794 });
+      await page.setViewportSize(READER_ANCHOR_VIEWPORT);
       const keyboard = gesture.startsWith('PageDown') || gesture.startsWith('ArrowDown');
       const repeatArrow = gesture.startsWith('ArrowDown');
       const finalDetail = gesture.includes('final detail');
@@ -1106,7 +1112,7 @@ test.describe('diff preview anchoring', () => {
         edge === 'solid'
           ? '.latest-user-message-sticky-bottom-solid'
           : '.latest-user-message-sticky-overlay';
-      await page.setViewportSize({ width: 486, height: 794 });
+      await page.setViewportSize(READER_ANCHOR_VIEWPORT);
       await page.goto(
         '/e2e/harness/index.html?scenario=diff-preview-large-transcript&expandedActivity=1&diffPreviewCompleted=1'
       );
@@ -2570,7 +2576,6 @@ test.describe('diff preview anchoring', () => {
               {
                 type: 'config/update',
                 payload: {
-                  desktopSessionPaneSide: 'left',
                   defaultPermissionMode: 'default',
                   chatFontSize: 13,
                   chatEditorFontSize: 12,
@@ -2666,7 +2671,7 @@ test.describe('diff preview anchoring', () => {
         ? 'keeps a twelve-edit same-file and multi-file burst painted and ordered'
         : `keeps ${mode === 'detached' ? 'a wheel-detached reader anchored' : 'bottom follow'} when toggling diffs during an edit burst`;
     test(name, async ({ page }) => {
-      await page.setViewportSize({ width: 486, height: 794 });
+      await page.setViewportSize(READER_ANCHOR_VIEWPORT);
       await page.goto(
         '/e2e/harness/index.html?scenario=diff-preview-large-transcript&expandedActivity=1'
       );

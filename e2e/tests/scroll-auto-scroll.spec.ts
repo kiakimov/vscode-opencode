@@ -3832,13 +3832,18 @@ test.describe('auto-scroll', () => {
     // Wheel prepends select the reader's range directly, even at the boundary.
     expect(result.pinnedGapMounts).toBe(0);
 
-    await page.getByLabel('Back to sessions').click();
-    await page.locator('.session-item').filter({ hasText: 'History switch target' }).click();
+    // An editor chat switches sessions in place, so reopening reuses its loaded history.
+    await postWebviewMessage(page, {
+      type: 'command/switch-session',
+      payload: { direction: 'next' },
+    });
     await expect(
       page.getByText('The history switch target is ready.', { exact: true })
     ).toBeVisible();
-    await page.getByLabel('Back to sessions').click();
-    await page.locator('.session-item').filter({ hasText: 'Cold large paginated history' }).click();
+    await postWebviewMessage(page, {
+      type: 'command/switch-session',
+      payload: { direction: 'previous' },
+    });
     await expect(page.locator('.interactive-list-track')).toHaveClass(/virtualized/);
     const wheelListenerOptions = await page.evaluate(() => {
       const instrumentedWindow = window as Window & {

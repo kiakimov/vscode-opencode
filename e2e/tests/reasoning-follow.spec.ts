@@ -285,7 +285,6 @@ async function enableThinkingExpansion(page: Page) {
     type: 'config/update',
     payload: {
       expandThinking: true,
-      desktopSessionPaneSide: 'right',
       defaultPermissionMode: 'default',
       chatFontSize: 13,
       chatEditorFontSize: 13,

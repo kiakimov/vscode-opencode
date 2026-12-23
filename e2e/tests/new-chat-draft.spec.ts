@@ -6,7 +6,9 @@
  * which left the draft unopened, killed every chat handler, and misrouted
  * subsequent sends. See AUDIT.md (2026-08-31).
  */
+import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import { openSessionFromList, showSessionList } from './helpers';
 import { appendStreamingDelta } from './scroll-helpers';
 import type { StreamingPartTarget } from './scroll-helpers';
 
@@ -16,61 +18,93 @@ const BUSY_TARGET: StreamingPartTarget = {
   partID: 'message-busy-assistant-part-1',
 };
 
-for (const source of ['chat', 'sessions']) {
-  test(`quiet chat logo is ready on the first frame from ${source} even when image requests stall`, async ({
-    page,
-  }) => {
-    let releaseImage: (() => void) | undefined;
-    const imageReady = new Promise<void>((resolve) => {
-      releaseImage = resolve;
-    });
-    await page.route('**/assets/icon.png', async (route) => {
-      await imageReady;
-      await route.continue();
-    });
+/** The VS Code view that the harness page emulates. */
+type HarnessView =
+  | { surface: 'sidebar' }
+  | {
+      surface: 'editor';
+      route: { type: 'session'; sessionId: string } | { type: 'new-session' };
+    };
 
-    try {
-      await page.goto('/e2e/harness/index.html?scenario=busy-stop-send', {
-        waitUntil: 'domcontentloaded',
-      });
-      await expect(
-        page.getByText('Still working through the requested refactor steps.', { exact: true })
-      ).toBeVisible();
-      await page.evaluate(() => localStorage.setItem('varro.starterHintsDismissed', 'true'));
-      if (source === 'sessions') await page.getByLabel('Back to sessions').first().click();
-
-      const newChat = page.getByRole('button', { name: 'New chat', exact: true }).first();
-      await newChat.evaluate((element) => {
-        element.addEventListener(
-          'click',
-          () => {
-            requestAnimationFrame(() => {
-              const logo = document.querySelector<HTMLImageElement>('.chat-empty-logo');
-              const box = logo?.getBoundingClientRect();
-              const ready =
-                !!logo?.complete &&
-                logo.naturalWidth > 0 &&
-                !!box &&
-                box.width > 0 &&
-                box.height > 0;
-              document.body.dataset.newChatLogoFirstFrame = String(ready);
-            });
-          },
-          { once: true }
-        );
-      });
-      await newChat.click();
-      await expect(page.locator('body')).toHaveAttribute('data-new-chat-logo-first-frame', 'true', {
-        timeout: 5_000,
-      });
-      const logo = page.locator('.chat-empty-logo');
-      await expect(logo).toBeVisible();
-      await expect(logo).toHaveAttribute('src', /^data:image\/png;base64,/);
-    } finally {
-      releaseImage?.();
-    }
+/** Reads the emulated VS Code view and the chat it shows. */
+function getHarnessChat(page: Page) {
+  return page.evaluate(() => {
+    const harness = (
+      window as Window & {
+        __varroE2E?: {
+          getView?: () => HarnessView;
+          getComposerState?: () => { activeSessionId: string | null };
+        };
+      }
+    ).__varroE2E;
+    return {
+      view: harness?.getView?.(),
+      activeSessionId: harness?.getComposerState?.().activeSessionId,
+    };
   });
 }
+
+/** Clicks New chat in the sidebar session list, which opens the draft in an editor tab. */
+async function openNewChatFromList(page: Page) {
+  await showSessionList(page);
+  await openSessionFromList(
+    page,
+    page.getByRole('button', { name: 'New chat', exact: true }).first()
+  );
+  await expect
+    .poll(() => getHarnessChat(page))
+    .toEqual({
+      view: { surface: 'editor', route: { type: 'new-session' } },
+      activeSessionId: null,
+    });
+}
+
+test('quiet chat logo is ready on the first frame from sessions even when image requests stall', async ({
+  page,
+}) => {
+  let releaseImage: (() => void) | undefined;
+  const imageReady = new Promise<void>((resolve) => {
+    releaseImage = resolve;
+  });
+  await page.route('**/assets/icon.png', async (route) => {
+    await imageReady;
+    await route.continue();
+  });
+  // New chat opens an editor tab, so check the logo on the first frame that shows it there.
+  await page.addInitScript(() => {
+    const observer = new MutationObserver(() => {
+      const logo = document.querySelector<HTMLImageElement>('.chat-empty-logo');
+      if (!logo) return;
+      observer.disconnect();
+      requestAnimationFrame(() => {
+        const box = logo.getBoundingClientRect();
+        const ready = logo.complete && logo.naturalWidth > 0 && box.width > 0 && box.height > 0;
+        document.body.dataset.newChatLogoFirstFrame = String(ready);
+      });
+    });
+    observer.observe(document, { childList: true, subtree: true });
+  });
+
+  try {
+    await page.goto('/e2e/harness/index.html?scenario=busy-stop-send', {
+      waitUntil: 'domcontentloaded',
+    });
+    await expect(
+      page.getByText('Still working through the requested refactor steps.', { exact: true })
+    ).toBeVisible();
+    await page.evaluate(() => localStorage.setItem('varro.starterHintsDismissed', 'true'));
+
+    await openNewChatFromList(page);
+    await expect(page.locator('body')).toHaveAttribute('data-new-chat-logo-first-frame', 'true', {
+      timeout: 5_000,
+    });
+    const logo = page.locator('.chat-empty-logo');
+    await expect(logo).toBeVisible();
+    await expect(logo).toHaveAttribute('src', /^data:image\/png;base64,/);
+  } finally {
+    releaseImage?.();
+  }
+});
 
 test('new chat during active streaming opens a draft and keeps handlers alive', async ({
   page,
@@ -92,13 +126,12 @@ test('new chat during active streaming opens a draft and keeps handlers alive', 
   }
   await expect(page.getByText('Streaming chunk 5', { exact: false })).toBeVisible();
 
-  await page.getByRole('button', { name: 'New chat' }).first().click();
+  await openNewChatFromList(page);
 
   // Draft should be blank: streamed transcript hidden.
   await expect(
     page.getByText('Still working through the requested refactor steps.', { exact: true })
   ).toBeHidden();
-  await expect(page.locator('.chat-header .chat-header-title-text').first()).toHaveText('New Chat');
 
   // Old-session deltas keep arriving after the draft starts.
   for (let index = 0; index < 6; index += 1) {
@@ -107,9 +140,13 @@ test('new chat during active streaming opens a draft and keeps handlers alive', 
 
   // Draft must not resurrect the old transcript.
   await expect(page.getByText('Post-draft chunk 3', { exact: false })).toBeHidden();
+  expect(await getHarnessChat(page)).toEqual({
+    view: { surface: 'editor', route: { type: 'new-session' } },
+    activeSessionId: null,
+  });
 
-  // Handlers must still work: navigate to the session list and back.
-  await page.getByLabel('Back to sessions').first().click();
+  // Handlers must still work: navigate to the session list.
+  await showSessionList(page);
   await expect(page.getByText('Busy stop and send', { exact: false }).first()).toBeVisible();
 
   expect(errors).toEqual([]);
@@ -128,7 +165,7 @@ test('message typed in the draft after + goes to a new session, not the busy one
 
   await appendStreamingDelta(page, BUSY_TARGET, '\n\nStill going. ');
   await expect(page.getByText('Still going.', { exact: false })).toBeVisible();
-  await page.getByRole('button', { name: 'New chat' }).first().click();
+  await openNewChatFromList(page);
   await appendStreamingDelta(page, BUSY_TARGET, '\n\nStill going after draft. ');
 
   const composer = page.locator('[role="textbox"][aria-multiline="true"]').first();
@@ -194,24 +231,5 @@ test('message typed in the draft after + goes to a new session, not the busy one
     requests.some((request) => request.method === 'POST' && /\/session(\?|$)/.test(request.path))
   ).toBe(true);
 
-  expect(errors).toEqual([]);
-});
-
-test('new chat remains responsive with a large active transcript', async ({ page }) => {
-  const errors: string[] = [];
-  page.on('pageerror', (error) => errors.push(String(error)));
-  await page.goto('/e2e/harness/index.html?scenario=multi-agent-large-streaming');
-  await expect(page.getByText('Starting streaming response', { exact: false })).toBeVisible();
-
-  const startedAt = Date.now();
-  await page.getByRole('button', { name: 'New chat' }).first().click();
-  await expect(page.locator('.chat-header .chat-header-title-text').first()).toHaveText(
-    'New Chat',
-    {
-      timeout: 5_000,
-    }
-  );
-
-  expect(Date.now() - startedAt).toBeLessThan(5_000);
   expect(errors).toEqual([]);
 });

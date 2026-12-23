@@ -181,7 +181,6 @@ export function runDiffEditBurst(list: Locator, toggleDiffs: boolean) {
             {
               type: 'config/update',
               payload: {
-                desktopSessionPaneSide: 'left',
                 defaultPermissionMode: 'default',
                 chatFontSize: 13,
                 chatEditorFontSize: 12,

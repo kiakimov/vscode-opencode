@@ -376,7 +376,6 @@ test('chat font changes preserve main typography proportions and a detached anch
     const initial = (
       window as Window & {
         __initialWebviewState?: {
-          desktopSessionPaneSide?: 'left' | 'right';
           defaultPermissionMode?: 'default' | 'auto' | 'full';
           chatEditorFontSize?: number;
         };
@@ -399,7 +398,6 @@ test('chat font changes preserve main typography proportions and a detached anch
       {
         type: 'config/update',
         payload: {
-          desktopSessionPaneSide: initial?.desktopSessionPaneSide ?? 'left',
           defaultPermissionMode: initial?.defaultPermissionMode ?? 'default',
           chatFontSize: 17,
           chatEditorFontSize: initial?.chatEditorFontSize ?? 12,

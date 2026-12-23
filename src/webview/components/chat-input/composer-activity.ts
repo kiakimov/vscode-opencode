@@ -13,15 +13,14 @@ import { sessionStore } from '../../lib/stores/session-store';
 
 const COMPOSER_BUSY_DISPLAY_SETTLE_DELAY_MS = 700;
 interface BusyOptions {
-  props: { newSession?: boolean };
   composerSessionId: () => string | null;
 }
 export function createComposerActivity(options: BusyOptions) {
-  const { props, composerSessionId } = options;
+  const { composerSessionId } = options;
 
   const composerBackgroundPending = createMemo(() => {
     const sessionId = composerSessionId();
-    if (props.newSession || !sessionId) return false;
+    if (!sessionId) return false;
     const rootId = getSessionTreeRootId(sessionId) || sessionId;
     return [rootId, sessionId, ...getSessionTreeIds(rootId)].some((id) => {
       const status = state.sessionStatus[id];
@@ -49,7 +48,7 @@ export function createComposerActivity(options: BusyOptions) {
     }
     return false;
   });
-  const isComposerBusy = createMemo(() => !props.newSession && isActiveSessionWorking());
+  const isComposerBusy = createMemo(() => isActiveSessionWorking());
   const workingSubagentIds = createMemo(() => {
     const sessionId = composerSessionId();
     if (!sessionId) return [];

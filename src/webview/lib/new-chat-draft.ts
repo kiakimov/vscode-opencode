@@ -8,7 +8,6 @@ import {
   currentDraftKey,
   finishNewChatDraft,
   getPersistedSelectedAgent,
-  getSelectedAgentForSession,
   readLatestDraftText,
   isSessionAwaitingInput,
   manualWorkspaceSelection,
@@ -21,7 +20,6 @@ import {
   setShowModelPicker,
   setShowModels,
   setState,
-  showSessionPicker,
   state,
   stopLoading,
 } from './state';
@@ -120,31 +118,6 @@ export function detachDiscardableActiveBlankSession(): string | false {
   setState(storePath('activeSessionId', null));
   persistActiveSessionId(null);
   return sessionId;
-}
-
-/**
- * The list draft and the covered chat share the visible composer selection.
- * A fresh list uses the default; an open list revealed by resizing keeps its pick.
- */
-export function restoreComposerSelectionForView(
-  sessionId: string,
-  sessionListVisible: boolean,
-  draftAgent: string | null
-) {
-  if (!sessionListVisible) {
-    const sessionAgent = getSelectedAgentForSession(sessionId);
-    if (sessionAgent) setSelectedAgent(sessionAgent, { persistGlobal: false });
-    // Closing the picker already restores the destination model. Widening leaves it open.
-    if (showSessionPicker()) restoreSelectedModelForComposer(sessionId);
-    return;
-  }
-  const agent =
-    state.agents.find(
-      (item) => item.name === draftAgent && !item.hidden && item.mode !== 'subagent'
-    )?.name ?? getNewChatDefaultAgent(state.agents, getPersistedSelectedAgent());
-  if (!agent) return;
-  setSelectedAgent(agent, { persistGlobal: false });
-  restoreSelectedModelForComposer(null, agent);
 }
 
 /**

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { BackgroundProcess } from '../../src/shared/background-process';
 import type { ServerEvent } from '../../src/shared/protocol';
 import type { MessageEntry, Session } from '../../src/webview/types';
+import { openSessionFromList, showSessionList } from './helpers';
 
 type ProcessFixture = {
   sessionID: string;
@@ -248,7 +249,18 @@ for (const width of [486, 1100]) {
         // SAFETY: Only the isolated playback harness consumes these synthetic process fixtures.
         const host = window as ProcessHarnessWindow;
         host.varroPlaybackCapture = capture;
-        host.varroBackgroundProcessFixture = fixture;
+        // The fixture models server state, so it survives the reloads that switch harness views.
+        const saved = window.sessionStorage.getItem('e2e-background-process-fixture');
+        // SAFETY: Only this init script writes the key, with the fixture shape assigned below.
+        host.varroBackgroundProcessFixture = saved
+          ? (JSON.parse(saved) as ProcessFixture)
+          : fixture;
+        window.addEventListener('pagehide', () => {
+          window.sessionStorage.setItem(
+            'e2e-background-process-fixture',
+            JSON.stringify(host.varroBackgroundProcessFixture)
+          );
+        });
       },
       {
         capture: { session, initialMessages },
@@ -327,6 +339,8 @@ for (const width of [486, 1100]) {
                 {
                   id: 'alignment-queue',
                   sessionId: sessionID,
+                  // The harness editor tab owns the queue of the chat it shows.
+                  ownerViewId: 'e2e-editor',
                   text: 'Queued alignment',
                   paused: true,
                   droppedFiles: [],
@@ -404,13 +418,13 @@ for (const width of [486, 1100]) {
         properties: { sessionID, messageID: 'alignment-steer' },
       });
     }, session.id);
-    await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+    await showSessionList(page);
     const sessionRow = page.locator(`[data-session-id="${session.id}"]`).first();
     const badge = sessionRow.locator('.session-item-background-services');
     await expect(badge).toBeVisible();
     await sessionRow.hover();
     await expect(badge).toBeVisible();
-    await sessionRow.locator('.session-item-main').click();
+    await openSessionFromList(page, sessionRow.locator('.session-item-main'));
     await serviceRow.click();
     await expect(dialog).toBeVisible();
     await expect(wait).not.toBeChecked();
@@ -419,13 +433,13 @@ for (const width of [486, 1100]) {
     await expect(wait).toBeChecked();
     await expect(page.locator('.background-process')).toBeVisible();
     await page.keyboard.press('Escape');
-    await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+    await showSessionList(page);
     const leading = sessionRow.locator('.session-item-leading.has-status');
     await expect(leading).toBeVisible();
     await leading.hover();
     await expect(leading.locator('.session-item-indicator')).toHaveCSS('opacity', '1');
     await expect(leading.locator('.session-item-drag-handle')).toHaveCount(0);
-    await sessionRow.locator('.session-item-main').click();
+    await openSessionFromList(page, sessionRow.locator('.session-item-main'));
     await page.getByRole('textbox', { name: 'Message composer' }).fill('Keep this draft');
     await page.evaluate(() => {
       window.dispatchEvent(

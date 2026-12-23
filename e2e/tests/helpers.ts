@@ -21,6 +21,45 @@ export async function waitForHarnessStartup(page: Page): Promise<void> {
     .toEqual({ initialized: true, loading: false });
 }
 
+type HarnessNavigationWindow = Window & {
+  __varroE2E?: {
+    showSessionList?: () => void;
+    openEditor?: (route: { type: 'session'; sessionId: string } | { type: 'new-session' }) => void;
+  };
+};
+
+/** Switches the harness page to the sidebar session list, which shows no chat. */
+export async function showSessionList(page: Page) {
+  await Promise.all([
+    page.waitForEvent('load'),
+    // SAFETY: The isolated harness exposes its navigation helpers on the page window.
+    page.evaluate(() => (window as HarnessNavigationWindow).__varroE2E?.showSessionList?.()),
+  ]);
+  await waitForHarnessStartup(page);
+}
+
+/** Switches the harness page to the editor chat of a session, or to a new chat draft. */
+export async function openEditorChat(page: Page, sessionId?: string) {
+  await Promise.all([
+    page.waitForEvent('load'),
+    page.evaluate(
+      (id) =>
+        // SAFETY: The isolated harness exposes its navigation helpers on the page window.
+        (window as HarnessNavigationWindow).__varroE2E?.openEditor?.(
+          id ? { type: 'session', sessionId: id } : { type: 'new-session' }
+        ),
+      sessionId
+    ),
+  ]);
+  await waitForHarnessStartup(page);
+}
+
+/** Opens a row of the sidebar session list, which reloads the harness page as its editor tab. */
+export async function openSessionFromList(page: Page, row: Locator) {
+  await Promise.all([page.waitForEvent('load'), row.click()]);
+  await waitForHarnessStartup(page);
+}
+
 export async function selectConversationTurn(page: Page, turnNumber: number) {
   const rail = page.getByRole('navigation', { name: 'Conversation turns' });
   await expect(rail).toBeVisible();

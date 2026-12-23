@@ -23,6 +23,7 @@ import {
 } from '../../shared/protocol';
 import { MAX_RALPH_ITERATIONS } from '../../shared/ralph';
 import { isSessionGrouping } from '../../shared/session-list-options';
+import { parseSessionSetupGuide } from '../../shared/session-setup';
 import { asRecord, isString } from '../../shared/type-utils';
 import {
   isReviewCommentFilename,
@@ -46,8 +47,6 @@ import {
   parseOptionalSessionId,
   getSafeInteger,
   hasOwn,
-  getDesktopSessionPaneSide,
-  getPermissionMode,
 } from './validation-utils';
 import {
   parseRalphConfig,
@@ -150,6 +149,16 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       if (draft?.text === undefined) return { type, payload: { prompt } };
       const text = getBoundedString(draft.text, MAX_OPEN_TEXT_LENGTH);
       return text ? { type, payload: { prompt, text } } : null;
+    }
+
+    case 'chat/new-setup': {
+      const payload = asRecord(message?.payload);
+      const guide = parseSessionSetupGuide(payload?.guide);
+      const request = payload?.request;
+      if (!guide || !isString(request) || request.length > MAX_OPEN_TEXT_LENGTH) return null;
+      if (payload?.model === undefined) return { type, payload: { guide, request } };
+      const model = parseChatModelSelection(payload.model);
+      return model ? { type, payload: { guide, request, model } } : null;
     }
 
     case 'vscode/open-folder': {
@@ -606,8 +615,7 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
         (payload.canNavigateBack !== undefined && typeof payload.canNavigateBack !== 'boolean') ||
         (payload.canNavigateForward !== undefined &&
           typeof payload.canNavigateForward !== 'boolean') ||
-        (payload.modelVisible !== undefined && typeof payload.modelVisible !== 'boolean') ||
-        (payload.listOwnsComposer !== undefined && typeof payload.listOwnsComposer !== 'boolean')
+        (payload.modelVisible !== undefined && typeof payload.modelVisible !== 'boolean')
       ) {
         return null;
       }
@@ -621,9 +629,6 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
         };
         if (sessionId.value !== undefined) commandState.sessionId = sessionId.value;
         if (payload.modelVisible !== undefined) commandState.modelVisible = payload.modelVisible;
-        if (payload.listOwnsComposer !== undefined) {
-          commandState.listOwnsComposer = payload.listOwnsComposer;
-        }
         if (payload.canNavigateBack !== undefined) {
           commandState.canNavigateBack = payload.canNavigateBack;
         }
@@ -643,9 +648,6 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       };
       if (sessionId.value !== undefined) commandState.sessionId = sessionId.value;
       if (payload.modelVisible !== undefined) commandState.modelVisible = payload.modelVisible;
-      if (payload.listOwnsComposer !== undefined) {
-        commandState.listOwnsComposer = payload.listOwnsComposer;
-      }
       if (payload.canNavigateBack !== undefined) {
         commandState.canNavigateBack = payload.canNavigateBack;
       }
@@ -960,26 +962,6 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
     case 'config/session-grouping': {
       const grouping = asRecord(message?.payload)?.grouping;
       return isSessionGrouping(grouping) ? { type, payload: { grouping } } : null;
-    }
-
-    case 'config/show-file-diffs': {
-      const showFileDiffs = asRecord(message?.payload)?.showFileDiffs;
-      return typeof showFileDiffs === 'boolean' ? { type, payload: { showFileDiffs } } : null;
-    }
-
-    case 'config/update': {
-      const payload = asRecord(message?.payload);
-      const desktopSessionPaneSide = getDesktopSessionPaneSide(payload?.desktopSessionPaneSide);
-      const defaultPermissionMode = getPermissionMode(payload?.defaultPermissionMode);
-      return desktopSessionPaneSide && defaultPermissionMode
-        ? {
-            type,
-            payload: {
-              desktopSessionPaneSide,
-              defaultPermissionMode,
-            },
-          }
-        : null;
     }
 
     case 'api/request': {

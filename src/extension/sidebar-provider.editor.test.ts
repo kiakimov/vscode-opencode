@@ -40,7 +40,6 @@ it.each([undefined, { fsPath: '/private/lookup-state', scheme: 'file', authority
     const server = createServer({ request: vi.fn(async () => reference) });
     const { provider } = await createSidebarProviderInstance({ server, globalStorageUri });
     const openEditor = vi.spyOn(provider, 'openSessionInEditor');
-    const openSidebar = vi.spyOn(provider, 'openSessionInSidebar');
     attachTestView(provider);
     try {
       await provider.handleMessage({
@@ -53,7 +52,6 @@ it.each([undefined, { fsPath: '/private/lookup-state', scheme: 'file', authority
         { forceNewWindow: true }
       );
       expect(openEditor).not.toHaveBeenCalled();
-      expect(openSidebar).not.toHaveBeenCalled();
       expect(getVscodeMock().window.createWebviewPanel).not.toHaveBeenCalled();
       expect(server.request.mock.calls.every(([method]) => method === 'GET')).toBe(true);
     } finally {
@@ -145,19 +143,26 @@ async function createRepoAProvider(options: { singleChatTab?: boolean } = {}) {
   return { ...instance, posted: attachTestView(instance.provider).posted };
 }
 
-/** Makes the sidebar report an open session, so it keeps the context it receives. */
-async function showSidebarSession(provider: TestProvider) {
-  await provider.handleMessage({
-    type: 'commands/state',
-    payload: { canAbort: false, canSwitchSessions: true, model: null, sessionId: 'session-1' },
-  });
-}
-
 async function openNewEditorPanel(provider: TestProvider) {
   const editor = createPanel();
   getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
   await provider.openNewEditor();
   return editor;
+}
+
+/** Opens a loaded editor chat and focuses it, so it receives new context. */
+async function focusEditorChat(provider: TestProvider) {
+  const editor = await openNewEditorPanel(provider);
+  editor.ready();
+  editor.receive({ type: 'webview/focus', payload: { focused: true } });
+  return editor;
+}
+
+function droppedFilesOf(editor: ReturnType<typeof createPanel>) {
+  return editor.panel.webview.postMessage.mock.calls.flatMap(([message]) => {
+    const record = message as { type: string; payload: DroppedFile[] };
+    return record.type === 'files/dropped' ? record.payload : [];
+  });
 }
 
 /** Restores `editor-first` and `editor-second` panels and waits for both editor surfaces. */
@@ -1218,22 +1223,35 @@ describe('SidebarProvider editor panels', () => {
       await provider.dispose();
     }
   });
-  it('opens a session by ID in its recorded workspace and queues navigation until the sidebar is ready', async () => {
+  it('opens a session by ID in an editor tab for its recorded workspace', async () => {
     const { provider, server, contextProvider } = await createSidebarProviderInstance();
     const { posted } = attachTestView(provider);
+    const editor = createPanel();
+    getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
+    const open = vi.spyOn(provider, 'openSessionInEditor');
     try {
       server.request.mockResolvedValue({ id: 'ses_1', directory: '/second' });
       await provider.openSession('ses_1');
-      expect(contextProvider.selectWorkspace).toHaveBeenCalledExactlyOnceWith('/second');
+      expect(open).toHaveBeenCalledExactlyOnceWith(
+        'ses_1',
+        undefined,
+        undefined,
+        'ses_1',
+        '/second'
+      );
+      expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
+      await waitFor(() => expect(editor.panel.webview.html).toContain('"sessionId":"ses_1"'));
+      // The session list keeps its workspace and never opens the chat itself.
+      expect(contextProvider.selectWorkspace).not.toHaveBeenCalled();
       await provider.handleMessage({ type: 'ready' });
       await provider.handleMessage({
         type: 'commands/state',
         payload: { canAbort: false, canSwitchSessions: false, model: null },
       });
-      expect(posted).toContainEqual({
-        type: 'command/open-session',
-        payload: { sessionId: 'ses_1', directory: '/second' },
-      });
+      expect(posted).not.toContainEqual(expect.objectContaining({ type: 'command/open-session' }));
+      expect(getVscodeMock().commands.executeCommand).not.toHaveBeenCalledWith(
+        'varro.chat.focusInput'
+      );
     } finally {
       await provider.dispose();
     }
@@ -1299,7 +1317,6 @@ describe('SidebarProvider editor panels', () => {
     vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
     try {
       await provider.openSessionInEditor('root', 'Root chat', undefined, 'root', '/repo');
-      const sidebar = vi.spyOn(provider, 'openSessionInSidebar');
       const open = vi.spyOn(provider, 'openSessionInEditor');
       const handler = vscode.window.registerUriHandler.mock.calls.at(-1)?.[0];
       if (!handler) throw new Error('Missing notification URI handler');
@@ -1312,7 +1329,6 @@ describe('SidebarProvider editor panels', () => {
       expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
       expect(editor.panel.reveal).toHaveBeenCalledWith(2, false);
       expect(editor.panel.dispose).not.toHaveBeenCalled();
-      expect(sidebar).not.toHaveBeenCalled();
     } finally {
       await provider.dispose();
     }
@@ -1638,7 +1654,7 @@ describe('SidebarProvider editor panels', () => {
     expect(posted).not.toContainEqual(previous);
   });
 
-  it('routes external context to the last focused chat and clears only that workspace draft', async () => {
+  it('routes external context to the last focused chat, never to the list, and clears only that draft', async () => {
     const { provider, posted } = await createRepoAProvider();
     const editor = await openNewEditorPanel(provider);
     editor.ready();
@@ -1660,12 +1676,14 @@ describe('SidebarProvider editor panels', () => {
       type: 'file',
     } as const;
 
-    provider.postDroppedFiles([sidebarFile]);
+    expect(() => provider.postDroppedFiles([sidebarFile])).toThrow(
+      'The chat for this context was closed'
+    );
     provider.postDroppedFiles([editorFile], targetViewId);
     provider.postTerminalSelection({ text: 'npm test', terminalName: 'Terminal 1' }, targetViewId);
 
     expect(targetViewId).not.toBe('sidebar');
-    expect(posted).toContainEqual({ type: 'files/dropped', payload: [sidebarFile] });
+    expect(posted).not.toContainEqual({ type: 'files/dropped', payload: [sidebarFile] });
     expect(posted).not.toContainEqual({ type: 'files/dropped', payload: [editorFile] });
     expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
       type: 'files/dropped',
@@ -1680,7 +1698,7 @@ describe('SidebarProvider editor panels', () => {
     editor.panel.webview.postMessage.mockClear();
     editor.receive({ type: 'context/request' });
 
-    expect(provider.getContextFiles()).toEqual([sidebarFile]);
+    expect(provider.getContextFiles()).toEqual([]);
     expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
       type: 'terminal-selection/update',
       payload: null,
@@ -1692,7 +1710,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('attaches review comments once per id, replaces their text, and removes them from drafts', async () => {
     const { provider, posted } = await createRepoAProvider();
-    await showSidebarSession(provider);
+    const editor = await focusEditorChat(provider);
     const revealSidebar = vi.fn(async () => {});
     const comment = {
       id: 'comment-1',
@@ -1705,25 +1723,24 @@ describe('SidebarProvider editor panels', () => {
       excerpt: '+ const a = 1;',
       comment: 'Why one?',
     };
-    const dropped = () =>
-      posted.flatMap((message) => {
-        const record = message as { type: string; payload: DroppedFile[] };
-        return record.type === 'files/dropped' ? record.payload : [];
-      });
+    const sent = () => editor.panel.webview.postMessage.mock.calls.map(([message]) => message);
     try {
       await provider.addReviewComments([comment], revealSidebar);
       await provider.addReviewComments([{ ...comment, comment: 'Why not two?' }], revealSidebar);
 
-      const [first, second] = dropped();
+      const [first, second] = droppedFilesOf(editor);
       expect(first?.path).toBe('varro-review-comment:comment-1');
       expect(second?.path).toBe(first?.path);
       expect(second?.pastedText).toContain('Comment:\nWhy not two?');
-      expect(provider.getContextFiles()).toEqual([second]);
+      // The session list never holds a draft.
+      expect(provider.getContextFiles()).toEqual([]);
+      expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/dropped' }));
       // Replacing a comment in place does not move the focus again.
-      expect(revealSidebar).toHaveBeenCalledOnce();
+      expect(editor.panel.reveal).toHaveBeenCalledExactlyOnceWith(editor.panel.viewColumn, true);
+      expect(revealSidebar).not.toHaveBeenCalled();
 
       // A draft restored after a reload holds comments the extension never posted.
-      await provider.handleMessage({
+      editor.receive({
         type: 'review-comments/draft',
         payload: {
           comments: [
@@ -1733,22 +1750,19 @@ describe('SidebarProvider editor panels', () => {
         },
       });
       provider.removeReviewComments(['comment-1', 'restored-comment', 'unknown']);
-      expect(provider.getContextFiles()).toEqual([]);
-      // The sidebar has not loaded, so its boot messages carry the removals.
-      expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/removed' }));
-      await provider.handleMessage({ type: 'ready' });
-      expect(posted).toContainEqual({
+      expect(sent()).toContainEqual({
         type: 'files/removed',
         payload: { path: 'varro-review-comment:comment-1' },
       });
-      expect(posted).toContainEqual({
+      expect(sent()).toContainEqual({
         type: 'files/removed',
         payload: { path: 'varro-review-comment:restored-comment' },
       });
-      expect(posted).not.toContainEqual({
+      expect(sent()).not.toContainEqual({
         type: 'files/removed',
         payload: { path: 'varro-review-comment:unknown' },
       });
+      expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/removed' }));
     } finally {
       await provider.dispose();
     }
@@ -2096,7 +2110,10 @@ describe('SidebarProvider editor panels', () => {
 
   it('keeps review comments within the draft limit and attaches them when the reveal fails', async () => {
     const { provider } = await createRepoAProvider();
-    await showSidebarSession(provider);
+    const editor = await focusEditorChat(provider);
+    editor.panel.reveal.mockImplementation(() => {
+      throw new Error('The view is gone');
+    });
     const big = (id: string) => ({
       id,
       repository: '/repo-a',
@@ -2108,20 +2125,26 @@ describe('SidebarProvider editor panels', () => {
       excerpt: '',
       comment: 'x'.repeat(60 * 1024),
     });
-    const failingReveal = vi.fn(async () => {
-      throw new Error('The view is gone');
-    });
+    const revealSidebar = vi.fn(async () => {});
     try {
       await expect(
-        provider.addReviewComments([big('a'), big('b'), big('c'), big('d')], failingReveal)
+        provider.addReviewComments([big('a'), big('b'), big('c'), big('d')], revealSidebar)
       ).resolves.toEqual([]);
-      expect(provider.getContextFiles()).toHaveLength(4);
+      expect(editor.panel.reveal).toHaveBeenCalled();
+      expect(droppedFilesOf(editor)).toHaveLength(4);
 
       // Replacing a comment keeps the draft size; a fifth comment would exceed it.
       await expect(
-        provider.addReviewComments([{ ...big('a'), comment: 'short' }, big('e')], failingReveal)
+        provider.addReviewComments([{ ...big('a'), comment: 'short' }, big('e')], revealSidebar)
       ).resolves.toEqual([{ id: 'e', reason: expect.stringContaining('256 KB') }]);
-      expect(provider.getContextFiles()).toHaveLength(4);
+      expect(droppedFilesOf(editor).map((file) => file.path)).toEqual([
+        'varro-review-comment:a',
+        'varro-review-comment:b',
+        'varro-review-comment:c',
+        'varro-review-comment:d',
+        'varro-review-comment:a',
+      ]);
+      expect(revealSidebar).not.toHaveBeenCalled();
     } finally {
       await provider.dispose();
     }
@@ -2200,7 +2223,6 @@ describe('SidebarProvider editor panels', () => {
 
   it('replaces a review comment in the editor draft that holds it', async () => {
     const { provider, posted } = await createRepoAProvider();
-    await showSidebarSession(provider);
     const editor = await openNewEditorPanel(provider);
     editor.ready();
     const comment = {
@@ -2311,35 +2333,32 @@ describe('SidebarProvider editor panels', () => {
     }
   });
 
-  it('keeps context in the sidebar when it shows a session', async () => {
-    const { provider } = await createRepoAProvider();
-
-    await showSidebarSession(provider);
-    await expect(provider.prepareContextTarget('sidebar')).resolves.toEqual({
-      viewId: 'sidebar',
-      revealed: false,
-    });
-    expect(getVscodeMock().window.createWebviewPanel).not.toHaveBeenCalled();
-    await provider.dispose();
-  });
-
-  it('treats a session list that covers the selected session as showing no session', async () => {
+  it('hands context to an editor chat even when the sidebar reports a selected session', async () => {
     const { provider } = await createRepoAProvider();
     getVscodeMock().window.createWebviewPanel.mockReturnValue(createPanel().panel);
     await provider.handleMessage({
       type: 'commands/state',
-      payload: {
-        canAbort: false,
-        canSwitchSessions: true,
-        model: null,
-        sessionId: 'session-1',
-        listOwnsComposer: true,
-      },
+      payload: { canAbort: false, canSwitchSessions: true, model: null, sessionId: 'session-1' },
     });
 
-    await expect(provider.prepareContextTarget('sidebar')).resolves.toMatchObject({
-      revealed: true,
+    const target = await provider.prepareContextTarget('sidebar');
+
+    expect(target).toMatchObject({ revealed: true });
+    expect(target.viewId).not.toBe('sidebar');
+    expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
+    await provider.dispose();
+  });
+
+  it('keeps context in a focused editor chat without opening another one', async () => {
+    const { provider } = await createRepoAProvider();
+    await focusEditorChat(provider);
+    const viewId = provider.captureContextTarget();
+
+    await expect(provider.prepareContextTarget(viewId)).resolves.toEqual({
+      viewId,
+      revealed: false,
     });
+    expect(viewId).not.toBe('sidebar');
     expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
     await provider.dispose();
   });
@@ -4279,28 +4298,6 @@ describe('SidebarProvider editor panels', () => {
     });
   });
 
-  it('closes a session editor before opening that session in the sidebar', async () => {
-    const { provider } = await createSidebarProviderInstance();
-    const { posted } = attachTestView(provider);
-    const editor = createPanel();
-    getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
-
-    await provider.openSessionInEditor('session-1');
-    await provider.openSessionInSidebar('session-1');
-
-    expect(getVscodeMock().commands.executeCommand).toHaveBeenCalledWith('varro.chat.focusInput');
-    expect(editor.panel.dispose).toHaveBeenCalledOnce();
-    await provider.handleMessage({ type: 'ready' });
-    await provider.handleMessage({
-      type: 'commands/state',
-      payload: { canAbort: false, canSwitchSessions: false, model: null },
-    });
-    expect(posted).toContainEqual({
-      type: 'command/open-session',
-      payload: { sessionId: 'session-1' },
-    });
-  });
-
   it('restores and deduplicates a persisted session panel', async () => {
     const { provider } = await createSidebarProviderInstance();
     const first = createPanel();
@@ -5983,5 +5980,341 @@ describe('SidebarProvider editor panels', () => {
     editor.setVisible(true);
     expect(endpoint.ready).toBe(true);
     expect(editor.panel.webview.onDidReceiveMessage).toHaveBeenCalledOnce();
+  });
+});
+
+describe('SidebarProvider chat commands', () => {
+  const COMMAND_CONTEXT_KEYS = [
+    'varro:canAbortSession',
+    'varro:canSwitchSessions',
+    'varro:canNavigateBack',
+    'varro:canNavigateForward',
+  ];
+
+  /** The last value Varro set for each command context key. */
+  function commandContext() {
+    const values: Record<string, boolean> = {};
+    const calls: ReadonlyArray<readonly unknown[]> =
+      getVscodeMock().commands.executeCommand.mock.calls;
+    for (const [command, key, value] of calls) {
+      if (
+        command === 'setContext' &&
+        COMMAND_CONTEXT_KEYS.includes(String(key)) &&
+        (value === true || value === false)
+      ) {
+        values[String(key)] = value;
+      }
+    }
+    return values;
+  }
+
+  function commandState(canAbort: boolean, canNavigateBack = false) {
+    return {
+      type: 'commands/state' as const,
+      payload: {
+        canAbort,
+        canSwitchSessions: canAbort,
+        canNavigateBack,
+        canNavigateForward: false,
+        model: null,
+      },
+    };
+  }
+
+  function sentTypes(editor: ReturnType<typeof createPanel>) {
+    return editor.panel.webview.postMessage.mock.calls.map(
+      ([message]) => (message as { type: string }).type
+    );
+  }
+
+  it('mirrors the command state of the last focused editor chat into context keys', async () => {
+    const { provider } = await createRepoAProvider();
+    try {
+      await provider.handleMessage({ type: 'ready' });
+      await provider.handleMessage(commandState(false));
+      expect(commandContext()).toEqual({
+        'varro:canAbortSession': false,
+        'varro:canSwitchSessions': false,
+        'varro:canNavigateBack': false,
+        'varro:canNavigateForward': false,
+      });
+
+      const editor = await focusEditorChat(provider);
+      editor.receive(commandState(true, true));
+      await waitFor(() =>
+        expect(commandContext()).toEqual({
+          'varro:canAbortSession': true,
+          'varro:canSwitchSessions': true,
+          'varro:canNavigateBack': true,
+          'varro:canNavigateForward': false,
+        })
+      );
+
+      // The session list reports its own state without taking the commands from the editor.
+      getVscodeMock().commands.executeCommand.mockClear();
+      await provider.handleMessage(commandState(false));
+      expect(commandContext()).toEqual({});
+
+      // Focusing the session list keeps the commands on the editor chat used last.
+      await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
+      expect(commandContext()).toEqual({});
+      editor.receive(commandState(false));
+      await waitFor(() =>
+        expect(commandContext()).toEqual({
+          'varro:canAbortSession': false,
+          'varro:canSwitchSessions': false,
+          'varro:canNavigateBack': false,
+        })
+      );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('clears the command context keys when the focused editor chat closes', async () => {
+    const { provider } = await createRepoAProvider();
+    try {
+      await provider.handleMessage({ type: 'ready' });
+      await provider.handleMessage(commandState(false));
+      const editor = await focusEditorChat(provider);
+      editor.receive(commandState(true, true));
+      await waitFor(() => expect(commandContext()['varro:canAbortSession']).toBe(true));
+
+      editor.panel.dispose();
+
+      expect(commandContext()).toMatchObject({
+        'varro:canAbortSession': false,
+        'varro:canSwitchSessions': false,
+        'varro:canNavigateBack': false,
+      });
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('sends abort, session switching, and history navigation to the last focused chat', async () => {
+    const { provider, posted } = await createRepoAProvider();
+    try {
+      await provider.handleMessage({ type: 'ready' });
+      await provider.handleMessage(commandState(false));
+      const editor = await focusEditorChat(provider);
+      editor.receive(commandState(true, true));
+
+      provider.abortChat();
+      provider.switchSession('next');
+      provider.navigateHistory('back');
+
+      await waitFor(() =>
+        expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+          type: 'command/navigate-history',
+          payload: { direction: 'back' },
+        })
+      );
+      expect(
+        sentTypes(editor).filter((type) =>
+          ['command/abort', 'command/switch-session', 'command/navigate-history'].includes(type)
+        )
+      ).toEqual(['command/abort', 'command/switch-session', 'command/navigate-history']);
+      expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+        type: 'command/switch-session',
+        payload: { direction: 'next' },
+      });
+      expect(posted).not.toContainEqual(expect.objectContaining({ type: 'command/abort' }));
+      expect(posted).not.toContainEqual(
+        expect.objectContaining({ type: 'command/switch-session' })
+      );
+
+      // The session list has no chat, so its focus keeps the commands on the editor chat.
+      await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
+      provider.switchSession('previous');
+      await waitFor(() =>
+        expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+          type: 'command/switch-session',
+          payload: { direction: 'previous' },
+        })
+      );
+      expect(posted).not.toContainEqual(
+        expect.objectContaining({ type: 'command/switch-session' })
+      );
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('focuses the composer of the editor chat used last', async () => {
+    const { provider, posted } = await createRepoAProvider();
+    try {
+      const editor = await focusEditorChat(provider);
+      editor.panel.reveal.mockClear();
+
+      await provider.focusChat();
+
+      expect(editor.panel.reveal).toHaveBeenCalledExactlyOnceWith(editor.panel.viewColumn, false);
+      await waitFor(() =>
+        expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+          type: 'command/focus-input',
+        })
+      );
+      expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
+      expect(posted).not.toContainEqual({ type: 'command/focus-input' });
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('focuses the active editor chat before any chat had the focus', async () => {
+    const { provider } = await createRepoAProvider();
+    try {
+      const editor = await openNewEditorPanel(provider);
+      editor.ready();
+      editor.setActive(true);
+      editor.panel.reveal.mockClear();
+
+      await provider.focusChat();
+
+      expect(editor.panel.reveal).toHaveBeenCalledExactlyOnceWith(editor.panel.viewColumn, false);
+      await waitFor(() =>
+        expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+          type: 'command/focus-input',
+        })
+      );
+      expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledOnce();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('opens a new editor chat to focus when no editor chat is open', async () => {
+    const { provider, posted } = await createRepoAProvider();
+    const editor = createPanel();
+    getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
+    try {
+      await provider.focusChat();
+
+      expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledExactlyOnceWith(
+        'varro.editor',
+        expect.any(String),
+        expect.objectContaining({ preserveFocus: false }),
+        expect.anything()
+      );
+      expect(posted).not.toContainEqual({ type: 'command/focus-input' });
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it.each([
+    [true, true],
+    [false, false],
+  ])(
+    'prefills a new editor chat and attaches files only after delivery (delivered: %s)',
+    async (delivered, attached) => {
+      const { provider, posted } = await createRepoAProvider();
+      const editor = createPanel();
+      getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
+      const prefill = deferred<boolean>();
+      editor.panel.webview.postMessage.mockImplementation((message) =>
+        (message as { type: string }).type === 'command/new-session' ? prefill.promise : true
+      );
+      const file = { path: '/repo-a/a.ts', relativePath: 'a.ts', type: 'file' } as const;
+      try {
+        await provider.openNewChat('Explain this.', [file]);
+        editor.ready();
+        editor.receive(commandState(false));
+
+        await waitFor(() =>
+          expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+            type: 'command/new-session',
+            payload: { prefill: 'Explain this.' },
+          })
+        );
+        expect(sentTypes(editor)).not.toContain('files/dropped');
+
+        prefill.resolve(delivered);
+        if (attached) {
+          await waitFor(() =>
+            expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
+              type: 'files/dropped',
+              payload: [file],
+            })
+          );
+          const types = sentTypes(editor);
+          expect(types.indexOf('command/new-session')).toBeLessThan(types.indexOf('files/dropped'));
+        } else {
+          await prefill.promise;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+          expect(sentTypes(editor)).not.toContain('files/dropped');
+        }
+        expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/dropped' }));
+        expect(posted).not.toContainEqual(expect.objectContaining({ type: 'command/new-session' }));
+      } finally {
+        await provider.dispose();
+      }
+    }
+  );
+
+  it('keeps an unsent draft and opens a separate tab for a prepared prompt or installation chat', async () => {
+    const { provider } = await createRepoAProvider();
+    const draft = createPanel();
+    const prompt = createPanel();
+    const setup = createPanel();
+    getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(draft.panel)
+      .mockReturnValueOnce(prompt.panel)
+      .mockReturnValueOnce(setup.panel);
+    const request = {
+      guide: { kind: 'mcp', scope: 'project' },
+      request: 'Install docs',
+      model: { providerID: 'openai', modelID: 'gpt-5' },
+    } as const;
+    try {
+      await provider.openNewEditor();
+      await provider.openNewChat('/init');
+      await provider.openSetupChat(request);
+
+      expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledTimes(3);
+      for (const editor of [prompt, setup]) {
+        editor.ready();
+        editor.receive(commandState(false));
+      }
+      await waitFor(() =>
+        expect(prompt.panel.webview.postMessage).toHaveBeenCalledWith({
+          type: 'command/new-session',
+          payload: { prefill: '/init' },
+        })
+      );
+      await waitFor(() =>
+        expect(setup.panel.webview.postMessage).toHaveBeenCalledWith({
+          type: 'command/start-setup',
+          payload: request,
+        })
+      );
+      expect(sentTypes(draft)).not.toContain('command/new-session');
+    } finally {
+      await provider.dispose();
+    }
+  });
+
+  it('opens a notification chat in a new editor tab when none is open', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const editor = createPanel();
+    const vscode = getVscodeMock();
+    vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+    try {
+      const handler = vscode.window.registerUriHandler.mock.calls.at(-1)?.[0];
+      if (!handler) throw new Error('Missing notification URI handler');
+      await handler.handleUri({
+        authority: 'koltyakov.varro',
+        path: '/notification',
+        query: 'session=child&root=root&directory=%2Frepo',
+      } as never);
+
+      expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
+      await waitFor(() => expect(editor.panel.webview.html).toContain('"sessionId":"child"'));
+      expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith('varro.chat.focusInput');
+      expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
+    } finally {
+      await provider.dispose();
+    }
   });
 });

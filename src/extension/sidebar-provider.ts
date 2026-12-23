@@ -20,6 +20,7 @@ import type {
   ChatModelSelection,
   ClipboardImageSnapshot,
   ChatPlanDraft,
+  SessionSetupRequest,
   DroppedFile,
   EditorContext,
   EditorDiagnostic,
@@ -233,8 +234,8 @@ interface WebviewEndpoint {
   focused: boolean;
   agentShortcutEnabled: boolean;
   selectedProviderID?: string;
-  /** The session list covers the chat, so new context has no visible session to join. */
-  showsSessionList?: boolean;
+  /** The model this chat selected, which Varro tools without a configured model reuse. */
+  chatModel?: ChatModelSelection | null;
 }
 
 interface EditorEndpoint extends WebviewEndpoint {
@@ -306,7 +307,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private openCodeUptimeTimer: ReturnType<typeof setInterval> | null = null;
   private readonly extensionVersion: string;
   private readonly dictationIntegration = new DictationIntegration();
-  private activeChatModel: ChatModelSelection | null = null;
+  /** The model an editor chat selected last; the fallback when no chat has the context focus. */
+  private lastChatModel: ChatModelSelection | null = null;
   private readonly fileSearch: FileSearchService;
   private readonly sessionState: SessionStateManager;
   private readonly attentionNotifications: AttentionNotifications;
@@ -385,6 +387,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   /** Most recently closed last; bounded by MAX_SLEEPING_CHATS. */
   private readonly sleepingChats = new Map<string, SleepingChat>();
   private lastFocusedContextViewId: string | null = null;
+  /** The editor chat focused last. Focusing the session list does not change it. */
+  private lastFocusedChatViewId: string | null = null;
+  /** Context keys last sent to VS Code for the command target. */
+  private readonly publishedCommandContext = new Map<string, boolean>();
   private focusedChatSurface: WebviewInstanceContext['surface'] | null = null;
   private canSwitchAgents = false;
   private readonly permissionModeQueues = new Map<string, Promise<unknown>>();
@@ -732,7 +738,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.hiddenSessions,
       () => this.runtime.ensureServerStarted(),
       () => this.contextProvider.context.workspacePath || undefined,
-      () => this.activeChatModel,
+      () => this.activeChatModel(),
       isOpenAIPro,
       () => vscode.workspace.getConfiguration('varro').get<string>('commitMessage.model', ''),
       (repository) =>
@@ -744,7 +750,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       server,
       () => this.runtime.ensureServerStarted(),
       () => this.contextProvider.context.workspacePath || undefined,
-      () => this.activeChatModel,
+      () => this.activeChatModel(),
       () => vscode.workspace.getConfiguration('varro').get<string>('walkthrough.model', ''),
       async (content, title) => {
         const uri = await this.openMarkdownDocument(content, title, false);
@@ -890,7 +896,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         event.affectsConfiguration('varro.debug.resetWarningDays') ||
         event.affectsConfiguration('varro.chat.autoAttachProblems') ||
         event.affectsConfiguration('varro.chat.autoAttachActiveFile') ||
-        event.affectsConfiguration('varro.chat.sessionsPaneSide') ||
         event.affectsConfiguration('varro.permissions.defaultMode') ||
         event.affectsConfiguration('chat.fontSize') ||
         event.affectsConfiguration('chat.editor.fontSize') ||
@@ -1038,9 +1043,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         handleDisposedSideEffects: markEndpointNotReady,
         handleUnavailableSideEffects: markEndpointNotReady,
         editorContext: getEndpointContext,
+        commandStateReset: () => this.syncCommandContext(),
       },
-      webviewContext,
-      webviewContext.surface === 'sidebar'
+      webviewContext
     );
 
     const server = this.server;
@@ -1335,7 +1340,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         webviewSession,
         setProviderWatchActive: (active) => this.setProviderWatchActive(active),
         setActiveChatModel: (model, modelVisible) => {
-          if (webviewContext.surface === 'sidebar') this.activeChatModel = model;
+          // The sidebar is the session list; only editor chats choose a chat model.
+          if (webviewContext.surface === 'editor') {
+            this.lastChatModel = model;
+            if (endpointRef.endpoint) endpointRef.endpoint.chatModel = model;
+          }
           if (endpointRef.endpoint) {
             endpointRef.endpoint.selectedProviderID = modelVisible ? model?.providerID : undefined;
           }
@@ -1496,6 +1505,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
             plan ? (endpointRef.endpoint?.workspacePath ?? undefined) : undefined,
             plan
           ),
+        openSetupChat: (request) =>
+          this.openSetupChat(request, endpointRef.endpoint?.workspacePath ?? undefined),
         openNewWindow: () => this.openNewWindow(),
         revealEditorDraft: (viewId) => {
           const draft = this.editorPanels.get(this.editorKey({ type: 'new-session' }, viewId));
@@ -1648,11 +1659,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         updateDraftImages: ({ images }) => this.draftImages.update(images, webviewContext.viewId),
         openMermaidDiagram: (svg, background) =>
           openMermaidDiagramPanel(svg, background, this.extensionUri),
-        setActiveRoute: (sessionId, listOwnsComposer) => {
+        setActiveRoute: (sessionId) => {
+          this.syncCommandContext();
           this.macOSTray?.update();
           const endpoint = endpointRef.endpoint;
           if (!endpoint || sessionId === undefined) return;
-          endpoint.showsSessionList = listOwnsComposer === true;
           if (endpoint.surface === 'editor') {
             const editorEndpoint = endpoint as EditorEndpoint;
             if (sessionId && editorEndpoint?.restoringSessionId === sessionId) {
@@ -1951,6 +1962,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     await this.revealSession(sessionId, rootId, session.directory);
   }
 
+  /** Shows a chat in its editor tab: the sidebar is the session list and shows no chat. */
   private async revealSession(
     sessionId: string,
     rootId: string,
@@ -1961,17 +1973,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (workspace && !this.contextProvider.getOpenWorkspaceRoot(workspace)) {
       throw new Error('The chat workspace folder is not open in this window.');
     }
-    if (this.editorPanels.has(this.sessionEditorKey(rootId, directory))) {
-      await this.openSessionInEditor(
-        sessionId,
-        this.sessionState.titleFor(sessionId),
-        undefined,
-        rootId,
-        directory
-      );
-    } else {
-      await this.openSessionInSidebar(sessionId, directory, workspace);
-    }
+    await this.openSessionInEditor(
+      sessionId,
+      this.sessionState.titleFor(sessionId),
+      undefined,
+      rootId,
+      directory
+    );
   }
 
   async openSessionInEditor(
@@ -2035,25 +2043,6 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (inWindow && panel) await this.moveEditorToCompactWindow(panel);
   }
 
-  async openSessionInSidebar(sessionId: string, directory?: string, owningRoot = directory) {
-    await vscode.commands.executeCommand('varro.chat.focusInput');
-    const sidebarEndpoint = [...this.endpoints].find((endpoint) => endpoint.surface === 'sidebar');
-    if (owningRoot) {
-      const workspacePath = this.contextProvider.getOpenWorkspaceRoot(owningRoot);
-      if (!workspacePath) throw new Error('Session workspace folder is not open');
-      if (sidebarEndpoint) this.setEndpointWorkspace(sidebarEndpoint, workspacePath);
-      this.reconcilePermissionAutomationOwners();
-      await this.contextProvider.selectWorkspace(workspacePath);
-      this.postSiblingWorkspaceAlerts();
-    }
-    const rootId = this.sessionState.rootSessionIdFor(sessionId);
-    this.editorPanels.get(this.sessionEditorKey(rootId, directory))?.panel.dispose();
-    this.webviewSession.queueCommand({
-      type: 'command/open-session',
-      payload: directory ? { sessionId, directory } : { sessionId },
-    });
-  }
-
   async openNewEditor(directory?: string, plan?: ChatPlanDraft) {
     await this.openNewEditorEndpoint(directory, plan);
   }
@@ -2061,17 +2050,20 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private async openNewEditorEndpoint(
     directory?: string,
     plan?: ChatPlanDraft,
-    preserveFocus = false
+    preserveFocus = false,
+    /** A prepared prompt needs its own tab, so it never replaces an unsent draft. */
+    fresh = false
   ): Promise<EditorEndpoint | undefined> {
     if (this.disposing) return undefined;
     // An unsent chat is one draft: New Chat returns to it, typed text included.
-    const drafts = plan
-      ? []
-      : [...this.editorPanels.values()].filter(
-          (item) =>
-            item.route.type === 'new-session' &&
-            (!directory || isSameWorkspacePath(item.route.directory ?? '', directory))
-        );
+    const drafts =
+      plan || fresh
+        ? []
+        : [...this.editorPanels.values()].filter(
+            (item) =>
+              item.route.type === 'new-session' &&
+              (!directory || isSameWorkspacePath(item.route.directory ?? '', directory))
+          );
     const draft = drafts.find((item) => item.panel.active) ?? drafts[0];
     if (draft) {
       this.revealChatTab(draft, preserveFocus);
@@ -2337,6 +2329,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
       if (removed) this.postEditorTabsState();
       this.endpoints.delete(endpoint);
+      // Session commands fall back to the sidebar once the chat they acted on closes.
+      this.syncCommandContext();
       this.syncChatFocusContext();
       this.updateProviderLimitExclusions();
       this.setEndpointReady(endpoint, false);
@@ -2460,6 +2454,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private postEditorTabsState() {
+    this.syncCommandContext();
     const sessionIds = this.visibleEditorSessionIds();
     const activeRoute = this.activeEditorEndpoint()?.route;
     const activeSessionId = this.routeRootSessionId(this.contextEditorEndpoint()?.route);
@@ -2518,6 +2513,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    * any chat had focus, and after the sidebar had it, the sidebar or a new chat receives it, so no
    * editor chat is marked.
    */
+  /** The model of the chat that receives context, else the model an editor chat selected last. */
+  private activeChatModel() {
+    return this.contextEditorEndpoint()?.chatModel ?? this.lastChatModel;
+  }
+
   private contextEditorEndpoint() {
     const viewId = this.lastFocusedContextViewId;
     return [...this.editorPanels.values()].find((endpoint) => endpoint.viewId === viewId);
@@ -2526,7 +2526,40 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private setContextTarget(viewId: string) {
     if (this.lastFocusedContextViewId === viewId) return;
     this.lastFocusedContextViewId = viewId;
+    if ([...this.editorPanels.values()].some((endpoint) => endpoint.viewId === viewId)) {
+      this.lastFocusedChatViewId = viewId;
+    }
     this.postEditorTabsState();
+  }
+
+  /**
+   * The editor chat that session commands act on: the one focused last, else the active chat tab.
+   * The session list has no chat, so focusing it keeps the target.
+   */
+  private commandTargetEndpoint() {
+    const viewId = this.lastFocusedChatViewId;
+    return (
+      [...this.editorPanels.values()].find((endpoint) => endpoint.viewId === viewId) ??
+      this.activeEditorEndpoint()
+    );
+  }
+
+  /** Mirrors the command target's command state into the context keys of command enablement. */
+  private syncCommandContext() {
+    // A view can reset its state while the sidebar endpoint is still being registered.
+    if (this.endpoints.size === 0) return;
+    const state = this.commandTargetEndpoint()?.webviewSession.commandContext;
+    const next = [
+      ['varro:canAbortSession', state?.canAbort === true],
+      ['varro:canSwitchSessions', state?.canSwitchSessions === true],
+      ['varro:canNavigateBack', state?.history.canNavigateBack === true],
+      ['varro:canNavigateForward', state?.history.canNavigateForward === true],
+    ] as const;
+    for (const [key, value] of next) {
+      if (this.publishedCommandContext.get(key) === value) continue;
+      this.publishedCommandContext.set(key, value);
+      void vscode.commands.executeCommand('setContext', key, value);
+    }
   }
 
   async renameActiveEditorSession() {
@@ -4430,7 +4463,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Returns the chat that receives new context. A sidebar that shows no session hands the
+   * Returns the chat that receives new context. The sidebar is the session list, so it hands the
    * context to a new editor chat, as a session click would. `revealed` is true when this call
    * already showed that editor chat.
    */
@@ -4439,23 +4472,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     preserveFocus = false
   ): Promise<{ viewId: string; revealed: boolean }> {
     const endpoint = this.resolveContextEndpoint(targetViewId);
-    if (
-      endpoint.surface !== 'sidebar' ||
-      (endpoint.route.type === 'session' && !endpoint.showsSessionList)
-    ) {
+    if (endpoint.surface !== 'sidebar') {
       return { viewId: endpoint.viewId, revealed: false };
     }
     const editor = await this.openNewEditorEndpoint(undefined, undefined, preserveFocus);
-    return editor
-      ? { viewId: editor.viewId, revealed: true }
-      : { viewId: endpoint.viewId, revealed: false };
+    if (!editor) throw new Error('Could not open an editor chat for the context.');
+    return { viewId: editor.viewId, revealed: true };
   }
 
   postDroppedFiles(
     files: Array<Pick<DroppedFile, 'path' | 'relativePath' | 'type'>>,
     targetViewId?: string
   ) {
-    const endpoint = this.resolveContextEndpoint(targetViewId);
+    const endpoint = this.contextChatEndpoint(targetViewId);
     endpoint.contextFilesState.postDroppedFiles(files, (message) =>
       this.postContextUpdate(endpoint, message)
     );
@@ -4472,7 +4501,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   ): Promise<AddReviewCommentsResult['rejected']> {
     if (this.disposing) throw new Error('Varro is shutting down.');
     const holders = new Map<string, SidebarProviderContextFiles>();
-    for (const endpoint of this.endpoints) holders.set(endpoint.viewId, endpoint.contextFilesState);
+    // The sidebar list has no visible draft, so comments it still holds move to an editor chat.
+    for (const endpoint of this.endpoints) {
+      if (endpoint.surface !== 'sidebar') holders.set(endpoint.viewId, endpoint.contextFilesState);
+    }
     for (const chat of this.sleepingChats.values()) holders.set(chat.viewId, chat.contextFiles);
     const ownerOf = (id: string) => {
       const owner = this.reviewComments.ownerOf(id);
@@ -4551,7 +4583,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   postTerminalSelection(selection: TerminalSelection | null, targetViewId?: string) {
-    const endpoint = this.resolveContextEndpoint(targetViewId);
+    const endpoint = this.contextChatEndpoint(targetViewId);
     endpoint.contextFilesState.setTerminalSelection(selection);
     this.postContextUpdate(endpoint, { type: 'terminal-selection/update', payload: selection });
   }
@@ -4566,7 +4598,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   postProblems(diagnostics: EditorDiagnostic[], targetViewId?: string) {
-    this.resolveContextEndpoint(targetViewId).webviewSession.queueCommand({
+    this.contextChatEndpoint(targetViewId).webviewSession.queueCommand({
       type: 'command/attach-problems',
       payload: { diagnostics },
     });
@@ -4610,16 +4642,42 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     return !(typeof viewType === 'string' && viewType.endsWith(SidebarProvider.editorViewType));
   }
 
-  postCommand(cmd: 'new-session' | 'abort', payload?: { prefill: string }) {
-    if (cmd === 'abort') {
-      this.webviewSession.queueCommand({ type: 'command/abort' });
+  /**
+   * Opens a new editor chat with a prompt in its composer. Files attach only after the chat
+   * received the prompt, because the prompt starts a new draft.
+   */
+  async openNewChat(
+    prefill: string,
+    files: Array<Pick<DroppedFile, 'path' | 'relativePath' | 'type'>> = []
+  ) {
+    const target = await this.openNewEditorEndpoint(undefined, undefined, false, true);
+    target?.webviewSession.queueCommand(
+      { type: 'command/new-session', payload: { prefill } },
+      (delivered) => {
+        if (delivered && files.length > 0) this.postDroppedFiles(files, target.viewId);
+      }
+    );
+  }
+
+  /** Starts an installation chat from the session list in its own editor tab. */
+  async openSetupChat(request: SessionSetupRequest, directory?: string) {
+    const target = await this.openNewEditorEndpoint(directory, undefined, false, true);
+    target?.webviewSession.queueCommand({ type: 'command/start-setup', payload: request });
+  }
+
+  abortChat() {
+    this.commandTargetEndpoint()?.webviewSession.queueCommand({ type: 'command/abort' });
+  }
+
+  /** Focuses the composer of the editor chat used last, or opens a new editor chat. */
+  async focusChat() {
+    const target = this.commandTargetEndpoint();
+    if (!target) {
+      await this.openNewEditor();
       return;
     }
-    if (payload) {
-      this.webviewSession.queueCommand({ type: 'command/new-session', payload });
-    } else {
-      this.webviewSession.queueCommand({ type: 'command/new-session' });
-    }
+    target.panel.reveal(target.panel.viewColumn, false);
+    target.webviewSession.requestInputFocus();
   }
 
   openSkillSettings() {
@@ -4635,7 +4693,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   switchSession(direction: 'previous' | 'next') {
-    this.webviewSession.queueCommand({
+    this.commandTargetEndpoint()?.webviewSession.queueCommand({
       type: 'command/switch-session',
       payload: { direction },
     });
@@ -4650,14 +4708,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   navigateHistory(direction: 'back' | 'forward') {
-    this.webviewSession.queueCommand({
+    this.commandTargetEndpoint()?.webviewSession.queueCommand({
       type: 'command/navigate-history',
       payload: { direction },
     });
-  }
-
-  requestInputFocus() {
-    this.webviewSession.requestInputFocus();
   }
 
   searchSessions() {
@@ -4999,6 +5053,18 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private withWorkspacePath(context: EditorContext, workspacePath: string | null): EditorContext {
     return { ...context, workspacePath };
+  }
+
+  /**
+   * The chat that receives context. The sidebar list has no draft to show it in, so context for
+   * a chat closed in the meantime fails instead of going to the list.
+   */
+  private contextChatEndpoint(targetViewId?: string) {
+    const endpoint = this.resolveContextEndpoint(targetViewId);
+    if (endpoint.surface === 'sidebar') {
+      throw new Error('The chat for this context was closed. Add the context again.');
+    }
+    return endpoint;
   }
 
   private resolveContextEndpoint(targetViewId?: string | null) {

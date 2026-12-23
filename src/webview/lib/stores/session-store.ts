@@ -18,8 +18,6 @@ import {
   getActiveUsageLimitNotice,
   getMessageById,
   getMessagePartById,
-  getPersistedLastOpenedView,
-  getPersistedActiveSessionId,
   syncDraftPermissionForWorkspace,
   getSessionTreeIds,
   getSessionTreeRootId,
@@ -109,9 +107,7 @@ export const sessionStore = {
     else providerRetryCancellations.delete(sessionId);
   },
   persistActiveSessionId,
-  getPersistedActiveSessionId,
   persistLastOpenedView,
-  getPersistedLastOpenedView,
   pruneMessagesFrom,
   removeMessagesForSessions,
   markSessionSeen,

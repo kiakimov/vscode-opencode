@@ -25,7 +25,6 @@ type RalphFormStateMock = {
   messages: MessageEntry[];
   queuedMessages: Array<{ sessionId: string }>;
   sessionStatus: Record<string, { type?: string }>;
-  desktopSessionPaneSide: 'left' | 'right';
   editorContext: Pick<EditorContext, 'workspacePath' | 'activeFile'>;
 };
 
@@ -40,7 +39,6 @@ const stateMock = vi.hoisted((): RalphFormStateMock => ({
   messages: [],
   queuedMessages: [],
   sessionStatus: {},
-  desktopSessionPaneSide: 'left',
   editorContext: {
     workspacePath: null,
     activeFile: null,
@@ -69,7 +67,6 @@ vi.mock('../../lib/client', () => ({
 }));
 
 vi.mock('../../lib/state', () => ({
-  desktopSessionPaneSide: () => stateMock.desktopSessionPaneSide,
   getModelDisplayName: vi.fn(
     (_providerID: string, _modelID: string, fallbackName: string) => fallbackName
   ),
@@ -146,7 +143,6 @@ beforeEach(() => {
   stateMock.messages = [];
   stateMock.queuedMessages = [];
   stateMock.sessionStatus = {};
-  stateMock.desktopSessionPaneSide = 'left';
   stateMock.editorContext.workspacePath = null;
   stateMock.editorContext.activeFile = null;
   container = document.createElement('div');

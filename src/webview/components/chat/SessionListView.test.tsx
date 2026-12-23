@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Provider, Session } from '../../types';
 import type { SessionDiffSummary } from '../../../shared/protocol';
 import { readSessionListOptions } from '../../../shared/session-list-options';
+import { isRecord } from '../../../shared/type-utils';
 import { client } from '../../lib/client';
 import {
   applyPinnedSessionsSync,
@@ -42,7 +43,6 @@ import {
   SessionListView,
 } from './SessionListView';
 import { SessionActionFeedback } from './SessionActionFeedback';
-import { SessionLocationIndicator } from './SessionLocationIndicator';
 import { fixture } from '../../test-fixtures';
 import { hasNestedSubagents, setSubagentListView } from '../../lib/subagent-list-view';
 import {
@@ -344,7 +344,7 @@ describe('deriveSessionIndicators', () => {
 });
 
 beforeEach(() => {
-  applyState(storePath('sessionList', readSessionListOptions({ defaultAction: 'sidebar' })));
+  applyState(storePath('sessionList', readSessionListOptions({})));
   applyState(storePath('workingSessionIds', []));
   flushSolid();
   resetSessionDiffSummaryStateForTests();
@@ -843,18 +843,18 @@ describe('SessionListView keyboard recovery', () => {
     expect(setIntervalSpy.mock.calls.some(([, delay]) => delay === 1_000)).toBe(type === 'busy');
   });
 
-  it.each([false, true])('keeps the session list open on Escape, embedded=%s', (embedded) => {
+  it('keeps the session list open and leaves Escape without a search to the window handler', () => {
     seedSessions([]);
     setShowSessionPicker(true);
     flushSolid();
-    cleanup = render(() => <SessionListView embedded={embedded} />, container);
+    cleanup = render(() => <SessionListView />, container);
     flushSolid();
     const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
     container.querySelector('.session-list-view')!.dispatchEvent(event);
     flushSolid();
     expect(showSessionPicker()).toBe(true);
-    // The chat window handler clears a filter of the full list; the embedded list keeps the chat.
-    expect(event.defaultPrevented).toBe(embedded);
+    // The chat window handler clears a filter of the full list.
+    expect(event.defaultPrevented).toBe(false);
   });
 
   it('clears the search on Escape before anything else handles it', () => {
@@ -879,53 +879,6 @@ describe('SessionListView keyboard recovery', () => {
 });
 
 describe('SessionListView model details', () => {
-  it('shares the header worktree verification with the sessions list', async () => {
-    const directory = '/worktrees/feature';
-    applyState(storePath('editorContext', 'workspacePath', '/repo'));
-    seedSessions([
-      session('worktree', Date.now(), {
-        directory,
-        transfer: { originDirectory: '/repo', available: true },
-      }),
-    ]);
-    const location = vi.spyOn(client.varro.session, 'location').mockResolvedValue({
-      directory,
-      isGitWorktree: true,
-    });
-    cleanup = render(
-      () => (
-        <>
-          <SessionListView />
-          <SessionLocationIndicator
-            sessionId="worktree"
-            directory={directory}
-            isGitWorktree={appState.sessions[0]?.isGitWorktree}
-            moved={true}
-          />
-        </>
-      ),
-      container
-    );
-    flushSolid();
-
-    await vi.waitFor(() => {
-      flushSolid();
-      expect(container.querySelector('.chat-header-location')?.getAttribute('aria-label')).toBe(
-        'Session Git worktree'
-      );
-    });
-    expect(location).toHaveBeenCalledExactlyOnceWith('worktree', { directory });
-    expect(appState.sessions[0]?.isGitWorktree).toBe(true);
-    const label = container.querySelector('.session-item-folder')!;
-    expect(label.textContent).toBe('feature');
-    expect(
-      label
-        .querySelector<HTMLElement>('.session-item-folder-meta-icon')
-        ?.style.getPropertyValue('--ui-icon-mask')
-    ).toBe(toCssUrl(gitIcon));
-    expect(container.querySelector('[aria-label="Git worktree"]')).not.toBeNull();
-  });
-
   it.each([false, true])(
     'offers location actions from a moved row icon, worktree=%s',
     (worktree) => {
@@ -1118,6 +1071,7 @@ describe('SessionListView model details', () => {
         session('Other conversation', Date.now() - 1, { directory: '/other' }),
       ])
     );
+    const send = installBridgeSender();
     renderSessionList();
     const selector = container.querySelector('.session-list-workspace-selector');
     selector?.querySelector<HTMLButtonElement>('.workspace-picker-button')?.click();
@@ -1130,13 +1084,15 @@ describe('SessionListView model details', () => {
     expect(row?.textContent).toContain('Transferred conversation');
     expect(row?.querySelector('.session-item-folder')?.textContent).toBe('Moved to outside');
     expect(row?.querySelector('.session-item-folder')?.getAttribute('title')).toBe('/outside');
-    vi.mocked(selectSession).mockClear();
     row?.querySelector<HTMLButtonElement>('.session-item-main')?.click();
     flushSolid();
-    expect(selectSession).toHaveBeenCalledWith(
-      'Transferred conversation',
-      expect.objectContaining({ directory: '/outside' })
-    );
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: expect.objectContaining({
+        sessionId: 'Transferred conversation',
+        directory: '/outside',
+      }),
+    });
   });
   it('selects grouping from the history menu without changing its scope', () => {
     openRepoWorkspace();
@@ -1733,7 +1689,7 @@ describe('SessionListView model details', () => {
     expect(selectSession).not.toHaveBeenCalled();
   });
 
-  it('opens unrelated sessions in the sidebar while another chat editor is open', () => {
+  it('opens unrelated sessions in their own editor while another chat editor is open', () => {
     const send = installBridgeSender();
     applyState(storePath('editorTabsOpen', true));
     applyState(storePath('editorSessionIds', ['other-session']));
@@ -1744,10 +1700,17 @@ describe('SessionListView model details', () => {
     renderSessionList();
     click(container.querySelector<HTMLButtonElement>('.session-item-main')!);
 
-    expect(send).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: 'session/open-in-editor' })
-    );
-    expect(selectSession).toHaveBeenCalledWith('session-1', { directory: '/repo' });
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: undefined,
+      },
+    });
+    expect(selectSession).not.toHaveBeenCalled();
   });
 
   it('renders hover-only model details and the provider icon in the row', async () => {
@@ -1789,16 +1752,20 @@ describe('SessionListView model details', () => {
     });
     flushSolid();
 
+    const send = installBridgeSender();
     vi.mocked(selectSession).mockClear();
     click(container.querySelector<HTMLButtonElement>('.session-item-main')!);
-    expect(selectSession).toHaveBeenCalledWith('session-1', {
-      directory: '/repo',
-      selectedModel: {
-        providerID: 'openai',
-        modelID: 'gpt-5.6-sol',
-        variant: 'very_high',
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'very_high' },
       },
     });
+    expect(selectSession).not.toHaveBeenCalled();
   });
 
   describe('context usage instead of the age', () => {
@@ -1881,7 +1848,6 @@ describe('SessionListView model details', () => {
           storePath(
             'sessionList',
             readSessionListOptions({
-              defaultAction: 'sidebar',
               showContextUsageForActiveSessions: false,
             })
           )
@@ -2044,16 +2010,20 @@ describe('SessionListView model details', () => {
     });
     flushSolid();
 
+    const send = installBridgeSender();
     vi.mocked(selectSession).mockClear();
     click(container.querySelector<HTMLButtonElement>('.session-item-main')!);
-    expect(selectSession).toHaveBeenCalledWith('session-1', {
-      directory: '/repo',
-      selectedModel: {
-        providerID: 'openai',
-        modelID: 'gpt-5.6-sol',
-        variant: 'high',
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'high' },
       },
     });
+    expect(selectSession).not.toHaveBeenCalled();
   });
 
   it('reveals model details for every row while Alt is held', async () => {
@@ -2559,7 +2529,7 @@ describe('SessionListView diff summaries', () => {
       )
     );
 
-    cleanup = render(() => <SessionListView embedded />, container);
+    cleanup = render(() => <SessionListView />, container);
     flushSolid();
     expect(diffSummarySpy).not.toHaveBeenCalled();
 
@@ -3051,7 +3021,7 @@ describe('SessionListView selection', () => {
     expect(container.querySelector('.session-item-main')?.getAttribute('aria-current')).toBeNull();
   });
 
-  it('highlights the active session in the embedded desktop list', () => {
+  it('highlights the editor chat that receives context', () => {
     mockEmptyDiffSummary();
     applyState(
       storePath('sessions', [
@@ -3059,38 +3029,28 @@ describe('SessionListView selection', () => {
         session('session-2', Date.now() - 1),
       ])
     );
-    applyState(storePath('activeSessionId', 'session-1'));
+    applyState(storePath('activeSessionId', 'session-2'));
+    applyState(storePath('activeEditorSessionId', 'session-1'));
 
-    cleanup = render(() => <SessionListView embedded />, container);
-    flushSolid();
+    try {
+      renderSessionList();
 
-    const items = container.querySelectorAll('.session-item');
-    expect(items[0]?.classList.contains('active')).toBe(true);
-    expect(items[0]?.querySelector('.session-item-main')?.getAttribute('aria-current')).toBe(
-      'page'
-    );
-    expect(items[1]?.classList.contains('active')).toBe(false);
-    expect(items[1]?.querySelector('.session-item-main')?.getAttribute('aria-current')).toBeNull();
+      const items = container.querySelectorAll('.session-item');
+      expect(items[0]?.classList.contains('active')).toBe(true);
+      expect(items[0]?.classList.contains('is-active-editor')).toBe(true);
+      expect(items[0]?.querySelector('.session-item-main')?.getAttribute('aria-current')).toBe(
+        'page'
+      );
+      expect(items[1]?.classList.contains('active')).toBe(false);
+      expect(
+        items[1]?.querySelector('.session-item-main')?.getAttribute('aria-current')
+      ).toBeNull();
+    } finally {
+      applyState(storePath('activeEditorSessionId', null));
+    }
   });
 
-  it('reports an active session reselect without reloading it', () => {
-    vi.mocked(selectSession).mockClear();
-    const onActiveSessionReselect = vi.fn();
-    applyState(storePath('sessions', [session('session-1', Date.now())]));
-    applyState(storePath('activeSessionId', 'session-1'));
-    cleanup = render(
-      () => <SessionListView embedded onActiveSessionReselect={onActiveSessionReselect} />,
-      container
-    );
-    flushSolid();
-
-    click(container.querySelector<HTMLButtonElement>('.session-item-main')!);
-
-    expect(selectSession).not.toHaveBeenCalled();
-    expect(onActiveSessionReselect).toHaveBeenCalledOnce();
-  });
-
-  it('navigates, wraps, scrolls, and selects sessions with the keyboard', async () => {
+  it('navigates, wraps, scrolls, and opens sessions with the keyboard', async () => {
     const scrollIntoView = vi.fn();
     const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = scrollIntoView;
@@ -3102,7 +3062,8 @@ describe('SessionListView selection', () => {
     );
 
     try {
-      cleanup = render(() => <SessionListView embedded />, container);
+      const send = installBridgeSender();
+      cleanup = render(() => <SessionListView />, container);
       flushSolid();
       const list = container.querySelector<HTMLElement>('.session-list-view')!;
       const items = Array.from(container.querySelectorAll<HTMLElement>('.session-item'));
@@ -3120,9 +3081,20 @@ describe('SessionListView selection', () => {
       flushSolid();
       expect(items[0]?.classList.contains('keyboard-focus')).toBe(true);
 
+      vi.mocked(selectSession).mockClear();
       list.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
       flushSolid();
-      expect(selectSession).toHaveBeenCalledWith('session-1', { directory: '/repo' });
+      expect(send).toHaveBeenCalledWith({
+        type: 'session/open-in-editor',
+        payload: {
+          sessionId: 'session-1',
+          directory: '/repo',
+          rootSessionId: 'session-1',
+          title: 'session-1',
+          model: undefined,
+        },
+      });
+      expect(selectSession).not.toHaveBeenCalled();
     } finally {
       HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
     }
@@ -3135,7 +3107,7 @@ describe('SessionListView selection', () => {
         session('session-2', Date.now() - 1),
       ])
     );
-    cleanup = render(() => <SessionListView embedded />, container);
+    cleanup = render(() => <SessionListView />, container);
     flushSolid();
 
     const buttons = container.querySelectorAll<HTMLButtonElement>('.session-item-main');
@@ -3154,7 +3126,7 @@ describe('SessionListView selection', () => {
     applyState(storePath('sessions', [session('session-1', now), session('session-2', now - 1)]));
 
     try {
-      cleanup = render(() => <SessionListView embedded />, container);
+      cleanup = render(() => <SessionListView />, container);
       flushSolid();
 
       const list = container.querySelector<HTMLElement>('.session-list-view')!;
@@ -3192,7 +3164,7 @@ describe('SessionListView selection', () => {
         Array.from({ length: 20 }, (_, index) => session(`session-${index}`, now - index))
       )
     );
-    cleanup = render(() => <SessionListView embedded />, container);
+    cleanup = render(() => <SessionListView />, container);
     flushSolid();
     const items = container.querySelectorAll<HTMLElement>('.session-item');
     expect(items).toHaveLength(20);
@@ -3215,7 +3187,7 @@ describe('SessionListView selection', () => {
 
   it('clears pointer focus when the pointer leaves a session', () => {
     applyState(storePath('sessions', [session('session-1', Date.now())]));
-    cleanup = render(() => <SessionListView embedded />, container);
+    cleanup = render(() => <SessionListView />, container);
     flushSolid();
 
     const item = container.querySelector<HTMLElement>('.session-item')!;
@@ -3228,22 +3200,33 @@ describe('SessionListView selection', () => {
     expect(item.classList.contains('keyboard-focus')).toBe(false);
   });
 
-  it('selects a session from the trailing row area', () => {
-    vi.mocked(selectSession).mockClear();
+  it('opens a session from the trailing row area', () => {
+    const send = installBridgeSender();
     applyState(storePath('sessions', [session('session-1', Date.now())]));
-    cleanup = render(() => <SessionListView embedded />, container);
-    flushSolid();
+    renderSessionList();
 
     click(container.querySelector<HTMLElement>('.session-item-age')!);
 
-    expect(selectSession).toHaveBeenCalledWith('session-1', { directory: '/repo' });
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: undefined,
+      },
+    });
   });
 
-  it('opens desktop sessions on pointer down without double-selecting on click', () => {
-    vi.mocked(selectSession).mockClear();
+  it('opens sessions on pointer down without opening them again on click', () => {
+    const send = installBridgeSender();
+    const opened = () =>
+      send.mock.calls.filter(
+        ([message]) => isRecord(message) && message.type === 'session/open-in-editor'
+      );
     applyState(storePath('sessions', [session('session-1', Date.now())]));
-    cleanup = render(() => <SessionListView embedded />, container);
-    flushSolid();
+    renderSessionList();
     const row = container.querySelector<HTMLElement>('.session-item')!;
     const capturePointer = vi.fn();
     row.setPointerCapture = capturePointer;
@@ -3258,10 +3241,19 @@ describe('SessionListView selection', () => {
     );
     flushSolid();
     expect(capturePointer).toHaveBeenCalledWith(7);
-    expect(selectSession).toHaveBeenCalledWith('session-1', { directory: '/repo' });
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: undefined,
+      },
+    });
 
     click(row.querySelector<HTMLElement>('.session-item-main')!);
-    expect(selectSession).toHaveBeenCalledTimes(1);
+    expect(opened()).toHaveLength(1);
 
     const trailingControl = document.createElement('button');
     row.append(trailingControl);
@@ -3270,11 +3262,15 @@ describe('SessionListView selection', () => {
     );
     flushSolid();
     expect(capturePointer).toHaveBeenCalledTimes(1);
-    expect(selectSession).toHaveBeenCalledTimes(1);
+    expect(opened()).toHaveLength(1);
   });
 
   it('opens picker sessions on pointer down without starting text selection', () => {
-    vi.mocked(selectSession).mockClear();
+    const send = installBridgeSender();
+    const opened = () =>
+      send.mock.calls.filter(
+        ([message]) => isRecord(message) && message.type === 'session/open-in-editor'
+      );
     const now = Date.now();
     applyState(storePath('sessions', [session('session-1', now), session('session-2', now - 1)]));
     renderSessionList();
@@ -3291,10 +3287,19 @@ describe('SessionListView selection', () => {
     flushSolid();
 
     expect(pointerDown.defaultPrevented).toBe(true);
-    expect(selectSession).toHaveBeenCalledWith('session-1', { directory: '/repo' });
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: undefined,
+      },
+    });
     applyState(storePath('sessions', [session('session-2', now + 1), session('session-1', now)]));
     click(row.querySelector<HTMLElement>('.session-item-main')!);
-    expect(selectSession).toHaveBeenCalledTimes(1);
+    expect(opened()).toHaveLength(1);
   });
 });
 
@@ -3506,7 +3511,8 @@ describe('SessionListView actions', () => {
     expect(menu?.textContent).not.toContain('Rename');
     expect(menu?.textContent).not.toContain('Move to Recycle Bin');
     expect(menu?.textContent).toContain('Copy session ID');
-    expect(menu?.textContent).toContain('Open in Editor');
+    expect(menu?.textContent).toContain('Open');
+    expect(menu?.textContent).not.toContain('Open in Editor');
     expect(menu?.textContent).toContain('Open in Terminal');
     expect(menu?.textContent).not.toContain('Share session');
   });
@@ -3527,27 +3533,9 @@ describe('SessionListView actions', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
-  it('opens a session from its row menu like a row click when sidebar is the default', () => {
+  it('opens a session from its row menu in an editor tab like a row click', () => {
     const send = installBridgeSender(vi.fn());
     mockEmptyDiffSummary();
-    seedSessions([session('session-1', Date.now())]);
-    renderSessionList();
-    vi.mocked(selectSession).mockClear();
-
-    openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
-    clickMenuItem('Open');
-
-    expect(selectSession).toHaveBeenCalledWith('session-1', { directory: '/repo' });
-    expect(send).not.toHaveBeenCalledWith(
-      expect.objectContaining({ type: expect.stringMatching(/^session\/open-in-/) })
-    );
-    expect(document.querySelector('[role="menu"]')).toBeNull();
-  });
-
-  it('opens a session from its row menu like a row click when editor is the default', () => {
-    const send = installBridgeSender(vi.fn());
-    mockEmptyDiffSummary();
-    applyState(storePath('sessionList', readSessionListOptions()));
     seedSessions([session('session-1', Date.now())]);
     renderSessionList();
     vi.mocked(selectSession).mockClear();
@@ -3608,36 +3596,33 @@ describe('SessionListView actions', () => {
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
-  it.each(['Open in Editor', 'Open in Window'])(
-    'opens a session using %s from its row menu',
-    (label) => {
-      const send = installBridgeSender();
-      mockEmptyDiffSummary();
-      seedSessions([session('session-1', Date.now())]);
-      applyState(
-        storePath('sessionSelectedModels', {
-          'session-1': { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'xhigh' },
-        })
-      );
-      renderSessionList();
+  it('opens a session in a new window from its row menu', () => {
+    const send = installBridgeSender();
+    mockEmptyDiffSummary();
+    seedSessions([session('session-1', Date.now())]);
+    applyState(
+      storePath('sessionSelectedModels', {
+        'session-1': { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'xhigh' },
+      })
+    );
+    renderSessionList();
 
-      openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
-      clickMenuItem(label);
+    openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
+    clickMenuItem('Open in Window');
 
-      expect(send).toHaveBeenCalledWith({
-        type: 'session/open-in-editor',
-        payload: {
-          sessionId: 'session-1',
-          directory: '/repo',
-          rootSessionId: 'session-1',
-          title: 'session-1',
-          model: { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'xhigh' },
-          inWindow: label === 'Open in Window' || undefined,
-        },
-      });
-      expect(document.querySelector('[role="menu"]')).toBeNull();
-    }
-  );
+    expect(send).toHaveBeenCalledWith({
+      type: 'session/open-in-editor',
+      payload: {
+        sessionId: 'session-1',
+        directory: '/repo',
+        rootSessionId: 'session-1',
+        title: 'session-1',
+        model: { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'xhigh' },
+        inWindow: true,
+      },
+    });
+    expect(document.querySelector('[role="menu"]')).toBeNull();
+  });
 
   it('copies the session ID from its row menu', async () => {
     mockEmptyDiffSummary();

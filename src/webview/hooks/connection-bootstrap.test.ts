@@ -26,9 +26,6 @@ function startupDeps() {
     loadBackgroundData: vi.fn(async () => {}),
     hydrateSessionStatuses: vi.fn(async (): Promise<void | boolean> => {}),
     getActiveSessionId: () => null,
-    getPersistedActiveSessionId: () => null,
-    getSessionCount: () => 0,
-    getOnlyPrimarySessionId: () => null,
     hasSession: () => false,
     selectSession: vi.fn(async () => {}),
     setShowSessionPicker: vi.fn(),
@@ -48,9 +45,6 @@ function initDeps(overrides: Partial<InitDependencies> = {}): InitDependencies {
     loadInitialData: vi.fn(async () => {}),
     hydrateSessionStatuses: vi.fn(async () => {}),
     getActiveSessionId: () => null,
-    getPersistedActiveSessionId: () => null,
-    getSessionCount: () => 0,
-    getOnlyPrimarySessionId: () => null,
     hasSession: () => false,
     selectSession: vi.fn(async () => {}),
     setShowSessionPicker: vi.fn(),
@@ -264,9 +258,6 @@ function createRecoveryOperations(options?: { sendAsync?: () => Promise<void> })
     loadInitialData: async () => {},
     hydrateSessionStatuses: async () => {},
     getActiveSessionId: () => null,
-    getPersistedActiveSessionId: () => null,
-    getSessionCount: () => 1,
-    getOnlyPrimarySessionId: () => null,
     hasSession: () => true,
     selectSession: async () => {},
     setShowSessionPicker: vi.fn(),
@@ -516,7 +507,7 @@ describe('connection-bootstrap helpers', () => {
     expect(acknowledgeInterruptedSessionRecovery).toHaveBeenCalledWith(4, []);
   });
 
-  it('initializes connection data, opens the sessions list when sessions exist, and recovers interruptions', async () => {
+  it('initializes connection data, opens the sessions list, and recovers interruptions', async () => {
     const callOrder: string[] = [];
     const setInitialized = vi.fn();
     const setError = vi.fn();
@@ -535,7 +526,6 @@ describe('connection-bootstrap helpers', () => {
         hydrateSessionStatuses: async () => {
           callOrder.push('hydrateSessionStatuses');
         },
-        getSessionCount: () => 2,
         selectSession,
         hasSession: () => true,
         setShowSessionPicker,
@@ -558,129 +548,60 @@ describe('connection-bootstrap helpers', () => {
     expect(setError).not.toHaveBeenCalled();
   });
 
-  it('leaves the new chat view open when no sessions exist on startup', async () => {
-    const setShowSessionPicker = vi.fn();
-    const selectSession = vi.fn(async () => {});
-
-    await initConnectionWithDependencies(
-      initDeps({
-        selectSession,
-        setShowSessionPicker,
-      }),
-      currentGeneration
-    );
-
-    expect(setShowSessionPicker).toHaveBeenCalledWith(false);
-    expect(selectSession).not.toHaveBeenCalled();
-  });
-
-  it('restores the only primary session on startup', async () => {
-    const callOrder: string[] = [];
-    const setShowSessionPicker = vi.fn();
-    const selectSession = vi.fn(async (sessionId: string) => {
-      callOrder.push(`select:${sessionId}`);
-    });
-
-    await initConnectionWithDependencies(
-      initDeps({
-        health: async () => {
-          callOrder.push('health');
-          return HEALTHY_RESPONSE;
-        },
-        loadInitialData: async () => {
-          callOrder.push('loadInitialData');
-        },
-        hydrateSessionStatuses: async () => {
-          callOrder.push('hydrateSessionStatuses');
-        },
-        getSessionCount: () => 1,
-        getOnlyPrimarySessionId: () => 'session-1',
-        selectSession,
-        hasSession: () => true,
-        setShowSessionPicker,
-        recoverInterruptedSessions: async (generation) => {
-          callOrder.push(`recover:${generation}`);
-        },
-      }),
-      currentGeneration
-    );
-
-    expect(callOrder).toEqual([
-      'health',
-      'loadInitialData',
-      'hydrateSessionStatuses',
-      'select:session-1',
-      'recover:1',
-    ]);
-    expect(setShowSessionPicker).toHaveBeenCalledWith(false);
-  });
-
-  it.each([
-    {
-      title: 'the only primary session',
-      sessionCount: 1,
-      onlyPrimarySessionId: 'session-1',
-      absenceMs: 10 * 60 * 1000,
-    },
-    {
-      title: 'the saved session when child sessions exist',
-      sessionCount: 2,
-      onlyPrimarySessionId: 'session-1',
-      absenceMs: 30 * 24 * 60 * 60 * 1000,
-    },
-    {
-      title: 'the saved session when multiple primary sessions exist',
-      sessionCount: 2,
-      onlyPrimarySessionId: null,
-      absenceMs: 30 * 24 * 60 * 60 * 1000,
-    },
-  ])(
-    'restores $title after a long absence',
-    async ({ sessionCount, onlyPrimarySessionId, absenceMs }) => {
+  it.each([undefined, false])(
+    'starts a view that shows no chat on the session list, showsChat=%s',
+    async (showsChat) => {
       const setShowSessionPicker = vi.fn();
       const selectSession = vi.fn(async () => {});
+      const startNewSession = vi.fn();
 
-      await initConnectionWithDependencies(
-        initDeps({
-          getPersistedActiveSessionId: () => 'session-1',
-          getPersistedLastOpenedView: () => ({
-            type: 'session',
-            sessionId: 'session-1',
-            timestamp: 1_000_000,
-          }),
-          getSessionCount: () => sessionCount,
-          getOnlyPrimarySessionId: () => onlyPrimarySessionId,
-          hasSession: () => true,
-          selectSession,
-          setShowSessionPicker,
-          now: () => 1_000_000 + absenceMs,
-        }),
-        currentGeneration
-      );
+      const deps = initDeps({
+        hasSession: () => true,
+        selectSession,
+        startNewSession,
+        setShowSessionPicker,
+      });
+      if (showsChat !== undefined) deps.showsChat = () => showsChat;
 
-      expect(setShowSessionPicker).toHaveBeenCalledWith(false);
-      expect(selectSession).toHaveBeenCalledWith('session-1');
+      await initConnectionWithDependencies(deps, currentGeneration);
+
+      expect(setShowSessionPicker).toHaveBeenCalledExactlyOnceWith(true);
+      expect(selectSession).not.toHaveBeenCalled();
+      expect(startNewSession).not.toHaveBeenCalled();
     }
   );
 
-  it('opens the session picker when a persisted directory-scoped session cannot activate', async () => {
+  it('leaves an editor chat without an initial route unchanged', async () => {
+    const setShowSessionPicker = vi.fn();
+    const selectSession = vi.fn(async () => {});
+    const startNewSession = vi.fn();
+
+    await initConnectionWithDependencies(
+      initDeps({
+        hasSession: () => true,
+        showsChat: () => true,
+        selectSession,
+        startNewSession,
+        setShowSessionPicker,
+      }),
+      currentGeneration
+    );
+
+    expect(setShowSessionPicker).not.toHaveBeenCalled();
+    expect(selectSession).not.toHaveBeenCalled();
+    expect(startNewSession).not.toHaveBeenCalled();
+  });
+
+  it('opens the session picker when a directory-scoped editor route cannot activate', async () => {
     const setShowSessionPicker = vi.fn();
     const selectSession = vi.fn(async () => false);
 
     await initConnectionWithDependencies(
       initDeps({
-        getPersistedActiveSessionId: () => 'session-b',
-        getPersistedLastOpenedView: () => ({
-          type: 'session',
-          sessionId: 'session-b',
-          directory: '/repo-b',
-          timestamp: 1_000_000,
-        }),
-        getSessionCount: () => 2,
+        getInitialRoute: () => ({ type: 'session', sessionId: 'session-b', directory: '/repo-b' }),
         hasSession: () => true,
         selectSession,
         setShowSessionPicker,
-        now: () => 1_000_001,
       }),
       currentGeneration
     );
@@ -689,25 +610,21 @@ describe('connection-bootstrap helpers', () => {
     expect(setShowSessionPicker).toHaveBeenLastCalledWith(true);
   });
 
-  it('prefers the freshly loaded session directory over persisted restoration data', async () => {
+  it('prefers the freshly loaded session directory over the editor route directory', async () => {
     const setShowSessionPicker = vi.fn();
     const selectSession = vi.fn(async () => true);
 
     await initConnectionWithDependencies(
       initDeps({
-        getPersistedActiveSessionId: () => 'session-b',
-        getPersistedLastOpenedView: () => ({
+        getInitialRoute: () => ({
           type: 'session',
           sessionId: 'session-b',
           directory: '/closed-folder',
-          timestamp: 1_000_000,
         }),
-        getSessionCount: () => 2,
         hasSession: () => true,
         getSessionDirectory: () => '/repo-b',
         selectSession,
         setShowSessionPicker,
-        now: () => 1_000_001,
       }),
       currentGeneration
     );
@@ -716,49 +633,16 @@ describe('connection-bootstrap helpers', () => {
     expect(setShowSessionPicker).toHaveBeenLastCalledWith(false);
   });
 
-  it('does not restore a persisted session that is absent from the fresh catalog', async () => {
-    const setShowSessionPicker = vi.fn();
-    const selectSession = vi.fn(async () => true);
-
-    await initConnectionWithDependencies(
-      initDeps({
-        getPersistedActiveSessionId: () => 'session-closed',
-        getPersistedLastOpenedView: () => ({
-          type: 'session',
-          sessionId: 'session-closed',
-          directory: '/closed-folder',
-          timestamp: 1_000_000,
-        }),
-        getSessionCount: () => 2,
-        selectSession,
-        setShowSessionPicker,
-        now: () => 1_000_001,
-      }),
-      currentGeneration
-    );
-
-    expect(selectSession).not.toHaveBeenCalled();
-    expect(setShowSessionPicker).toHaveBeenLastCalledWith(true);
-  });
-
-  it('lets an editor session route override the recent startup view', async () => {
+  it('lets an editor session route override the persisted active session', async () => {
     const setShowSessionPicker = vi.fn();
     const selectSession = vi.fn(async () => {});
 
     await initConnectionWithDependencies(
       initDeps({
-        getPersistedActiveSessionId: () => 'session-1',
-        getPersistedLastOpenedView: () => ({
-          type: 'session',
-          sessionId: 'session-1',
-          timestamp: 1_000_000,
-        }),
         getInitialRoute: () => ({ type: 'session', sessionId: 'session-2' }),
-        getSessionCount: () => 2,
         hasSession: () => true,
         selectSession,
         setShowSessionPicker,
-        now: () => 1_000_000,
       }),
       currentGeneration
     );
@@ -773,9 +657,7 @@ describe('connection-bootstrap helpers', () => {
 
     await initConnectionWithDependencies(
       initDeps({
-        getPersistedLastOpenedView: () => null,
         getInitialRoute: () => ({ type: 'session', sessionId: 'session-outside-page' }),
-        getSessionCount: () => 100,
         selectSession,
         setShowSessionPicker,
       }),
@@ -786,7 +668,7 @@ describe('connection-bootstrap helpers', () => {
     expect(selectSession).toHaveBeenCalledWith('session-outside-page');
   });
 
-  it('lets an editor new-session route override a persisted session', async () => {
+  it('lets an editor new-session route override an active session', async () => {
     const setShowSessionPicker = vi.fn();
     const selectSession = vi.fn(async () => {});
     const startNewSession = vi.fn();
@@ -794,19 +676,11 @@ describe('connection-bootstrap helpers', () => {
     await initConnectionWithDependencies(
       initDeps({
         getActiveSessionId: () => 'session-1',
-        getPersistedLastOpenedView: () => ({
-          type: 'session',
-          sessionId: 'session-1',
-          timestamp: 1_000_000,
-        }),
         getInitialRoute: () => ({ type: 'new-session' }),
-        getSessionCount: () => 1,
-        getOnlyPrimarySessionId: () => 'session-1',
         hasSession: () => true,
         selectSession,
         startNewSession,
         setShowSessionPicker,
-        now: () => 1_000_000 + 1_000,
       }),
       currentGeneration
     );
@@ -844,13 +718,11 @@ describe('connection-bootstrap helpers', () => {
     });
     const deps = initDeps({
       getActiveSessionId: () => activeSessionId,
-      getPersistedLastOpenedView: () => null,
       getInitialRoute: () =>
         initialRouteConsumed ? null : ({ type: 'session', sessionId: 'session-1' } as const),
       markInitialRouteConsumed: () => {
         initialRouteConsumed = true;
       },
-      getSessionCount: () => 2,
       hasSession: () => true,
       selectSession,
     });
@@ -868,75 +740,19 @@ describe('connection-bootstrap helpers', () => {
     expect(activeSessionId).toBe('session-2');
   });
 
-  it.each(['editor', 'sidebar'])(
-    'restores the exact folder of an Explorer draft in %s',
-    async (surface) => {
-      const startNewSession = vi.fn();
-      const route = { type: 'new-session' as const, directory: '/repo/nested' };
-      await initConnectionWithDependencies(
-        initDeps({
-          getInitialRoute: () => (surface === 'editor' ? route : null),
-          getPersistedLastOpenedView: () => ({ ...route, timestamp: 1_000_000 }),
-          startNewSession,
-        }),
-        currentGeneration
-      );
-      expect(startNewSession).toHaveBeenCalledExactlyOnceWith('/repo/nested');
-    }
-  );
-
-  it.each([
-    { name: 'an empty folder', sessions: 0, saved: null },
-    { name: 'a single session', sessions: 1, saved: null },
-    { name: 'a saved sidebar draft without a folder', sessions: 2, saved: 'new-session' },
-  ] as const)(
-    'starts a list-only sidebar on the session list for $name',
-    async ({ sessions, saved }) => {
-      const setShowSessionPicker = vi.fn();
-      const selectSession = vi.fn(async () => {});
-      const startNewSession = vi.fn();
-
-      await initConnectionWithDependencies(
-        initDeps({
-          getPersistedLastOpenedView: () => (saved ? { type: saved, timestamp: 1_000_000 } : null),
-          getSessionCount: () => sessions,
-          getOnlyPrimarySessionId: () => (sessions === 1 ? 'session-1' : null),
-          hasSession: () => true,
-          prefersSessionList: () => true,
-          selectSession,
-          startNewSession,
-          setShowSessionPicker,
-        }),
-        currentGeneration
-      );
-
-      expect(setShowSessionPicker).toHaveBeenCalledExactlyOnceWith(true);
-      expect(selectSession).not.toHaveBeenCalled();
-      expect(startNewSession).not.toHaveBeenCalled();
-    }
-  );
-
-  it.each([
-    { name: 'keeps the list it shows', openDraft: false, picker: true },
-    { name: 'keeps a draft opened after startup', openDraft: true, picker: false },
-  ])('applies the list-only start view once, so a reconnect $name', async (scenario) => {
-    // Mirrors the runtime: the first successful initialization settles the start view, and
-    // afterwards only an open list keeps preferring the list.
-    let startupViewChosen = false;
-    let pickerOpen = false;
+  it('keeps an editor draft across a reconnect without opening the session list', async () => {
+    let initialRouteConsumed = false;
     let generation = 0;
-    const setShowSessionPicker = vi.fn((value: boolean) => {
-      pickerOpen = value;
-    });
+    const setShowSessionPicker = vi.fn();
+    const startNewSession = vi.fn();
     const deps = initDeps({
-      getActiveSessionId: () => null,
-      getPersistedLastOpenedView: () => ({ type: 'new-session', timestamp: 1_000_000 }),
-      getSessionCount: () => 2,
-      prefersSessionList: () => !startupViewChosen || pickerOpen,
-      setShowSessionPicker,
-      setInitialized: (value: boolean) => {
-        if (value) startupViewChosen = true;
+      getInitialRoute: () => (initialRouteConsumed ? null : ({ type: 'new-session' } as const)),
+      markInitialRouteConsumed: () => {
+        initialRouteConsumed = true;
       },
+      showsChat: () => true,
+      startNewSession,
+      setShowSessionPicker,
     });
     const generationRef = {
       next: () => ++generation,
@@ -944,108 +760,40 @@ describe('connection-bootstrap helpers', () => {
     };
 
     await initConnectionWithDependencies(deps, generationRef);
-    expect(setShowSessionPicker).toHaveBeenLastCalledWith(true);
-    // A command opens a draft in the sidebar before the connection drops.
-    if (scenario.openDraft) setShowSessionPicker(false);
-
     await initConnectionWithDependencies(deps, generationRef);
-    expect(setShowSessionPicker).toHaveBeenLastCalledWith(scenario.picker);
+
+    expect(startNewSession).toHaveBeenCalledOnce();
+    expect(setShowSessionPicker).toHaveBeenCalledExactlyOnceWith(false);
   });
 
-  it.each([
-    {
-      name: 'a session it showed last',
-      saved: { type: 'session', sessionId: 'session-1', timestamp: 1_000_000 },
-    },
-    {
-      name: 'a folder draft it showed last',
-      saved: { type: 'new-session', directory: '/repo/nested', timestamp: 1_000_000 },
-    },
-  ] as const)(
-    'starts a list-only sidebar on the session list instead of $name',
-    async ({ saved }) => {
-      const setShowSessionPicker = vi.fn();
-      const selectSession = vi.fn(async () => {});
-      const startNewSession = vi.fn();
+  it('restores the exact folder of an Explorer draft in an editor route', async () => {
+    const startNewSession = vi.fn();
+    await initConnectionWithDependencies(
+      initDeps({
+        getInitialRoute: () => ({ type: 'new-session', directory: '/repo/nested' }),
+        startNewSession,
+      }),
+      currentGeneration
+    );
+    expect(startNewSession).toHaveBeenCalledExactlyOnceWith('/repo/nested');
+  });
 
-      await initConnectionWithDependencies(
-        initDeps({
-          getPersistedLastOpenedView: () => saved,
-          getSessionCount: () => 2,
-          hasSession: () => true,
-          prefersSessionList: () => true,
-          selectSession,
-          startNewSession,
-          setShowSessionPicker,
-        }),
-        currentGeneration
-      );
+  it('opens the sessions list without reopening a session', async () => {
+    const setShowSessionPicker = vi.fn();
+    const selectSession = vi.fn(async () => {});
 
-      expect(setShowSessionPicker).toHaveBeenCalledExactlyOnceWith(true);
-      expect(selectSession).not.toHaveBeenCalled();
-      expect(startNewSession).not.toHaveBeenCalled();
-    }
-  );
+    await initConnectionWithDependencies(
+      initDeps({
+        selectSession,
+        hasSession: () => true,
+        setShowSessionPicker,
+      }),
+      currentGeneration
+    );
 
-  it.each(['sessions-list', 'new-session'] as const)(
-    'restores the saved %s view after a long absence',
-    async (type) => {
-      const setShowSessionPicker = vi.fn();
-      const selectSession = vi.fn(async () => {});
-
-      await initConnectionWithDependencies(
-        initDeps({
-          getPersistedLastOpenedView: () => ({ type, timestamp: 1_000_000 }),
-          getSessionCount: () => 2,
-          hasSession: () => true,
-          selectSession,
-          setShowSessionPicker,
-          now: () => 1_000_000 + 30 * 24 * 60 * 60 * 1000,
-        }),
-        {
-          next: () => 1,
-          isCurrent: () => true,
-        }
-      );
-
-      expect(setShowSessionPicker).toHaveBeenCalledWith(type === 'sessions-list');
-      expect(selectSession).not.toHaveBeenCalled();
-    }
-  );
-
-  it.each([
-    {
-      title: 'alongside the only primary session',
-      persistedActiveSessionId: 'session-1',
-    },
-    {
-      // The old active ID is stored separately from the saved view; without a saved view it
-      // must not reopen that session.
-      title: 'even if another session was active previously',
-      persistedActiveSessionId: 'other-session',
-    },
-  ])(
-    'opens the sessions list when child sessions exist $title',
-    async ({ persistedActiveSessionId }) => {
-      const setShowSessionPicker = vi.fn();
-      const selectSession = vi.fn(async () => {});
-
-      await initConnectionWithDependencies(
-        initDeps({
-          getPersistedActiveSessionId: () => persistedActiveSessionId,
-          getSessionCount: () => 2,
-          getOnlyPrimarySessionId: () => 'session-1',
-          selectSession,
-          hasSession: () => true,
-          setShowSessionPicker,
-        }),
-        currentGeneration
-      );
-
-      expect(setShowSessionPicker).toHaveBeenCalledWith(true);
-      expect(selectSession).not.toHaveBeenCalled();
-    }
-  );
+    expect(setShowSessionPicker).toHaveBeenCalledWith(true);
+    expect(selectSession).not.toHaveBeenCalled();
+  });
 
   it('does not change the current view when a session is already active', async () => {
     const setShowSessionPicker = vi.fn();
@@ -1054,8 +802,6 @@ describe('connection-bootstrap helpers', () => {
     await initConnectionWithDependencies(
       initDeps({
         getActiveSessionId: () => 'session-1',
-        getPersistedActiveSessionId: () => 'session-1',
-        getSessionCount: () => 3,
         selectSession,
         hasSession: () => true,
         setShowSessionPicker,

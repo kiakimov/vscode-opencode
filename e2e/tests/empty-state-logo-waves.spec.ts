@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { openEditorChat } from './helpers';
 
 async function openQuietChat(page: Page) {
   await page.goto('/e2e/harness/index.html?scenario=blank');
@@ -60,17 +61,17 @@ test('opening a quiet chat plays one sweep, including when reusing a blank draft
 }) => {
   await openQuietChat(page);
   const canvas = page.locator('.chat-empty-logo-waves');
-  const newChat = page.getByRole('button', { name: 'New chat', exact: true }).first();
   await page.reload();
   await expect.poll(async () => (await wavePixels(canvas)).coloredPixels).toBeGreaterThan(0);
   await expect.poll(async () => (await wavePixels(canvas)).coloredPixels).toBe(0);
-  await newChat.click();
+  // New chats open as editor tabs; the blank draft tab is reopened for the next one.
+  await openEditorChat(page);
   await expect.poll(async () => (await wavePixels(canvas)).coloredPixels).toBeGreaterThan(0);
   await expect.poll(async () => (await wavePixels(canvas)).coloredPixels).toBe(0);
   await page.getByRole('textbox', { name: 'Message composer' }).fill('A draft');
   await expect.poll(async () => (await wavePixels(canvas)).coloredPixels).toBe(0);
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await newChat.click();
+  await openEditorChat(page);
   await sampleFrames(canvas);
   expect((await wavePixels(canvas)).coloredPixels).toBe(0);
 });

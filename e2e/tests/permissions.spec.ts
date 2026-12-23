@@ -1,7 +1,12 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: These E2E callbacks inspect and mutate controlled permission fixtures exposed by the harness browser global. */
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { getE2EState, getListDistanceFromBottom, postWebviewMessage } from './helpers';
+import {
+  getE2EState,
+  getListDistanceFromBottom,
+  postWebviewMessage,
+  showSessionList,
+} from './helpers';
 
 async function showCommandPermission(page: Page, command: string) {
   await page.goto('/e2e/harness/index.html?scenario=restored-session');
@@ -122,9 +127,20 @@ test('renders a child permission in its active parent and completes child work a
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto('/e2e/harness/index.html?scenario=subagent-permissions');
 
-  await expect(
-    page.locator('.interactive-session > .chat-header .chat-header-title-text')
-  ).toHaveText('Parent permission orchestration');
+  // Editor chats have no title header, so check which session the chat shows.
+  await expect
+    .poll(() =>
+      getE2EState(
+        page,
+        () =>
+          (
+            window as Window & {
+              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+            }
+          ).__varroE2E?.getComposerState?.().activeSessionId
+      )
+    )
+    .toBe('session-parent-permissions');
   await expect(page.locator('.permission-prompt-text')).toHaveText('Run command');
   await expect(page.locator('.permission-meta-value')).toHaveText(
     'npm run test:e2e -- child-verification'
@@ -169,7 +185,7 @@ test('renders a child permission in its active parent and completes child work a
       completed: true,
       toolStatus: 'completed',
     });
-  await page.getByLabel('Back to sessions').click();
+  await showSessionList(page);
   await expect(
     page
       .locator('.session-item')

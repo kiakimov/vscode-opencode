@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import { postWebviewMessage } from './helpers';
+
+/** Reads the session that the editor chat shows. */
+function getActiveSessionId(page: Page) {
+  return page.evaluate(
+    () =>
+      // SAFETY: The isolated harness exposes its composer state on the page window.
+      (
+        window as Window & {
+          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+        }
+      ).__varroE2E?.getComposerState?.().activeSessionId
+  );
+}
 
 test('shows the degraded transport banner while keeping chat usable', async ({ page }) => {
   await page.clock.install();
@@ -15,7 +29,7 @@ test('clears the reconnect banner after live updates recover for an active sessi
   await page.clock.install();
   await page.goto('/e2e/harness/index.html?scenario=restored-session');
 
-  await expect(page.getByLabel('Back to sessions').locator('..').getByText('Restored Session')).toBeVisible();
+  await expect.poll(() => getActiveSessionId(page)).toBe('session-restored');
 
   const banner = page.getByRole('status').filter({ hasText: 'Live updates are reconnecting' });
   await expect(banner).toHaveCount(0);
@@ -48,9 +62,7 @@ test('keeps the active session visible through a maintenance reconnect cycle', a
   await page.clock.install();
   await page.goto('/e2e/harness/index.html?scenario=maintenance-reconnect');
 
-  await expect(
-    page.getByLabel('Back to sessions').locator('..').getByText('Maintenance reconnect')
-  ).toBeVisible();
+  await expect.poll(() => getActiveSessionId(page)).toBe('session-maintenance-reconnect');
   await expect(
     page.getByText('The previous response should stay visible while the stream reconnects.', {
       exact: true,
@@ -62,6 +74,7 @@ test('keeps the active session visible through a maintenance reconnect cycle', a
   await expect(banner).toHaveCount(0);
   await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeEditable();
 
+  expect(await getActiveSessionId(page)).toBe('session-maintenance-reconnect');
   await expect(
     page.getByText('The previous response should stay visible while the stream reconnects.', {
       exact: true,

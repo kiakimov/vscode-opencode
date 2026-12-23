@@ -55,14 +55,14 @@ afterEach(() => {
 });
 
 describe('main chat view persistence', () => {
-  it('restores the folder view from VS Code state after the webview origin changes', async () => {
-    const first = await import('./state-view-persistence');
+  it('keeps the folder view in VS Code state, not in the webview origin storage', async () => {
+    const persistence = await import('./state-view-persistence');
     flushSolid();
-    first.persistLastOpenedView(
+    persistence.persistLastOpenedView(
       { type: 'session', sessionId: 'session-a', directory: '/repo-a' },
       1
     );
-    first.persistActiveSessionId('session-a');
+    persistence.persistActiveSessionId('session-a');
 
     expect(savedState['varro.lastOpenedView:/repo-a']).toEqual({
       type: 'session',
@@ -70,18 +70,8 @@ describe('main chat view persistence', () => {
       directory: '/repo-a',
       timestamp: 1,
     });
+    expect(savedState['varro.lastActiveSessionId:/repo-a']).toBe('session-a');
     expect(window.localStorage.getItem('varro.lastOpenedView:/repo-a')).toBeNull();
-    window.localStorage.clear();
-    flushSolid();
-    vi.resetModules();
-    flushSolid();
-
-    const restored = await import('./state-view-persistence');
-    flushSolid();
-    expect(restored.getPersistedLastOpenedView()).toEqual(
-      savedState['varro.lastOpenedView:/repo-a']
-    );
-    expect(restored.getPersistedActiveSessionId()).toBe('session-a');
   });
 
   it('keeps separate views and active sessions for each selected folder', async () => {
@@ -97,22 +87,16 @@ describe('main chat view persistence', () => {
 
     setState(storePath('editorContext', 'workspacePath', '/repo-b'));
     flushSolid();
-    expect(persistence.getPersistedLastOpenedView()).toBeNull();
-    expect(persistence.getPersistedActiveSessionId()).toBeNull();
     persistence.persistLastOpenedView({ type: 'sessions-list' }, 2);
     persistence.persistActiveSessionId('session-b');
 
-    setState(storePath('editorContext', 'workspacePath', '/repo-a'));
-    flushSolid();
-    expect(persistence.getPersistedLastOpenedView()).toMatchObject({ sessionId: 'session-a' });
-    expect(persistence.getPersistedActiveSessionId()).toBe('session-a');
-    setState(storePath('editorContext', 'workspacePath', '/repo-b'));
-    flushSolid();
-    expect(persistence.getPersistedLastOpenedView()).toEqual({
+    expect(savedState['varro.lastOpenedView:/repo-a']).toMatchObject({ sessionId: 'session-a' });
+    expect(savedState['varro.lastActiveSessionId:/repo-a']).toBe('session-a');
+    expect(savedState['varro.lastOpenedView:/repo-b']).toEqual({
       type: 'sessions-list',
       timestamp: 2,
     });
-    expect(persistence.getPersistedActiveSessionId()).toBe('session-b');
+    expect(savedState['varro.lastActiveSessionId:/repo-b']).toBe('session-b');
   });
 
   it('normalizes Windows folder identities', async () => {
@@ -125,43 +109,14 @@ describe('main chat view persistence', () => {
     persistence.persistLastOpenedView({ type: 'new-session' }, 3);
     setState(storePath('editorContext', 'workspacePath', 'c:/repo/'));
     flushSolid();
-    expect(persistence.getPersistedLastOpenedView()).toEqual({ type: 'new-session', timestamp: 3 });
+    persistence.persistLastOpenedView({ type: 'sessions-list' }, 4);
+
+    const views = Object.entries(savedState).filter(([key]) =>
+      key.startsWith('varro.lastOpenedView:')
+    );
+    expect(views).toHaveLength(1);
+    expect(views[0]?.[1]).toEqual({ type: 'sessions-list', timestamp: 4 });
   });
-
-  it('migrates a legacy route only for the folder containing its session directory', async () => {
-    const legacy = {
-      type: 'session',
-      sessionId: 'session-a',
-      directory: '/repo-a/subdir',
-      timestamp: 1,
-    };
-    window.localStorage.setItem('varro.lastOpenedView', JSON.stringify(legacy));
-    flushSolid();
-    const persistence = await import('./state-view-persistence');
-    flushSolid();
-    const { setState } = await import('./app-state');
-    flushSolid();
-    setState(storePath('editorContext', 'workspacePath', '/repo-b'));
-    flushSolid();
-    expect(persistence.getPersistedLastOpenedView()).toBeNull();
-    expect(savedState['varro.lastOpenedView:/repo-b']).toBeUndefined();
-
-    setState(storePath('editorContext', 'workspacePath', '/repo-a'));
-    flushSolid();
-    expect(persistence.getPersistedLastOpenedView()).toEqual(legacy);
-    expect(savedState['varro.lastOpenedView:/repo-a']).toEqual(legacy);
-  });
-
-  it.each(['new-session', 'sessions-list'])(
-    'does not migrate an unscoped %s view into another folder',
-    async (type) => {
-      window.localStorage.setItem('varro.lastOpenedView', JSON.stringify({ type, timestamp: 1 }));
-      flushSolid();
-      const persistence = await import('./state-view-persistence');
-      flushSolid();
-      expect(persistence.getPersistedLastOpenedView()).toBeNull();
-    }
-  );
 
   it('keeps editor routes in the unscoped state used by the panel serializer', async () => {
     installView('/repo-a', 'editor');
@@ -174,6 +129,5 @@ describe('main chat view persistence', () => {
     );
     expect(savedState['varro.lastOpenedView']).toMatchObject({ sessionId: 'editor-session' });
     expect(savedState['varro.lastOpenedView:/repo-a']).toBeUndefined();
-    expect(persistence.getPersistedLastOpenedView()).toMatchObject({ sessionId: 'editor-session' });
   });
 });

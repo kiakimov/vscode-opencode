@@ -9,7 +9,6 @@ import * as openCodeModule from '../hooks/useOpenCode';
 import {
   Chat,
   getAttentionSessions,
-  getAutoOpenSessionIdForFilter,
   getHeaderAttentionCount,
   getHeaderSessionCounts,
 } from './Chat';
@@ -28,8 +27,6 @@ import {
 } from './chat/SessionListView';
 import { isEmptySession } from '../lib/empty-session';
 import { client } from '../lib/client';
-import { warningCircleIcon } from '../lib/ui-icons';
-import { toCssUrl } from './UiIcon';
 import { openBackgroundProcessView } from '../lib/background-process-view';
 import { openSubagentSessionsView, subagentSessionsRequest } from '../lib/subagent-sessions-view';
 import { openSideQuestion, sideQuestionView } from './chat/side-question';
@@ -40,10 +37,6 @@ import {
   requestSessionSearchFocus,
   startLoading,
   stopLoading,
-  setDesktopSessionPaneSide,
-  setSelectedAgent,
-  setSelectedModel,
-  getSelectedAgentForSession,
   hasActiveUsageLimit,
   state,
   setSessionFailed,
@@ -57,8 +50,6 @@ import {
   setShowSessionPicker,
   showSessionPicker,
   setSessionListCovered,
-  draftSessionId,
-  getEffectiveComposerSessionId,
   setSessionUsageLimit,
   setMessagesIncremental,
   removeResolvedQuestion,
@@ -83,8 +74,6 @@ let cleanup: (() => void) | undefined;
 let originalResizeObserver: typeof globalThis.ResizeObserver | undefined;
 let originalMatchMedia: typeof globalThis.matchMedia | undefined;
 let originalScrollIntoView: typeof HTMLElement.prototype.scrollIntoView | undefined;
-let desktopMediaQueryMatches = false;
-let desktopMediaQueryListeners = new Set<(event: MediaQueryListEvent) => void>();
 // SAFETY: Tests own the optional host bootstrap state and clear it after each case.
 const hostWindow = window as typeof window & {
   __initialWebviewState?: unknown;
@@ -97,13 +86,6 @@ const hostWindow = window as typeof window & {
 type TestWebviewState = {
   'varro.lastOpenedView'?: { type: string; sessionId?: string; timestamp?: number };
 };
-
-function dispatchDesktopMediaQueryChange(matches: boolean) {
-  desktopMediaQueryMatches = matches;
-  // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
-  const event = { matches, media: '(min-width: 1400px)' } as MediaQueryListEvent;
-  desktopMediaQueryListeners.forEach((listener) => listener(event));
-}
 
 function preventKeyboardDefault(event: KeyboardEvent) {
   event.preventDefault();
@@ -173,6 +155,25 @@ function renderChat() {
   flushSolid();
 }
 
+/**
+ * Makes this webview an editor tab. Drafts are keyed by view, so set it before typing a draft.
+ */
+function openEditorSurface(sessionId: string | null = state.activeSessionId) {
+  hostWindow.__initialWebviewState = {
+    webviewContext: {
+      viewId: 'editor-test',
+      surface: 'editor',
+      initialRoute: sessionId ? { type: 'session', sessionId } : { type: 'new-session' },
+    },
+  };
+}
+
+/** Renders Chat as an editor tab, the only surface that shows a chat. */
+function renderEditorChat() {
+  if (hostWindow.__initialWebviewState === undefined) openEditorSurface();
+  renderChat();
+}
+
 function click(target: Element | null | undefined) {
   target?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
   flushSolid();
@@ -197,11 +198,6 @@ function sectionToggle(label: string) {
 function openSessionPicker() {
   setShowSessionPicker(true);
   flushSolid();
-}
-
-/** Opens chats in this webview, as the e2e harness does, instead of in editor tabs. */
-function openChatsInPlace() {
-  applyState(storePath('sessionList', readSessionListOptions({ defaultAction: 'sidebar' })));
 }
 
 function spyOnDeleteImmediately() {
@@ -304,57 +300,24 @@ type HeaderSession = HeaderSessions[number];
 const never = () => false;
 
 /** The header failed count from the production counter, with only the failed predicate set. */
-function getHeaderFailedCount(
-  sessions: HeaderSessions,
-  isFailed: (sessionId: string) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
-) {
-  return getHeaderSessionCounts(
-    sessions,
-    activeSessionId,
-    isSessionPickerOpen,
-    never,
-    never,
-    isFailed,
-    never
-  ).failed;
+function getHeaderFailedCount(sessions: HeaderSessions, isFailed: (sessionId: string) => boolean) {
+  return getHeaderSessionCounts(sessions, never, never, isFailed, never).failed;
 }
 
 /** The header running count from the production counter, with only the running predicate set. */
 function getHeaderRunningCount(
   sessions: HeaderSessions,
-  isRunning: (sessionId: string) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
+  isRunning: (sessionId: string) => boolean
 ) {
-  return getHeaderSessionCounts(
-    sessions,
-    activeSessionId,
-    isSessionPickerOpen,
-    isRunning,
-    never,
-    never,
-    never
-  ).running;
+  return getHeaderSessionCounts(sessions, isRunning, never, never, never).running;
 }
 
 /** The header completed count from the production counter, with only the completed predicate set. */
 function getHeaderCompletedCount(
   sessions: HeaderSessions,
-  isCompleted: (session: HeaderSession) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
+  isCompleted: (session: HeaderSession) => boolean
 ) {
-  return getHeaderSessionCounts(
-    sessions,
-    activeSessionId,
-    isSessionPickerOpen,
-    never,
-    never,
-    never,
-    isCompleted
-  ).completed;
+  return getHeaderSessionCounts(sessions, never, never, never, isCompleted).completed;
 }
 
 beforeEach(() => {
@@ -366,29 +329,19 @@ beforeEach(() => {
   originalResizeObserver = globalThis.ResizeObserver;
   originalMatchMedia = globalThis.matchMedia;
   originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
-  desktopMediaQueryMatches = false;
-  desktopMediaQueryListeners = new Set();
   globalThis.ResizeObserver = class ResizeObserver implements globalThis.ResizeObserver {
     observe(_target: Element, _options?: ResizeObserverOptions) {}
     unobserve(_target: Element) {}
     disconnect() {}
   };
   globalThis.matchMedia = vi.fn().mockImplementation((query: string) => ({
-    matches: query === '(min-width: 1400px)' ? desktopMediaQueryMatches : false,
+    matches: false,
     media: query,
     onchange: null,
-    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-      if (query === '(min-width: 1400px)') desktopMediaQueryListeners.add(listener);
-    },
-    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
-      if (query === '(min-width: 1400px)') desktopMediaQueryListeners.delete(listener);
-    },
-    addListener: (listener: (event: MediaQueryListEvent) => void) => {
-      if (query === '(min-width: 1400px)') desktopMediaQueryListeners.add(listener);
-    },
-    removeListener: (listener: (event: MediaQueryListEvent) => void) => {
-      if (query === '(min-width: 1400px)') desktopMediaQueryListeners.delete(listener);
-    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    addListener: () => {},
+    removeListener: () => {},
     dispatchEvent: () => true,
   }));
 });
@@ -437,8 +390,6 @@ afterEach(() => {
   applyState(storePath('streamingText', ''));
   applyState(storePath('compactingSessionIds', []));
   applyState(storePath('sessionList', readSessionListOptions()));
-  setDesktopSessionPaneSide('left');
-  flushSolid();
   setShowSessionPicker(false);
   flushSolid();
   setSessionListCovered(false);
@@ -511,6 +462,7 @@ it.each([false, true])(
   'keeps a moved conversation writable without a warning, worktree=%s',
   (isGitWorktree) => {
     const directory = isGitWorktree ? '/worktrees/feature' : '/outside';
+    openEditorSurface('session-1');
     applyState(
       storePath('sessions', [
         session('session-1', 500, {
@@ -528,7 +480,7 @@ it.each([false, true])(
     flushSolid();
     applyState(storePath('selectedModel', { providerID: 'openai', modelID: 'test-model' }));
     try {
-      renderChat();
+      renderEditorChat();
       expect(container!.querySelector('.chat-transport-banner')).toBeNull();
       expect(state.activeSessionId).toBe('session-1');
       const send = container!.querySelector<HTMLButtonElement>('button[aria-label="Send (Enter)"]');
@@ -545,6 +497,7 @@ it.each([false, true])(
   'reconciles a verified worktree snapshot without clearing a newer move, newerMove=%s',
   (newerMove) => {
     const directory = '/worktrees/feature';
+    openEditorSurface('session-1');
     const moved = session('session-1', 500, {
       directory,
       transfer: { originDirectory: '/repo', available: false },
@@ -567,7 +520,7 @@ it.each([false, true])(
       resetToolCallExpansionState: vi.fn(),
       publishSessionModel: vi.fn(),
     });
-    renderChat();
+    renderEditorChat();
     expect(container!.querySelector('.chat-transport-banner')).toBeNull();
     expect(
       container!.querySelector<HTMLButtonElement>('button[aria-label="Send (Enter)"]')?.disabled
@@ -1126,64 +1079,6 @@ describe('getPrimarySessionsForFilter', () => {
   });
 });
 
-describe('getAutoOpenSessionIdForFilter', () => {
-  const sessions = [
-    session('active', 700),
-    session('running-target', 600),
-    session('running-other', 500),
-    session('attention-target', 400),
-    session('running-subagent', 300, { parentID: 'active' }),
-  ];
-
-  it('returns the lone sibling match when the chat view is active', () => {
-    expect(
-      getAutoOpenSessionIdForFilter(
-        sessions,
-        'attention',
-        'active',
-        false,
-        (sessionId) => sessionId === 'running-target' || sessionId === 'running-other',
-        (sessionId) => sessionId === 'attention-target',
-        () => false,
-        () => false
-      )
-    ).toBe('attention-target');
-  });
-
-  it('does not auto-open while the picker is already visible', () => {
-    expect(
-      getAutoOpenSessionIdForFilter(
-        sessions,
-        'attention',
-        'active',
-        true,
-        (sessionId) => sessionId === 'running-target' || sessionId === 'running-other',
-        (sessionId) => sessionId === 'attention-target',
-        () => false,
-        () => false
-      )
-    ).toBeNull();
-  });
-
-  it('does not auto-open when multiple sibling matches remain', () => {
-    expect(
-      getAutoOpenSessionIdForFilter(
-        sessions,
-        'running',
-        'active',
-        false,
-        (sessionId) =>
-          sessionId === 'running-target' ||
-          sessionId === 'running-other' ||
-          sessionId === 'running-subagent',
-        () => false,
-        () => false,
-        () => false
-      )
-    ).toBeNull();
-  });
-});
-
 describe('getSubagentSessionsForParent', () => {
   it('returns only sub-agent sessions for the selected parent', () => {
     const sessions = [
@@ -1455,43 +1350,6 @@ describe('header status badges', () => {
     expect(container?.querySelector('.chat-header-running-count')?.textContent).toBe('2');
   });
 
-  it('shows an hourglass beside the active title even when desktop header actions are hidden', () => {
-    const now = Date.now();
-    desktopMediaQueryMatches = true;
-    applyState(storePath('sessions', [session('waiting', now)]));
-    applyState(storePath('activeSessionId', 'waiting'));
-    applyState(
-      storePath('sessionStatus', {
-        waiting: { type: 'busy', background: true, backgroundStartedAt: now - 60_000 },
-      })
-    );
-    setShowSessionPicker(false);
-    flushSolid();
-    renderChat();
-    const marker = container?.querySelector(
-      '.chat-header-chat-desktop .chat-header-pending-marker'
-    );
-    expect(marker?.getAttribute('aria-label')).toBe('Pending background task');
-    expect(marker?.textContent).toBe('');
-    expect(marker?.querySelector('.ui-icon')).not.toBeNull();
-    expect(marker?.classList.contains('is-stuck')).toBe(false);
-    applyState(
-      storePath('sessionStatus', 'waiting', {
-        type: 'busy',
-        background: true,
-        backgroundStartedAt: now - 60_000,
-        backgroundStuck: 'gofmt waits on stdin.',
-      })
-    );
-    flushSolid();
-    expect(marker?.classList.contains('is-stuck')).toBe(true);
-    expect(marker?.getAttribute('aria-label')).toBe(
-      'Background process may be stuck: gofmt waits on stdin.'
-    );
-    expect(
-      marker?.querySelector<HTMLElement>('.ui-icon')?.style.getPropertyValue('--ui-icon-mask')
-    ).toBe(toCssUrl(warningCircleIcon));
-  });
   it('keeps background details through completion and closes them on session switch', async () => {
     const now = Date.now();
     applyState(storePath('sessions', [session('waiting', now), session('other', now)]));
@@ -1697,29 +1555,6 @@ describe('header status badges', () => {
     expect(row?.querySelector('.session-item-indicator.is-running')).toBeNull();
   });
 
-  it('keeps list settling local when the session list remounts during a parent settle window', () => {
-    applyState(
-      storePath('sessions', [session('first', Date.now()), session('other', Date.now() - 1)])
-    );
-    applyState(storePath('activeSessionId', 'other'));
-    applyState(storePath('sessionStatus', { first: { type: 'busy' } }));
-    renderChat();
-    applyState(storePath('sessionStatus', 'first', { type: 'idle' }));
-    vi.advanceTimersByTime(500);
-    flushSolid();
-    expect(container?.querySelector('.session-item-indicator.is-running')).not.toBeNull();
-    const previousRow = container?.querySelector('[data-session-id="first"]');
-
-    openSessionPicker();
-
-    expect(container?.querySelector('.session-item')).not.toBeNull();
-    expect(container?.querySelector('[data-session-id="first"]')).not.toBe(previousRow);
-    expect(container?.querySelector('.session-item-indicator.is-running')).toBeNull();
-    vi.advanceTimersByTime(700);
-    flushSolid();
-    expect(container?.querySelector('.session-item-indicator.is-running')).toBeNull();
-  });
-
   it('shows a count only for running sessions', () => {
     applyState(
       storePath('sessions', [
@@ -1819,7 +1654,7 @@ describe('header status badges', () => {
     expect(state.failedSessionIds).toEqual(['failed-1', 'failed-2']);
   });
 
-  it('shows an actively loading session as running when its status entry is idle', async () => {
+  it('shows an actively loading session as running when its status entry is idle', () => {
     applyState(
       storePath('sessions', [session('active-loading', 500), session('other-running', 400)])
     );
@@ -1841,25 +1676,30 @@ describe('header status badges', () => {
     );
     expect(activeRow?.querySelector('.session-item-indicator.is-running')).not.toBeNull();
     expect(container?.querySelector('.chat-header-running-count')?.textContent).toBe('2');
-
-    setShowSessionPicker(false);
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(container?.querySelector('.chat-header-running-count')?.textContent).toBe('1');
   });
 
-  it('renders an embedded session sidebar alongside the active chat view', () => {
+  it('never renders a chat in the sidebar, even with the session picker closed', () => {
+    hostWindow.__initialWebviewState = {
+      webviewContext: {
+        viewId: 'sidebar-test',
+        surface: 'sidebar',
+        initialRoute: { type: 'new-session' },
+      },
+    };
     applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
     applyState(storePath('activeSessionId', 'session-1'));
+    setShowSessionPicker(false);
+    flushSolid();
 
     renderChat();
 
-    expect(container?.querySelector('.chat-workspace')).toBeInstanceOf(HTMLDivElement);
-    expect(container?.querySelector('.chat-session-sidebar')).toBeInstanceOf(HTMLElement);
-    expect(container?.querySelector('.session-list-view-sidebar')).toBeInstanceOf(HTMLDivElement);
-    expect(container?.querySelector('.chat-main-shell')).toBeInstanceOf(HTMLDivElement);
+    expect(container?.querySelector('.session-list-view')).toBeInstanceOf(HTMLDivElement);
+    expect(
+      container?.querySelector('.chat-header-session-picker .chat-header-title-text')?.textContent
+    ).toBe('Sessions (2)');
+    expect(container?.querySelector('.chat-workspace')).toBeNull();
+    expect(container?.querySelector('.chat-main-shell')).toBeNull();
+    expect(container?.querySelector('.rich-composer')).toBeNull();
   });
 
   it('switches sessions in persisted pin order when requested by the extension host', () => {
@@ -1877,7 +1717,7 @@ describe('header status badges', () => {
     applyState(storePath('pinnedSessionIds', ['oldest', 'middle']));
     applyState(storePath('activeSessionId', 'oldest'));
 
-    renderChat();
+    renderEditorChat();
 
     window.dispatchEvent(
       new MessageEvent('message', {
@@ -1887,6 +1727,35 @@ describe('header status badges', () => {
     flushSolid();
 
     expect(selectSessionSpy).toHaveBeenCalledWith('middle');
+  });
+
+  it('reveals the next session in its own tab instead of closing this one as a duplicate', () => {
+    // SAFETY: The test asserts that the spy is never called, so its result is never read.
+    const selectSessionSpy = vi
+      .spyOn(openCodeModule, 'selectSession')
+      .mockResolvedValue(undefined as never);
+    applyState(storePath('sessions', [session('a', 300), session('b', 200)]));
+    applyState(storePath('activeSessionId', 'a'));
+    applyState(storePath('openEditorSessionIds', ['a', 'b']));
+
+    captureBridgeMessages((sent) => {
+      renderEditorChat();
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          data: { type: 'command/switch-session', payload: { direction: 'next' } },
+        })
+      );
+      flushSolid();
+
+      expect(selectSessionSpy).not.toHaveBeenCalled();
+      expect(sent).toContainEqual(
+        expect.objectContaining({
+          type: 'session/open-in-editor',
+          payload: expect.objectContaining({ sessionId: 'b', rootSessionId: 'b' }),
+        })
+      );
+    });
+    applyState(storePath('openEditorSessionIds', []));
   });
 
   it('navigates opened sessions like browser history', () => {
@@ -1899,7 +1768,7 @@ describe('header status badges', () => {
     applyState(storePath('activeSessionId', 'a'));
 
     captureBridgeMessages((sent) => {
-      renderChat();
+      renderEditorChat();
       const historyState = () => {
         const payload = sent.findLast((message) => message.type === 'commands/state')?.payload;
         return payload && 'canNavigateBack' in payload
@@ -1940,82 +1809,20 @@ describe('header status badges', () => {
     });
   });
 
-  it('includes the session list in browser-style history', () => {
-    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession');
-    applyState(storePath('sessions', [session('a', 300), session('b', 200)]));
-    applyState(storePath('activeSessionId', 'a'));
-    openSessionPicker();
-    const listShown = () =>
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)') != null;
-    const navigate = (direction: 'back' | 'forward') => {
-      window.dispatchEvent(
-        new MessageEvent('message', {
-          data: { type: 'command/navigate-history', payload: { direction } },
-        })
-      );
-      flushSolid();
-    };
-
-    renderChat();
-    expect(listShown()).toBe(true);
-
-    applyState(storePath('activeSessionId', 'b'));
-    setShowSessionPicker(false);
-    flushSolid();
-    expect(listShown()).toBe(false);
-
-    navigate('back');
-    expect(listShown()).toBe(true);
-    expect(selectSessionSpy).not.toHaveBeenCalled();
-
-    navigate('forward');
-    expect(listShown()).toBe(false);
-    expect(state.activeSessionId).toBe('b');
-    expect(selectSessionSpy).not.toHaveBeenCalled();
-  });
-
-  it('returns to the sessions list with Escape', async () => {
+  it('keeps a top-level editor chat open on Escape', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(storePath('sessions', [session('active', 500), session('other', 400)]));
     applyState(storePath('activeSessionId', 'active'));
 
-    renderChat();
-
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    renderEditorChat();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeInstanceOf(HTMLDivElement);
-  });
-
-  it('keeps sending to the visible chat after Escape opens the desktop session list', async () => {
-    desktopMediaQueryMatches = true;
-    applyState(storePath('sessions', [session('active', 500), session('other', 400)]));
-    applyState(storePath('activeSessionId', 'active'));
-
-    renderChat();
-    expect(draftSessionId()).toBe('active');
-
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(showSessionPicker()).toBe(true);
+    expect(selectSessionSpy).not.toHaveBeenCalled();
+    expect(container?.querySelector('.session-list-view')).toBeNull();
     expect(container?.querySelector('.chat-main-shell')).toBeInstanceOf(HTMLDivElement);
-    expect(draftSessionId()).toBe('active');
-    expect(getEffectiveComposerSessionId()).toBe('active');
-
-    // Narrowing reveals the list composer, which owns a new chat draft.
-    desktopMediaQueryMatches = false;
-    for (const listener of desktopMediaQueryListeners) {
-      // SAFETY: Chat only reads `matches` from the media query change event.
-      listener({ matches: false } as MediaQueryListEvent);
-    }
-    flushSolid();
-    expect(draftSessionId()).toBeNull();
   });
 
   it('opens MCP settings as a separate screen and returns to the same chat with Escape', async () => {
@@ -2025,11 +1832,12 @@ describe('header status badges', () => {
       effective: { docs: false },
       editable: true,
     });
+    openEditorSurface('active');
     applyState(storePath('sessions', [session('active', 500)]));
     applyState(storePath('activeSessionId', 'active'));
     setInputText('Keep this draft');
     flushSolid();
-    renderChat();
+    renderEditorChat();
     setShowMcpSettings(true);
     flushSolid();
     expect(
@@ -2047,9 +1855,8 @@ describe('header status badges', () => {
     expect(showMcpSettings()).toBe(false);
     expect(container?.querySelector('.mcp-settings-panel')).toBeNull();
     expect(state.activeSessionId).toBe('active');
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
+    expect(container?.querySelector('.session-list-view')).toBeNull();
+    expect(container?.querySelector('.chat-main-shell')).toBeInstanceOf(HTMLDivElement);
     expect(inputText()).toBe('Keep this draft');
   });
 
@@ -2137,10 +1944,13 @@ describe('header status badges', () => {
   });
 
   it('leaves Escape to nested chat controls that consume it', async () => {
-    applyState(storePath('sessions', [session('active', 500), session('other', 400)]));
-    applyState(storePath('activeSessionId', 'active'));
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
+    applyState(
+      storePath('sessions', [session('parent', 500), session('child', 400, { parentID: 'parent' })])
+    );
+    applyState(storePath('activeSessionId', 'child'));
 
-    renderChat();
+    renderEditorChat();
     window.addEventListener('keydown', preventKeyboardDefault);
     flushSolid();
 
@@ -2151,9 +1961,8 @@ describe('header status badges', () => {
     window.removeEventListener('keydown', preventKeyboardDefault);
     flushSolid();
 
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
+    expect(selectSessionSpy).not.toHaveBeenCalled();
+    expect(state.activeSessionId).toBe('child');
   });
 
   it('clears a session list filter on Escape and never leaves the list', async () => {
@@ -2193,47 +2002,6 @@ describe('header status badges', () => {
     expect(state.activeSessionId).toBe('working');
   });
 
-  it('keeps desktop session controls in the sessions sidebar instead of duplicating them', () => {
-    applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
-    applyState(storePath('activeSessionId', 'session-1'));
-    applyState(
-      storePath('sessionStatus', {
-        'session-2': { type: 'busy' },
-      })
-    );
-
-    renderChat();
-
-    const desktopHeader = container?.querySelector('.chat-header-chat-desktop');
-    const desktopActions = desktopHeader?.querySelector('.chat-header-actions');
-    const sidebarHeader = container?.querySelector('.chat-session-sidebar-header');
-    const compactHeader = container?.querySelector('.interactive-session > .chat-header');
-
-    expect(desktopHeader).toBeInstanceOf(HTMLDivElement);
-    expect(desktopHeader?.querySelector('.chat-header-title-text')?.textContent).toBe('session-1');
-    // Only the chat's own file diff switch stays next to the sessions sidebar.
-    expect(
-      [...(desktopActions?.querySelectorAll('button') ?? [])].map((button) =>
-        button.getAttribute('aria-label')
-      )
-    ).toEqual(['Show file diffs']);
-    expect(desktopHeader?.querySelector('.chat-header-running-badge')).toBeNull();
-    expect(desktopHeader?.querySelector('.chat-header-btn[aria-label="New chat"]')).toBeNull();
-    expect(sidebarHeader?.querySelector('.chat-header-running-badge')).toBeInstanceOf(
-      HTMLButtonElement
-    );
-    expect(sidebarHeader?.querySelector('.chat-header-running-count')?.textContent).toBe('1');
-    expect(sidebarHeader?.querySelector('.chat-header-btn[aria-label="New chat"]')).toBeInstanceOf(
-      HTMLButtonElement
-    );
-    expect(compactHeader?.querySelector('.chat-header-running-badge')).toBeInstanceOf(
-      HTMLButtonElement
-    );
-    expect(compactHeader?.querySelector('.chat-header-btn[aria-label="New chat"]')).toBeInstanceOf(
-      HTMLButtonElement
-    );
-  });
-
   it('shows a background plan completion as an ordinary completed reply', async () => {
     const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     const now = Date.now();
@@ -2245,10 +2013,7 @@ describe('header status badges', () => {
 
     renderChat();
 
-    openSessionPicker();
     applyState(storePath('activeSessionId', 'active'));
-    setShowSessionPicker(false);
-    flushSolid();
     const header = container?.querySelector('.interactive-session > .chat-header');
     expect(header?.querySelector('.chat-header-completed-badge')).toBeNull();
 
@@ -2267,9 +2032,11 @@ describe('header status badges', () => {
     flushSolid();
     await Promise.resolve();
     flushSolid();
-    expect(selectSessionSpy).toHaveBeenCalledWith('plan-1');
-
-    openSessionPicker();
+    // The badge only filters the list; a row opens the reply in an editor tab.
+    expect(selectSessionSpy).not.toHaveBeenCalled();
+    expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
+      'Completed'
+    );
     expect(
       container?.querySelector('[data-session-id="plan-1"] .session-item-indicator.is-completed')
     ).not.toBeNull();
@@ -2294,7 +2061,6 @@ describe('header status badges', () => {
     renderChat();
 
     expect(container?.querySelector('.interactive-session > .chat-header')).toBeNull();
-    expect(container?.querySelector('.chat-header-chat-desktop')).toBeNull();
     expect(container?.querySelector('.chat-main-shell')).toBeInstanceOf(HTMLDivElement);
   });
 
@@ -2675,7 +2441,7 @@ describe('header status badges', () => {
     });
   });
 
-  it('shows the active session subagent button beside the title and opens its sub-agent list', async () => {
+  it("opens a session's sub-agent list from its row menu", async () => {
     applyState(
       storePath('sessions', [
         session('parent', 500),
@@ -2684,38 +2450,25 @@ describe('header status badges', () => {
         session('other', 200),
       ])
     );
-    applyState(storePath('activeSessionId', 'parent'));
 
     renderChat();
 
-    const headerLeft = container?.querySelector('.chat-header-left');
-    const title = headerLeft?.querySelector('.chat-header-title-text');
-    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
-    const subagentsButton = headerLeft?.querySelector(
-      '.chat-header-subagents'
-    ) as HTMLButtonElement | null;
-    const sessionMeta = headerLeft?.querySelector('.chat-header-session-meta');
-    const metadataChildren = Array.from(sessionMeta?.children ?? []);
-
-    expect(title?.textContent).toBe('parent');
-    expect(sessionMeta?.classList).toContain('has-subagents');
-    expect(subagentsButton?.getAttribute('aria-label')).toBe('Show 2 sub-agent sessions');
-    expect(subagentsButton?.textContent?.trim()).toBe('2');
-    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
-    expect(
-      metadataChildren.indexOf(title?.closest('.chat-header-session-title') as Element)
-    ).toBeLessThan(metadataChildren.indexOf(subagentsButton as Element));
+    container
+      ?.querySelector('[data-session-id="parent"]')
+      ?.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
     flushSolid();
-
-    click(subagentsButton);
+    click(
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find(
+        (button) => button.textContent?.trim() === 'Show sub-agent sessions'
+      )
+    );
     await Promise.resolve();
     flushSolid();
 
     expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
       'Sub-agents for parent'
     );
-    const titles = trimmedTexts('.session-item-title');
-    expect(titles).toEqual(['child-1', 'child-2']);
+    expect(trimmedTexts('.session-item-title')).toEqual(['child-1', 'child-2']);
   });
 
   it('opens the subagents list when background subagent work asks for it', async () => {
@@ -2742,22 +2495,6 @@ describe('header status badges', () => {
     expect(trimmedTexts('.session-item-title')).toEqual(['child-1', 'child-2']);
     expect(subagentSessionsRequest()).toBeNull();
     expect(state.activeSessionId).toBe('parent');
-  });
-
-  it('hides the parent subagent button when the active session is a sub-agent', () => {
-    applyState(
-      storePath('sessions', [
-        session('parent', 500),
-        session('child-1', 400, { parentID: 'parent' }),
-        session('child-2', 300, { parentID: 'parent' }),
-      ])
-    );
-    applyState(storePath('activeSessionId', 'child-1'));
-
-    renderChat();
-
-    const subagentsButton = queryButton('.chat-header-subagents');
-    expect(subagentsButton).toBeNull();
   });
 
   it('replaces a managed sub-agent composer with a link to its parent session', async () => {
@@ -2836,7 +2573,7 @@ describe('header status badges', () => {
       })
     );
 
-    renderChat();
+    renderEditorChat();
 
     const footer = container?.querySelector('.managed-subagent-footer');
     const returnButton = footer?.querySelector<HTMLButtonElement>(
@@ -2891,47 +2628,25 @@ describe('header status badges', () => {
     expect(selectSessionSpy).toHaveBeenCalledWith('parent');
   });
 
-  it('returns from an active sub-agent session to its top session sub-agent list', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('returns from a sub-agent editor chat to its root session on Escape', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(
       storePath('sessions', [session('parent', 500), session('child', 400, { parentID: 'parent' })])
     );
     applyState(storePath('activeSessionId', 'child'));
 
-    renderChat();
-
-    const backButton = queryButton(
-      '.chat-header .chat-header-btn[aria-label="Back to sub-agent sessions"]'
-    );
-    expect(backButton).toBeInstanceOf(HTMLButtonElement);
-    expect(
-      container?.querySelectorAll('.chat-header-btn[aria-label="Back to sub-agent sessions"]')
-    ).toHaveLength(1);
-
-    click(backButton);
+    renderEditorChat();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).not.toHaveBeenCalled();
-    expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
-      'Sub-agents for parent'
-    );
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeInstanceOf(HTMLDivElement);
-    expect(container?.querySelector('.session-item-title')?.textContent?.trim()).toBe('child');
+    expect(selectSessionSpy).toHaveBeenCalledExactlyOnceWith('parent');
+    expect(container?.querySelector('.session-list-view')).toBeNull();
   });
 
-  it('returns directly to the parent session when the sub-agent was opened from its task', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('returns directly to the parent session on Escape when the sub-agent was opened from its task', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(
       storePath('sessions', [session('parent', 500), session('child', 400, { parentID: 'parent' })])
     );
@@ -2939,29 +2654,18 @@ describe('header status badges', () => {
     rememberDirectSessionReturn('child', 'parent');
     flushSolid();
 
-    renderChat();
-
-    const backButton = queryButton(
-      '.chat-header .chat-header-btn[aria-label="Back to parent session"]'
-    );
-    expect(backButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(backButton);
+    renderEditorChat();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('parent');
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
+    expect(selectSessionSpy).toHaveBeenCalledExactlyOnceWith('parent');
+    expect(container?.querySelector('.session-list-view')).toBeNull();
   });
 
-  it('returns directly from a Ralph subsession to its manager session', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('returns directly from a Ralph subsession to its manager session on Escape', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(
       storePath('sessions', [
         session('manager', 500),
@@ -2992,111 +2696,35 @@ describe('header status badges', () => {
     });
     flushSolid();
 
-    renderChat();
-
-    const backButton = container?.querySelector<HTMLButtonElement>(
-      '.chat-header .chat-header-btn[aria-label="Back to parent session"]'
-    );
-    expect(backButton).toBeInstanceOf(HTMLButtonElement);
-
-    backButton?.click();
+    renderEditorChat();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
     flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('manager');
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
+    expect(selectSessionSpy).toHaveBeenCalledExactlyOnceWith('manager');
+    expect(container?.querySelector('.session-list-view')).toBeNull();
   });
 
-  it('returns directly to the originating top-level session after following a session link', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('returns directly to the originating top-level session on Escape after following a session link', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(storePath('sessions', [session('origin', 500), session('linked', 400)]));
     applyState(storePath('activeSessionId', 'linked'));
     rememberDirectSessionReturn('linked', 'origin');
     flushSolid();
 
-    renderChat();
-
-    const backButton = queryButton(
-      '.chat-header .chat-header-btn[aria-label="Back to parent session"]'
-    );
-    expect(backButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(backButton);
+    renderEditorChat();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('origin');
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
+    expect(selectSessionSpy).toHaveBeenCalledExactlyOnceWith('origin');
+    expect(container?.querySelector('.session-list-view')).toBeNull();
   });
 
-  it('shows desktop sub-agent navigation in both the chat header and session sidebar', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-    desktopMediaQueryMatches = true;
-    applyState(
-      storePath('sessions', [
-        session('parent', 500),
-        session('child', 400, { parentID: 'parent' }),
-        session('sibling', 300, { parentID: 'parent' }),
-        session('other', 200),
-      ])
-    );
-    applyState(storePath('activeSessionId', 'child'));
-
-    renderChat();
-
-    const desktopBackButton = queryButton(
-      '.chat-header-chat-desktop .chat-header-btn[aria-label="Back to parent session"]'
-    );
-    const sidebar = container?.querySelector('.session-list-view-sidebar');
-    const sidebarHeader = container?.querySelector('.chat-session-sidebar-header');
-    expect(desktopBackButton).toBeInstanceOf(HTMLButtonElement);
-    expect(
-      container?.querySelectorAll('.chat-header-btn[aria-label="Back to parent session"]')
-    ).toHaveLength(1);
-    expect(sidebarHeader?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
-      'Sub-agents for parent'
-    );
-    expect(
-      sidebarHeader?.querySelector('.chat-header-btn[aria-label="Back to sessions"]')
-    ).toBeInstanceOf(HTMLButtonElement);
-    expect(trimmedTexts('.session-item-title', sidebar)).toEqual(['child', 'sibling']);
-
-    sidebarHeader
-      ?.querySelector<HTMLButtonElement>('.chat-header-btn[aria-label="Back to sessions"]')
-      ?.click();
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(trimmedTexts('.session-item-title', sidebar)).toEqual(['parent', 'other']);
-    expect(selectSessionSpy).not.toHaveBeenCalled();
-
-    desktopBackButton?.click();
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(selectSessionSpy).toHaveBeenCalledWith('parent');
-  });
-
-  it('returns from a nested sub-agent session to the top session sub-agent list', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('returns from a nested sub-agent editor chat to its root session on Escape', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(
       storePath('sessions', [
         session('top', 500),
@@ -3106,59 +2734,46 @@ describe('header status badges', () => {
     );
     applyState(storePath('activeSessionId', 'grandchild'));
 
-    renderChat();
-
-    const topButton = queryButton(
-      '.chat-header .chat-header-btn[aria-label="Back to sub-agent sessions"]'
-    );
-    expect(topButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(topButton);
+    renderEditorChat();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    flushSolid();
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).not.toHaveBeenCalled();
-    expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
-      'Sub-agents for top'
-    );
-    const titles = trimmedTexts('.session-item-title');
-    expect(titles).toEqual(['child', 'grandchild']);
+    expect(selectSessionSpy).toHaveBeenCalledExactlyOnceWith('top');
+    expect(container?.querySelector('.session-list-view')).toBeNull();
   });
 
-  it('returns from the sub-agent list to the parent session', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('returns from a sub-agent list to all sessions with its back button', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(
-      storePath('sessions', [session('parent', 500), session('child', 400, { parentID: 'parent' })])
+      storePath('sessions', [
+        session('parent', 500),
+        session('child', 400, { parentID: 'parent' }),
+        session('other', 300),
+      ])
     );
-    applyState(storePath('activeSessionId', 'parent'));
 
     renderChat();
-
-    const subagentsButton = queryButton('.chat-header-subagents');
-    click(subagentsButton);
+    openSubagentSessionsView('parent');
+    flushSolid();
     await Promise.resolve();
     flushSolid();
+    expect(trimmedTexts('.session-item-title')).toEqual(['child']);
 
-    const backButton = queryButton(
-      '.chat-header .chat-header-btn[aria-label="Back to parent session"]'
-    );
+    const backButton = queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]');
     expect(backButton).toBeInstanceOf(HTMLButtonElement);
-
     click(backButton);
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('parent');
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
+    expect(selectSessionSpy).not.toHaveBeenCalled();
+    expect(container?.querySelector('.chat-header-filter-chip')).toBeNull();
+    expect(trimmedTexts('.session-item-title')).toEqual(['parent', 'other']);
+    expect(container?.querySelector('.chat-main-shell')).toBeNull();
   });
 
-  it('shows session status badges in the desktop session sidebar header', () => {
+  it('shows session status badges in the session list header, including the active session', () => {
     applyState(
       storePath('sessions', [
         session('running-1', 500),
@@ -3185,7 +2800,7 @@ describe('header status badges', () => {
 
     renderChat();
 
-    const sidebarHeader = container?.querySelector('.chat-session-sidebar-header');
+    const sidebarHeader = container?.querySelector('.interactive-session > .chat-header');
 
     expect(sidebarHeader?.querySelector('.chat-header-failed-badge')).toBeInstanceOf(
       HTMLButtonElement
@@ -3206,12 +2821,8 @@ describe('header status badges', () => {
     );
   });
 
-  it('auto-opens the only filtered sibling session from the chat header', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('filters the list from a header badge without opening its only match', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(storePath('sessions', [session('active', 500), session('failed-target', 400)]));
     applyState(storePath('activeSessionId', 'active'));
     applyState(storePath('failedSessionIds', ['failed-target']));
@@ -3225,38 +2836,9 @@ describe('header status badges', () => {
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('failed-target');
-    expect(container?.querySelector('.chat-header-filter-chip')).toBeNull();
-  });
-
-  it('switches to a draft chat view without creating a session', async () => {
-    const createSessionSpy = vi
-      .spyOn(openCodeModule, 'createSession')
-      .mockResolvedValue('new-session');
-
-    applyState(storePath('sessions', [session('active', 500)]));
-    applyState(storePath('activeSessionId', 'active'));
-    openChatsInPlace();
-    openSessionPicker();
-
-    renderChat();
-
-    const newChatButton = queryButton('.chat-header .chat-header-btn[aria-label="New chat"]');
-    expect(newChatButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(newChatButton);
-    await Promise.resolve();
-    flushSolid();
-
-    expect(createSessionSpy).not.toHaveBeenCalled();
-    expect(state.activeSessionId).toBeNull();
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
-    expect(container?.querySelector('.chat-main-shell')).toBeInstanceOf(HTMLDivElement);
-    expect(container?.querySelector('.chat-header .chat-header-title-text')?.textContent).toBe(
-      'New Chat'
-    );
+    expect(selectSessionSpy).not.toHaveBeenCalled();
+    expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe('Failed');
+    expect(trimmedTexts('.session-item-title')).toEqual(['failed-target']);
   });
 
   it('opens a new editor chat from the session list and keeps showing the list', () => {
@@ -3283,157 +2865,6 @@ describe('header status badges', () => {
 
     expect(container?.querySelector('.session-list-view')).not.toBeNull();
     expect(container?.querySelector('[aria-label="Send (Enter)"]')).toBeNull();
-  });
-
-  it('removes a busy streaming transcript when the new-chat button receives a pointer click', async () => {
-    const streamingMessage = assistantMessageEntry('assistant-streaming');
-    streamingMessage.info.time = { created: 1 };
-    streamingMessage.parts = [
-      {
-        id: 'text-streaming',
-        sessionID: 'session-1',
-        messageID: 'assistant-streaming',
-        type: 'text',
-        text: '',
-      },
-    ];
-    applyState(storePath('sessions', [session('session-1', 500, { title: 'Streaming session' })]));
-    applyState(storePath('activeSessionId', 'session-1'));
-    applyState(storePath('sessionStatus', { 'session-1': { type: 'busy' } }));
-    applyState(storePath('messages', [streamingMessage]));
-    applyState(storePath('streamingPartId', 'text-streaming'));
-    applyState(storePath('streamingText', 'Old streaming transcript'));
-    openChatsInPlace();
-    startLoading();
-    flushSolid();
-
-    renderChat();
-    await Promise.resolve();
-    flushSolid();
-    expect(container?.querySelector('[data-msg-id="assistant-streaming"]')).not.toBeNull();
-
-    const newChatButton = container?.querySelector<HTMLButtonElement>(
-      '.chat-header .chat-header-btn[aria-label="New chat"]'
-    );
-    expect(newChatButton).toBeInstanceOf(HTMLButtonElement);
-    newChatButton?.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, button: 0 }));
-    flushSolid();
-    newChatButton?.dispatchEvent(new MouseEvent('pointerup', { bubbles: true, button: 0 }));
-    flushSolid();
-    newChatButton?.dispatchEvent(new MouseEvent('click', { bubbles: true, button: 0 }));
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(state.activeSessionId).toBeNull();
-    expect(container?.querySelector('[data-msg-id="assistant-streaming"]')).toBeNull();
-    expect(container?.querySelector('.chat-header .chat-header-title-text')?.textContent).toBe(
-      'New Chat'
-    );
-
-    await vi.advanceTimersByTimeAsync(17);
-    flushSolid();
-
-    expect(state.messages).toEqual([]);
-    expect(state.streamingPartId).toBeNull();
-    expect(state.streamingText).toBe('');
-  });
-
-  it('reuses an untouched active session instead of creating another from chat view', async () => {
-    const createSessionSpy = vi
-      .spyOn(openCodeModule, 'createSession')
-      .mockResolvedValue('new-session');
-    const deleteImmediatelySpy = spyOnDeleteImmediately();
-
-    const now = Date.now();
-    applyState(storePath('sessions', [untouchedSession('draft-session', now, 'New session')]));
-    applyState(storePath('activeSessionId', 'draft-session'));
-    openChatsInPlace();
-
-    renderChat();
-
-    const newChatButton = queryButton('.chat-header .chat-header-btn[aria-label="New chat"]');
-    expect(newChatButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(newChatButton);
-    await Promise.resolve();
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(deleteImmediatelySpy).not.toHaveBeenCalled();
-    expect(createSessionSpy).not.toHaveBeenCalled();
-    expect(state.activeSessionId).toBe('draft-session');
-  });
-
-  it('reuses an untouched active session instead of creating another from the session picker', async () => {
-    const createSessionSpy = vi
-      .spyOn(openCodeModule, 'createSession')
-      .mockResolvedValue('new-session');
-    const deleteImmediatelySpy = spyOnDeleteImmediately();
-
-    const now = Date.now();
-    applyState(storePath('sessions', [untouchedSession('draft-session', now, 'New session')]));
-    applyState(storePath('activeSessionId', 'draft-session'));
-    openChatsInPlace();
-    openSessionPicker();
-
-    renderChat();
-
-    const newChatButton = queryButton('.chat-header .chat-header-btn[aria-label="New chat"]');
-    expect(newChatButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(newChatButton);
-    await Promise.resolve();
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(deleteImmediatelySpy).not.toHaveBeenCalled();
-    expect(createSessionSpy).not.toHaveBeenCalled();
-    expect(state.activeSessionId).toBe('draft-session');
-    expect(
-      container?.querySelector('.session-list-view:not(.session-list-view-sidebar)')
-    ).toBeNull();
-  });
-
-  it('keeps an untouched active session when returning to the sessions list', async () => {
-    const deleteImmediatelySpy = spyOnDeleteImmediately();
-
-    const now = Date.now();
-    applyState(storePath('sessions', [untouchedSession('draft-session', now, 'New session')]));
-    applyState(storePath('activeSessionId', 'draft-session'));
-
-    renderChat();
-
-    const backButton = queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]');
-    expect(backButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(backButton);
-    await Promise.resolve();
-    flushSolid();
-
-    expect(deleteImmediatelySpy).not.toHaveBeenCalled();
-    expect(container?.querySelector('.session-list-view')).toBeInstanceOf(HTMLDivElement);
-  });
-
-  it('reports that the sessions list covers the selected session', () => {
-    captureBridgeMessages((sent) => {
-      applyState(storePath('sessions', [session('session-1', Date.now())]));
-      applyState(storePath('activeSessionId', 'session-1'));
-      renderChat();
-      const lastCommandState = () =>
-        sent.findLast(
-          (message): message is Extract<WebviewMessage, { type: 'commands/state' }> =>
-            message.type === 'commands/state'
-        )?.payload;
-      expect(lastCommandState()).toMatchObject({ sessionId: 'session-1', listOwnsComposer: false });
-
-      click(queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]'));
-      flushSolid();
-
-      expect(lastCommandState()).toMatchObject({ sessionId: 'session-1', listOwnsComposer: true });
-    });
   });
 
   it('filters completed sessions from the header badge', async () => {
@@ -3465,128 +2896,100 @@ describe('header status badges', () => {
     expect(titles).toEqual(['completed-1', 'completed-2']);
   });
 
-  it('keeps the active completed session out of the chat header but shows it in the sessions list', () => {
-    applyState(storePath('sessions', [session('active-completed', 500), session('other', 400)]));
-    applyState(storePath('activeSessionId', 'active-completed'));
-    applyState(storePath('lastSeenSessions', { other: 400 }));
-    applyState(storePath('completedSessionResponses', { 'active-completed': 500 }));
+  it('marks only filtered completed sessions as read', async () => {
+    const warn = vi.spyOn(console, 'warn');
+    const future = Date.now() + 10_000;
+    const send = vi.fn<(message: WebviewMessage) => void>();
+    // SAFETY: The fixture provides the bridge callback used by postMessage.
+    const bridgeWindow = window as {
+      __sendToExtension?: (message: WebviewMessage) => void;
+    };
+    const previousSend = bridgeWindow.__sendToExtension;
+    bridgeWindow.__sendToExtension = send;
+    try {
+      applyState(
+        storePath('sessions', [
+          session('completed-1', future),
+          session('completed-2', 300),
+          session('running', 250),
+          session('plan', 200),
+          session('child', 150, { parentID: 'completed-1' }),
+        ])
+      );
+      applyState(storePath('sessionStatus', { running: { type: 'busy' } }));
+      applyState(storePath('sessionSelectedAgents', { plan: 'plan' }));
+      applyState(
+        storePath('completedSessionResponses', {
+          'completed-1': future + 500,
+          'completed-2': 300,
+          running: 250,
+          child: 150,
+        })
+      );
+      openSessionPicker();
+      renderChat();
+      expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
 
-    renderChat();
+      requestOpenCompletedSessions();
+      await Promise.resolve();
+      flushSolid();
+      const header = container?.querySelector('.interactive-session > .chat-header');
+      const markAllRead = header?.querySelector<HTMLButtonElement>(
+        '[aria-label="Mark all as read"]'
+      );
+      expect(markAllRead).toBeInstanceOf(HTMLButtonElement);
+      expect(markAllRead!.textContent?.trim()).toBe('Mark all as read');
+      expect(header?.querySelector('.chat-header-filter-chip')?.nextElementSibling).toBe(
+        markAllRead
+      );
+      expect(markAllRead!.closest('.chat-header-left')).not.toBeNull();
+      flushSolid();
+      expect(markAllRead!.querySelector('.ui-icon')).toBeNull();
+      markAllRead!.click();
+      flushSolid();
 
-    const chatHeader = container?.querySelector('.interactive-session > .chat-header');
-    expect(chatHeader?.querySelector('.chat-header-completed-badge')).toBeNull();
-    expect(
-      container?.querySelector('.chat-session-sidebar-header .chat-header-completed-badge')
-    ).toBeInstanceOf(HTMLButtonElement);
-    const activeIndicator = Array.from(container?.querySelectorAll('.session-item') ?? [])
-      .find(
-        (item) =>
-          item.querySelector('.session-item-title')?.textContent?.trim() === 'active-completed'
-      )
-      ?.querySelector('.session-item-indicator');
-    expect(activeIndicator?.classList.contains('is-completed')).toBe(true);
-  });
-
-  it.each([false, true])(
-    'marks only filtered completed sessions as read with desktop layout %s',
-    async (desktopLayout) => {
-      const warn = vi.spyOn(console, 'warn');
-      desktopMediaQueryMatches = desktopLayout;
-      const future = Date.now() + 10_000;
-      const send = vi.fn<(message: WebviewMessage) => void>();
-      // SAFETY: The fixture provides the bridge callback used by postMessage.
-      const bridgeWindow = window as {
-        __sendToExtension?: (message: WebviewMessage) => void;
-      };
-      const previousSend = bridgeWindow.__sendToExtension;
-      bridgeWindow.__sendToExtension = send;
-      try {
-        applyState(
-          storePath('sessions', [
-            session('completed-1', future),
-            session('completed-2', 300),
-            session('running', 250),
-            session('plan', 200),
-            session('child', 150, { parentID: 'completed-1' }),
-          ])
-        );
-        applyState(storePath('sessionStatus', { running: { type: 'busy' } }));
-        applyState(storePath('sessionSelectedAgents', { plan: 'plan' }));
-        applyState(
-          storePath('completedSessionResponses', {
-            'completed-1': future + 500,
-            'completed-2': 300,
-            running: 250,
-            child: 150,
-          })
-        );
-        openSessionPicker();
-        renderChat();
-        expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
-
-        requestOpenCompletedSessions();
-        await Promise.resolve();
-        flushSolid();
-        const header = container?.querySelector(
-          desktopLayout ? '.chat-session-sidebar-header' : '.interactive-session > .chat-header'
-        );
-        const markAllRead = header?.querySelector<HTMLButtonElement>(
-          '[aria-label="Mark all as read"]'
-        );
-        expect(markAllRead).toBeInstanceOf(HTMLButtonElement);
-        expect(markAllRead!.textContent?.trim()).toBe('Mark all as read');
-        expect(header?.querySelector('.chat-header-filter-chip')?.nextElementSibling).toBe(
-          markAllRead
-        );
-        expect(markAllRead!.closest('.chat-header-left')).not.toBeNull();
-        flushSolid();
-        expect(markAllRead!.querySelector('.ui-icon')).toBeNull();
-        markAllRead!.click();
-        flushSolid();
-
-        expect(state.lastSeenSessions['completed-1']).toBeGreaterThanOrEqual(future + 500);
-        expect(state.lastSeenSessions['completed-2']).toBeGreaterThanOrEqual(300);
-        for (const id of ['running', 'plan', 'child']) {
-          expect(state.lastSeenSessions[id]).toBeUndefined();
-        }
-        expect(state.activeSessionId).toBeNull();
-        expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
-          'Completed'
-        );
-        expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
-        expect(container?.querySelector('.session-item')).toBeNull();
-        const reads = send.mock.calls.filter(
-          // SAFETY: The spy records webview messages, each of which has a string type.
-          ([message]) => (message as { type?: string }).type === 'session-read-state/update'
-        );
-        // One batched message covers every marked session.
-        expect(reads).toEqual([
-          [
-            {
-              type: 'session-read-state/update',
-              payload: expect.arrayContaining(
-                ['completed-1', 'completed-2'].map((sessionId) => ({
-                  sessionId,
-                  seenAt: state.lastSeenSessions[sessionId],
-                }))
-              ),
-            },
-          ],
-        ]);
-
-        applyState(storePath('completedSessionResponses', 'completed-1', future + 1_000));
-        expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
-        applyState(storePath('completedSessionResponses', 'completed-2', future + 1_000));
-        expect(container?.querySelector('[aria-label="Mark all as read"]')).not.toBeNull();
-        sessionStore.markSessionSeen('completed-1', future + 1_000);
-        flushSolid();
-        expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
-        expect(warn).not.toHaveBeenCalled();
-      } finally {
-        bridgeWindow.__sendToExtension = previousSend;
+      expect(state.lastSeenSessions['completed-1']).toBeGreaterThanOrEqual(future + 500);
+      expect(state.lastSeenSessions['completed-2']).toBeGreaterThanOrEqual(300);
+      for (const id of ['running', 'plan', 'child']) {
+        expect(state.lastSeenSessions[id]).toBeUndefined();
       }
+      expect(state.activeSessionId).toBeNull();
+      expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
+        'Completed'
+      );
+      expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
+      expect(container?.querySelector('.session-item')).toBeNull();
+      const reads = send.mock.calls.filter(
+        // SAFETY: The spy records webview messages, each of which has a string type.
+        ([message]) => (message as { type?: string }).type === 'session-read-state/update'
+      );
+      // One batched message covers every marked session.
+      expect(reads).toEqual([
+        [
+          {
+            type: 'session-read-state/update',
+            payload: expect.arrayContaining(
+              ['completed-1', 'completed-2'].map((sessionId) => ({
+                sessionId,
+                seenAt: state.lastSeenSessions[sessionId],
+              }))
+            ),
+          },
+        ],
+      ]);
+
+      applyState(storePath('completedSessionResponses', 'completed-1', future + 1_000));
+      expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
+      applyState(storePath('completedSessionResponses', 'completed-2', future + 1_000));
+      expect(container?.querySelector('[aria-label="Mark all as read"]')).not.toBeNull();
+      sessionStore.markSessionSeen('completed-1', future + 1_000);
+      flushSolid();
+      expect(container?.querySelector('[aria-label="Mark all as read"]')).toBeNull();
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      bridgeWindow.__sendToExtension = previousSend;
     }
-  );
+  });
 
   it('marks plan and build replies as read together without skipping plan actions', async () => {
     const warn = vi.spyOn(console, 'warn');
@@ -3701,7 +3104,7 @@ describe('header status badges', () => {
     }
   );
 
-  it('opens completed sessions when the desktop sidebar badge only counts the active session', async () => {
+  it('filters to the active completed session from the list header badge', async () => {
     applyState(storePath('sessions', [session('active-completed', 500), session('other', 400)]));
     applyState(storePath('activeSessionId', 'active-completed'));
     applyState(storePath('lastSeenSessions', { other: 400 }));
@@ -3710,7 +3113,7 @@ describe('header status badges', () => {
     renderChat();
 
     const completedBadge = container?.querySelector<HTMLButtonElement>(
-      '.chat-session-sidebar-header .chat-header-completed-badge'
+      '.interactive-session > .chat-header .chat-header-completed-badge'
     );
     expect(completedBadge).toBeInstanceOf(HTMLButtonElement);
 
@@ -3808,7 +3211,7 @@ describe('header status badges', () => {
     expect(indicator?.style.animationDelay).toBe('');
   });
 
-  it('keeps the active session in the sessions picker after returning from chat', async () => {
+  it('keeps the active session in the session list', () => {
     const now = Date.now();
     applyState(
       storePath('sessions', [
@@ -3829,71 +3232,9 @@ describe('header status badges', () => {
 
     renderChat();
 
-    const backButton = queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]');
-    expect(backButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(backButton);
-    await Promise.resolve();
-    flushSolid();
-
     const titles = trimmedTexts('.session-item-title');
 
     expect(titles).toEqual(['active-completed', 'plan-ready', 'other']);
-  });
-
-  it('restores the chat model and agent on widening and the unsent list draft agent on narrowing', () => {
-    const draftModel = { providerID: 'openai', modelID: 'draft-model' };
-    const sessionModel = { providerID: 'openai', modelID: 'session-model', variant: 'high' };
-    applyState(storePath('sessions', [session('session-1', 500)]));
-    applyState(
-      storePath('agents', [
-        { name: 'ask', mode: 'primary', builtIn: false, permission: {}, tools: {} },
-        { name: 'plan', mode: 'primary', builtIn: true, permission: {}, tools: {} },
-        { name: 'build', mode: 'primary', builtIn: true, permission: {}, tools: {} },
-      ])
-    );
-    applyState(storePath('activeSessionId', 'session-1'));
-    setSelectedModel(draftModel);
-    flushSolid();
-    setSelectedModel(sessionModel, { sessionId: 'session-1', persistGlobal: false });
-    setSelectedAgent('ask', { sessionId: 'session-1' });
-    flushSolid();
-    renderChat();
-    expect(state.selectedAgent).toBe('ask');
-
-    click(queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]'));
-    expect(state.selectedAgent).toBe('build');
-    expect(state.selectedModel).toEqual(draftModel);
-    expect(getSelectedAgentForSession('session-1')).toBe('ask');
-    // Agent commands still reach the list draft while the list owns the composer.
-    setSelectedAgent('plan');
-    flushSolid();
-    expect(state.selectedAgent).toBe('plan');
-    setInputText('Unsent plan');
-    flushSolid();
-
-    // A wide layout shows the covered chat again while the picker stays open.
-    dispatchDesktopMediaQueryChange(true);
-    flushSolid();
-    expect(container?.querySelector('.chat-workspace')).not.toBeNull();
-    expect(state.selectedAgent).toBe('ask');
-    expect(state.selectedModel).toEqual(sessionModel);
-
-    dispatchDesktopMediaQueryChange(false);
-    flushSolid();
-    expect(inputText()).toBe('Unsent plan');
-    expect(state.selectedAgent).toBe('plan');
-    expect(state.selectedModel).toEqual(draftModel);
-
-    // Closing the picker while wide ends this list visit. A fresh visit uses the default.
-    dispatchDesktopMediaQueryChange(true);
-    flushSolid();
-    setShowSessionPicker(false);
-    flushSolid();
-    dispatchDesktopMediaQueryChange(false);
-    flushSolid();
-    click(queryButton('.chat-header .chat-header-btn[aria-label="Back to sessions"]'));
-    expect(state.selectedAgent).toBe('build');
   });
 
   it('keeps opening the filtered session list when multiple sibling sessions match', async () => {
@@ -3925,12 +3266,8 @@ describe('header status badges', () => {
     expect(container?.querySelector('.session-list-view')).toBeInstanceOf(HTMLDivElement);
   });
 
-  it('opens attention sessions from state and auto-selects a single match', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('filters attention sessions from state without opening the only match', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(storePath('sessions', [session('active', 500), session('attention-target', 400)]));
     applyState(storePath('activeSessionId', 'active'));
     applyState(
@@ -3943,16 +3280,15 @@ describe('header status badges', () => {
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('attention-target');
-    expect(container?.querySelector('.chat-header-filter-chip')).toBeNull();
+    expect(selectSessionSpy).not.toHaveBeenCalled();
+    expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe(
+      'Needs attention'
+    );
+    expect(trimmedTexts('.session-item-title')).toEqual(['attention-target']);
   });
 
-  it('opens a failed session when the attention command has no pending prompts', async () => {
-    // SAFETY: The fixture provides the never fields read by this statement.
-    const selectSessionSpy = vi
-      .spyOn(openCodeModule, 'selectSession')
-      .mockResolvedValue(undefined as never);
-
+  it('filters failed sessions when the attention command has no pending prompts', async () => {
+    const selectSessionSpy = vi.spyOn(openCodeModule, 'selectSession').mockResolvedValue(undefined);
     applyState(storePath('sessions', [session('active', 500), session('failed-target', 400)]));
     applyState(storePath('activeSessionId', 'active'));
     applyState(storePath('failedSessionIds', ['failed-target']));
@@ -3963,8 +3299,9 @@ describe('header status badges', () => {
     await Promise.resolve();
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('failed-target');
-    expect(container?.querySelector('.chat-header-filter-chip')).toBeNull();
+    expect(selectSessionSpy).not.toHaveBeenCalled();
+    expect(container?.querySelector('.chat-header-filter-chip-label')?.textContent).toBe('Failed');
+    expect(trimmedTexts('.session-item-title')).toEqual(['failed-target']);
   });
 
   it('opens completed sessions from state and keeps multiple matches filtered', async () => {
@@ -4001,7 +3338,7 @@ describe('header status badges', () => {
 
     renderChat();
 
-    const sidebarHeader = container?.querySelector('.chat-session-sidebar-header');
+    const sidebarHeader = container?.querySelector('.interactive-session > .chat-header');
     expect(sidebarHeader?.querySelector('.chat-header-completed-badge')).toBeNull();
   });
 
@@ -4191,8 +3528,7 @@ describe('header status badges', () => {
 
     renderChat();
 
-    const sidebar = container?.querySelector('.session-list-view-sidebar');
-    const titles = trimmedTexts('.session-item-title', sidebar);
+    const titles = trimmedTexts('.session-item-title');
 
     expect(titles).toEqual(['running-newest', 'failed-middle', 'attention-oldest']);
   });
@@ -4565,42 +3901,7 @@ describe('header status badges', () => {
     expect(deleteSpy).toHaveBeenCalledWith('deleted-session');
   });
 
-  it('does not render the embedded session sidebar when the session picker is open', () => {
-    applyState(storePath('sessions', [session('session-1', 500)]));
-    applyState(storePath('activeSessionId', 'session-1'));
-    openSessionPicker();
-
-    renderChat();
-
-    expect(container?.querySelector('.chat-session-sidebar')).toBeNull();
-    expect(container?.querySelector('.session-list-view')).toBeInstanceOf(HTMLDivElement);
-  });
-
-  it('shows the desktop workspace with a blank chat when the session picker expands to large screens', async () => {
-    applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
-    applyState(storePath('activeSessionId', null));
-    openSessionPicker();
-
-    renderChat();
-
-    expect(container?.querySelector('.chat-session-sidebar')).toBeNull();
-    expect(container?.querySelector('.session-list-view')).toBeInstanceOf(HTMLDivElement);
-
-    dispatchDesktopMediaQueryChange(true);
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(container?.querySelector('.chat-workspace')).toBeInstanceOf(HTMLDivElement);
-    expect(container?.querySelector('.chat-session-sidebar')).toBeInstanceOf(HTMLElement);
-    expect(container?.querySelector('.session-list-view-sidebar')).toBeInstanceOf(HTMLDivElement);
-    expect(container?.querySelector('.chat-empty-state')).toBeInstanceOf(HTMLDivElement);
-    expect(
-      container?.querySelector('.chat-header-chat-desktop .chat-header-title-text')?.textContent
-    ).toBe('New Chat');
-  });
-
-  it('shows loading dots before rendering Models on desktop from the session picker', async () => {
+  it('shows loading dots before rendering Models from the session list', async () => {
     applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
     applyState(storePath('activeSessionId', 'session-1'));
     openSessionPicker();
@@ -4614,8 +3915,6 @@ describe('header status badges', () => {
     expect(loading?.querySelectorAll('.chat-messages-loading-dot')).toHaveLength(3);
     expect(container?.querySelector('.models-header')).toBeNull();
 
-    dispatchDesktopMediaQueryChange(true);
-    flushSolid();
     await waitFor(() =>
       expect(container?.querySelector('.models-header')).toBeInstanceOf(HTMLDivElement)
     );
@@ -4634,11 +3933,11 @@ describe('header status badges', () => {
     expect(container?.querySelector('[aria-label="Loading models"]')).toBeNull();
   });
 
-  it('reports the selected provider as visible only while the chat workspace is shown', () => {
+  it('reports the selected provider as visible only while an editor chat is shown', () => {
     captureBridgeMessages((sent) => {
       const model = { providerID: 'openai', modelID: 'test-model' };
       applyState(storePath('selectedModel', model));
-      renderChat();
+      renderEditorChat();
       expect(sent.findLast((message) => message.type === 'commands/state')).toMatchObject({
         payload: { model, modelVisible: true },
       });
@@ -4651,6 +3950,17 @@ describe('header status badges', () => {
       flushSolid();
       expect(sent.findLast((message) => message.type === 'commands/state')).toMatchObject({
         payload: { model, modelVisible: true },
+      });
+    });
+  });
+
+  it('reports the selected provider as hidden behind the sidebar session list', () => {
+    captureBridgeMessages((sent) => {
+      const model = { providerID: 'openai', modelID: 'test-model' };
+      applyState(storePath('selectedModel', model));
+      renderChat();
+      expect(sent.findLast((message) => message.type === 'commands/state')).toMatchObject({
+        payload: { model, modelVisible: false },
       });
     });
   });
@@ -4805,30 +4115,6 @@ describe('header status badges', () => {
     flushSolid();
   });
 
-  it('renders the desktop session pane on the right when configured', async () => {
-    applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
-    applyState(storePath('activeSessionId', 'session-1'));
-    setDesktopSessionPaneSide('right');
-    flushSolid();
-    dispatchDesktopMediaQueryChange(true);
-    flushSolid();
-
-    renderChat();
-    await Promise.resolve();
-    flushSolid();
-
-    const workspace = container?.querySelector('.chat-workspace');
-    const sidebar = container?.querySelector('.chat-session-sidebar');
-    const mainShell = container?.querySelector('.chat-main-shell');
-
-    expect(workspace).toBeInstanceOf(HTMLDivElement);
-    expect(workspace?.classList.contains('chat-workspace-pane-right')).toBe(true);
-    expect(sidebar).toBeInstanceOf(HTMLElement);
-    expect(mainShell).toBeInstanceOf(HTMLDivElement);
-    expect(workspace?.firstElementChild).toBe(mainShell);
-    expect(workspace?.lastElementChild).toBe(sidebar);
-  });
-
   it('keeps the edit composer visible when its message row disappears', async () => {
     applyState(storePath('sessions', [session('session-1', 500)]));
     applyState(storePath('activeSessionId', 'session-1'));
@@ -4855,7 +4141,7 @@ describe('header status badges', () => {
         },
       ])
     );
-    renderChat();
+    renderEditorChat();
     startEditingMessage('user-1', 'session-1', 'Revised prompt');
     flushSolid();
     await Promise.resolve();
@@ -4882,69 +4168,23 @@ describe('header status badges', () => {
     expect(composer?.closest('.composer-bottom-slot')).not.toBeNull();
     flushSolid();
   });
-
-  it('preserves the live chat DOM and transient state when the desktop pane changes sides', async () => {
-    applyState(storePath('sessions', [session('session-1', 500), session('session-2', 400)]));
-    applyState(storePath('activeSessionId', 'session-1'));
-    applyState(
-      storePath(
-        'messages',
-        Array.from({ length: 60 }, (_, index) => assistantMessageEntry(`assistant-${index + 1}`))
-      )
-    );
-    setDesktopSessionPaneSide('right');
-    flushSolid();
-    dispatchDesktopMediaQueryChange(true);
-    flushSolid();
-
-    renderChat();
-    await Promise.resolve();
-    flushSolid();
-
-    const messageList = container?.querySelector<HTMLDivElement>('.interactive-list[role="log"]');
-    const composer = container?.querySelector<HTMLDivElement>('.rich-composer');
-    if (!messageList || !composer) throw new Error('Expected the live message list and composer');
-    messageList.scrollTop = 173;
-    composer.focus();
-    flushSolid();
-
-    setDesktopSessionPaneSide('left');
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-    await Promise.resolve();
-    flushSolid();
-
-    expect(container?.querySelector('.chat-workspace-pane-right')).toBeNull();
-    expect(container?.querySelector('.interactive-list[role="log"]')).toBe(messageList);
-    expect(container?.querySelector('.rich-composer')).toBe(composer);
-    expect(messageList.scrollTop).toBe(173);
-    expect(document.activeElement).toBe(composer);
-  });
 });
 
 describe('getHeaderAttentionCount', () => {
-  it('omits the active waiting session while the picker is closed', () => {
+  it('counts every waiting primary session, including the one open in an editor', () => {
     const sessions = [
       session('active-attention', 500),
       session('other-attention', 400),
       session('other', 300),
     ];
+    applyState(storePath('activeSessionId', 'active-attention'));
 
     expect(
       getHeaderAttentionCount(
         sessions,
-        (sessionId) => sessionId === 'active-attention' || sessionId === 'other-attention',
-        'active-attention',
-        false
+        (sessionId) => sessionId === 'active-attention' || sessionId === 'other-attention'
       )
-    ).toBe(1);
-  });
-
-  it('counts all waiting sessions while the picker is open', () => {
-    const sessions = [session('active-attention', 500), session('other-attention', 400)];
-
-    expect(getHeaderAttentionCount(sessions, () => true, 'active-attention', true)).toBe(2);
+    ).toBe(2);
   });
 
   it('ignores sub-agent sessions in the header count', () => {
@@ -4953,26 +4193,25 @@ describe('getHeaderAttentionCount', () => {
       session('subagent-attention', 400, { parentID: 'parent-1' }),
     ];
 
-    expect(getHeaderAttentionCount(sessions, () => true, null, true)).toBe(1);
+    expect(getHeaderAttentionCount(sessions, () => true)).toBe(1);
   });
 });
 
 describe('getHeaderFailedCount', () => {
-  it('omits the active failed session while the picker is closed', () => {
+  it('counts every failed primary session, including the one open in an editor', () => {
     const sessions = [
       session('active-failed', 500),
       session('other-failed', 400),
       session('other', 300),
     ];
+    applyState(storePath('activeSessionId', 'active-failed'));
 
     expect(
       getHeaderFailedCount(
         sessions,
-        (sessionId) => sessionId === 'active-failed' || sessionId === 'other-failed',
-        'active-failed',
-        false
+        (sessionId) => sessionId === 'active-failed' || sessionId === 'other-failed'
       )
-    ).toBe(1);
+    ).toBe(2);
   });
 
   it('ignores sub-agent sessions in the header count', () => {
@@ -4981,7 +4220,7 @@ describe('getHeaderFailedCount', () => {
       session('subagent-failed', 400, { parentID: 'parent-1' }),
     ];
 
-    expect(getHeaderFailedCount(sessions, () => true, null, true)).toBe(1);
+    expect(getHeaderFailedCount(sessions, () => true)).toBe(1);
   });
 
   it('counts usage-limit sessions as failed', () => {
@@ -4990,9 +4229,7 @@ describe('getHeaderFailedCount', () => {
     applyState(storePath('sessions', sessions));
     limitSessionUsage('limited');
 
-    expect(
-      getHeaderFailedCount(sessions, (sessionId) => isFailedSession(sessionId), null, true)
-    ).toBe(1);
+    expect(getHeaderFailedCount(sessions, (sessionId) => isFailedSession(sessionId))).toBe(1);
   });
 
   it('surfaces child-session permission prompts on the primary session', () => {
@@ -5041,21 +4278,20 @@ describe('getHeaderFailedCount', () => {
 });
 
 describe('getHeaderRunningCount', () => {
-  it('omits the active running session while the picker is closed', () => {
+  it('counts every running primary session, including the one open in an editor', () => {
     const sessions = [
       session('active-running', 500),
       session('other-running', 400),
       session('other', 300),
     ];
+    applyState(storePath('activeSessionId', 'active-running'));
 
     expect(
       getHeaderRunningCount(
         sessions,
-        (sessionId) => sessionId === 'active-running' || sessionId === 'other-running',
-        'active-running',
-        false
+        (sessionId) => sessionId === 'active-running' || sessionId === 'other-running'
       )
-    ).toBe(1);
+    ).toBe(2);
   });
 
   it('ignores sub-agent sessions in the header count', () => {
@@ -5064,7 +4300,7 @@ describe('getHeaderRunningCount', () => {
       session('subagent-running', 400, { parentID: 'parent-1' }),
     ];
 
-    expect(getHeaderRunningCount(sessions, () => true, null, true)).toBe(1);
+    expect(getHeaderRunningCount(sessions, () => true)).toBe(1);
   });
 });
 
@@ -5332,10 +4568,8 @@ describe('usage-limit session status precedence', () => {
 
     renderChat();
 
-    const subagentsButton = queryButton('.chat-header-subagents');
-    expect(subagentsButton).toBeInstanceOf(HTMLButtonElement);
-
-    click(subagentsButton);
+    openSubagentSessionsView('manager');
+    flushSolid();
     await Promise.resolve();
     flushSolid();
 
@@ -5386,21 +4620,20 @@ describe('usage-limit session status precedence', () => {
 });
 
 describe('getHeaderCompletedCount', () => {
-  it('omits the active completed session while the picker is closed', () => {
+  it('counts every completed primary session, including the one open in an editor', () => {
     const sessions = [
       session('active-completed', 500),
       session('other-completed', 400),
       session('other', 300),
     ];
+    applyState(storePath('activeSessionId', 'active-completed'));
 
     expect(
       getHeaderCompletedCount(
         sessions,
-        (item) => item.id === 'active-completed' || item.id === 'other-completed',
-        'active-completed',
-        false
+        (item) => item.id === 'active-completed' || item.id === 'other-completed'
       )
-    ).toBe(1);
+    ).toBe(2);
   });
 
   it('counts only primary completed sessions', () => {
@@ -5415,11 +4648,7 @@ describe('getHeaderCompletedCount', () => {
       getHeaderCompletedCount(
         sessions,
         (item) =>
-          item.id === 'completed-1' ||
-          item.id === 'completed-2' ||
-          item.id === 'completed-subagent',
-        null,
-        true
+          item.id === 'completed-1' || item.id === 'completed-2' || item.id === 'completed-subagent'
       )
     ).toBe(2);
   });

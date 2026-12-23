@@ -1,8 +1,8 @@
-import { Show, Loading, createMemo, createSignal, lazy, onSettled, untrack } from 'solid-js';
+import { Show, Loading, createSignal, lazy, onSettled, untrack } from 'solid-js';
 import { Portal } from '@solidjs/web';
 import { MessageList } from '../MessageList';
 import { ChatInput, type QuotaResetSection } from '../ChatInput';
-import { ActiveChatHeader, SessionPickerHeader } from './ChatHeader';
+import { SessionPickerHeader } from './ChatHeader';
 import { WindowChatThemeToggle } from './WindowChatThemeToggle';
 import { SessionListView } from './SessionListView';
 import type { SessionIndicatorSets } from './SessionListView';
@@ -23,6 +23,7 @@ import {
 } from '../../lib/state';
 import { ManagedSubagentFooter } from './ManagedSubagentFooter';
 import { SettingsPanelBoundary } from './SettingsPanelBoundary';
+import { BackgroundQueueDispatch } from '../chat-input/queue-dispatch';
 
 const LazyRalphDashboard = lazy(() =>
   import('../ralph/RalphDashboard').then((module) => ({ default: module.RalphDashboard }))
@@ -107,13 +108,13 @@ function Conversation(props: {
   );
 }
 
+/**
+ * The sidebar shows the session list with its settings panels; an editor tab shows one chat.
+ * The sidebar never renders a chat.
+ */
 export function ChatWorkspace(props: {
   rawSessionIndicators: SessionIndicatorSets;
   shouldRenderWorkspace: boolean;
-  isDesktopSessionPaneRight: boolean;
-  showDesktopSessionPane: boolean;
-  showSessionHeader: boolean;
-  showSessionPicker: boolean;
   showModels: boolean;
   showPermissionSettings: boolean;
   showSkillSettings: boolean;
@@ -125,12 +126,9 @@ export function ChatWorkspace(props: {
   slowApiRequests: readonly SlowApiRequest[];
   sessionFilter: SessionListFilter | null;
   subagentParentId: string | null;
-  sidebarSubagentParentId: string | null;
   sessionListFilterLabel: string | null;
   sessionListFilterPrefix: string;
   sessionListFilterTitle?: string;
-  sidebarSessionListFilterLabel: string | null;
-  sidebarSessionListFilterTitle?: string;
   primarySessionsCount: number;
   shouldShowFailedBadge: boolean;
   shouldShowAttentionBadge: boolean;
@@ -142,47 +140,26 @@ export function ChatWorkspace(props: {
   completedSessionsCount: number;
   runningSessionsCount: number;
   pendingSessionsCount: number;
-  activePending: boolean;
-  sessionSidebarFailedCount: number;
-  sessionSidebarAttentionCount: number;
-  sessionSidebarCompletedCount: number;
-  sessionSidebarRunningCount: number;
-  sessionSidebarPendingCount: number;
-  activeTitle: string;
-  activeBackTitle: string;
-  showDesktopBackButton: boolean;
-  activeSubagentRootId: string | null;
-  activeSubagentCount: number;
-  activeSubagentLabel: string;
   managedSubagentParentId: string | null;
   managedSubagentParentTitle: string | null;
   onClearSessionListView: () => void;
-  onOpenAllSessions: () => void;
   onReturnToManagedSubagentParent: () => void;
-  onOpenParentSession: () => void;
   onOpenSubagentSessions: (parentSessionId: string) => void;
-  onOpenSidebarSubagentSessions: (parentSessionId: string) => void;
-  onOpenTopLevelSidebarSessions: () => void;
   onOpenFailedSessions: () => void;
   onOpenAttentionSessions: () => void;
   onOpenCompletedSessions: () => void;
   onOpenRunningSessions: () => void;
   onOpenActiveSessions: () => void;
   onOpenPendingSessions: () => void;
-  onCreateSession: () => void;
 }) {
   let chatContentRef: HTMLDivElement | undefined;
   const [visiblePrimarySessionsCount, setVisiblePrimarySessionsCount] = createSignal(
     untrack(() => props.primarySessionsCount)
   );
   const [markAllRead, setMarkAllRead] = createSignal<(() => void) | null>(null);
-  // Create this memo under the component owner, not in a JSX prop getter read by a click handler.
-  const markAllReadAction = createMemo(() => (props.showSessionPicker ? markAllRead() : null));
   const updateMarkAllRead = (action: (() => void) | null) => setMarkAllRead(() => action);
   const showActiveSessionCue = () => {
     if (!chatContentRef) return;
-    const header = chatContentRef.querySelector<HTMLElement>(':scope > .chat-header-chat-desktop');
-    chatContentRef.style.setProperty('--chat-reselect-top', `${header?.offsetHeight ?? 0}px`);
     chatContentRef.classList.remove('active-session-reselected');
     void chatContentRef.offsetWidth;
     chatContentRef.classList.add('active-session-reselected');
@@ -200,105 +177,6 @@ export function ChatWorkspace(props: {
       for (const cleanup of cleanups.toReversed()) cleanup();
     };
   });
-  const sidebarSubagentParentId = () =>
-    props.showSessionPicker ? props.subagentParentId : props.sidebarSubagentParentId;
-  const sidebarFilterLabel = () =>
-    props.showSessionPicker ? props.sessionListFilterLabel : props.sidebarSessionListFilterLabel;
-  const sidebarFilterPrefix = () =>
-    props.showSessionPicker ? props.sessionListFilterPrefix : 'Viewing:';
-  const sidebarFilterTitle = () =>
-    props.showSessionPicker ? props.sessionListFilterTitle : props.sidebarSessionListFilterTitle;
-  const sessionPickerHeader = (useSidebarCounts = false) => (
-    <SessionPickerHeader
-      filterLabel={useSidebarCounts ? sidebarFilterLabel() : props.sessionListFilterLabel}
-      filterPrefix={useSidebarCounts ? sidebarFilterPrefix() : props.sessionListFilterPrefix}
-      filterTitle={useSidebarCounts ? sidebarFilterTitle() : props.sessionListFilterTitle}
-      primarySessionsCount={visiblePrimarySessionsCount()}
-      showBackButton={!!(useSidebarCounts ? sidebarSubagentParentId() : props.subagentParentId)}
-      subagentParentId={useSidebarCounts ? sidebarSubagentParentId() : props.subagentParentId}
-      backTitle={useSidebarCounts ? 'Back to sessions' : undefined}
-      showFailedBadge={props.shouldShowFailedBadge}
-      showAttentionBadge={props.shouldShowAttentionBadge}
-      showCompletedBadge={props.shouldShowCompletedBadge}
-      showRunningBadge={props.shouldShowRunningBadge}
-      showPendingBadge={props.shouldShowPendingBadge}
-      failedCount={useSidebarCounts ? props.sessionSidebarFailedCount : props.failedSessionsCount}
-      attentionCount={
-        useSidebarCounts ? props.sessionSidebarAttentionCount : props.attentionSessionsCount
-      }
-      completedCount={
-        useSidebarCounts ? props.sessionSidebarCompletedCount : props.completedSessionsCount
-      }
-      runningCount={
-        useSidebarCounts ? props.sessionSidebarRunningCount : props.runningSessionsCount
-      }
-      pendingCount={
-        useSidebarCounts ? props.sessionSidebarPendingCount : props.pendingSessionsCount
-      }
-      showNewChatButton
-      onMarkAllRead={markAllReadAction()}
-      onBack={useSidebarCounts ? props.onOpenTopLevelSidebarSessions : props.onOpenParentSession}
-      onClearFilter={
-        useSidebarCounts ? props.onOpenTopLevelSidebarSessions : props.onClearSessionListView
-      }
-      onOpenFailedSessions={props.onOpenFailedSessions}
-      onOpenAttentionSessions={props.onOpenAttentionSessions}
-      onOpenCompletedSessions={props.onOpenCompletedSessions}
-      onOpenRunningSessions={props.onOpenRunningSessions}
-      onOpenPendingSessions={props.onOpenPendingSessions}
-      onOpenActiveSessions={
-        props.sessionFilter === 'active' ? undefined : props.onOpenActiveSessions
-      }
-      onCreateSession={props.onCreateSession}
-    />
-  );
-
-  const activeChatHeader = (showBackButton: boolean, showActions = true) => (
-    <ActiveChatHeader
-      title={props.activeTitle}
-      showBackButton={showBackButton}
-      backTitle={props.activeBackTitle}
-      showActions={showActions}
-      activeSubagentRootId={props.activeSubagentRootId}
-      activeSubagentCount={props.activeSubagentCount}
-      activeSubagentLabel={props.activeSubagentLabel}
-      failedCount={props.failedSessionsCount}
-      attentionCount={props.attentionSessionsCount}
-      completedCount={props.completedSessionsCount}
-      runningCount={props.runningSessionsCount}
-      pendingCount={props.pendingSessionsCount}
-      activePending={props.activePending}
-      onBack={props.onOpenAllSessions}
-      onOpenSubagents={props.onOpenSubagentSessions}
-      onOpenFailedSessions={props.onOpenFailedSessions}
-      onOpenAttentionSessions={props.onOpenAttentionSessions}
-      onOpenCompletedSessions={props.onOpenCompletedSessions}
-      onOpenRunningSessions={props.onOpenRunningSessions}
-      onOpenPendingSessions={props.onOpenPendingSessions}
-      onCreateSession={props.onCreateSession}
-    />
-  );
-
-  const sessionSidebar = () => (
-    <aside class="chat-session-sidebar" aria-label="Sessions">
-      <div class="chat-header chat-session-sidebar-header">
-        <div class="chat-header-inner chat-session-sidebar-header-inner">
-          {sessionPickerHeader(true)}
-        </div>
-      </div>
-      <SessionListView
-        rawSessionIndicators={props.rawSessionIndicators}
-        embedded
-        class="session-list-view-sidebar"
-        sessionFilter={props.showSessionPicker ? props.sessionFilter : null}
-        subagentParentId={sidebarSubagentParentId()}
-        onOpenSubagents={props.onOpenSidebarSubagentSessions}
-        onActiveSessionReselect={showActiveSessionCue}
-        onPrimarySessionsCountChange={setVisiblePrimarySessionsCount}
-        onMarkAllReadChange={updateMarkAllRead}
-      />
-    </aside>
-  );
 
   const mainShell = () => (
     <div
@@ -315,13 +193,6 @@ export function ChatWorkspace(props: {
         }
       }}
     >
-      <Show when={props.showSessionHeader}>
-        <div class="chat-header chat-header-chat-desktop">
-          <div class="chat-header-inner">
-            {activeChatHeader(props.showDesktopBackButton, !props.showDesktopSessionPane)}
-          </div>
-        </div>
-      </Show>
       <div class="chat-main-column-shell">
         <Show
           when={activeRalphSessionId()}
@@ -348,17 +219,37 @@ export function ChatWorkspace(props: {
       class={`interactive-session${props.showModels ? ' interactive-session-showing-models' : ''}${props.showMcpSettings || props.showSkillSettings || props.showPluginSettings ? ' interactive-session-showing-mcp-settings' : ''}`}
     >
       <WindowChatThemeToggle />
-      <Show when={props.showSessionHeader}>
-        <div
-          class={`chat-header ${props.shouldRenderWorkspace ? 'chat-header-centered chat-header-chat-layout' : 'chat-header-session-picker'}`}
-        >
+      <Show when={!props.shouldRenderWorkspace}>
+        <div class="chat-header chat-header-session-picker">
           <div class="chat-header-inner">
-            <Show
-              when={props.showSessionPicker}
-              fallback={activeChatHeader(!props.showDesktopBackButton)}
-            >
-              {sessionPickerHeader()}
-            </Show>
+            <SessionPickerHeader
+              filterLabel={props.sessionListFilterLabel}
+              filterPrefix={props.sessionListFilterPrefix}
+              filterTitle={props.sessionListFilterTitle}
+              primarySessionsCount={visiblePrimarySessionsCount()}
+              showBackButton={!!props.subagentParentId}
+              subagentParentId={props.subagentParentId}
+              showFailedBadge={props.shouldShowFailedBadge}
+              showAttentionBadge={props.shouldShowAttentionBadge}
+              showCompletedBadge={props.shouldShowCompletedBadge}
+              showRunningBadge={props.shouldShowRunningBadge}
+              showPendingBadge={props.shouldShowPendingBadge}
+              failedCount={props.failedSessionsCount}
+              attentionCount={props.attentionSessionsCount}
+              completedCount={props.completedSessionsCount}
+              runningCount={props.runningSessionsCount}
+              pendingCount={props.pendingSessionsCount}
+              onMarkAllRead={markAllRead()}
+              onClearFilter={props.onClearSessionListView}
+              onOpenFailedSessions={props.onOpenFailedSessions}
+              onOpenAttentionSessions={props.onOpenAttentionSessions}
+              onOpenCompletedSessions={props.onOpenCompletedSessions}
+              onOpenRunningSessions={props.onOpenRunningSessions}
+              onOpenPendingSessions={props.onOpenPendingSessions}
+              onOpenActiveSessions={
+                props.sessionFilter === 'active' ? undefined : props.onOpenActiveSessions
+              }
+            />
           </div>
         </div>
       </Show>
@@ -520,26 +411,20 @@ export function ChatWorkspace(props: {
       <Show
         when={props.shouldRenderWorkspace}
         fallback={
-          <SessionListView
-            rawSessionIndicators={props.rawSessionIndicators}
-            sessionFilter={props.sessionFilter}
-            subagentParentId={props.subagentParentId}
-            onOpenSubagents={props.onOpenSubagentSessions}
-            onPrimarySessionsCountChange={setVisiblePrimarySessionsCount}
-            onMarkAllReadChange={updateMarkAllRead}
-          />
+          <>
+            <SessionListView
+              rawSessionIndicators={props.rawSessionIndicators}
+              sessionFilter={props.sessionFilter}
+              subagentParentId={props.subagentParentId}
+              onOpenSubagents={props.onOpenSubagentSessions}
+              onPrimarySessionsCountChange={setVisiblePrimarySessionsCount}
+              onMarkAllReadChange={updateMarkAllRead}
+            />
+            <BackgroundQueueDispatch />
+          </>
         }
       >
-        <div
-          class={`chat-workspace ${props.isDesktopSessionPaneRight ? 'chat-workspace-pane-right' : ''}`}
-        >
-          <Show when={props.showDesktopSessionPane} fallback={mainShell()}>
-            <>
-              {mainShell()}
-              {sessionSidebar()}
-            </>
-          </Show>
-        </div>
+        <div class="chat-workspace">{mainShell()}</div>
       </Show>
     </div>
   );

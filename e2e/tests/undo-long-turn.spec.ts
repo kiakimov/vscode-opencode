@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { MessageEntry, Session } from '../../src/webview/types';
-import { installPlaybackCapture } from './helpers';
+import { installPlaybackCapture, openSessionFromList, showSessionList } from './helpers';
 
 const sessionId = 'undo-long-turn';
 const created = 1_780_000_000_000;
@@ -216,13 +216,16 @@ test('leaving the chat stops the rewind walk, and reopening resumes it', async (
   await open(page, { query: '&deferHistory=1' });
   await undo(page);
   await expect(page.locator('.interactive-list [data-msg-id]')).toHaveCount(0);
-  await page.getByRole('button', { name: 'Back to sessions' }).click();
+  await showSessionList(page);
   await expect(page.locator(`.session-item[data-session-id="${sessionId}"]`)).toBeVisible();
   await releaseHistory(page);
   await page.waitForTimeout(400);
   expect((await olderPages(page)).length).toBeLessThanOrEqual(2);
 
-  await page.locator(`.session-item[data-session-id="${sessionId}"] .session-item-main`).click();
+  await openSessionFromList(
+    page,
+    page.locator(`.session-item[data-session-id="${sessionId}"] .session-item-main`)
+  );
   await expect(async () => {
     await releaseHistory(page);
     await expect(row(page, PROMPT_INDEX - 1)).toBeVisible({ timeout: 100 });

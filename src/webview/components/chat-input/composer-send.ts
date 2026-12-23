@@ -100,7 +100,6 @@ interface SendOptions {
     | 'reportBlockedSend'
   >;
   routing: Pick<ReturnType<typeof createModelSelection>, 'effectiveVariant' | 'queueOnlySelection'>;
-  props: { newSession?: boolean; onBeforeSend?: () => void };
   setShowBusyMenu: Setter<boolean>;
   pickedEditAgent: { messageId: string; originalAgent: string | null; agent: string } | null;
   setWorkspaceSendPending: Setter<boolean>;
@@ -122,7 +121,6 @@ interface SendOptions {
 }
 export function createComposerSend(options: SendOptions) {
   const {
-    props,
     setShowBusyMenu,
     setWorkspaceSendPending,
     composerSessionId,
@@ -441,16 +439,7 @@ export function createComposerSend(options: SendOptions) {
     }
 
     if (!shouldQueue && !hasQueuedAttachments) {
-      const ranSlashCommand = await runSlashCommand(
-        text,
-        props.newSession
-          ? {
-              targetSessionId: sendSessionId,
-              newSessionWorkspace,
-              onAccepted: props.onBeforeSend,
-            }
-          : undefined
-      );
+      const ranSlashCommand = await runSlashCommand(text);
       if (ranSlashCommand) {
         if (queuedEdit) removeQueuedMessage(queuedEdit.id);
         setQueuedMessageEdit(null);
@@ -596,20 +585,11 @@ export function createComposerSend(options: SendOptions) {
       // Slash-command detection is async. Keep the send attached to the composer
       // where Enter was pressed if navigation changes the active session meanwhile.
       const capturedTarget =
-        props.newSession ||
-        state.activeSessionId !== sendSessionId ||
-        currentDraftKey() !== sendDraftKey
+        state.activeSessionId !== sendSessionId || currentDraftKey() !== sendDraftKey
           ? sendSessionId
           : undefined;
       const sendOptions: NonNullable<Parameters<typeof sendMessage>[1]> =
-        mode === 'steer'
-          ? { delivery: 'steer' }
-          : {
-              noReply: false,
-              queuedAttachments: props.newSession ? queuedAttachments : undefined,
-              newSessionWorkspace,
-              onOptimisticPublish: props.newSession ? props.onBeforeSend : undefined,
-            };
+        mode === 'steer' ? { delivery: 'steer' } : { noReply: false, newSessionWorkspace };
       if (capturedTarget !== undefined) sendOptions.targetSessionId = capturedTarget;
       if (hasImagePreviewErrors) sendOptions.queuedAttachments = queuedAttachments;
       if (queuedEdit)

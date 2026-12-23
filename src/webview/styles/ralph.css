@@ -12,16 +12,6 @@
   padding: 16px;
 }
 
-@media (min-width: 1400px) {
-  .ralph-form-overlay-pane-right {
-    right: var(--chat-sidebar-width, 420px);
-  }
-
-  .ralph-form-overlay-pane-left {
-    left: var(--chat-sidebar-width, 420px);
-  }
-}
-
 .ralph-form-card {
   /* The overlay is fixed-position, so it renders outside `.interactive-session`
      and has to restate the chat aliases - but from the same scale, not its own. */

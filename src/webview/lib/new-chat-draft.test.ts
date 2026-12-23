@@ -11,7 +11,8 @@ import {
   startNewChatDraft,
   takeNewChatDraftSetup,
 } from './new-chat-draft';
-import { getPersistedLastOpenedView } from './state-view-persistence';
+import { normalizeWorkspaceIdentity } from '../../shared/workspace-path';
+import { STORAGE_KEYS, readStored } from './state-storage';
 import {
   getPersistedSelectedAgent,
   getPersistedSelectedModel,
@@ -26,6 +27,14 @@ import {
   setState,
   state,
 } from './state';
+
+/** Reads the view this webview saved for its selected folder. */
+function storedLastOpenedView() {
+  const folder = normalizeWorkspaceIdentity(state.editorContext.workspacePath);
+  return readStored<{ type: string }>(
+    folder ? `${STORAGE_KEYS.lastOpenedView}:${folder}` : STORAGE_KEYS.lastOpenedView
+  );
+}
 
 type TestRuntimeValue =
   | string
@@ -120,7 +129,7 @@ describe('startNewChatDraft', () => {
     flushSolid();
 
     expect(state.activeSessionId).toBeNull();
-    expect(getPersistedLastOpenedView()?.type).toBe('new-session');
+    expect(storedLastOpenedView()?.type).toBe('new-session');
   });
 
   it('preserves the complete composer draft', () => {

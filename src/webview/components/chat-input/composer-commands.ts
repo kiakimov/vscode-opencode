@@ -33,7 +33,6 @@ import { SKILLS_COMMAND_NAME, PROBLEMS_COMMAND_NAME, getLeadingSlashCommand } fr
 import { forkActiveSession, getSlashCommands } from './slash-commands';
 import { openSideQuestion, sideQuestionUnavailableReason } from '../chat/side-question';
 import { getSideQuestionText } from '../../../shared/side-question';
-import type { SessionCommandOptions } from '../../hooks/session/session-actions';
 import {
   queuedMessageEdit,
   getSessionTreeIdsForSession,
@@ -58,7 +57,6 @@ function attachCurrentDiagnostics() {
   );
 }
 interface CommandsOptions {
-  props: { newSession?: boolean };
   ownsQueuedMessage: (item: (typeof state.queuedMessages)[number]) => boolean;
   setShowBusyMenu: Setter<boolean>;
   setShowMcpPicker: Setter<boolean>;
@@ -78,7 +76,6 @@ interface CommandsOptions {
 }
 export function createComposerCommands(deps: CommandsOptions) {
   const {
-    props,
     ownsQueuedMessage,
     setShowBusyMenu,
     setShowMcpPicker,
@@ -178,7 +175,7 @@ export function createComposerCommands(deps: CommandsOptions) {
   }
 
   function requestSideQuestion(question: string, draft = inputText()) {
-    if (!composerSessionId() || props.newSession) {
+    if (!composerSessionId()) {
       showSessionActionFeedback('Open a conversation', 'warning');
       return;
     }
@@ -201,7 +198,7 @@ export function createComposerCommands(deps: CommandsOptions) {
     requestSideQuestion(getSideQuestionText(inputText()) ?? inputText().trim());
   }
 
-  async function runSlashCommand(raw: string, options?: SessionCommandOptions) {
+  async function runSlashCommand(raw: string) {
     const sideQuestion = getSideQuestionText(raw);
     if (sideQuestion !== null) {
       // Completion supplies the full command while the editor can still contain /bt.
@@ -294,9 +291,7 @@ export function createComposerCommands(deps: CommandsOptions) {
       setWorkspaceSendPending(true);
       let sent = false;
       try {
-        sent = options
-          ? await runSlashCommandByName(serverCommandName, args, options)
-          : await runSlashCommandByName(serverCommandName, args);
+        sent = await runSlashCommandByName(serverCommandName, args);
       } catch (error) {
         setError(error instanceof Error ? error.message : String(error));
       } finally {

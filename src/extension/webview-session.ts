@@ -73,6 +73,7 @@ type QueuedCommand = Extract<
       | 'command/switch-session'
       | 'command/navigate-history'
       | 'command/open-session'
+      | 'command/start-setup'
       | 'command/trash-session'
       | 'command/highlight-session';
   }
@@ -178,9 +179,10 @@ export class WebviewSession {
       handleUnavailableSideEffects(): void;
       handleDisposedSideEffects(): void;
       editorContext?(): InitialWebviewState['editorContext'];
+      /** The view lost its command state, so command context keys must not keep it. */
+      commandStateReset?(): void;
     },
-    private readonly webviewContext?: WebviewInstanceContext,
-    private readonly manageCommandContext = true
+    private readonly webviewContext?: WebviewInstanceContext
   ) {
     this.bridge.onDeliveryFailure(() => {
       if (this.deliveryRecoveryInProgress) return;
@@ -274,40 +276,18 @@ export class WebviewSession {
     return this.commandState?.canAbort === true;
   }
 
+  /** What session commands can do in this view; the provider mirrors it into context keys. */
+  get commandContext() {
+    return this.commandState;
+  }
+
   updateCommandState(
     canAbort: boolean,
     canSwitchSessions: boolean,
     history: CommandHistoryState = NO_COMMAND_HISTORY
   ) {
     this.commandStateReady = true;
-    const previous = this.commandState;
     this.commandState = { canAbort, canSwitchSessions, history };
-    if (this.manageCommandContext) {
-      if (previous?.canAbort !== canAbort) {
-        void vscode.commands.executeCommand('setContext', 'varro:canAbortSession', canAbort);
-      }
-      if (previous?.canSwitchSessions !== canSwitchSessions) {
-        void vscode.commands.executeCommand(
-          'setContext',
-          'varro:canSwitchSessions',
-          canSwitchSessions
-        );
-      }
-      if (previous?.history.canNavigateBack !== history.canNavigateBack) {
-        void vscode.commands.executeCommand(
-          'setContext',
-          'varro:canNavigateBack',
-          history.canNavigateBack
-        );
-      }
-      if (previous?.history.canNavigateForward !== history.canNavigateForward) {
-        void vscode.commands.executeCommand(
-          'setContext',
-          'varro:canNavigateForward',
-          history.canNavigateForward
-        );
-      }
-    }
     this.flushPendingCommands();
   }
 
@@ -658,7 +638,6 @@ export class WebviewSession {
       promptCacheWarningTokens: config.promptCacheWarningTokens,
       autoAttachProblems: config.autoAttachProblems,
       autoAttachActiveFile: config.autoAttachActiveFile,
-      desktopSessionPaneSide: config.desktopSessionPaneSide,
       defaultPermissionMode: config.defaultPermissionMode,
       chatFontSize: config.chatFontSize,
       chatEditorFontSize: config.chatEditorFontSize,
@@ -853,11 +832,7 @@ export class WebviewSession {
   private resetCommandState() {
     this.commandStateReady = false;
     this.commandState = undefined;
-    if (!this.manageCommandContext) return;
-    void vscode.commands.executeCommand('setContext', 'varro:canAbortSession', false);
-    void vscode.commands.executeCommand('setContext', 'varro:canSwitchSessions', false);
-    void vscode.commands.executeCommand('setContext', 'varro:canNavigateBack', false);
-    void vscode.commands.executeCommand('setContext', 'varro:canNavigateForward', false);
+    this.deps.commandStateReset?.();
   }
 
   private registerMessageListener(webviewView: WebviewHost, generation: number) {

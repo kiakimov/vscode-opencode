@@ -1,7 +1,6 @@
 import type { HealthResponse } from '../../shared/health';
 import { normalizeModelVariant } from '../../shared/model-variant';
 import type { WebviewRoute } from '../../shared/protocol';
-import type { LastOpenedView } from '../lib/state-view-persistence';
 import type { MessageEntry, SessionStatus } from '../types';
 import { measureStartupPhase } from '../../shared/startup';
 import type { StartupPhase, StartupTiming } from '../../shared/startup';
@@ -191,27 +190,22 @@ export async function initConnectionWithDependencies(
     loadBackgroundData?(): Promise<void | boolean | object>;
     hydrateSessionStatuses(): Promise<void | boolean | object>;
     getActiveSessionId(): string | null;
-    getPersistedActiveSessionId(): string | null;
-    getPersistedLastOpenedView?(): LastOpenedView | null;
     getInitialRoute?(): WebviewRoute | null;
     markInitialRouteConsumed?(): void;
-    getSessionCount?(): number;
-    getOnlyPrimarySessionId(): string | null;
     hasSession(sessionId: string): boolean;
     getSessionDirectory?(sessionId: string): string | undefined;
     selectSession(sessionId: string, directory?: string): Promise<void | boolean | object>;
     startNewSession?(directory?: string): void;
     applyInitialDraft?(sessionId: string, text: string): void;
     setShowSessionPicker(value: boolean): void;
-    /** True when a session click opens an editor chat, so the sidebar starts on the list. */
-    prefersSessionList?(): boolean;
+    /** True in an editor tab, the only view that shows a chat. */
+    showsChat?(): boolean;
     recoverInterruptedSessions(generation: number): Promise<void | boolean | object>;
     setInitialized(value: boolean): void;
     setError(message: string | null): void;
     getError?(): string | null;
     logError?(context: string, cause: unknown): void;
     recordStartupTiming?(timing: StartupTiming, generation: number): void;
-    now?(): number;
   },
   generationRef: { next(): number; isCurrent(generation: number): boolean }
 ) {
@@ -295,29 +289,24 @@ export async function initConnectionWithDependencies(
   }
 }
 
+/**
+ * Opens the route an editor tab was created for. Only editor tabs show a chat: the sidebar is
+ * the session list, and an editor tab keeps its current chat across a reconnect.
+ */
 async function restoreStartupView(
   deps: {
-    getPersistedActiveSessionId(): string | null;
-    getPersistedLastOpenedView?(): LastOpenedView | null;
     markInitialRouteConsumed?(): void;
-    getSessionCount?(): number;
-    getOnlyPrimarySessionId(): string | null;
-    hasSession(sessionId: string): boolean;
     getSessionDirectory?(sessionId: string): string | undefined;
     selectSession(sessionId: string, directory?: string): Promise<void | boolean | object>;
     startNewSession?(directory?: string): void;
     applyInitialDraft?(sessionId: string, text: string): void;
     setShowSessionPicker(value: boolean): void;
-    prefersSessionList?(): boolean;
-    now?(): number;
+    showsChat?(): boolean;
   },
   generation: number,
   generationRef: { isCurrent(generation: number): boolean },
   initialRoute: WebviewRoute | null
 ) {
-  const sessionCount = deps.getSessionCount?.() ?? 0;
-  const lastOpenedView = deps.getPersistedLastOpenedView?.() ?? null;
-
   if (initialRoute) {
     if (initialRoute.type === 'new-session') deps.startNewSession?.(initialRoute.directory);
     deps.setShowSessionPicker(false);
@@ -336,53 +325,7 @@ async function restoreStartupView(
     return;
   }
 
-  // The sidebar is the session list: it never restores a chat it showed before a reload.
-  if (lastOpenedView?.type === 'sessions-list' || deps.prefersSessionList?.()) {
-    deps.setShowSessionPicker(true);
-    return;
-  }
-
-  if (lastOpenedView?.type === 'session' && deps.hasSession(lastOpenedView.sessionId)) {
-    deps.setShowSessionPicker(false);
-    const directory =
-      deps.getSessionDirectory?.(lastOpenedView.sessionId) ?? lastOpenedView.directory;
-    const selected = await (directory
-      ? deps.selectSession(lastOpenedView.sessionId, directory)
-      : deps.selectSession(lastOpenedView.sessionId));
-    if (!generationRef.isCurrent(generation)) return;
-    if (selected === false) deps.setShowSessionPicker(true);
-    return;
-  }
-
-  // A draft started for an explicit folder keeps that folder.
-  if (lastOpenedView?.type === 'new-session' && lastOpenedView.directory) {
-    deps.startNewSession?.(lastOpenedView.directory);
-    deps.setShowSessionPicker(false);
-    return;
-  }
-
-  if (lastOpenedView?.type === 'new-session') {
-    deps.setShowSessionPicker(false);
-    return;
-  }
-
-  const onlyPrimarySessionId = deps.getOnlyPrimarySessionId();
-  if (sessionCount === 1 && onlyPrimarySessionId && deps.hasSession(onlyPrimarySessionId)) {
-    deps.setShowSessionPicker(false);
-    const selected = await deps.selectSession(onlyPrimarySessionId);
-    if (!generationRef.isCurrent(generation)) return;
-    if (selected === false) deps.setShowSessionPicker(true);
-    return;
-  }
-
-  if (!generationRef.isCurrent(generation)) return;
-
-  if (sessionCount > 0) {
-    deps.setShowSessionPicker(true);
-    return;
-  }
-
-  deps.setShowSessionPicker(false);
+  if (!deps.showsChat?.()) deps.setShowSessionPicker(true);
 }
 
 export function ensureConnectionInitializedWithDependencies(deps: {
@@ -509,7 +452,6 @@ export function createConnectionBootstrapOperations(deps: ConnectionBootstrapDep
       {
         ...deps,
         recoverInterruptedSessions,
-        now: deps.now || Date.now,
       },
       {
         next: deps.nextConnectionGeneration,

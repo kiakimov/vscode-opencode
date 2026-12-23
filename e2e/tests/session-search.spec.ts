@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { MessageEntry } from '../../src/webview/types';
-import { installPlaybackCapture } from './helpers';
+import { installPlaybackCapture, showSessionList } from './helpers';
 import {
   claudeAgentStep,
   claudeEdit,
@@ -171,7 +171,6 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(panel).toBeVisible();
     const appearance = await panel.evaluate((element) => {
       const style = getComputedStyle(element);
-      const divider = document.querySelector('.chat-header')!;
       const inputFadeElement = document.querySelector(
         '.interactive-list-shell > .interactive-list-bottom-fade-wrap .interactive-list-bottom-fade-gradient'
       )!;
@@ -184,7 +183,6 @@ for (const theme of ['dark', 'light'] as const) {
       const underneath = document.elementFromPoint(box.x + box.width / 2, box.bottom + 8);
       return {
         border: style.borderBottomColor,
-        divider: getComputedStyle(divider).borderBottomColor,
         shadow: style.boxShadow,
         fade: getComputedStyle(gradientElement).backgroundImage,
         inputFade: inputFade.backgroundImage,
@@ -201,7 +199,6 @@ for (const theme of ['dark', 'light'] as const) {
         passesPointerThrough: !element.contains(underneath),
       };
     });
-    expect(appearance.border).toBe(appearance.divider);
     expect(appearance.shadow).toBe('none');
     expect(appearance.fade).toBe(appearance.inputFade);
     expect(appearance.gradientHeight).toBe(appearance.inputFadeHeight * 2);
@@ -216,6 +213,14 @@ for (const theme of ['dark', 'light'] as const) {
     await expect(panel).toHaveCSS('border-top-width', '0px');
     await expect(panel).toHaveCSS('border-bottom-width', '1px');
     await page.screenshot({ path: testInfo.outputPath(`search-panel-${theme}.png`) });
+
+    // The divider is shared with the session list header, which only the sidebar shows.
+    await showSessionList(page);
+    const divider = await page
+      .locator('.chat-header')
+      .first()
+      .evaluate((element) => getComputedStyle(element).borderBottomColor);
+    expect(appearance.border).toBe(divider);
   });
 }
 
@@ -394,12 +399,6 @@ test('groups prompt matches first with distinct full-width cards at narrow and w
     expect(panelBox!.y).toBeCloseTo(shellBox!.y, 0);
     const searchControlBox = await panel.locator('.session-search-controls').boundingBox();
     expect(searchControlBox!.height).toBe(30);
-    if (width >= 1400) {
-      const sessionsSearch = page.locator('.chat-session-sidebar .session-list-search-input');
-      await expect(sessionsSearch).toBeVisible();
-      const sessionsSearchBox = await sessionsSearch.boundingBox();
-      expect(searchControlBox!.height).toBe(sessionsSearchBox!.height);
-    }
   }
   await clear.click();
   await expect(page.getByRole('combobox', { name: 'Search prompts and responses' })).toHaveValue(

@@ -43,13 +43,11 @@ describe('command helpers', () => {
     ['control', 'skill'],
     ['goal', 'command'],
   ] as const)(
-    'creates /%s in its captured workspace and opens it after acceptance',
+    'creates a session for /%s in a new chat and opens it once the command is accepted',
     async (name, source) => {
       const { stateModule, hookModule } = await loadModules();
       flushSolid();
       stateModule.setSessions([session('existing-session')]);
-      flushSolid();
-      stateModule.setState(storePath('activeSessionId', 'existing-session'));
       flushSolid();
       stateModule.setState(storePath('commands', [{ name, template: '', source }]));
       flushSolid();
@@ -62,16 +60,10 @@ describe('command helpers', () => {
           accept = resolve;
         })
       );
-      const onAccepted = vi.fn();
-
       vi.useFakeTimers();
       try {
         let settled = false;
-        const operation = hookModule.runSlashCommandByName(name, 'check machines', {
-          targetSessionId: null,
-          newSessionWorkspace: { scope: 'folder', directory: '/repo-b' },
-          onAccepted,
-        });
+        const operation = hookModule.runSlashCommandByName(name, 'check machines');
         void operation.then(() => {
           settled = true;
         });
@@ -79,13 +71,12 @@ describe('command helpers', () => {
         await vi.advanceTimersByTimeAsync(0);
         flushSolid();
         expect(clientMocks.sessionCommand).toHaveBeenCalled();
-        expect(clientMocks.sessionCreate.mock.calls[0]?.[1]).toEqual({ directory: '/repo-b' });
+        expect(clientMocks.sessionCreate).toHaveBeenCalledOnce();
         expect(clientMocks.sessionCommand.mock.calls[0]?.[0]).toBe('created');
         expect(stateModule.state.activeSessionId).toBe('created');
-        // Nothing reports acceptance while the backend command stays pending.
+        // The command stays unsettled while the backend command is pending.
         await vi.advanceTimersByTimeAsync(50);
         flushSolid();
-        expect(onAccepted).not.toHaveBeenCalled();
         expect(settled).toBe(false);
         accept();
         await vi.advanceTimersByTimeAsync(0);
@@ -93,7 +84,6 @@ describe('command helpers', () => {
 
         expect(await operation).toBe(true);
         flushSolid();
-        expect(onAccepted).toHaveBeenCalledTimes(1);
         expect(stateModule.state.activeSessionId).toBe('created');
       } finally {
         vi.useRealTimers();
@@ -104,28 +94,17 @@ describe('command helpers', () => {
   it.each([
     ['control', 'skill'],
     ['goal', 'command'],
-  ] as const)(
-    'does not open /%s from the sessions list when the backend rejects it',
-    async (name, source) => {
-      const { stateModule, hookModule } = await loadModules();
-      flushSolid();
-      stateModule.setState(storePath('commands', [{ name, template: '', source }]));
-      flushSolid();
-      clientMocks.sessionCreate.mockResolvedValue(session('created'));
-      clientMocks.sessionCommand.mockRejectedValue(new Error('Command failed'));
-      const onAccepted = vi.fn();
-
-      expect(
-        await hookModule.runSlashCommandByName(name, 'check machines', {
-          targetSessionId: null,
-          onAccepted,
-        })
-      ).toBe(false);
-      flushSolid();
-      expect(onAccepted).not.toHaveBeenCalled();
-      expect(stateModule.error()).toBe('Command failed');
-    }
-  );
+  ] as const)('reports a rejected /%s from a new chat', async (name, source) => {
+    const { stateModule, hookModule } = await loadModules();
+    flushSolid();
+    stateModule.setState(storePath('commands', [{ name, template: '', source }]));
+    flushSolid();
+    clientMocks.sessionCreate.mockResolvedValue(session('created'));
+    clientMocks.sessionCommand.mockRejectedValue(new Error('Command failed'));
+    expect(await hookModule.runSlashCommandByName(name, 'check machines')).toBe(false);
+    flushSolid();
+    expect(stateModule.error()).toBe('Command failed');
+  });
 
   it('accepts an asynchronous V2 command and reconciles its session without a response message', async () => {
     const { stateModule, hookModule } = await loadModules();

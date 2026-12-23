@@ -7,7 +7,6 @@ import type {
   SessionSelectedModels,
 } from './app-state-types';
 import type {
-  DesktopSessionPaneSide,
   DroppedFile,
   InitialWebviewState,
   PermissionMode,
@@ -365,12 +364,6 @@ export function readStoredQueuedMessages<T>(hostValue?: T): QueuedMessage[] {
 export function readShowThinking(): boolean {
   const value = readStored<unknown>(STORAGE_KEYS.showThinking);
   return isBoolean(value) ? value : true;
-}
-
-export function readDesktopSessionPaneSide(
-  initialWebviewState: Partial<InitialWebviewState> = readInitialWebviewState()
-): DesktopSessionPaneSide {
-  return initialWebviewState.desktopSessionPaneSide === 'right' ? 'right' : 'left';
 }
 
 export function resolveInitialDraftMode(

@@ -24,7 +24,6 @@ const {
   setExpandThinking,
   setGroupActiveEdits,
   setShowChangedFiles,
-  setDesktopSessionPaneSide,
   setDefaultPermissionModePreference,
   setWorkspaceStatusSummary,
   setWorkspaceStatuses,
@@ -48,7 +47,6 @@ const {
   setExpandThinking: vi.fn(),
   setGroupActiveEdits: vi.fn(),
   setShowChangedFiles: vi.fn(),
-  setDesktopSessionPaneSide: vi.fn(),
   setDefaultPermissionModePreference: vi.fn(),
   setWorkspaceStatusSummary: vi.fn(),
   setWorkspaceStatuses: vi.fn(),
@@ -79,7 +77,6 @@ vi.mock(import('../lib/state'), async (importOriginal) => {
     setExpandThinking,
     setGroupActiveEdits,
     setShowChangedFiles,
-    setDesktopSessionPaneSide,
     setDefaultPermissionModePreference,
     applyModelPreferencesSnapshot,
     applySessionSelectedAgentUpdate,
@@ -770,7 +767,6 @@ describe('mount bridge helpers', () => {
         debugShowQuotaWarning: true,
         autoAttachProblems: false,
         autoAttachActiveFile: false,
-        desktopSessionPaneSide: 'right',
         defaultPermissionMode: 'full',
         chatFontSize: 16,
         chatEditorFontSize: 15,
@@ -810,7 +806,6 @@ describe('mount bridge helpers', () => {
     operations.handleExtensionMessage({
       type: 'config/update',
       payload: {
-        desktopSessionPaneSide: 'right',
         defaultPermissionMode: 'full',
         chatFontSize: 13,
         chatEditorFontSize: 12,
@@ -822,7 +817,6 @@ describe('mount bridge helpers', () => {
       type: 'config/update',
       payload: {
         followupsEnabled: true,
-        desktopSessionPaneSide: 'right',
         defaultPermissionMode: 'full',
         chatFontSize: 13,
         chatEditorFontSize: 12,

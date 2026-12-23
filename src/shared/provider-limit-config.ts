@@ -1,4 +1,4 @@
-import type { BusySendMode, DesktopSessionPaneSide, PermissionMode } from './protocol';
+import type { BusySendMode, PermissionMode } from './protocol';
 import type { RemoteImageMode } from './remote-images';
 import type { SessionListOptions } from './session-list-options';
 
@@ -28,7 +28,6 @@ export type ExtensionConfigState = {
   promptCacheWarningTokens?: number;
   autoAttachProblems?: boolean;
   autoAttachActiveFile?: boolean;
-  desktopSessionPaneSide: DesktopSessionPaneSide;
   defaultPermissionMode: PermissionMode;
   chatFontSize: number;
   chatEditorFontSize: number;
@@ -52,7 +51,6 @@ export type WebviewConfigUpdatePayload = Pick<
   | 'promptCacheWarningTokens'
   | 'autoAttachProblems'
   | 'autoAttachActiveFile'
-  | 'desktopSessionPaneSide'
   | 'defaultPermissionMode'
 >;
 

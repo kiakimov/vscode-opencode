@@ -133,13 +133,14 @@ function register(
   registeredCommands.clear();
   const sidebar = {
     post: vi.fn(),
-    postCommand: vi.fn(),
+    openNewChat: vi.fn(async (_prefill: string, _files?: unknown[]) => {}),
+    abortChat: vi.fn(),
+    focusChat: vi.fn(() => Promise.resolve()),
     openSession: vi.fn(async (_sessionId: string, _directory?: string) => {}),
     openNewEditor: vi.fn(() => Promise.resolve()),
     openNewWindow: vi.fn(() => Promise.resolve()),
     openNewTerminalEditor: vi.fn(),
     setSingleChatTab: vi.fn((_enabled: boolean) => Promise.resolve()),
-    requestInputFocus: vi.fn(),
     searchSessions: vi.fn(),
     openSkillSettings: vi.fn(),
     openPluginSettings: vi.fn(),
@@ -234,7 +235,7 @@ describe('review comment commands', () => {
       [comment],
       expect.any(Function)
     );
-    expect(sidebar.postCommand).not.toHaveBeenCalled();
+    expect(sidebar.openNewChat).not.toHaveBeenCalled();
     expect(sidebar.post).not.toHaveBeenCalled();
   });
 
@@ -253,15 +254,15 @@ describe('review comment commands', () => {
     });
   });
 
-  it('shows the sidebar chat without taking the focus from the reviewed editor', async () => {
+  it('shows the Varro view without taking the focus from the reviewed editor', async () => {
     const revealSidebar = vi.fn(async (_options?: { preserveFocus?: boolean }) => {});
     register('/repo', {}, revealSidebar);
 
     await registeredCommands.get('varro.chat.addReviewComments')!([comment]);
     expect(revealSidebar).toHaveBeenCalledExactlyOnceWith({ preserveFocus: true });
 
-    // Commands that take you to the chat still move the focus there.
-    await registeredCommands.get('varro.chat.focusInput')!();
+    // Commands that take you to the session list still move the focus there.
+    await registeredCommands.get('varro.chat.searchSessions')!();
     expect(revealSidebar).toHaveBeenLastCalledWith();
   });
 
@@ -412,7 +413,7 @@ describe('Problems Add to Context action', () => {
       ],
       'editor-one'
     );
-    expect(sidebar.postCommand).not.toHaveBeenCalled();
+    expect(sidebar.openNewChat).not.toHaveBeenCalled();
   });
 
   it('rejects malformed diagnostic command arguments', async () => {
@@ -1040,11 +1041,10 @@ describe('AGENTS.md commands', () => {
     expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith({
       fsPath: '/repo/AGENTS.md',
     });
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
+    expect(sidebar.openNewChat).toHaveBeenCalledExactlyOnceWith('/init');
+    expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
       'workbench.view.extension.varro'
     );
-    expect(sidebar.postCommand).toHaveBeenCalledWith('new-session', { prefill: '/init' });
-    expect(sidebar.requestInputFocus).toHaveBeenCalledOnce();
   });
 
   it('creates an empty project AGENTS.md when it is absent', async () => {
@@ -1078,7 +1078,7 @@ describe('AGENTS.md commands', () => {
       'Varro: Open a project before initializing AGENTS.md.'
     );
     expect(vscodeMock.workspace.openTextDocument).not.toHaveBeenCalled();
-    expect(sidebar.postCommand).not.toHaveBeenCalled();
+    expect(sidebar.openNewChat).not.toHaveBeenCalled();
   });
 });
 
@@ -1362,38 +1362,57 @@ describe('sidebar navigation commands', () => {
     expect(registeredCommands.has('varro.chat.focusInput')).toBe(true);
   });
 
-  it('reveals the view and focuses the composer', async () => {
+  it('focuses the chat composer without revealing the session list', async () => {
     const { sidebar } = register();
 
     await runCommand('varro.chat.focusInput');
 
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
+    expect(sidebar.focusChat).toHaveBeenCalledOnce();
+    expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
       'workbench.view.extension.varro'
     );
-    expect(sidebar.requestInputFocus).toHaveBeenCalledOnce();
   });
 
-  it('reveals the primary container for every direct navigation path in fork hosts', async () => {
+  it('reveals the primary container for every session list path in fork hosts', async () => {
     const primaryContainer = 'workbench.view.extension.varro-primary';
     register('/repo', {}, primaryContainer);
 
-    for (const command of [
-      'varro.chat.focusInput',
-      'varro.chat.statusBarClick',
-      'varro.chat.newSession',
-      'varro.chat.searchSessions',
-      'varro.chat.abort',
-      'varro.chat.previousSession',
-      'varro.chat.nextSession',
-    ]) {
+    for (const command of ['varro.chat.statusBarClick', 'varro.chat.searchSessions']) {
       await runCommand(command);
     }
 
     const revealCalls = vscodeMock.commands.executeCommand.mock.calls.filter(([command]) =>
       String(command).startsWith('workbench.view.extension.varro')
     );
-    expect(revealCalls).toHaveLength(7);
+    expect(revealCalls).toHaveLength(2);
     expect(revealCalls.every(([command]) => command === primaryContainer)).toBe(true);
+  });
+
+  it('runs chat commands in editor chats without revealing the session list', async () => {
+    const { sidebar } = register();
+
+    for (const command of [
+      'varro.chat.focusInput',
+      'varro.chat.newSession',
+      'varro.chat.abort',
+      'varro.chat.previousSession',
+      'varro.chat.nextSession',
+      'varro.chat.navigateBack',
+      'varro.chat.navigateForward',
+    ]) {
+      await runCommand(command);
+    }
+
+    expect(sidebar.focusChat).toHaveBeenCalledOnce();
+    expect(sidebar.openNewEditor).toHaveBeenCalledOnce();
+    expect(sidebar.abortChat).toHaveBeenCalledOnce();
+    expect(sidebar.switchSession).toHaveBeenCalledTimes(2);
+    expect(sidebar.navigateHistory).toHaveBeenCalledTimes(2);
+    expect(
+      vscodeMock.commands.executeCommand.mock.calls.filter(([command]) =>
+        String(command).startsWith('workbench.view.extension.varro')
+      )
+    ).toEqual([]);
   });
 
   it('reveals the primary container for project and context paths in fork hosts', async () => {
@@ -1403,7 +1422,6 @@ describe('sidebar navigation commands', () => {
     contextProvider.captureTerminalSelection.mockResolvedValue({ ok: true });
     vscodeMock.window.activeTextEditor = editorWithSelection('/repo/a.ts', 0, 1) as never;
 
-    await runCommand('varro.agents.initializeProject');
     await runCommand('varro.chat.addTerminalSelectionToContext');
     await runCommand('varro.chat.addSelectionToContext');
     await runCommand('varro.chat.addToContext', fileUri('/repo/a.ts'));
@@ -1411,17 +1429,16 @@ describe('sidebar navigation commands', () => {
     const revealCalls = vscodeMock.commands.executeCommand.mock.calls.filter(([command]) =>
       String(command).startsWith('workbench.view.extension.varro')
     );
-    expect(revealCalls).toHaveLength(4);
+    expect(revealCalls).toHaveLength(3);
     expect(revealCalls.every(([command]) => command === primaryContainer)).toBe(true);
   });
 
-  it('swallows a reveal failure so the command never surfaces an error', async () => {
+  it('swallows a chat focus failure so the command never surfaces an error', async () => {
     const { sidebar } = register();
-    vscodeMock.commands.executeCommand.mockRejectedValueOnce(new Error('no such view'));
+    sidebar.focusChat.mockRejectedValueOnce(new Error('no editor column'));
 
     await expect(runCommand('varro.chat.focusInput')).resolves.toBeUndefined();
 
-    expect(sidebar.requestInputFocus).not.toHaveBeenCalled();
     expect(vscodeMock.window.showErrorMessage).not.toHaveBeenCalled();
   });
 
@@ -1432,7 +1449,7 @@ describe('sidebar navigation commands', () => {
     await runCommand('varro.chat.statusBarClick');
 
     expect(sidebar.openAttentionSessions).toHaveBeenCalledOnce();
-    expect(sidebar.requestInputFocus).not.toHaveBeenCalled();
+    expect(sidebar.focusChat).not.toHaveBeenCalled();
   });
 
   it('opens sibling workspace sessions from the workspace event status item', async () => {
@@ -1442,16 +1459,20 @@ describe('sidebar navigation commands', () => {
     await runCommand('varro.chat.statusBarClick');
 
     expect(sidebar.openSiblingWorkspaceSessions).toHaveBeenCalledOnce();
-    expect(sidebar.requestInputFocus).not.toHaveBeenCalled();
+    expect(sidebar.focusChat).not.toHaveBeenCalled();
   });
 
-  it('focuses the composer from the status bar when nothing needs attention', async () => {
+  it('only reveals the session list from the status bar when nothing needs attention', async () => {
     const { sidebar } = register();
 
     await runCommand('varro.chat.statusBarClick');
 
+    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
+      'workbench.view.extension.varro'
+    );
     expect(sidebar.openAttentionSessions).not.toHaveBeenCalled();
-    expect(sidebar.requestInputFocus).toHaveBeenCalledOnce();
+    expect(sidebar.openSiblingWorkspaceSessions).not.toHaveBeenCalled();
+    expect(sidebar.focusChat).not.toHaveBeenCalled();
   });
 
   it('reveals the view before opening session search', async () => {
@@ -1681,14 +1702,14 @@ describe('sidebar navigation commands', () => {
     expect(vscodeMock.env.clipboard.writeText).not.toHaveBeenCalled();
   });
 
-  it('forwards new-session and abort to the webview as commands', async () => {
+  it('opens a new editor chat for new-session and aborts the command target chat', async () => {
     const { sidebar } = register();
 
     await runCommand('varro.chat.newSession');
     await runCommand('varro.chat.abort');
 
-    expect(sidebar.postCommand).toHaveBeenNthCalledWith(1, 'new-session');
-    expect(sidebar.postCommand).toHaveBeenNthCalledWith(2, 'abort');
+    expect(sidebar.openNewEditor).toHaveBeenCalledExactlyOnceWith();
+    expect(sidebar.abortChat).toHaveBeenCalledOnce();
   });
 
   it('opens a new editor chat from the editor-title action', async () => {
@@ -1778,11 +1799,7 @@ describe('sidebar navigation commands', () => {
 
     await runCommand(command);
 
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
-    );
-    expect(sidebar.postCommand).toHaveBeenCalledWith('new-session', { prefill: prompt });
-    expect(sidebar.postDroppedFiles).toHaveBeenCalledWith([
+    expect(sidebar.openNewChat).toHaveBeenCalledExactlyOnceWith(prompt, [
       {
         path: '/repo/a.ts',
         relativePath: 'a.ts',
@@ -1790,7 +1807,10 @@ describe('sidebar navigation commands', () => {
         lineRanges: [{ startLine: 3, endLine: 5 }],
       },
     ]);
-    expect(sidebar.requestInputFocus).toHaveBeenCalledOnce();
+    expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
+    expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
+      'workbench.view.extension.varro'
+    );
   });
 
   it('warns instead of opening a selection action without a saved selection', async () => {
@@ -1802,7 +1822,7 @@ describe('sidebar navigation commands', () => {
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
       'Varro: Select text in a saved workspace file first.'
     );
-    expect(sidebar.postCommand).not.toHaveBeenCalled();
+    expect(sidebar.openNewChat).not.toHaveBeenCalled();
   });
 });
 

@@ -94,6 +94,7 @@ import {
   syncQueuedMessages,
 } from '../lib/state-queued-messages';
 import { sendQueuedAsSteer } from './chat-input/queued-steer';
+import { BackgroundQueueDispatch } from './chat-input/queue-dispatch';
 import { extractText } from './chat-input/RichComposerArea';
 import { databaseBackupIcon, databaseScriptPlusIcon, runningIcon } from '../lib/ui-icons';
 import { registerHostExtension } from '../host/extensions';
@@ -2036,7 +2037,7 @@ describe('ChatInput', () => {
           })
       );
       setInputTextAndFlush('Describe [Image 1]');
-      renderChatInput({ newSession: true });
+      renderChatInput();
       expect(
         container!.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]')!.disabled
       ).toBe(false);
@@ -2046,12 +2047,11 @@ describe('ChatInput', () => {
       await settle();
       expect(sendMessageMock).toHaveBeenCalledWith(
         'Describe [Image 1]',
-        expect.objectContaining({
-          queuedAttachments: expect.objectContaining({
-            clipboardImages: [expect.objectContaining({ id: broken.id, url: broken.url })],
-          }),
-        })
+        expect.objectContaining({ noReply: false })
       );
+      expect(state.clipboardImages).toEqual([
+        expect.objectContaining({ id: broken.id, url: broken.url }),
+      ]);
       expect(showSessionActionFeedbackMock).not.toHaveBeenCalled();
       rejectLoad?.(new Error('Timed out decoding the image'));
       await settle();
@@ -2750,10 +2750,9 @@ describe('ChatInput', () => {
     'runs %s without opening or sending a chat message',
     async (command, includeAllTime) => {
       const sent = captureBridgeMessages();
-      const onBeforeSend = vi.fn();
       setInputTextAndFlush(command);
 
-      renderChatInput({ newSession: true, onBeforeSend });
+      renderChatInput();
       pressComposerEnter();
       await settle();
 
@@ -2761,7 +2760,6 @@ describe('ChatInput', () => {
         type: 'usage/report',
         payload: { includeAllTime },
       });
-      expect(onBeforeSend).not.toHaveBeenCalled();
       expect(sendMessageMock).not.toHaveBeenCalled();
     }
   );
@@ -3269,22 +3267,6 @@ describe('ChatInput', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     flushSolid();
     expect(container?.querySelector('.toolbar-turn-timer')?.textContent).toBe('10s');
-  });
-
-  it('hides the active-turn timer in the new-session composer', () => {
-    vi.useFakeTimers();
-    vi.setSystemTime(80_000);
-    flushSolid();
-    setStateAndFlush('activeSessionId', 'session-1');
-    setState(storePath('sessionStatus', 'session-1', { type: 'busy' }));
-    flushSolid();
-    setIsLoadingAndFlush(true);
-    setLoadingStartedAt(70_000);
-    flushSolid();
-
-    renderChatInput({ newSession: true });
-
-    expect(container?.querySelector('.toolbar-turn-timer')).toBeNull();
   });
 
   it('hides the MCP control while editing a message', async () => {
@@ -3962,7 +3944,7 @@ describe('ChatInput', () => {
   it('hides context usage before a new session starts', () => {
     setupModelState();
 
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     expect(container?.querySelector('.chat-context-usage')).toBeNull();
   });
@@ -4517,22 +4499,10 @@ describe('ChatInput', () => {
 
   it('uses the full composer controls and starts a new session only when sending', async () => {
     setupModelState();
-    setStateAndFlush('activeSessionId', 'existing-session');
-    setStateAndFlush('sessionStatus', { 'existing-session': { type: 'busy' } });
     setInputTextAndFlush('Build a fresh feature');
-    setStateAndFlush('droppedFiles', [
-      { path: '/repo/src/new.ts', relativePath: 'src/new.ts', type: 'file' },
-    ]);
-    const onBeforeSend = vi.fn(() => {
-      setState(storePath('activeSessionId', null));
-      setState(storePath('droppedFiles', []));
-    });
-    sendMessageMock.mockImplementation(async (_text, options) => {
-      options?.onOptimisticPublish?.();
-      return true;
-    });
+    sendMessageMock.mockResolvedValue(true);
 
-    renderChatInput({ newSession: true, onBeforeSend });
+    renderChatInput();
 
     const editor = container?.querySelector<HTMLElement>('.rich-composer');
     editor?.focus();
@@ -4541,32 +4511,14 @@ describe('ChatInput', () => {
     expect(container?.querySelector('.model-picker-btn')).not.toBeNull();
     expect(container?.querySelector('.permission-mode-button')).not.toBeNull();
     expect(container?.querySelector('[aria-label="Send (Enter)"]')).not.toBeNull();
-    expect(onBeforeSend).not.toHaveBeenCalled();
+    expect(sendMessageMock).not.toHaveBeenCalled();
 
     clickSelectorAndFlush('[aria-label="Send (Enter)"]');
     await settle();
 
-    expect(onBeforeSend).toHaveBeenCalledTimes(1);
-    expect(sendMessageMock).toHaveBeenCalledWith('Build a fresh feature', {
+    expect(sendMessageMock).toHaveBeenCalledExactlyOnceWith('Build a fresh feature', {
       noReply: false,
-      queuedAttachments: {
-        droppedFiles: [
-          {
-            path: '/repo/src/new.ts',
-            relativePath: 'src/new.ts',
-            type: 'file',
-            lineRanges: undefined,
-            attachmentSequence: undefined,
-          },
-        ],
-        clipboardImages: [],
-        nativePdfs: [],
-        terminalSelection: null,
-        attachedDiagnostics: undefined,
-      },
       newSessionWorkspace: { scope: 'folder', directory: null },
-      onOptimisticPublish: expect.any(Function),
-      targetSessionId: null,
     });
   });
 
@@ -4950,7 +4902,7 @@ describe('ChatInput', () => {
     const messages = captureBridgeMessages();
     setStateAndFlush('editorContext', idleEditorContext('/repo-a'));
     setInputTextAndFlush('@app');
-    renderChatInput({ newSession: true });
+    renderChatInput();
     const editor = keyUpInDraft('p');
 
     await vi.advanceTimersByTimeAsync(120);
@@ -5415,13 +5367,11 @@ describe('ChatInput', () => {
     ['Enter', 'goal', 'command', 'Wait for 1 minute'],
     ['button', 'goal', 'command', 'Wait for 1 minute'],
   ] as const)(
-    'starts a new session from the sessions list with %s for /%s',
+    'starts a new session from a new-chat draft with %s for /%s',
     async (sendMethod, commandName, source, args) => {
-      setStateAndFlush('activeSessionId', 'existing-session');
       setStateAndFlush('commands', [{ name: commandName, template: '', source }]);
       setInputTextAndFlush(`/${commandName} ${args}`);
-      const onBeforeSend = vi.fn();
-      renderChatInput({ newSession: true, onBeforeSend });
+      renderChatInput();
       if (source === 'skill')
         expect(container?.querySelector('[data-chip-type="mention-skill"]')?.textContent).toBe(
           commandName
@@ -5436,11 +5386,7 @@ describe('ChatInput', () => {
       }
       await settle();
 
-      expect(runSlashCommandByNameMock).toHaveBeenCalledWith(commandName, args, {
-        targetSessionId: null,
-        newSessionWorkspace: { scope: 'folder', directory: null },
-        onAccepted: onBeforeSend,
-      });
+      expect(runSlashCommandByNameMock).toHaveBeenCalledExactlyOnceWith(commandName, args);
       expect(sendMessageMock).not.toHaveBeenCalled();
       expect(inputText()).toBe('');
     }
@@ -5452,16 +5398,14 @@ describe('ChatInput', () => {
     [false, 'goal', 'command'],
     [true, 'goal', 'command'],
   ] as const)(
-    'restores a failed sessions-list command without sending it as a prompt (throws: %s, /%s)',
+    'restores a failed new-chat command without sending it as a prompt (throws: %s, /%s)',
     async (throws, commandName, source) => {
-      setStateAndFlush('activeSessionId', 'existing-session');
       setStateAndFlush('commands', [{ name: commandName, template: '', source }]);
       const draft = `/${commandName} check machines`;
       setInputTextAndFlush(draft);
       if (throws) runSlashCommandByNameMock.mockRejectedValueOnce(new Error('Command failed'));
       else runSlashCommandByNameMock.mockResolvedValueOnce(false);
-      const onBeforeSend = vi.fn();
-      renderChatInput({ newSession: true, onBeforeSend });
+      renderChatInput();
       container?.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]')?.click();
       await settle();
 
@@ -5471,11 +5415,10 @@ describe('ChatInput', () => {
           commandName
         );
       expect(sendMessageMock).not.toHaveBeenCalled();
-      expect(onBeforeSend).not.toHaveBeenCalled();
     }
   );
 
-  it('preserves a newer draft when a sessions-list skill command fails', async () => {
+  it('preserves a newer draft when a new-chat skill command fails', async () => {
     setStateAndFlush('commands', [
       { name: 'control', template: 'Check machines', source: 'skill' },
     ]);
@@ -5487,7 +5430,7 @@ describe('ChatInput', () => {
           resolveCommand = resolve;
         })
     );
-    renderChatInput({ newSession: true });
+    renderChatInput();
     container?.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]')?.click();
     await settle();
     setInputTextAndFlush('New draft');
@@ -6237,18 +6180,11 @@ describe('ChatInput', () => {
       expect(state.queuedMessages).toEqual([]);
     });
 
-    it.each([
-      [false, ''],
-      [true, ''],
-      [false, 'No session yet'],
-      [true, 'No session yet'],
-    ] as const)(
-      'silently ignores save without a current session, newSession=%s, draft=%j',
-      (newSession, draft) => {
-        if (newSession) setState(storePath('activeSessionId', 'session-1'));
-        flushSolid();
+    it.each(['', 'No session yet'])(
+      'silently ignores save without a current session, draft=%j',
+      (draft) => {
         setInputTextAndFlush(draft);
-        renderChatInput({ newSession });
+        renderChatInput();
         expect(pressSave().defaultPrevented).toBe(true);
         flushSolid();
 
@@ -6869,6 +6805,31 @@ describe('ChatInput', () => {
     postQueuedSessionStatus('session-1', 'idle');
     await vi.advanceTimersByTimeAsync(1_000);
     await settle();
+    expect(sendMessageMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('sends the queue of the sidebar session list, which has no composer', async () => {
+    vi.useFakeTimers();
+    queueForBackgroundSession('Pending admission', 'Dispatch exactly once');
+    const resolveFirstSend = holdNextSend();
+    sendMessageMock.mockResolvedValueOnce(true);
+
+    cleanup = render(() => BackgroundQueueDispatch(), container!);
+    flushSolid();
+    await vi.advanceTimersByTimeAsync(300);
+    await settle();
+    expect(sentTexts()).toEqual(['Pending admission']);
+    expect(container!.querySelector('[role="textbox"]')).toBeNull();
+
+    resolveFirstSend(true);
+    await settle();
+    postQueuedSessionStatus('session-1', 'busy');
+    postQueuedSessionStatus('session-1', 'idle');
+    await vi.advanceTimersByTimeAsync(1_000);
+    await settle();
+
+    expect(sentTexts()).toEqual(['Pending admission', 'Dispatch exactly once']);
+    expect(state.queuedMessages).toEqual([]);
     expect(sendMessageMock).toHaveBeenCalledTimes(2);
   });
 
@@ -9664,7 +9625,7 @@ describe('ChatInput', () => {
     const messages = captureBridgeMessages();
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-a', '/repo-b'));
 
-    renderChatInput({ newSession: true });
+    renderChatInput();
     await settle();
 
     expect(messages).toContainEqual({
@@ -9703,7 +9664,7 @@ describe('ChatInput', () => {
       setupModelState();
       const messages = captureBridgeMessages();
       setStateAndFlush('editorContext', multiRootEditorContext('/repo-a', '/repo-b'));
-      renderChatInput({ newSession: true });
+      renderChatInput();
       await settle();
 
       const request = messages.find((message) => message.type === 'workspace/select');
@@ -9826,7 +9787,7 @@ describe('ChatInput', () => {
       diagnostics: [],
     });
 
-    renderChatInput({ newSession: true });
+    renderChatInput();
     await settle();
 
     expect(messages).not.toContainEqual(expect.objectContaining({ type: 'workspace/select' }));
@@ -9838,7 +9799,7 @@ describe('ChatInput', () => {
     flushSolid();
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-b', '/repo-a'));
 
-    renderChatInput({ newSession: true });
+    renderChatInput();
     await settle();
 
     expect(messages).not.toContainEqual(expect.objectContaining({ type: 'workspace/select' }));
@@ -9850,7 +9811,7 @@ describe('ChatInput', () => {
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-a', '/repo-b'));
 
     setInputTextAndFlush('Keep this workspace');
-    renderChatInput({ newSession: true });
+    renderChatInput();
     await settle();
     expect(messages).not.toContainEqual(expect.objectContaining({ type: 'workspace/select' }));
 
@@ -9868,7 +9829,7 @@ describe('ChatInput', () => {
     const messages = captureBridgeMessages();
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-a/nested', '/repo-b'));
     startNewChatDraft('/repo-a/nested');
-    renderChatInput({ newSession: true });
+    renderChatInput();
     await settle();
     expect(messages).not.toContainEqual(expect.objectContaining({ type: 'workspace/select' }));
     expect(
@@ -9895,7 +9856,7 @@ describe('ChatInput', () => {
   it('preserves a manual composer workspace until the draft becomes empty again', async () => {
     const messages = captureBridgeMessages();
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-a', '/repo-a'));
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     clickSelectorAndFlush('.workspace-picker-button');
     clickSelectorAndFlush('button[data-workspace-path="/repo-b"]');
@@ -9926,7 +9887,7 @@ describe('ChatInput', () => {
     addContextFile({ path: '/repo-b/context.ts', relativePath: 'context.ts', type: 'file' });
     flushSolid();
 
-    renderChatInput({ newSession: true });
+    renderChatInput();
     await settle();
     expect(messages).not.toContainEqual(expect.objectContaining({ type: 'workspace/select' }));
 
@@ -9954,7 +9915,7 @@ describe('ChatInput', () => {
         resolveSend = resolve;
       });
     });
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     clickSelectorAndFlush('.workspace-picker-button');
     clickSelectorAndFlush('button[data-workspace-path="/repo-b"]');
@@ -9976,62 +9937,6 @@ describe('ChatInput', () => {
     expect(sequence).toEqual(['select:/repo-b', 'send', 'select:/repo-a']);
   });
 
-  it('keeps the selected folder until the first message is ready to replace the composer', async () => {
-    let publishOptimisticMessage: (() => void) | undefined;
-    let resolveSend: ((value: boolean) => void) | undefined;
-    setStateAndFlush('editorContext', {
-      workspacePath: '/repo-a',
-      workspaceDirectory: '/workspace',
-      workspaceFolders: [
-        { name: 'Repo A', path: '/repo-a' },
-        { name: 'Repo B', path: '/repo-b' },
-      ],
-      activeFile: null,
-      selection: null,
-      diagnostics: [],
-    });
-    renderChatInput({
-      newSession: true,
-      onBeforeSend: () => setManualWorkspaceSelection(false),
-    });
-
-    clickSelectorAndFlush('.workspace-picker-button');
-    clickSelectorAndFlush('button[data-workspace-path="/repo-b"]');
-    setState(storePath('editorContext', 'workspacePath', '/repo-b'));
-    flushSolid();
-    setInputTextAndFlush('Stay in Repo B');
-    sendMessageMock.mockImplementation(
-      (_text, options) =>
-        new Promise<boolean>((resolve) => {
-          publishOptimisticMessage = options?.onOptimisticPublish;
-          resolveSend = resolve;
-        })
-    );
-    await flushAsyncWork();
-    flushSolid();
-
-    clickSelectorAndFlush('[aria-label="Send (Enter)"]');
-    await settle();
-
-    expect(manualWorkspaceSelection()).toBe(true);
-    expect(sendMessageMock).toHaveBeenCalledWith(
-      'Stay in Repo B',
-      expect.objectContaining({
-        noReply: false,
-        queuedAttachments: expect.any(Object),
-        newSessionWorkspace: { scope: 'folder', directory: '/repo-b' },
-        onOptimisticPublish: expect.any(Function),
-      })
-    );
-
-    publishOptimisticMessage?.();
-    flushSolid();
-    expect(manualWorkspaceSelection()).toBe(false);
-
-    resolveSend?.(true);
-    await settle();
-  });
-
   it('restores a failed send before releasing its manual workspace selection', async () => {
     const messages = captureBridgeMessages();
     setManualWorkspaceSelection(true);
@@ -10039,7 +9944,7 @@ describe('ChatInput', () => {
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-b', '/repo-a'));
     setInputTextAndFlush('Keep this failed prompt in Repo B');
     sendMessageMock.mockResolvedValue(false);
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     clickSelectorAndFlush('[aria-label="Send (Enter)"]');
     await settle();
@@ -10065,11 +9970,10 @@ describe('ChatInput', () => {
   });
 
   it('does not submit a new chat on Enter while a workspace switch is pending', async () => {
-    setStateAndFlush('activeSessionId', 'session-1');
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-a'));
     setInputTextAndFlush('Send after switching');
 
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     const mainRow = container?.querySelector('.toolbar-main');
     const metaLeftButtons = container?.querySelectorAll<HTMLButtonElement>(
@@ -10107,7 +10011,7 @@ describe('ChatInput', () => {
   it('keeps a preserved draft disabled until workspace catalogs reload', async () => {
     setStateAndFlush('workspaceCatalogReloadPending', true);
     setInputTextAndFlush('Preserved draft');
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     expect(
       container?.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]')?.disabled
@@ -10122,7 +10026,7 @@ describe('ChatInput', () => {
   it('keeps sending available while a provider refresh waits for active work', async () => {
     setStateAndFlush('providerRefreshPending', true);
     setInputTextAndFlush('Send with the loaded provider configuration');
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     const sendButton = container?.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]');
     expect(sendButton?.disabled).toBe(false);
@@ -10141,7 +10045,7 @@ describe('ChatInput', () => {
 
   it('keeps the selected model visible while workspace catalogs reload', async () => {
     setupModelState();
-    renderChatInput({ newSession: true });
+    renderChatInput();
 
     const modelButton = container?.querySelector<HTMLButtonElement>('.model-picker-btn');
     expect(modelButton?.textContent).toContain('GPT-4o');
@@ -10174,7 +10078,7 @@ describe('ChatInput', () => {
     'keeps the selected provider visible when only %s offers the same model',
     async (providerID) => {
       setupModelState();
-      renderChatInput({ newSession: true });
+      renderChatInput();
       const modelButton = container?.querySelector<HTMLButtonElement>('.model-picker-btn');
       const models = { ...state.providers[0]!.models };
 
@@ -10353,14 +10257,13 @@ describe('ChatInput', () => {
   });
 
   it('runs /abort with attachments while a new-chat workspace switch blocks normal sends', async () => {
-    setStateAndFlush('activeSessionId', 'session-1');
     setStateAndFlush('editorContext', multiRootEditorContext('/repo-a'));
     setStateAndFlush('droppedFiles', [
       { path: '/repo-a/workspace.ts', relativePath: 'workspace.ts', type: 'file' },
     ]);
     setInputTextAndFlush('/abort');
 
-    renderChatInput({ newSession: true });
+    renderChatInput();
     clickSelectorAndFlush('.workspace-picker-button');
     clickSelectorAndFlush('button[data-workspace-path="/repo-b"]');
 
@@ -10530,10 +10433,8 @@ describe('ChatInput', () => {
     await settle();
     expect(container?.querySelector('.chat-subagent-waiting')).toBeNull();
 
-    setStateAndFlush('activeSessionId', 'session-1');
-    cleanup!();
-    flushSolid();
-    renderChatInput({ newSession: true });
+    setStateAndFlush('activeSessionId', null);
+    await settle();
     expect(container?.querySelector('.chat-subagent-waiting')).toBeNull();
     expect(container?.querySelector('[aria-label="Stop"]')).toBeNull();
   });
@@ -11355,12 +11256,10 @@ describe('ChatInput', () => {
     expect(container?.querySelector('[aria-label="More send options"]')).not.toBeNull();
   });
 
-  it('does not ask about a previously selected conversation from the new-chat composer', async () => {
+  it('does not ask a side question from a new-chat draft', async () => {
     setStateAndFlush('serverStatus', runningV2Server());
-    setStateAndFlush('activeSessionId', 'session-1');
-    setStateAndFlush('sessions', [session('session-1', 1)]);
     setInputTextAndFlush('/btw Why?');
-    renderChatInput({ newSession: true });
+    renderChatInput();
     pressComposerEnter();
     await settle();
     expect(sideQuestionView()).toBeNull();

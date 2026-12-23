@@ -199,6 +199,7 @@ import { createSendAvailability } from './chat-input/send-availability';
 import { createComposerLimits } from './chat-input/composer-limits';
 import { createQueuedSteering } from './chat-input/queued-steering';
 import { createSendAnimation } from './chat-input/send-animation';
+import { whenEditorLayoutSettled } from '../lib/editor-layout';
 export { sendDroppedContent } from './chat-input/composer-drop';
 
 function openContextFileInEditor(file: DroppedFile) {
@@ -246,8 +247,6 @@ function detachBlankSessionForWorkspace(path: string | null) {
 export type QuotaResetSection = { messageId(): string | undefined; render(): JSX.Element };
 export function ChatInput(
   props: {
-    newSession?: boolean;
-    onBeforeSend?: () => void;
     onQuotaResetSection?: (section: QuotaResetSection | null) => void;
   } = {}
 ) {
@@ -298,7 +297,7 @@ export function ChatInput(
   let pickedEditAgent: { messageId: string; originalAgent: string | null; agent: string } | null =
     null;
   const [workspaceSendPending, setWorkspaceSendPending] = createSignal(false);
-  const composerSessionId = () => (props.newSession ? null : draftSessionId());
+  const composerSessionId = draftSessionId;
   let pdfAttachmentSessionId = untrack(composerSessionId);
   const invalidatePendingPdfAttachments = () => {
     pdfAttachmentEpoch += 1;
@@ -308,7 +307,7 @@ export function ChatInput(
     pdfAttachmentSessionId = sessionId;
     invalidatePendingPdfAttachments();
   });
-  const composerEditingMessage = () => (props.newSession ? null : editingMessage());
+  const composerEditingMessage = editingMessage;
   const composerSelectedAgent = () =>
     composerEditingMessage()
       ? (editSelectedAgent() ?? composerEditingMessage()?.agent ?? state.selectedAgent)
@@ -318,15 +317,14 @@ export function ChatInput(
     const editing = composerEditingMessage();
     return !!editing && editing === submittingEdit() && editing.sessionId === composerSessionId();
   };
-  const composerHasActiveQuestion = () => !props.newSession && hasActiveQuestion();
-  const composerHasActivePermission = () => !props.newSession && hasActivePermission();
+  const composerHasActiveQuestion = hasActiveQuestion;
+  const composerHasActivePermission = hasActivePermission;
   const canSelectWorkspace = createMemo(
     () =>
-      !!props.newSession ||
-      (!state.messagesLoading &&
-        !getMessageLookup().bySessionId.get(composerSessionId() ?? '')?.length)
+      !state.messagesLoading &&
+      !getMessageLookup().bySessionId.get(composerSessionId() ?? '')?.length
   );
-  const selectedWorkspacePath = createMemo(() => getComposerWorkspacePath(props.newSession));
+  const selectedWorkspacePath = createMemo(() => getComposerWorkspacePath());
   const composerWorkspaceFolders = createMemo(() => {
     const folders = state.editorContext.workspaceFolders ?? [];
     const path = selectedWorkspacePath();
@@ -694,7 +692,7 @@ export function ChatInput(
     state.commands.filter((command) => command.source === 'skill')
   );
 
-  const busy = createComposerActivity({ props, composerSessionId });
+  const busy = createComposerActivity({ composerSessionId });
   const {
     composerBackgroundServices,
     composerBackgroundServiceDirectory,
@@ -706,7 +704,6 @@ export function ChatInput(
   } = busy;
 
   const commands = createComposerCommands({
-    props,
     ownsQueuedMessage,
     setShowBusyMenu,
     setShowMcpPicker,
@@ -797,8 +794,9 @@ export function ChatInput(
     }
   );
 
-  const { dispatchQueuedMessage, observeQueuedSessionStatus, dispatchAfterAuthoritativeIdle } =
-    createQueueDispatch({ ownsQueuedMessage });
+  const { dispatchQueuedMessage, handleQueuedSessionStatus } = createQueueDispatch({
+    ownsQueuedMessage,
+  });
   onCleanup(completions.cancelFileSearch);
 
   function setComposerValue(value: string) {
@@ -893,11 +891,7 @@ export function ChatInput(
         return;
       }
       if (msg.type === 'queued-messages/session-status') {
-        if (msg.payload.status === 'busy') {
-          observeQueuedSessionStatus(msg.payload.sessionId, 'busy');
-        } else if (observeQueuedSessionStatus(msg.payload.sessionId, 'idle')) {
-          dispatchAfterAuthoritativeIdle(msg.payload.sessionId);
-        }
+        handleQueuedSessionStatus(msg.payload);
         return;
       }
       if (msg.type === 'pdfs/picked') {
@@ -1212,13 +1206,22 @@ export function ChatInput(
   createEffect(composerFocusKey, (focusKey) => {
     if (focusKey === 0) return;
 
+    let cancelFocus: (() => void) | undefined;
+    let disposed = false;
     queueMicrotask(() => {
-      if (richEditorRef) {
+      if (disposed) return;
+      // A new editor tab is hidden until its first layout settles and cannot take focus yet.
+      cancelFocus = whenEditorLayoutSettled(() => {
+        if (!richEditorRef) return;
         richEditorRef.focus();
         setCaretPosition(inputText().length);
         setIsFocused(true);
-      }
+      });
     });
+    return () => {
+      disposed = true;
+      cancelFocus?.();
+    };
   });
 
   // Message editing reuses this composer: entering edit mode stashes the
@@ -1301,7 +1304,6 @@ export function ChatInput(
     currentModel,
     busy,
     commands,
-    props,
     setShowBusyMenu,
     workspaceSendPending,
     composerSessionId,
@@ -1331,7 +1333,6 @@ export function ChatInput(
   const usage = createContextUsage({
     currentModel,
     busy,
-    props,
     showContextPopup,
     setShowContextPopup,
     composerSessionId,
@@ -1421,7 +1422,6 @@ export function ChatInput(
     commands,
     availability,
     routing,
-    props,
     setShowBusyMenu,
     get pickedEditAgent() {
       return pickedEditAgent;
@@ -1747,8 +1747,7 @@ export function ChatInput(
     onStopAndSend: () => void handleStopAndSend(),
   } satisfies Partial<ToolbarSharedProps>;
 
-  const showComposerSessionRows = () =>
-    !props.newSession && !hasExpandedDiffOverlay() && !composerEditingMessage();
+  const showComposerSessionRows = () => !hasExpandedDiffOverlay() && !composerEditingMessage();
   // The goal row clears its status from cleanup when it unmounts.
   const [composerGoalStatus, setComposerGoalStatus] = createSignal<SessionGoal['status'] | null>(
     null,
@@ -1779,10 +1778,7 @@ export function ChatInput(
     }
   );
   const showTodoList = () =>
-    !hasExpandedDiffOverlay() &&
-    !props.newSession &&
-    state.todos.length > 0 &&
-    !composerEditingMessage();
+    !hasExpandedDiffOverlay() && state.todos.length > 0 && !composerEditingMessage();
   const sessionGoalBlock = () => (
     <Show when={showComposerSessionRows() && state.serverStatus.state === 'running'}>
       <SessionGoalRow
@@ -1995,13 +1991,11 @@ export function ChatInput(
       class={`interactive-input-part ${composerEditingMessage() ? ' editing-message' : ''}${editReconciliationPending() ? ' is-edit-reconciling' : ''} ${showModelPicker() ? 'model-picker-open' : ''} ${showMentionCompletionMenu() ? 'mention-completion-open' : ''}`}
       aria-busy={ariaBoolean(editReconciliationPending())}
     >
-      <Show when={!props.newSession}>
-        <ChatTextAnnotation
-          chatRoot={() => containerRef?.closest<HTMLElement>('.chat-main-column-shell') ?? null}
-          sessionId={composerSessionId()}
-          onSave={attachChatAnnotation}
-        />
-      </Show>
+      <ChatTextAnnotation
+        chatRoot={() => containerRef?.closest<HTMLElement>('.chat-main-column-shell') ?? null}
+        sessionId={composerSessionId()}
+        onSave={attachChatAnnotation}
+      />
       <Show when={editReconciliationPending()}>
         <div
           class="composer-edit-loading chat-messages-loading"

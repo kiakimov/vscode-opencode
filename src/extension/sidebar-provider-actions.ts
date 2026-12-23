@@ -1,5 +1,4 @@
 /* oxlint-disable anti-slop/no-unsafe-dictionary-type -- Action dispatch carries protocol payload records that each handler validates. */
-/* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Action payloads are parsed by the webview decoder before dispatch. */
 import { isAbsolute, resolve } from 'node:path';
 import * as vscode from 'vscode';
 import type {
@@ -45,7 +44,7 @@ export interface SidebarProviderActionDeps {
   };
   setProviderWatchActive(active: boolean): void;
   setActiveChatModel(model: ChatModelSelection | null, modelVisible: boolean): void;
-  setActiveRoute(sessionId: string | null | undefined, listOwnsComposer?: boolean): void;
+  setActiveRoute(sessionId: string | null | undefined): void;
   acknowledgeSessionSeen(sessionId: string): void;
   updateSessionReadState: MessageRouterCallbacks['updateSessionReadState'];
   setWebviewFocus(focused: boolean): void;
@@ -94,6 +93,7 @@ export interface SidebarProviderActionDeps {
   /** Forgets a moved session's row when the server confirms the session is gone. */
   forgetIfMissingTransfer?(sessionId: string): Promise<boolean>;
   openNewEditor: MessageRouterCallbacks['openNewEditor'];
+  openSetupChat: MessageRouterCallbacks['openSetupChat'];
   openNewWindow(): void | Promise<void>;
   revealEditorDraft: MessageRouterCallbacks['revealEditorDraft'];
   closeEditorDraft: MessageRouterCallbacks['closeEditorDraft'];
@@ -151,18 +151,10 @@ export function createSidebarProviderActions(
       deps.post({ type: 'dictation/result', payload: { requestId, ...payload } });
     },
     ready: (documentId) => deps.handleReadyMessage(documentId),
-    updateCommandState: (
-      canAbort,
-      canSwitchSessions,
-      model,
-      sessionId,
-      modelVisible,
-      history,
-      listOwnsComposer
-    ) => {
+    updateCommandState: (canAbort, canSwitchSessions, model, sessionId, modelVisible, history) => {
       deps.webviewSession.updateCommandState(canAbort, canSwitchSessions, history);
       deps.setActiveChatModel(model, modelVisible !== false);
-      deps.setActiveRoute(sessionId, listOwnsComposer === true);
+      deps.setActiveRoute(sessionId);
     },
     acknowledgeSessionSeen: (sessionId) => deps.acknowledgeSessionSeen(sessionId),
     updateSessionReadState: (markers) => deps.updateSessionReadState(markers),
@@ -260,6 +252,7 @@ export function createSidebarProviderActions(
     openTransferredSession: (sessionId) =>
       deps.openTransferredSession?.(sessionId) ?? Promise.resolve(),
     openNewEditor: deps.openNewEditor,
+    openSetupChat: deps.openSetupChat,
     openNewWindow: () => deps.openNewWindow(),
     revealEditorDraft: deps.revealEditorDraft,
     closeEditorDraft: deps.closeEditorDraft,
@@ -447,39 +440,14 @@ export function createSidebarProviderActions(
       });
     },
     updateConfig: async (payload: ConfigPayload) => {
-      if ('grouping' in payload) {
-        try {
-          await deps.saveSessionGrouping(payload.grouping);
-          deps.postConfigState();
-        } catch (error) {
-          void vscode.window.showErrorMessage(
-            `Varro could not change session grouping: ${error instanceof Error ? error.message : String(error)}`
-          );
-        }
-        return;
+      try {
+        await deps.saveSessionGrouping(payload.grouping);
+        deps.postConfigState();
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `Varro could not change session grouping: ${error instanceof Error ? error.message : String(error)}`
+        );
       }
-      if ('showFileDiffs' in payload) {
-        // The commands keep a workspace override in place; the setting change posts the new state.
-        await vscode.commands.executeCommand(
-          payload.showFileDiffs ? 'varro.chat.showFileDiffs' : 'varro.chat.hideFileDiffs'
-        );
-        return;
-      }
-      await vscode.workspace
-        .getConfiguration('varro')
-        .update(
-          'chat.sessionsPaneSide',
-          payload.desktopSessionPaneSide as 'left' | 'right',
-          vscode.ConfigurationTarget.Global
-        );
-      await vscode.workspace
-        .getConfiguration('varro')
-        .update(
-          'permissions.defaultMode',
-          payload.defaultPermissionMode,
-          vscode.ConfigurationTarget.Global
-        );
-      deps.postConfigState();
     },
     handleApiRequest: (payload) =>
       deps.restProxy.handleRequest(payload, deps.getWorkspaceDirectory()),

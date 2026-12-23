@@ -195,7 +195,6 @@ for (const [platform, userAgent, offset] of [
         await postWebviewMessage(page, {
           type: 'config/update',
           payload: {
-            desktopSessionPaneSide: 'left',
             defaultPermissionMode: 'default',
             chatFontSize,
             chatEditorFontSize: 12,

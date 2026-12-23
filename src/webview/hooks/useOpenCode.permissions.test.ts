@@ -3055,38 +3055,6 @@ describe('useOpenCode permission and config flows', () => {
     }
   });
 
-  it('applies desktop session pane side from config updates', async () => {
-    const bridge = captureBridgeHandler();
-
-    clientMocks.health.mockResolvedValue({ healthy: true, version: '1.0.0' });
-    clientMocks.sessionList.mockResolvedValue([]);
-    clientMocks.sessionStatus.mockResolvedValue({});
-    clientMocks.agentList.mockResolvedValue([]);
-    clientMocks.providerList.mockResolvedValue({ providers: [], default: {} });
-    clientMocks.questionList.mockResolvedValue([]);
-
-    const { stateModule, dispose } = await loadAndMountUseOpenCode();
-
-    try {
-      bridge.send({
-        type: 'config/update',
-        payload: {
-          desktopSessionPaneSide: 'right',
-          defaultPermissionMode: 'default',
-          chatFontSize: 13,
-          chatEditorFontSize: 12,
-          chatFontFamily: 'default',
-        },
-      });
-      flushSolid();
-
-      expect(stateModule.desktopSessionPaneSide()).toBe('right');
-    } finally {
-      dispose();
-      flushSolid();
-    }
-  });
-
   it.each([
     { title: 'from initial webview state', idField: 'id', permissionId: 'perm-1', status: 'idle' },
     {

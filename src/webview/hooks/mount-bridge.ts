@@ -18,6 +18,7 @@ import { uiStore } from '../lib/stores/ui-store';
 import { postMessage } from '../lib/bridge';
 import { isChatDocumentVisible } from '../lib/chat-visibility';
 import { requestPlanImplementationDraft } from '../lib/plan-implementation-draft';
+import { requestSetupChat } from '../lib/setup-chat-request';
 import { handleWorkspaceSelectionFailure } from '../lib/workspace-selection';
 import { applyChatFontConfig } from '../lib/chat-font-config';
 import { getWorkspaceStatusEventSummary } from '../lib/client';
@@ -166,7 +167,6 @@ export function createMountBridgeOperations(deps: {
               storePath('promptCacheWarningTokens', payload.promptCacheWarningTokens)
             );
           }
-          uiStore.setDesktopSessionPaneSide(payload.desktopSessionPaneSide);
           permissionsStore.setDefaultPermissionModePreference(payload.defaultPermissionMode);
         },
         getPreviousActiveFilePath: () => appStore.state.editorContext.activeFile?.path ?? null,
@@ -406,6 +406,9 @@ export function handleExtensionMessageWithDependencies(
     case 'files/removed':
       applyReviewCommentsToEditBackup([], msg.payload.path);
       deps.removeContextFile(msg.payload.path);
+      break;
+    case 'command/start-setup':
+      requestSetupChat(msg.payload);
       break;
     case 'command/new-session':
       if (msg.payload?.plan) {

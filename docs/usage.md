@@ -4,7 +4,7 @@ This guide covers the current Varro workflow inside VS Code.
 
 ## Open Varro
 
-- Select `Varro` in its sidebar, or run `Varro: Focus Chat` from the Command Palette.
+- Select `Varro` in its sidebar to see the session list. Chats open in editor tabs. Run `Varro: Focus Chat` to focus the chat you used last, or a new one.
 - In VS Code and VSCodium, Varro defaults to the `Secondary Side Bar` so you can keep the editor visible while chatting.
 - In Cursor, Windsurf, Devin, Trae, and Trae CN, new installations attempt a one-time move to the `Primary Side Bar` instead. Navigation preserves a working saved location and recovers inaccessible views in the Primary Side Bar.
 
@@ -207,7 +207,7 @@ await vscode.commands.executeCommand<void>('varro.chat.openSession', { sessionId
 
 Varro looks up the session's recorded working directory. You can also pass `{ sessionId, directory }`, where `directory` is the absolute path of that folder on the extension host. In a multi-root window it can be any open root, even if another root is selected. The command rejects if it cannot resolve the session, the folder is not open in this window, or the supplied path does not match the session.
 
-If the conversation already has a Varro editor tab, the command reveals it and navigates to the requested chat, including a child session. Otherwise it opens the chat in the Varro sidebar. The command cannot find another VS Code window or open a closed project.
+If the conversation already has a Varro editor tab, the command reveals it and navigates to the requested chat, including a child session. Otherwise it opens the chat in a new editor tab. The command cannot find another VS Code window or open a closed project.
 
 ## Add Context Manually
 
@@ -216,7 +216,7 @@ Use any of these flows to add more context.
 - Right-click a file or folder in Explorer and choose `Varro: Add to Context`, or run `Varro: Add to Context` from the Command Palette to add the active file.
 - With an editor selection, use the editor context menu entry that also appears as `Varro: Add to Context`, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
 - Select terminal text and choose `Varro: Add to Context` from the terminal context menu, or press `Cmd+Shift+K` / `Ctrl+Shift+K`.
-- `Varro: Add to Context` adds to the chat you focused last. With the single chat tab, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar and it shows no session, Varro opens a new editor chat or reuses an unsent one. The session list marks the editor chat that receives context, and the mark stays when you move to another editor, such as a Flat Review diff.
+- `Varro: Add to Context` adds to the chat you focused last. With the single chat tab, switching the tab to another session also makes that chat the target, before you click into it. If the target is the sidebar session list, Varro opens a new editor chat or reuses an unsent one. The session list marks the editor chat that receives context, and the mark stays when you move to another editor, such as a Flat Review diff.
 - Flat Review comments arrive the same way, as `review-comment-*.txt` attachments that you send with your prompt. See [Review comments API](review-comments-api.md).
 - Drag files or folders into the composer.
 
@@ -457,13 +457,13 @@ Some commands only appear when they apply. `/ralph` appears before a session exi
 
 OpenCode only stages a rewind until the next message, whether `/undo` ran in Varro, the OpenCode TUI, or another client. Varro hides the rewound messages and shows a **Rewound** row above the composer. **Restore** brings the messages back, along with any file changes the rewind rolled back. **Apply** removes them immediately. Otherwise, your next message removes them.
 
-Use `Varro: Open Global AGENTS.md` to edit OpenCode's global instructions. `Varro: Initialize Project AGENTS.md` creates the project file when needed, opens it, and starts a new chat with `/init` ready to send using the current model.
+Use `Varro: Open Global AGENTS.md` to edit OpenCode's global instructions. `Varro: Initialize Project AGENTS.md` creates the project file when needed, opens it, and starts a new chat with `/init` ready to send using the current model. The new chat opens in its own editor tab, so an unsent draft in another tab keeps its text and attachments; the selection prompts work the same way.
 
 ## Sessions
 
 Sessions from every open workspace root appear in one catalog. Use the folder filter above search to narrow the list; it defaults to `All folders`. Folder labels appear only when multiple roots are open. The default list is split into `Recent`, `Archive`, and `Recycle Bin`. `Archive` is a UI grouping for ordinary sessions not updated for `varro.chat.sessionArchiveAfterDays` days, two by default; opening it does not alter those sessions in OpenCode. Pinned and active-state sessions remain surfaced, while other sessions are ordered approximately by activity age.
 
-The sidebar starts on the session list. A session row, `Enter`, and the new chat button open the chat in an editor tab. In the session list, `Escape` clears the search, then the status or sub-agent filter. It never opens a chat.
+The sidebar is the session list and never shows a chat. A session row, `Enter`, the new chat button, notification clicks, and the session commands open the chat in an editor tab. In the session list, `Escape` clears the search, then the status or sub-agent filter. In an editor chat of a sub-agent, a Ralph iteration, or a session you jumped to, `Escape` returns to its parent.
 
 If a workspace folder was deleted or renamed, the session list reports an incomplete load rather than
 interpreting that folder as empty history. Available roots still load; cached history and queues for
@@ -473,11 +473,10 @@ automatically. Incomplete status and pending-decision snapshots are rejected so 
 cleared by a failed read.
 
 - The new chat button opens a new editor chat, or returns to the unsent editor draft. Right-click it to choose `New Chat Editor` or `New Chat Window`.
-- `Varro: New Session` starts a fresh session in the sidebar. Crafted composer text is kept for the new session, while file, image, terminal, and message-edit context is cleared.
-- Open the session list from the back button in the header.
+- `Varro: New Session` opens a new editor chat, or returns to the unsent one.
 - Search uses OpenCode's native root-session search across loaded and older history and returns up to 30 results. Matching fields depend on the installed OpenCode version. Run `Varro: Search Sessions` to open and focus search directly.
-- Filter or jump to `Running`, `Needs attention`, `Failed`, and `Completed` sessions from the header badges.
-- Open sub-agent sessions with `Show sub-agent sessions` in a parent session's right-click menu, or with the sub-agent button beside the title of a parent chat open in the sidebar.
+- Filter the list to `Running`, `Needs attention`, `Failed`, and `Completed` sessions with the header badges.
+- Open sub-agent sessions with `Show sub-agent sessions` in a parent session's right-click menu, or with the sub-agent counter on its row. The back button returns to all sessions.
 - Top-level sessions can be renamed, pinned, or moved to the recycle bin. Drag a pinned session's handle, or focus it and press `ArrowUp` or `ArrowDown`, to reorder pinned sessions. Any session can open in an editor tab, a separate window, or the OpenCode TUI, and its ID can be copied. The session menu's `Open` action does the same as a click on the session row, so it opens an editor tab or reuses an open one. OpenCode has discontinued sharing.
 - The session menu can also open the session folder outside VS Code: `Reveal in Finder` (`Reveal in File Explorer` on Windows, `Open Containing Folder` on Linux), `Open in IntelliJ IDEA` (runs `idea <folder>`), and `Open in Sublime Merge` (runs `smerge <folder>`). The two app actions are also in the Explorer context menu for local folders. Install each app's command-line launcher and make sure it is on the `PATH` of the VS Code process. On Windows, the `idea` and `smerge` launchers are batch files that Varro cannot start.
 - Deleted session roots move into a recycle bin section where you can restore them or delete them permanently for 24 hours before they expire.
@@ -486,7 +485,7 @@ cleared by a failed read.
 - Changed-file rows open the selected session's before/after snapshot in VS Code's native diff editor when OpenCode provides both sides, with the working-tree Git diff as a fallback.
 - Use the conversation-turn rail beside the transcript to jump between user prompts. If the target turn is outside the loaded message window, Varro loads older history before navigating to it.
 
-The indicators at the top of the chat summarize activity in other sessions. Select one to open the matching session directly or show all matching sessions. Their colors follow the active VS Code theme, but normally appear as follows:
+The indicators at the top of the session list summarize session activity. Select one to show the matching sessions. Their colors follow the active VS Code theme, but normally appear as follows:
 
 | Indicator | Meaning |
 | --- | --- |
@@ -499,9 +498,7 @@ The session list uses the same status colors. Hover over any indicator to see it
 
 Opening a session fetches the newest 200 messages. Scrolling to the top automatically prepends the next 200-message page while preserving the visible position. If an earlier page fails to load, the history boundary changes into a `Retry` action.
 
-On large layouts, Varro can keep a persistent session pane beside the chat. Use `varro.chat.sessionsPaneSide` to choose whether that pane appears on the left or right.
-
-If the sidebar is hidden, Varro can show VS Code notifications when a top-level session fails or the agent is blocked on a permission or question. The Varro view icon shows a badge with the number of permissions and questions waiting outside the visible chat. It also exposes a status bar item that summarizes waiting or completed top-level sessions, including ordinary completed sessions that do not produce a notification, and alerts in sibling workspaces. Clicking that item opens pending-attention sessions first, otherwise it focuses Varro.
+If the sidebar is hidden, Varro can show VS Code notifications when a top-level session fails or the agent is blocked on a permission or question. Their **Open Chat** button opens that session in its editor tab. The Varro view icon shows a badge with the number of permissions and questions waiting outside the visible chat. It also exposes a status bar item that summarizes waiting or completed top-level sessions, including ordinary completed sessions that do not produce a notification, and alerts in sibling workspaces. Clicking that item opens pending-attention sessions first, otherwise it focuses Varro.
 
 If VS Code reloads while a session was running, Varro reconnects and restores canonical history and pending inputs. OpenCode V2 owns automatic execution recovery; Varro does not send a second restart-continuation prompt. Older V2 versions or standalone services may require an explicit follow-up. Recovery can repeat external effects, and active shells are not preserved as durable processes. See [restart continuity](restart-recovery.md).
 
@@ -1081,24 +1078,22 @@ Recorded steps have limits:
 
 ## VS Code Commands And Keybindings
 
-- `Varro: Focus Chat`
-- `Varro: New Session`
+- `Varro: Focus Chat` - focuses the editor chat you used last, or opens a new one
+- `Varro: New Session` - opens a new editor chat, or the unsent one
 - `Varro: New Chat Editor` - each open draft gets its own row in the session list until its first message creates the session. The command returns to the unsent draft, typed text included, instead of opening another one. The draft row also appears under `Active`, and `Close session` in its context menu discards the draft.
 - `Varro: Rename Session`, `Varro: Close Session`, and `Varro: Move Session to Recycle Bin` - also in the `...` menu of an editor chat tab. They act on the tab's root session, also when the tab shows a sub-agent. `Close Session` removes the session from `Active` and closes its tab. `Move Session to Recycle Bin` works like the same action in the chat menu: it stops running work in the session, moves the session and its sub-agents to the Recycle Bin, and closes the tab.
 - `Varro: New Chat Window`
 - `Varro: New Terminal Editor`
 - `Varro: Search Sessions`
 - `Varro: Open Settings`
-- `Varro: Show File Diffs` or `Varro: Hide File Diffs` - also the diff button in the sidebar chat header and in the editor chat tab title
+- `Varro: Show File Diffs` or `Varro: Hide File Diffs` - also the diff button in the editor chat tab title
 - `Varro: Use Single Chat Tab in This Window` or `Varro: Use Separate Chat Tabs in This Window` - also the pin button in the **OpenCode** view title. The single chat tab reuses one pinned editor tab for this window's chats. Each window keeps its own choice after a reload, and new windows start with separate tabs. The change applies to the next chat you open: tabs that are already open keep their chats until you close them. Switching sessions updates the tab title and keeps each chat's drafts, scroll position, and `/btw` dialog. Closing the tab keeps its conversation chats too: opening one of their conversations again brings its chat back with its draft, files, and images. PDFs, an open `/btw` dialog, and a New Chat that was never sent do not come back, and a message you were editing returns to the draft it replaced. Varro keeps the 20 most recently closed chats in memory until the window reloads. Only the single chat tab brings them back: with separate tabs, the conversation opens without the closed chat's draft, and Varro discards that draft. Closing the tab does not change **Active**, delete history, or stop running agents.
 - `Varro: Manage Skills`
 - `Varro: Manage MCPs`
 - `Varro: Manage Plugins` - lists the external plugins OpenCode loaded for the workspace and updates package plugins. Built-in OpenCode plugins are not listed. **Check for updates** queries the package registry and shows **Update** beside each outdated package plugin. **Update** and **Update all** install the newer package, OpenCode reloads it, and the panel reports the new version or that the plugin was already up to date. Local plugins have no **Update** button.
 - `Varro: Open Global OpenCode Config`
-- `Varro: Abort Session`
-- `Varro: Previous Session`
-- `Varro: Next Session`
-- `Varro: Go Back in Session History` or `Varro: Go Forward in Session History`, or `Alt+Left` / `Alt+Right` (`Ctrl+-` / `Ctrl+Shift+-` on macOS) while the sidebar chat has focus
+- `Varro: Abort Session`, `Varro: Previous Session`, and `Varro: Next Session` - act on the editor chat you used last
+- `Varro: Go Back in Session History` or `Varro: Go Forward in Session History`, or `Alt+Left` / `Alt+Right` (`Ctrl+-` / `Ctrl+Shift+-` on macOS) while an editor chat has focus. They move between the sessions that chat showed
 - `Varro: Reconnect to OpenCode` - connects to OpenCode again, also when a connection is running. Use it after you restart or update the OpenCode server. It does not start, stop, or restart OpenCode
 - `Varro: Show OpenCode Schedules` opens the **OpenCode Schedules** tab listing OpenCode automations (timers, cron schedules, and MCP event watches) with their next and last runs and last output. You can pause or resume a schedule, run an active timer schedule now (OpenCode 2.4.5 or newer), and delete a paused or completed schedule after confirming. Pause an active schedule before deleting it. **Current project** limits the list to the chat's folder; turn it off to see schedules from every folder on the server. The composer shows a calendar count when the selected folder has unfinished schedules; select it to open the tab with **Current project** on. The command is hidden with a server without automations
 - `Varro: About`
@@ -1117,10 +1112,10 @@ Recorded steps have limits:
 
 VS Code's `focusedView` and `auxiliaryBarFocus` keys do not change while focus is inside a webview, so Varro sets its own context keys for keybinding `when` clauses:
 
-- `varro:chatFocused` - `true` while any Varro chat, in the sidebar or a chat editor, has focus
-- `varro:focusedChatSurface` - `sidebar` or `editor` for the focused chat; unset otherwise
+- `varro:chatFocused` - `true` while the sidebar session list or a chat editor has focus
+- `varro:focusedChatSurface` - `sidebar` for the session list or `editor` for a chat; unset otherwise
 
-For example, one key can focus the chat on the first press and maximize the secondary sidebar on the second:
+For example, one key can focus the chat you used last and, while the session list has focus, maximize the secondary sidebar:
 
 ```json
 [
@@ -1150,7 +1145,6 @@ Chat:
 - `varro.chat.groupActiveEdits` - treat file edits in the running turn like other tool calls: a running edit or patch shows in the active tool row, then joins `Explored` when it finishes, instead of keeping its own row until you reopen the chat. Several edits from one step, whether parallel calls or one patch that changes many files, share one active tool row, the same height as any other, that says how many files are being edited and, once edits finish, the lines added and removed. Turning it on mid-turn groups finished edits immediately. Defaults to `false`
 - `varro.chat.remoteImages` - `off`, `ask`, or `on` for HTTPS Markdown image previews; user settings only; defaults to `ask`
 - `varro.chat.showChangedFiles` - show the [changed-files panel](#changed-files-panel) above the chat input; defaults to `false`
-- `varro.chat.sessionsPaneSide` - on large screens, show the sessions pane on the `left` or `right`; defaults to `right`
 - `varro.chat.showContextUsageForActiveSessions` - in the session list, replace the age of active and running sessions with how full the context window is, such as `18%`. It turns yellow at 70% and red at 90%, like the composer's context ring. Hover it for the exact time. Defaults to `true`.
 - `varro.chat.sessionTicketPattern` - override the case-insensitive ticket pattern in User Settings, for example `"\\b(?:RLPR|OPS)-\\d+\\b"`.
 - `varro.chat.sessionArchiveAfterDays` - number of days without updates after which an ordinary session moves to `Archive`, from `1` through `365`. Defaults to `2`.
@@ -1186,7 +1180,7 @@ Utilities:
 - `varro.notifications.native` - show operating-system notifications for completed replies, plans, permission requests, questions, and background processes that may be stuck when the originating window is not focused; defaults to `false`
 - `varro.notifications.sound` - choose which of those events play a sound; all off by default
 
-Clicking a native notification reveals its chat in the window that sent it. Varro uses the conversation's existing editor tab if it has one, including for a child chat; otherwise it opens the sidebar. In a multi-root workspace the chat keeps its own working directory even if you have since selected a different folder.
+Clicking a native notification reveals its chat in the window that sent it. Varro uses the conversation's existing editor tab if it has one, including for a child chat; otherwise it opens a new editor tab. In a multi-root workspace the chat keeps its own working directory even if you have since selected a different folder.
 
 On macOS the notification helper contacts the sending window directly. This avoids a [VS Code routing issue](https://github.com/microsoft/vscode/blob/fd90a6deb021003d28f232fd2199a70348aa3d28/src/vs/platform/url/common/urlIpc.ts#L52-L85) where a link for window 1 can go to window 14. If the sender does not respond, the helper passes the link to VS Code. On all platforms, if a different Varro window receives the link, it leaves its current chat alone and asks the sender to take the click.
 
@@ -1224,9 +1218,9 @@ When a local VS Code window starts, Varro moves a value saved under this old key
 
 Other settings were renamed or removed without backward compatibility. Varro no longer reads these keys, so set the new key again if you used one:
 
-- Renamed: `varro.chat.autoRenameUntitledSessions` (now `varro.chat.fallbackTitle`), `varro.chat.desktopSessionPaneSide` (now `varro.chat.sessionsPaneSide`), `varro.chat.promptCacheWarningTokens` (now `varro.chat.cacheWarningTokens`), `varro.chat.defaultPermissionMode` (now `varro.permissions.defaultMode`), `varro.chat.permissionGuidance` and `varro.chat.permissionGuidanceText` (now `varro.permissions.onReject` and `varro.permissions.onRejectCustom`), `varro.chat.autoApproveDecisionModel` (now `varro.permissions.decisionModel`), `varro.chat.followupsEnabled` and `varro.chat.followupModel` (now `varro.followups.enabled` and `varro.followups.model`), `varro.chat.promptCompletionModel` (now `varro.promptCompletion.model`), `varro.chat.promptTrace` (now `varro.promptTracing.enabled`), `varro.providerLimits.statusBarDisplay` (now `varro.providerLimits.statusBar`), `varro.review.model` (now `varro.walkthrough.model`), and `varro.debug.showNativeDecisionModels` (now `varro.debug.showDecisionModels`).
+- Renamed: `varro.chat.autoRenameUntitledSessions` (now `varro.chat.fallbackTitle`), `varro.chat.promptCacheWarningTokens` (now `varro.chat.cacheWarningTokens`), `varro.chat.defaultPermissionMode` (now `varro.permissions.defaultMode`), `varro.chat.permissionGuidance` and `varro.chat.permissionGuidanceText` (now `varro.permissions.onReject` and `varro.permissions.onRejectCustom`), `varro.chat.autoApproveDecisionModel` (now `varro.permissions.decisionModel`), `varro.chat.followupsEnabled` and `varro.chat.followupModel` (now `varro.followups.enabled` and `varro.followups.model`), `varro.chat.promptCompletionModel` (now `varro.promptCompletion.model`), `varro.chat.promptTrace` (now `varro.promptTracing.enabled`), `varro.providerLimits.statusBarDisplay` (now `varro.providerLimits.statusBar`), `varro.review.model` (now `varro.walkthrough.model`), and `varro.debug.showNativeDecisionModels` (now `varro.debug.showDecisionModels`).
 - Removed: `varro.chat.tabbedPanels` (formerly `varro.chat.groupComposerBlocks`), `varro.chat.showTurnTimer`, and `varro.chat.showEmptyStateHistogram`.
-- Removed in 2.0: `varro.server.autoUpdate`, `varro.server.autoRestart`, `varro.server.warnAboutOutdatedServices`, `varro.debug.simulateMissingCli`, and `varro.debug.simulateUpgradeFailure`. Varro no longer starts, updates, or restarts OpenCode.
+- Removed in 2.0: `varro.chat.sessionsPaneSide` (formerly `varro.chat.desktopSessionPaneSide`), `varro.chat.sessionDefaultAction`, `varro.chat.showSessionListNewMessage`, `varro.server.autoUpdate`, `varro.server.autoRestart`, `varro.server.warnAboutOutdatedServices`, `varro.debug.simulateMissingCli`, and `varro.debug.simulateUpgradeFailure`. Varro no longer starts, updates, or restarts OpenCode.
 - Also removed: `varro.decisions.jev.autoApprove` (turn Jev on again with the Models view toggle or by setting `varro.permissions.decisionModel` to `typesafe/jev-latest`), `varro.chat.promptCacheWarming`, and `varro.chat.promptCacheWarmingMinutes`. Varro no longer keeps prompt caches warm.
 
 ## Troubleshooting

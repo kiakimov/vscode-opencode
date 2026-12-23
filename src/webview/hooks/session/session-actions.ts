@@ -13,12 +13,6 @@ type InitSendOptions = { targetSessionId: string };
 type CommandRouting = { agent?: string; model?: string; variant?: string };
 type SessionCommandInput = CommandRouting & { command: string; arguments: string };
 
-export type SessionCommandOptions = {
-  targetSessionId?: string | null;
-  newSessionWorkspace?: SessionWorkspaceTarget;
-  onAccepted?: () => void;
-};
-
 export const INIT_PROMPT = `Please analyze this codebase and create an AGENTS.md file containing:
 1. Build, lint, and test commands - especially the command to run a single test.
 2. Code style guidelines including imports, formatting, types, naming conventions, error handling, etc.
@@ -139,21 +133,17 @@ export async function runSlashCommandWithDependencies(
     setError(message: string): void;
   },
   name: string,
-  args: string,
-  options?: SessionCommandOptions
+  args: string
 ) {
   if (!deps.hasCommand(name)) {
     deps.setError(`Unknown command: /${name}`);
     return false;
   }
 
-  let sessionId =
-    options?.targetSessionId !== undefined ? options.targetSessionId : deps.getActiveSessionId();
+  let sessionId = deps.getActiveSessionId();
   const routing = { ...deps.getCommandRouting(sessionId) };
   if (!sessionId) {
-    const createdId = options?.newSessionWorkspace
-      ? await deps.createSession(options.newSessionWorkspace)
-      : await deps.createSession();
+    const createdId = await deps.createSession();
     if (!createdId) return false;
     sessionId = createdId;
   }
@@ -166,7 +156,6 @@ export async function runSlashCommandWithDependencies(
       ...routing,
     });
     if (deps.shouldApplyToActiveSession(sessionId)) {
-      options?.onAccepted?.();
       if (result) {
         deps.upsertMessageInfo(result.info);
         for (const part of result.parts) {
@@ -238,11 +227,7 @@ export class SessionActionOperations {
     await initSessionWithDependencies(this.deps);
   };
 
-  readonly runSlashCommandByName = async (
-    name: string,
-    args: string,
-    options?: SessionCommandOptions
-  ) => {
-    return runSlashCommandWithDependencies(this.deps, name, args, options);
+  readonly runSlashCommandByName = async (name: string, args: string) => {
+    return runSlashCommandWithDependencies(this.deps, name, args);
   };
 }

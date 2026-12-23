@@ -74,6 +74,15 @@ async function createHarness(enabled = true) {
   };
 }
 
+/** The chat, root, and directory of each editor tab opening, without the title it shows. */
+function openedChats(open: { mock: { calls: ReadonlyArray<ReadonlyArray<unknown>> } }) {
+  return open.mock.calls.map(([sessionId, , , rootId, directory]) => [
+    sessionId,
+    rootId,
+    directory,
+  ]);
+}
+
 describe('SidebarProvider desktop notifications', () => {
   afterEach(() => {
     vi.useRealTimers();
@@ -450,13 +459,13 @@ describe('SidebarProvider desktop notifications', () => {
         origin: expect.any(String),
         windowId: '42',
       });
-      const open = vi.spyOn(test.provider, 'openSessionInSidebar').mockResolvedValue();
+      const open = vi.spyOn(test.provider, 'openSessionInEditor').mockResolvedValue();
       await test.vscode.window.registerUriHandler.mock.calls.at(-1)![0].handleUri({
         authority: url.hostname,
         path: url.pathname,
         query: url.search.slice(1),
       } as never);
-      expect(open).toHaveBeenCalledExactlyOnceWith('child', '/repo', '/repo');
+      expect(openedChats(open)).toEqual([['child', 'root', '/repo']]);
     } finally {
       await test.provider.dispose();
     }
@@ -507,7 +516,7 @@ describe('SidebarProvider desktop notifications', () => {
         windowId: '42',
       });
       expect(test.vscode.env.asExternalUri).toHaveBeenCalledOnce();
-      const open = vi.spyOn(test.provider, 'openSessionInSidebar').mockResolvedValue();
+      const open = vi.spyOn(test.provider, 'openSessionInEditor').mockResolvedValue();
       const handler = test.vscode.window.registerUriHandler.mock.calls.at(-1)?.[0];
       if (!handler) throw new Error('Missing notification URI handler');
       test.vscode.commands.executeCommand.mockClear();
@@ -516,7 +525,7 @@ describe('SidebarProvider desktop notifications', () => {
         path: url.pathname,
         query: url.search.slice(1),
       } as never);
-      expect(open).toHaveBeenCalledExactlyOnceWith('child', scratch, scratch);
+      expect(openedChats(open)).toEqual([['child', 'root', scratch]]);
       expect(test.vscode.commands.executeCommand).not.toHaveBeenCalled();
     } finally {
       await test.provider.dispose();
@@ -541,14 +550,15 @@ describe('SidebarProvider desktop notifications', () => {
       vi.spyOn(provider.restProxy, 'authorizeSessionDirectory').mockResolvedValue(true);
       vi.spyOn(provider.restProxy, 'getAuthorizedSessionOwningRoot').mockReturnValue('/repo');
       const url = new URL(await provider.notificationWindowUrl('child'));
-      const open = vi.spyOn(test.provider, 'openSessionInSidebar');
+      const open = vi.spyOn(test.provider, 'openSessionInEditor').mockResolvedValue();
       await test.vscode.window.registerUriHandler.mock.calls.at(-1)![0].handleUri({
         authority: url.hostname,
         path: url.pathname,
         query: url.search.slice(1),
       } as never);
-      expect(open).toHaveBeenCalledExactlyOnceWith('child', nested, '/repo');
-      expect(test.contextProvider.selectWorkspace).toHaveBeenCalledWith('/repo');
+      expect(openedChats(open)).toEqual([['child', 'root', nested]]);
+      // The session list keeps its workspace; the editor tab shows the chat.
+      expect(test.contextProvider.selectWorkspace).not.toHaveBeenCalled();
     } finally {
       await test.provider.dispose();
     }
@@ -589,7 +599,7 @@ describe('SidebarProvider desktop notifications', () => {
         const url = new URL(await sender.notificationWindowUrl('requested'));
         const key = url.hash.slice(1);
         expect(key).toMatch(/^[a-f0-9]{64}$/);
-        const open = vi.spyOn(provider, 'openSessionInSidebar').mockResolvedValue();
+        const open = vi.spyOn(provider, 'openSessionInEditor').mockResolvedValue();
         vscode.commands.executeCommand.mockClear();
         if (delivery === 'missed') {
           // Simulate FSEvents losing the first mkdir without changing the marker or deadline.
@@ -597,7 +607,7 @@ describe('SidebarProvider desktop notifications', () => {
         }
         await fs.mkdir(join(storage, 'notification-clicks', key));
         await vi.waitFor(() =>
-          expect(open).toHaveBeenCalledExactlyOnceWith('requested', '/repo', '/repo')
+          expect(openedChats(open)).toEqual([['requested', 'requested', '/repo']])
         );
         expect(vscode.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
           'workbench.action.focusWindow'
@@ -636,8 +646,8 @@ describe('SidebarProvider desktop notifications', () => {
       );
       contextProvider.context.workspacePath = '/other';
       vscode.workspace.workspaceFolders = [{ name: 'other', uri: { fsPath: '/other' }, index: 0 }];
-      const open = vi.spyOn(sender, 'openSessionInSidebar').mockResolvedValue();
-      const wrongWindow = vi.spyOn(other, 'openSessionInSidebar');
+      const open = vi.spyOn(sender, 'openSessionInEditor').mockResolvedValue();
+      const wrongWindow = vi.spyOn(other, 'openSessionInEditor');
       const handler = vscode.window.registerUriHandler.mock.calls.at(-1)![0];
       vscode.commands.executeCommand.mockClear();
       await handler.handleUri({
@@ -645,7 +655,7 @@ describe('SidebarProvider desktop notifications', () => {
         path: url.pathname,
         query: url.search.slice(1),
       } as never);
-      expect(open).toHaveBeenCalledExactlyOnceWith('child', directory, directory);
+      expect(openedChats(open)).toEqual([['child', 'root', directory]]);
       expect(wrongWindow).not.toHaveBeenCalled();
       expect(vscode.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
         'workbench.action.focusWindow'
@@ -690,7 +700,6 @@ describe('SidebarProvider desktop notifications', () => {
           path: url.pathname,
           query: url.search.slice(1),
         } as never);
-      const sidebar = vi.spyOn(receiving, 'openSessionInSidebar');
       const editor = vi.spyOn(receiving, 'openSessionInEditor');
       test.vscode.commands.executeCommand.mockClear();
       await click();
@@ -714,7 +723,6 @@ describe('SidebarProvider desktop notifications', () => {
         expect.stringContaining('no longer available')
       );
       expect(test.vscode.commands.executeCommand).not.toHaveBeenCalled();
-      expect(sidebar).not.toHaveBeenCalled();
       expect(editor).not.toHaveBeenCalled();
     } finally {
       await receiving.dispose();
@@ -739,10 +747,10 @@ describe('SidebarProvider desktop notifications', () => {
     }
   });
 
-  it('opens a notification chat in the sidebar and ignores unrelated or out-of-workspace links', async () => {
+  it('opens a notification chat in an editor tab and ignores unrelated or out-of-workspace links', async () => {
     const test = await createHarness();
     try {
-      const open = vi.spyOn(test.provider, 'openSessionInSidebar').mockResolvedValue();
+      const open = vi.spyOn(test.provider, 'openSessionInEditor').mockResolvedValue();
       const handler = test.vscode.window.registerUriHandler.mock.calls.at(-1)?.[0];
       if (!handler) throw new Error('Missing notification URI handler');
       const uri = {
@@ -751,7 +759,7 @@ describe('SidebarProvider desktop notifications', () => {
         query: 'session=child&root=root&directory=%2Frepo',
       };
       await handler.handleUri(uri as never);
-      expect(open).toHaveBeenCalledExactlyOnceWith('child', '/repo', '/repo');
+      expect(openedChats(open)).toEqual([['child', 'root', '/repo']]);
       await handler.handleUri({ ...uri, path: '/another-action' } as never);
       await handler.handleUri({ ...uri, query: 'session=%00bad' } as never);
       expect(open).toHaveBeenCalledOnce();

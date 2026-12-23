@@ -130,7 +130,6 @@ import {
   getUsageLimitNoticeContext as getUsageLimitNoticeContextForState,
 } from '../routing-state';
 import { SessionActionOperations } from '../session/session-actions';
-import type { SessionCommandOptions } from '../session/session-actions';
 import { SessionApprovalOperations } from '../session/session-approvals';
 import {
   SessionControlOperations,
@@ -251,11 +250,7 @@ export interface OpenCodeRuntime {
   undoSession(target?: { sessionId: string; messageId: string }): Promise<void>;
   redoSession(): Promise<void>;
   initSession(): Promise<void>;
-  runSlashCommandByName(
-    name: string,
-    args: string,
-    options?: SessionCommandOptions
-  ): Promise<boolean>;
+  runSlashCommandByName(name: string, args: string): Promise<boolean>;
   reviewSession(): Promise<void>;
   compactSession(): Promise<void>;
   respondPermission(
@@ -1299,8 +1294,6 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
   let sessionActivationDirectory: string | null = null;
   let sessionActivationPreserveTranscript = false;
   let initialRouteConsumed = false;
-  /** The first connection chose the start view; reconnects keep whatever the user opened. */
-  let startupViewChosen = false;
   let restoredPermissionsClassified = false;
   const permissionDecisionReferencesByTree = new Map<string, PermissionDecisionReference[]>();
   const permissionDecisionTurnsBySession = new Map<string, { id: string; created: number }>();
@@ -2910,8 +2903,6 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     },
     hydrateSessionStatuses,
     getActiveSessionId: () => appStore.state.activeSessionId,
-    getPersistedActiveSessionId: sessionStore.getPersistedActiveSessionId,
-    getPersistedLastOpenedView: sessionStore.getPersistedLastOpenedView,
     getInitialRoute: () => {
       if (initialRouteConsumed) return null;
       const context = readWebviewInstanceContext();
@@ -2920,17 +2911,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     markInitialRouteConsumed: () => {
       initialRouteConsumed = true;
     },
-    // The sidebar starts on the list, and a reconnect keeps the list it shows. Only a chat that a
-    // command opened there after startup is restored.
-    prefersSessionList: () =>
-      (!startupViewChosen || uiStore.showSessionPicker()) &&
-      readWebviewInstanceContext()?.surface === 'sidebar' &&
-      appStore.state.sessionList.defaultAction !== 'sidebar',
-    getSessionCount: () => appStore.state.sessions.length,
-    getOnlyPrimarySessionId: () => {
-      const primarySessions = appStore.state.sessions.filter((session) => !session.parentID);
-      return primarySessions.length === 1 ? primarySessions[0]?.id || null : null;
-    },
+    showsChat: () => readWebviewInstanceContext()?.surface === 'editor',
     hasSession: (sessionId) => appStore.state.sessions.some((session) => session.id === sessionId),
     getSessionDirectory: (sessionId) =>
       appStore.state.sessions.find((session) => session.id === sessionId)?.directory,
@@ -2950,7 +2931,6 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     setShowSessionPicker: uiStore.setShowSessionPicker,
     setInitialized: (value) => {
       initialized = value;
-      if (value) startupViewChosen = true;
       uiStore.setConnectionInitialized(value);
       if (value) appStore.setState(storePath('serverReconnecting', false));
     },
@@ -3953,12 +3933,8 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     await sessionActionOperations.initSession();
   }
 
-  async function runSlashCommandByName(
-    name: string,
-    args: string,
-    options?: SessionCommandOptions
-  ) {
-    return sessionActionOperations.runSlashCommandByName(name, args, options);
+  async function runSlashCommandByName(name: string, args: string) {
+    return sessionActionOperations.runSlashCommandByName(name, args);
   }
 
   async function reviewSession() {

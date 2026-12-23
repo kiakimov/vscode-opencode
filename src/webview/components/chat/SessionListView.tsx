@@ -32,7 +32,6 @@ import {
   isSessionInterruptedResponseUnread,
   isSessionUnread,
   markSessionsSeen,
-  setPersistentShowSessionPicker as setShowSessionPicker,
   setError,
   setState,
   sessionSearchFocusKey,
@@ -41,7 +40,6 @@ import {
 import { WindowedSessionItems } from './WindowedSessionItems';
 import { setHostDragImage } from '../../host/extensions';
 import {
-  selectSession,
   deleteSession,
   restoreSession,
   deleteSessionPermanently,
@@ -519,15 +517,6 @@ function getSessionDisplayModel(
         variant: selectedModel.variant,
       }
     : null;
-}
-
-function openSessionWithDisplayedModel(session: Session, diffSummary: SessionDiffSummary | null) {
-  const selectedModel = getSessionDisplayModel(session, diffSummary);
-  if (selectedModel) {
-    void selectSession(session.id, { selectedModel, directory: session.directory });
-  } else {
-    void selectSession(session.id, { directory: session.directory });
-  }
 }
 
 function sessionEditorRoot(sessionId: string, parentId?: string | null) {
@@ -1277,11 +1266,8 @@ export function SessionListView(props: {
   sessionFilter?: SessionListFilter | null;
   subagentParentId?: string | null;
   onOpenSubagents?: (parentSessionId: string) => void;
-  onActiveSessionReselect?: () => void;
   onPrimarySessionsCountChange?: (count: number) => void;
   onMarkAllReadChange?: (action: (() => void) | null) => void;
-  embedded?: boolean;
-  class?: string;
 }) {
   const diffSummaryOwner = Symbol('session-list');
   const [visible, setVisible] = createSignal(!document.hidden);
@@ -2136,8 +2122,6 @@ export function SessionListView(props: {
                 if (targetSessionId) void reorderPinnedSession(sessionId, targetSessionId);
               }}
               onOpenSubagents={props.onOpenSubagents}
-              onActiveSessionReselect={props.onActiveSessionReselect}
-              embedded={props.embedded}
             />
           );
         }}
@@ -2280,13 +2264,9 @@ export function SessionListView(props: {
     if (e.key === 'Escape') {
       // Escape narrows nothing and opens no chat: it clears the search, then the chat window
       // handler clears a list filter. An open menu consumes it first.
-      if (e.defaultPrevented) return;
-      if (searchQuery()) {
-        e.preventDefault();
-        setSearchQuery('');
-        return;
-      }
-      if (props.embedded) e.preventDefault();
+      if (e.defaultPrevented || !searchQuery()) return;
+      e.preventDefault();
+      setSearchQuery('');
       return;
     }
     const sessions = visibleSessions();
@@ -2328,23 +2308,11 @@ export function SessionListView(props: {
       const idx = focusedIndex();
       if (idx >= 0 && idx < sessions.length) {
         const session = sessions[idx]!;
-        const editorRootId = sessionEditorRoot(session.id, props.subagentParentId);
-        if (
-          state.sessionList.defaultAction === 'editor' ||
-          state.openEditorSessionIds.includes(editorRootId)
-        ) {
-          openSessionEditor(
-            session,
-            sessionDiffSummaryCache()[session.id]?.stats ?? null,
-            editorRootId
-          );
-          return;
-        }
-        openSessionWithDisplayedModel(
+        openSessionEditor(
           session,
-          sessionDiffSummaryCache()[session.id]?.stats ?? null
+          sessionDiffSummaryCache()[session.id]?.stats ?? null,
+          sessionEditorRoot(session.id, props.subagentParentId)
         );
-        if (!props.embedded) setShowSessionPicker(false);
       }
       return;
     }
@@ -2353,10 +2321,6 @@ export function SessionListView(props: {
   onSettled(() => {
     const cleanups: Array<() => void> = [];
 
-    if (props.embedded)
-      return () => {
-        for (const cleanup of cleanups.toReversed()) cleanup();
-      };
     const focusFrame = requestAnimationFrame(() => {
       if (hasPointerInteraction) return;
       if (shouldShowSearch()) {
@@ -2427,7 +2391,7 @@ export function SessionListView(props: {
       ref={(el) => {
         containerRef = el;
       }}
-      class={`session-list-view ${showAllModelDetails() ? 'show-all-model-details' : ''} ${props.class || ''}`.trim()}
+      class={`session-list-view ${showAllModelDetails() ? 'show-all-model-details' : ''}`.trim()}
       tabindex="-1"
       onPointerDown={() => {
         hasPointerInteraction = true;
@@ -2748,8 +2712,6 @@ function SessionListItem(props: {
   onPinnedDrop: (event: DragEvent) => void;
   onReorderPinned: (direction: -1 | 1) => void;
   onOpenSubagents?: (parentSessionId: string) => void;
-  onActiveSessionReselect?: () => void;
-  embedded?: boolean;
 }) {
   let rowRef: HTMLDivElement | undefined;
   let sessionButtonRef: HTMLButtonElement | undefined;
@@ -2758,10 +2720,8 @@ function SessionListItem(props: {
   let pointerClickTimer: ReturnType<typeof setTimeout> | undefined;
   const [shouldLoadSummary, setShouldLoadSummary] = createSignal(false);
   const isFocused = () => props.focusedIndex() === props.itemIndex();
-  const isActive = () => !!props.embedded && state.activeSessionId === props.session.id;
-  const isActiveEditor = () => state.activeEditorSessionId === props.session.id;
-  const isHighlighted = () =>
-    state.activeEditorSessionId ? isActiveEditor() : !state.activeEditorDraftViewId && isActive();
+  // The editor chat that receives new context.
+  const isHighlighted = () => state.activeEditorSessionId === props.session.id;
   const showActions = () => props.actions.sessionId() === props.session.id;
   const status = () => state.sessionStatus[props.session.id];
   const backgroundServices = createMemo(() => {
@@ -2908,19 +2868,12 @@ function SessionListItem(props: {
       actionsMenuRef?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
     );
   };
-  const openSession = (openInEditor = state.sessionList.defaultAction === 'editor') => {
-    const sessionRootId = sessionEditorRoot(props.session.id, props.subagentParentId);
-    if (openInEditor || state.openEditorSessionIds.includes(sessionRootId)) {
-      openSessionEditor(props.session, props.diffSummary, sessionRootId);
-      return;
-    }
-    if (isActive()) {
-      props.onActiveSessionReselect?.();
-      return;
-    }
-    openSessionWithDisplayedModel(props.session, props.diffSummary);
-    if (!props.embedded) setShowSessionPicker(false);
-  };
+  const openSession = () =>
+    openSessionEditor(
+      props.session,
+      props.diffSummary,
+      sessionEditorRoot(props.session.id, props.subagentParentId)
+    );
   const handleRowClick = (event: MouseEvent) => {
     if (workingActionPressed) return;
     if (openedPointerId !== null) {
@@ -2933,7 +2886,7 @@ function SessionListItem(props: {
     if (!(target instanceof Element)) return;
     const interactive = target.closest('button, a, input, textarea, select');
     if (interactive && !interactive.classList.contains('session-item-main')) return;
-    openSession(event.altKey || undefined);
+    openSession();
   };
   const handleRowPointerDown = (event: PointerEvent) => {
     if (event.button !== 0 || props.actions.sessionId()) return;
@@ -2952,7 +2905,7 @@ function SessionListItem(props: {
     if (event.pointerType === 'mouse') {
       event.preventDefault();
       openedPointerId = event.pointerId;
-      openSession(event.altKey || undefined);
+      openSession();
     }
   };
   const handleRowPointerUp = (event: PointerEvent) => {
@@ -3070,7 +3023,7 @@ function SessionListItem(props: {
         rowRef = element;
         props.observe(element);
       }}
-      class={`session-item ${isHighlighted() ? 'active' : ''} ${isActiveEditor() ? 'is-active-editor' : ''} ${props.isPinned ? 'is-pinned' : ''} ${props.isDraggingPinned ? 'is-dragging-pinned' : ''} ${props.isDragOverPinned ? 'is-drag-over-pinned' : ''} ${props.startsUnpinnedGroup ? 'starts-unpinned-group' : ''} ${showActions() ? 'is-context-selected' : ''} ${props.actions.sessionId() && !showActions() ? 'is-context-obscured' : ''} ${isFocused() ? 'keyboard-focus' : ''} ${modelDetails() ? 'has-model-details' : ''}`}
+      class={`session-item ${isHighlighted() ? 'active is-active-editor' : ''} ${props.isPinned ? 'is-pinned' : ''} ${props.isDraggingPinned ? 'is-dragging-pinned' : ''} ${props.isDragOverPinned ? 'is-drag-over-pinned' : ''} ${props.startsUnpinnedGroup ? 'starts-unpinned-group' : ''} ${showActions() ? 'is-context-selected' : ''} ${props.actions.sessionId() && !showActions() ? 'is-context-obscured' : ''} ${isFocused() ? 'keyboard-focus' : ''} ${modelDetails() ? 'has-model-details' : ''}`}
       data-session-id={props.session.id}
       data-tree-depth={props.treeGuides.length > 0 ? props.treeGuides.length : undefined}
       inert={props.actions.sessionId() ? true : undefined}
@@ -3446,7 +3399,6 @@ function SessionListItem(props: {
               ? () => props.onOpenSubagents?.(props.session.id)
               : undefined
           }
-          showOpenAsEditor
           inputIdPrefix="session-rename"
           onMenuRef={(element) => {
             actionsMenuRef = element;

@@ -147,7 +147,6 @@ for (const { decision, grouped, feedback, detached, reload, order, chatFontSize 
       await postWebviewMessage(page, {
         type: 'config/update',
         payload: {
-          desktopSessionPaneSide: 'left',
           defaultPermissionMode: 'default',
           chatFontSize,
           chatEditorFontSize: 12,

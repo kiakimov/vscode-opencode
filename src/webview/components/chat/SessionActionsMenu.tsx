@@ -102,12 +102,10 @@ export function SessionActionsMenu(props: {
   onOpen?: () => void;
   /** Lists the session's sub-agent sessions; absent when it has none. */
   onShowSubagents?: () => void;
-  showOpenAsEditor?: boolean;
   editorRootSessionId?: string;
   inputIdPrefix: string;
   onMenuRef: (element: HTMLDivElement) => void;
   onEscape: () => void;
-  onOpenAsEditor?: (sessionId: string) => void;
   onTogglePinned: (sessionId: string) => void | Promise<void>;
   onDelete: (sessionId: string) => void | Promise<void>;
   onHide?: (sessionId: string) => void | Promise<void>;
@@ -116,7 +114,8 @@ export function SessionActionsMenu(props: {
   let renameInputRef: HTMLInputElement | undefined;
   const isReadOnlyTransfer = () => props.session.transfer?.available === false;
 
-  const openAsEditor = (inWindow = false) => {
+  /** Opens the session in a new VS Code window with its selected model. */
+  const openInWindow = () => {
     const sessionId = props.session.id;
     const directory = props.session.directory;
     const title = props.session.title;
@@ -136,7 +135,7 @@ export function SessionActionsMenu(props: {
           }
         : undefined;
     props.state.close();
-    const posted = postMessage({
+    postMessage({
       type: 'session/open-in-editor',
       payload: {
         sessionId,
@@ -144,10 +143,9 @@ export function SessionActionsMenu(props: {
         directory,
         title,
         model,
-        inWindow: inWindow || undefined,
+        inWindow: true,
       },
     });
-    if (posted) props.onOpenAsEditor?.(sessionId);
   };
 
   const beginRename = () => {
@@ -261,13 +259,8 @@ export function SessionActionsMenu(props: {
                   Open
                 </button>
               </Show>
-              <Show when={props.showOpenAsEditor}>
-                <button type="button" role="menuitem" onClick={() => openAsEditor()}>
-                  Open in Editor
-                </button>
-              </Show>
               <Show when={supportsDetachedEditors()}>
-                <button type="button" role="menuitem" onClick={() => openAsEditor(true)}>
+                <button type="button" role="menuitem" onClick={openInWindow}>
                   Open in Window
                 </button>
               </Show>

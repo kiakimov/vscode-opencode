@@ -86,9 +86,20 @@ for (const theme of ['dark', 'light', 'high-contrast', 'high-contrast-light']) {
 test('planning mode ends up with a plan using realistic provider models', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=plan-ready');
 
-  await expect(
-    page.getByLabel('Back to sessions').locator('..').getByText('Plan migration rollout')
-  ).toBeVisible();
+  // Editor chats have no title header, so check which session the chat shows.
+  await expect
+    .poll(() =>
+      getE2EState(
+        page,
+        () =>
+          (
+            window as Window & {
+              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+            }
+          ).__varroE2E?.getComposerState?.().activeSessionId
+      )
+    )
+    .toBe('session-plan-ready');
   await expect(page.getByRole('button', { name: 'Open plan' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Implement the plan', exact: true })).toBeVisible();
   await expect(page.locator('.assistant-turn-content').last()).toContainText('Migration Plan');

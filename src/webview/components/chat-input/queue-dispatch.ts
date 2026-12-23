@@ -1,4 +1,4 @@
-import { createEffect, onCleanup } from 'solid-js';
+import { createEffect, onCleanup, onSettled } from 'solid-js';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import { traceQueue } from '../../lib/queue-trace';
 import type { ChatModelSelection } from '../../../shared/protocol';
@@ -18,6 +18,8 @@ import {
   connectionInitialized,
 } from '../../lib/state';
 import { client, serverEvents } from '../../lib/client';
+import { onMessage } from '../../lib/bridge';
+import { ownsQueuedMessage as ownedByThisView } from '../../lib/state-queued-messages';
 import { sendMessage } from '../../hooks/useOpenCode';
 import { createOpenCodeMessageID } from '../../../shared/opencode-id';
 import { captureSessionStatusSnapshotTime, sessionStore } from '../../lib/stores/session-store';
@@ -569,5 +571,29 @@ export function createQueueDispatch(deps: QueueOptions) {
 
     for (const cleanup of queuedSteerAdmissionCleanups) cleanup();
   });
-  return { dispatchQueuedMessage, observeQueuedSessionStatus, dispatchAfterAuthoritativeIdle };
+  /** Applies the host's status report for a session whose queue this view holds. */
+  function handleQueuedSessionStatus(payload: { sessionId: string; status: 'busy' | 'idle' }) {
+    if (payload.status === 'busy') {
+      observeQueuedSessionStatus(payload.sessionId, 'busy');
+    } else if (observeQueuedSessionStatus(payload.sessionId, 'idle')) {
+      dispatchAfterAuthoritativeIdle(payload.sessionId);
+    }
+  }
+  return { dispatchQueuedMessage, handleQueuedSessionStatus };
+}
+
+/**
+ * Sends the queues this view holds without a composer. The sidebar session list holds the queues
+ * of sessions that no visible editor chat shows, and sends them when their sessions become idle.
+ */
+export function BackgroundQueueDispatch() {
+  const { handleQueuedSessionStatus } = createQueueDispatch({ ownsQueuedMessage: ownedByThisView });
+  onSettled(() =>
+    onMessage((message) => {
+      if (message.type === 'queued-messages/session-status') {
+        handleQueuedSessionStatus(message.payload);
+      }
+    })
+  );
+  return null;
 }

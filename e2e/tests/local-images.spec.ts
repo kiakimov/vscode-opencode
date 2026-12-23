@@ -34,7 +34,6 @@ async function installImage(page: Page, source: string) {
         type: 'config/update',
         payload: {
           remoteImages: 'off',
-          desktopSessionPaneSide: 'right',
           defaultPermissionMode: 'default',
           chatFontSize: 13,
           chatEditorFontSize: 12,

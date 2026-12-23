@@ -35,7 +35,6 @@ import folderIcon from 'iconoir/icons/folder.svg';
 import folderPlusIcon from 'iconoir/icons/folder-plus.svg';
 import folderSettingsIcon from 'iconoir/icons/folder-settings.svg';
 import forwardMessageIcon from 'iconoir/icons/forward-message.svg';
-import gitCompareIcon from 'iconoir/icons/git-compare.svg';
 import gitForkIcon from 'iconoir/icons/git-fork.svg';
 import gitIcon from 'iconoir/icons/git.svg';
 import helpCircleIcon from 'iconoir/icons/help-circle.svg';
@@ -130,7 +129,6 @@ export {
   folderPlusIcon,
   folderSettingsIcon,
   forwardMessageIcon,
-  gitCompareIcon,
   gitForkIcon,
   gitIcon,
   helpCircleIcon,

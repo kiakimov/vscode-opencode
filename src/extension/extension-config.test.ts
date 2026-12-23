@@ -95,14 +95,13 @@ describe('readExtensionConfigState', () => {
     expect(readExtensionConfigState().sessionList?.grouping).toBe('none');
   });
 
-  it('reads the archive period and always opens session rows in editor tabs', () => {
+  it('reads the archive period and ignores the removed session default action', () => {
     mocks.values.set('varro.chat.sessionArchiveAfterDays', 7);
     mocks.values.set('varro.chat.sessionDefaultAction', 'sidebar');
 
-    expect(readExtensionConfigState().sessionList).toMatchObject({
-      archiveAfterDays: 7,
-      defaultAction: 'editor',
-    });
+    const sessionList = readExtensionConfigState().sessionList;
+    expect(sessionList?.archiveAfterDays).toBe(7);
+    expect(sessionList).not.toHaveProperty('defaultAction');
   });
 
   it('reads the VS Code chat font size and font family', () => {
@@ -129,7 +128,6 @@ describe('readExtensionConfigState', () => {
       promptCacheWarningTokens: 300_000,
       autoAttachProblems: false,
       autoAttachActiveFile: true,
-      desktopSessionPaneSide: 'right',
       defaultPermissionMode: 'auto',
       chatFontSize: 13,
       chatEditorFontSize: 12,
@@ -445,17 +443,10 @@ describe('readExtensionConfigState', () => {
     expect(readExtensionConfigState().defaultPermissionMode).toBe('default');
   });
 
-  it('reads the sessions pane side and defaults to the contributed side', () => {
-    expect(readExtensionConfigState().desktopSessionPaneSide).toBe('right');
+  it('ignores the removed sessions pane side settings', () => {
     mocks.values.set('varro.chat.sessionsPaneSide', 'left');
-    expect(readExtensionConfigState().desktopSessionPaneSide).toBe('left');
-    mocks.values.set('varro.chat.sessionsPaneSide', 'bottom');
-    expect(readExtensionConfigState().desktopSessionPaneSide).toBe('right');
-  });
-
-  it('no longer reads the removed sessions pane side key', () => {
     mocks.values.set('varro.chat.desktopSessionPaneSide', 'left');
-    expect(readExtensionConfigState().desktopSessionPaneSide).toBe('right');
+    expect(readExtensionConfigState()).not.toHaveProperty('desktopSessionPaneSide');
   });
 
   it('keeps Problems context off by default and reads the opt-in', () => {

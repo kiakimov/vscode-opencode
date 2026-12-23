@@ -209,6 +209,7 @@ describe('migrateRenamedSettings', () => {
 
   it.each([
     ['chat.desktopSessionPaneSide', 'left'],
+    ['chat.sessionsPaneSide', 'left'],
     ['chat.autoRenameUntitledSessions', true],
     ['chat.promptCacheWarningTokens', 1234],
     ['chat.permissionGuidance', 'off'],

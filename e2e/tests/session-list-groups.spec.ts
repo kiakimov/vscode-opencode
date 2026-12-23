@@ -1,7 +1,13 @@
 import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
 import type { InitialWebviewState } from '../../src/shared/protocol';
 import type { Session } from '../../src/webview/types';
-import { installPlaybackCapture, postWebviewMessage } from './helpers';
+import {
+  installPlaybackCapture,
+  postWebviewMessage,
+  showSessionList,
+  waitForHarnessStartup,
+} from './helpers';
 
 test('shows both editor drafts and replaces the submitted one with its session', async ({
   page,
@@ -200,7 +206,6 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
       showContextUsageForActiveSessions: true,
       grouping: 'day',
       ticketPattern: '',
-      defaultAction: 'sidebar',
       groupsPerPage: 10,
       archiveAfterDays: 2,
     },
@@ -209,8 +214,7 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
   await page.addInitScript((state) => {
     Reflect.set(window, 'varroInitialStateOverrides', state);
   }, settings);
-  await page.goto('/e2e/harness/index.html?scenario=session-playback');
-  await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+  await page.goto('/e2e/harness/index.html?scenario=session-playback&surface=sidebar');
   await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(10);
   const today = page.locator('.session-list-custom-groups > .session-list-section').first();
   await expect(today.getByText('Conversation 0', { exact: true })).toBeInViewport();
@@ -251,28 +255,27 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
 test('marks active sessions and toggles them from the button over the age', async ({ page }) => {
   await page.setViewportSize({ width: 450, height: 650 });
   const updated = Date.now() - 3 * 60_000;
-  const sessions = ['active', 'closed'].map(
-    (id): Session => ({
-      id,
-      projectID: 'fixture',
-      directory: '/repo',
-      title: `Conversation ${id}`,
-      version: '2',
-      time: { created: updated, updated },
-      summary: { files: 0, additions: 0, deletions: 0 },
-    })
-  );
+  const sessions = ['active', 'closed'].map((id): Session => ({
+    id,
+    projectID: 'fixture',
+    directory: '/repo',
+    title: `Conversation ${id}`,
+    version: '2',
+    time: { created: updated, updated },
+    summary: { files: 0, additions: 0, deletions: 0 },
+  }));
   await installPlaybackCapture(page, {
     session: sessions[0]!,
     initialMessages: [],
-    childSessions: sessions.map((session) => ({ session, status: { type: 'idle' } })),
+    // The capture already lists its main session; a second copy would duplicate its list row.
+    childSessions: sessions.slice(1).map((session) => ({ session, status: { type: 'idle' } })),
   });
   const settings: Partial<InitialWebviewState> = { workingSessionIds: ['active'] };
   await page.addInitScript((state) => {
     Reflect.set(window, 'varroInitialStateOverrides', state);
   }, settings);
   await page.goto('/e2e/harness/index.html?scenario=session-playback');
-  await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+  await showSessionList(page);
   const row = (id: string) => page.locator(`.session-item[data-session-id="${id}"]`);
   const close = row('active').getByRole('button', { name: 'Close session: Conversation active' });
   const age = row('active').locator('.session-item-age');
@@ -287,9 +290,9 @@ test('marks active sessions and toggles them from the button over the age', asyn
     'background-color',
     await filterDot.evaluate((dot) => getComputedStyle(dot).backgroundColor)
   );
-  await expect(row('closed').locator('.session-item-leading .session-status-indicator')).toHaveCount(
-    0
-  );
+  await expect(
+    row('closed').locator('.session-item-leading .session-status-indicator')
+  ).toHaveCount(0);
   const markActive = row('closed').getByRole('button', {
     name: 'Mark active: Conversation closed',
   });
@@ -311,23 +314,73 @@ test('marks active sessions and toggles them from the button over the age', asyn
   expect(closeBox.x + closeBox.width).toBeLessThanOrEqual(ageBox.x + ageBox.width + 4);
 
   // A press on Close released over the title cancels it and does not open the session.
+  await markPage(page);
   await page.mouse.move(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
   await page.mouse.down();
   await row('active').locator('.session-item-title').hover();
   await page.mouse.up();
   await expect(close).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Back to sessions', exact: true })).toHaveCount(0);
+  // Opening a session reloads the harness page as its editor tab, which drops the marker.
+  expect(await keptMarkedPage(page)).toBe(true);
+  expect(await harnessView(page)).toEqual({ surface: 'sidebar' });
   // After a click on the action, arrow keys and Enter open the selected session, not the action.
   await page.mouse.click(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
   await expect(row('active').locator('.session-item-main')).toBeFocused();
   await page.keyboard.press('ArrowDown');
-  await page.keyboard.press('Enter');
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Conversation closed');
-  await page.getByRole('button', { name: 'Back to sessions', exact: true }).click();
+  await Promise.all([page.waitForEvent('load'), page.keyboard.press('Enter')]);
+  await waitForHarnessStartup(page);
+  expect(await harnessView(page)).toEqual({
+    surface: 'editor',
+    route: { type: 'session', sessionId: 'closed' },
+  });
+  await showSessionList(page);
   await row('active').hover();
 
   // The same release without the press opens it, so the check above can fail.
-  await page.mouse.down();
-  await page.mouse.up();
-  await expect(page.getByRole('button', { name: 'Back to sessions', exact: true })).toBeVisible();
+  await Promise.all([
+    page.waitForEvent('load'),
+    (async () => {
+      await page.mouse.down();
+      await page.mouse.up();
+    })(),
+  ]);
+  await waitForHarnessStartup(page);
+  expect(await harnessView(page)).toEqual({
+    surface: 'editor',
+    route: { type: 'session', sessionId: 'active' },
+  });
 });
+
+/** The VS Code view that the harness page emulates. */
+type HarnessView =
+  | { surface: 'sidebar' }
+  | { surface: 'editor'; route: { type: 'session'; sessionId: string } | { type: 'new-session' } };
+
+type HarnessViewWindow = Window & {
+  __varroE2E?: { getView?: () => HarnessView };
+  varroKeptPageMarker?: boolean;
+};
+
+/** Returns the VS Code view that the harness page currently emulates. */
+function harnessView(page: Page) {
+  // SAFETY: The isolated harness exposes its view state on the page window.
+  return page.evaluate(() => (window as HarnessViewWindow).__varroE2E?.getView?.());
+}
+
+/** Marks the current page document, so a later check can detect a harness reload. */
+function markPage(page: Page) {
+  return page.evaluate(() => {
+    // SAFETY: Only this spec reads the marker on the isolated harness window.
+    (window as HarnessViewWindow).varroKeptPageMarker = true;
+  });
+}
+
+/** Whether the marked page document survives a frame and the harness navigation delay. */
+function keptMarkedPage(page: Page) {
+  return page.evaluate(async () => {
+    await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    await new Promise<void>((resolve) => setTimeout(resolve, 100));
+    // SAFETY: `markPage` sets this optional marker on the isolated harness window.
+    return (window as HarnessViewWindow).varroKeptPageMarker === true;
+  });
+}

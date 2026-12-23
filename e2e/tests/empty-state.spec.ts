@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { EditorContext, StarterContext, WebviewMessage } from '../../src/shared/protocol';
+import { openEditorChat } from './helpers';
 
 const url = '/e2e/harness/index.html?scenario=blank';
 const path = '/workspace/varro';
@@ -145,6 +146,8 @@ for (const fail of [false, true]) {
     page,
   }) => {
     await page.goto('/e2e/harness/index.html?scenario=new-session-command');
+    // New chats open in their own editor tab, as `command/new-session` does in VS Code.
+    await openEditorChat(page);
     const composer = page.getByRole('textbox', { name: 'Message composer' });
     await page.locator('.chat-starter-prompt').first().click();
     await expect(composer).toContainText('Show me the entry point');

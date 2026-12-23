@@ -41,6 +41,20 @@ function setupInterruptedRecoveryClientMocks() {
   clientMocks.sessionGet.mockResolvedValue(session('session-1'));
 }
 
+/** Starts the runtime in an editor tab for session-1; only editor tabs restore a chat. */
+function openSessionEditorTab() {
+  // SAFETY: The fixture owns the optional host bootstrap state that the runtime reads.
+  const target = window as { __initialWebviewState?: object };
+  target.__initialWebviewState = {
+    ...target.__initialWebviewState,
+    webviewContext: {
+      viewId: 'editor-test',
+      surface: 'editor',
+      initialRoute: { type: 'session', sessionId: 'session-1' },
+    },
+  };
+}
+
 describe('useOpenCode initialization', () => {
   async function startupFixture() {
     let handle: Parameters<typeof onMessage>[0] | undefined;
@@ -182,7 +196,7 @@ describe('useOpenCode initialization', () => {
   it.each(['sessionActivate', 'sessionGet', 'sessionMessages'] as const)(
     'opens the picker when the restored worktree disappears during %s',
     async (stage) => {
-      // SAFETY: The fixture supplies the open root and a session from its project catalog.
+      // SAFETY: The fixture supplies the open root and an editor tab for a catalog session.
       (window as { __initialWebviewState?: unknown }).__initialWebviewState = {
         editorContext: {
           workspacePath: '/repo',
@@ -190,6 +204,11 @@ describe('useOpenCode initialization', () => {
           activeFile: null,
           selection: null,
           diagnostics: [],
+        },
+        webviewContext: {
+          viewId: 'editor-test',
+          surface: 'editor',
+          initialRoute: { type: 'session', sessionId: 'session-1' },
         },
       };
       const fixture = await startupFixture();
@@ -218,6 +237,7 @@ describe('useOpenCode initialization', () => {
   );
 
   it('keeps failed restored history uninitialized and retries hydration for its active ID', async () => {
+    openSessionEditorTab();
     const fixture = await startupFixture();
     flushSolid();
     clientMocks.sessionMessages.mockRejectedValueOnce(new Error('503 history unavailable'));
@@ -749,6 +769,11 @@ describe('useOpenCode initialization', () => {
       droppedFiles: [],
       emptyStateLogoUri: '',
       interruptedSessionIds: ['session-1'],
+      webviewContext: {
+        viewId: 'editor-test',
+        surface: 'editor',
+        initialRoute: { type: 'session', sessionId: 'session-1' },
+      },
     };
 
     clientMocks.health.mockResolvedValue({ healthy: true, version: '1.0.0' });

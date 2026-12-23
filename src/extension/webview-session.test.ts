@@ -104,7 +104,6 @@ function createWebviewView(visible: boolean) {
 
 function createSession(options?: {
   renderHtml?: (state: InitialWebviewState) => Promise<string>;
-  manageCommandContext?: boolean;
   editorSurface?: boolean;
 }) {
   let currentView: ReturnType<typeof createWebviewView> | undefined;
@@ -192,7 +191,6 @@ function createSession(options?: {
       showChangedFiles: true,
       showAutoApproveDots: true,
       debugShowQuotaWarning: true,
-      desktopSessionPaneSide: 'left' as const,
       defaultPermissionMode: 'default' as const,
       chatFontSize: 13,
       chatEditorFontSize: 12,
@@ -252,8 +250,7 @@ function createSession(options?: {
     deps,
     options?.editorSurface
       ? { viewId: 'editor-1', surface: 'editor', initialRoute: { type: 'new-session' } }
-      : undefined,
-    options?.manageCommandContext
+      : undefined
   );
 
   return {
@@ -430,11 +427,7 @@ describe('WebviewSession', () => {
       problemsCommand,
       { type: 'command/switch-session', payload: { direction: 'next' } },
     ]);
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'setContext',
-      'varro:canSwitchSessions',
-      true
-    );
+    expect(session.commandContext).toMatchObject({ canAbort: false, canSwitchSessions: true });
   });
 
   it('reports whether the chat accepted a command that tracks delivery', async () => {
@@ -454,67 +447,41 @@ describe('WebviewSession', () => {
     expect(bridge.post).not.toHaveBeenCalledWith(trash);
   });
 
-  it('mirrors session history availability into command contexts', () => {
+  it('exposes command state and session history without setting VS Code context keys', () => {
     const { session } = createSession();
+    expect(session.commandContext).toBeUndefined();
 
     session.updateCommandState(false, false, { canNavigateBack: true, canNavigateForward: false });
 
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'setContext',
-      'varro:canNavigateBack',
-      true
-    );
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'setContext',
-      'varro:canNavigateForward',
-      false
-    );
-
-    vscodeMock.commands.executeCommand.mockClear();
-    session.updateCommandState(false, false, { canNavigateBack: true, canNavigateForward: true });
-
-    expect(vscodeMock.commands.executeCommand.mock.calls).toEqual([
-      ['setContext', 'varro:canNavigateForward', true],
-    ]);
-  });
-
-  it('does not let an editor endpoint overwrite global command contexts', () => {
-    const { session } = createSession({ manageCommandContext: false });
-
+    expect(session.commandContext).toEqual({
+      canAbort: false,
+      canSwitchSessions: false,
+      history: { canNavigateBack: true, canNavigateForward: false },
+    });
     session.updateCommandState(true, true);
-
-    expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalled();
+    expect(session.commandContext).toEqual({
+      canAbort: true,
+      canSwitchSessions: true,
+      history: { canNavigateBack: false, canNavigateForward: false },
+    });
+    expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
+      'setContext',
+      expect.anything(),
+      expect.anything()
+    );
   });
 
-  it('does not rewrite unchanged command contexts', () => {
-    const { session } = createSession();
-
-    session.updateCommandState(true, false);
-    vscodeMock.commands.executeCommand.mockClear();
-    session.updateCommandState(true, false);
-
-    expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalled();
-  });
-
-  it('restores command contexts after a webview reload', async () => {
+  it('clears the command state when the webview reloads', async () => {
     const { session } = createSession();
     const view = createWebviewView(true);
     session.updateCommandState(true, true);
 
     await session.resolve(view as never);
-    vscodeMock.commands.executeCommand.mockClear();
-    session.updateCommandState(true, true);
 
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'setContext',
-      'varro:canAbortSession',
-      true
-    );
-    expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'setContext',
-      'varro:canSwitchSessions',
-      true
-    );
+    expect(session.commandContext).toBeUndefined();
+    expect(session.isActiveSessionWorking).toBe(false);
+    session.updateCommandState(true, true);
+    expect(session.commandContext).toMatchObject({ canAbort: true, canSwitchSessions: true });
   });
 
   it('ignores stale renderHtml results from an earlier resolve generation', async () => {

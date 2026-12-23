@@ -109,7 +109,6 @@ for (const theme of ['dark', 'light']) {
         };
         const box = element.getBoundingClientRect();
         const content = rect('.chat-main-column-shell');
-        const header = element.querySelector('.chat-header-chat-desktop')?.getBoundingClientRect();
         const listBox = rect('.interactive-list');
         const top = rect('.latest-user-message-sticky-top');
         const solid = rect('.latest-user-message-sticky-bottom-solid');
@@ -128,21 +127,14 @@ for (const theme of ['dark', 'light']) {
             { name: 'transcript', x: listBox.left + 3, y: listBox.top + listBox.height / 2 },
             { name: 'composer-fade', x: listBox.left + 3, y: fade.bottom - 2 },
             { name: 'composer', x: composer.left + composer.width / 2, y: composer.top + 5 },
-            ...(header && header.height > 0
-              ? [{ name: 'header', x: header.left + 5, y: header.top + header.height / 2 }]
-              : []),
           ],
         };
       });
       const resting = await samplePixels(page, await page.screenshot(), geometry.points);
-      if (width >= 1400) {
-        await page.locator('.session-item.active .session-item-main').click();
-      } else {
-        await postWebviewMessage(page, { type: 'command/highlight-session' });
-      }
+      // The host highlights an editor chat when its session is opened again.
+      await postWebviewMessage(page, { type: 'command/highlight-session' });
       await expect(shell).toHaveClass(/active-session-reselected/);
       for (const [index, point] of geometry.points.entries()) {
-        if (point.name === 'header') continue;
         // A 30%-height band travels from -45% to 145% background-position.
         const progress = ((point.y - geometry.top) / geometry.height + 0.165) / 1.33;
         await shell.evaluate((element, fraction) => {
@@ -169,8 +161,7 @@ for (const theme of ['dark', 'light']) {
         }
         // Distant layers stay at rest instead of flashing the entire panel at once.
         for (const [otherIndex, other] of geometry.points.entries()) {
-          if (other.name !== 'header' && Math.abs(other.y - point.y) < geometry.height * 0.3)
-            continue;
+          if (Math.abs(other.y - point.y) < geometry.height * 0.3) continue;
           for (let channel = 0; channel < 3; channel += 1) {
             expect(
               Math.abs(pixels[otherIndex]![channel]! - resting[otherIndex]![channel]!),

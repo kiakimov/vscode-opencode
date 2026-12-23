@@ -88,7 +88,6 @@ async function configure(page: Page, settings: Settings) {
       groupActiveEdits: settings.groupActiveEdits,
       showFileDiffs: settings.showFileDiffs,
       expandThinking: settings.expandThinking,
-      desktopSessionPaneSide: 'right',
       defaultPermissionMode: 'default',
       chatFontSize: 13,
       chatEditorFontSize: 13,
@@ -297,7 +296,6 @@ for (const { backendEdit, context, settings } of combos) {
                   type: 'config/update',
                   payload: {
                     groupActiveEdits: step.groupActiveEdits,
-                    desktopSessionPaneSide: 'right',
                     defaultPermissionMode: 'default',
                     chatFontSize: 13,
                     chatEditorFontSize: 13,

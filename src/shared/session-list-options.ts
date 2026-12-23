@@ -15,11 +15,6 @@ export type SessionListOptions = {
   showContextUsageForActiveSessions: boolean;
   grouping: SessionGrouping;
   ticketPattern: string;
-  /**
-   * The extension always opens rows in editor tabs. Only the e2e harness, which renders the
-   * sidebar chat without an editor host, still opens rows in place with `sidebar`.
-   */
-  defaultAction: 'editor' | 'sidebar';
   groupsPerPage: number;
   /** Days without updates after which an ordinary session moves to the Archive section. */
   archiveAfterDays: number;
@@ -35,7 +30,6 @@ export function readSessionListOptions(options?: UnknownRecord): SessionListOpti
     ticketPattern: isString(options?.ticketPattern)
       ? options.ticketPattern
       : DEFAULT_SESSION_TICKET_PATTERN,
-    defaultAction: options?.defaultAction === 'sidebar' ? 'sidebar' : 'editor',
     groupsPerPage:
       isNumber(groupsPerPage) &&
       Number.isInteger(groupsPerPage) &&

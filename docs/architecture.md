@@ -45,15 +45,13 @@ separately. Lazy imports still have to respect the runtime boundaries.
 
 Registers the VS Code command surface that surrounds the chat UI.
 
-- `varro.chat.focusInput` focuses the composer after revealing its saved location; VS Code owns the generated `varro.chat.focus` view command
+- `varro.chat.focusInput` focuses the composer of the editor chat focused last, or opens a new editor chat; VS Code owns the generated `varro.chat.focus` view command
 - `SidebarProvider` mirrors webview focus into the `varro:chatFocused` and `varro:focusedChatSurface` context keys for keybindings
 - `varro.chat.statusBarClick`
 - `varro.chat.newSession`, `varro.chat.newEditor`, `varro.chat.newWindow`, and `varro.chat.newTerminalEditor`
 - `varro.chat.searchSessions`
-- `varro.chat.abort`
-- `varro.chat.previousSession`
-- `varro.chat.nextSession`
-- `varro.chat.navigateBack` and `varro.chat.navigateForward` step through the sidebar's browser-style history of opened sessions
+- `varro.chat.abort`, `varro.chat.previousSession`, `varro.chat.nextSession`, `varro.chat.navigateBack`, and `varro.chat.navigateForward` act on the editor chat focused last, else the active chat tab. Focusing the session list keeps that target. `SidebarProvider.syncCommandContext()` mirrors its command state into `varro:canAbortSession`, `varro:canSwitchSessions`, `varro:canNavigateBack`, and `varro:canNavigateForward`
+- `varro.chat.navigateBack` and `varro.chat.navigateForward` step through the browser-style history of sessions that editor chat showed
 - `varro.chat.openSettings`, `varro.chat.openSkillSettings`, `varro.chat.openMcpSettings`, `varro.chat.openPluginSettings`, and `varro.chat.openOpenCodeConfig`
 - `varro.chat.showFileDiffs` and `varro.chat.hideFileDiffs`
 - `varro.chat.enableSingleChatTab` and `varro.chat.disableSingleChatTab` store the window's mode in `workspaceState` and mirror it into the `varro:singleChatTab` context key
@@ -225,7 +223,7 @@ That initial state includes:
 - editor context
 - terminal selection
 - dropped files
-- config such as desktop session pane side
+- config such as the session list options and the default permission mode
 - whether the extension host is remote
 - interrupted session IDs
 - pending permission and question snapshots
@@ -284,8 +282,8 @@ The runtime keeps a workspace-wide session catalog separate from the active exec
 Key components:
 
 - `src/webview/App.tsx`: runtime installation and top-level loading, server-status, and chat selection
-- `src/webview/components/Chat.tsx`: session filtering, navigation, responsive layout state, and transport banners
-- `src/webview/components/chat/ChatWorkspace.tsx`: session pane, active-chat shell, composer placement, and Ralph dashboard selection
+- `src/webview/components/Chat.tsx`: session filtering, navigation, and transport banners. The sidebar surface shows only the session list; an editor surface shows one chat
+- `src/webview/components/chat/ChatWorkspace.tsx`: the session list of the sidebar, the active-chat shell of an editor tab, composer placement, and Ralph dashboard selection
 - `src/webview/components/chat/ChatHeader.tsx` and `SessionListView.tsx`: headers, status filters, search, and session trees
 - `src/webview/components/ChatInput.tsx`: owns composer DOM and wires up `chat-input/` modules for input, history, completions, attachments, model selection, editing, queueing and send modes
 - `src/webview/components/MessageList.tsx`: owns transcript scrolling and coordinates measurement, navigation and user input. Under `message-list/`, `transcript-segments.ts` projects history and the live tail, `row-metrics.ts` maintains the height cache, and `virtual-range.ts` selects mounted rows. `anchor-capture.ts` reads geometry and `history-loading.ts` coordinates each prepend with the active scroll owner.

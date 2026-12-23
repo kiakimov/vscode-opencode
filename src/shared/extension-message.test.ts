@@ -287,6 +287,17 @@ describe('parseExtensionMessage', () => {
     expectRejected({ type: 'command/new-session', payload: { prefill: 1 } });
     expectAccepted({ type: 'command/open-session', payload: { sessionId: 'session-1' } });
     expectRejected({ type: 'command/open-session', payload: { sessionId: 1 } });
+    const setup = { guide: { kind: 'mcp', scope: 'project' }, request: 'Install docs' };
+    expectAccepted({ type: 'command/start-setup', payload: setup });
+    expectAccepted({
+      type: 'command/start-setup',
+      payload: { ...setup, model: { providerID: 'openai', modelID: 'gpt-5', variant: 'high' } },
+    });
+    expectRejected({ type: 'command/start-setup', payload: { ...setup, guide: { kind: 'x' } } });
+    expectRejected({
+      type: 'command/start-setup',
+      payload: { ...setup, model: { providerID: 1 } },
+    });
     expectAccepted({ type: 'command/trash-session', payload: { sessionId: 'session-1' } });
     expectRejected({ type: 'command/trash-session', payload: { sessionId: 1 } });
     expectRejected({ type: 'command/trash-session' });
@@ -871,7 +882,6 @@ describe('parseExtensionMessage', () => {
         type: 'config/update',
         payload: {
           followupsEnabled,
-          desktopSessionPaneSide: 'left',
           defaultPermissionMode: 'default',
           chatFontSize: 13,
           chatEditorFontSize: 12,
@@ -898,7 +908,6 @@ describe('parseExtensionMessage', () => {
       type: 'config/update',
       payload: {
         promptCacheWarningTokens: value,
-        desktopSessionPaneSide: 'left',
         defaultPermissionMode: 'default',
         chatFontSize: 13,
         chatEditorFontSize: 12,
@@ -920,7 +929,6 @@ describe('parseExtensionMessage', () => {
       type: 'config/update',
       payload: {
         busySendMode: value,
-        desktopSessionPaneSide: 'left',
         defaultPermissionMode: 'default',
         chatFontSize: 13,
         chatEditorFontSize: 12,
@@ -945,7 +953,6 @@ describe('parseExtensionMessage', () => {
         debugShowQuotaWarning: true,
         autoAttachProblems: false,
         autoAttachActiveFile: false,
-        desktopSessionPaneSide: 'left',
         defaultPermissionMode: 'full',
         chatFontSize: 13,
         chatEditorFontSize: 12,
@@ -955,22 +962,11 @@ describe('parseExtensionMessage', () => {
 
     expectRejected({
       type: 'config/update',
-      payload: { desktopSessionPaneSide: 'left' },
+      payload: { chatFontSize: 13, chatEditorFontSize: 12, chatFontFamily: 'default' },
     });
     expectRejected({
       type: 'config/update',
       payload: {
-        desktopSessionPaneSide: 'bottom',
-        defaultPermissionMode: 'full',
-        chatFontSize: 13,
-        chatEditorFontSize: 12,
-        chatFontFamily: 'default',
-      },
-    });
-    expectRejected({
-      type: 'config/update',
-      payload: {
-        desktopSessionPaneSide: 'left',
         defaultPermissionMode: 'invalid',
         chatFontSize: 13,
         chatEditorFontSize: 12,
@@ -981,7 +977,6 @@ describe('parseExtensionMessage', () => {
       expectRejected({
         type: 'config/update',
         payload: {
-          desktopSessionPaneSide: 'left',
           defaultPermissionMode: 'full',
           chatFontSize,
           chatEditorFontSize: 12,
@@ -993,7 +988,6 @@ describe('parseExtensionMessage', () => {
       expectRejected({
         type: 'config/update',
         payload: {
-          desktopSessionPaneSide: 'left',
           defaultPermissionMode: 'full',
           chatFontSize: 13,
           chatEditorFontSize,
@@ -1007,7 +1001,6 @@ describe('parseExtensionMessage', () => {
     expectAccepted({
       type: 'config/update',
       payload: {
-        desktopSessionPaneSide: 'left',
         defaultPermissionMode: 'auto',
         chatFontSize: 13,
         chatEditorFontSize: 12,

@@ -48,9 +48,19 @@ test('restores the active busy session after webview reload', async ({ page }) =
 
   await page.reload();
 
-  await expect(
-    page.getByLabel('Back to sessions').locator('..').getByText('Busy stop and send')
-  ).toBeVisible();
+  await expect
+    .poll(() =>
+      getE2EState(
+        page,
+        () =>
+          (
+            window as Window & {
+              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+            }
+          ).__varroE2E?.getComposerState?.().activeSessionId
+      )
+    )
+    .toBe('session-busy-stop-send');
   await expect(
     page.getByText('Still working through the requested refactor steps.', { exact: true })
   ).toBeVisible();

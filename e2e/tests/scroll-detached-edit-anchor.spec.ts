@@ -80,7 +80,8 @@ for (const { status, wheel } of [
     lead.finish = 'tool-calls';
     initialMessages.push(edit(lead, 1, 'completed'));
     const nextEdit = edit(lead, 2, status);
-    await page.setViewportSize({ width: 486, height: 799 });
+    // A taller transcript shows the whole prompt after the 180 px wheel.
+    await page.setViewportSize({ width: 486, height: 762 });
     await installPlaybackCapture(page, { session, initialMessages, status: initialStatus });
     await page.goto('/e2e/harness/index.html?scenario=session-playback');
     const list = page.locator('.interactive-list');
@@ -90,7 +91,6 @@ for (const { status, wheel } of [
       postWebviewMessage(page, {
         type: 'config/update',
         payload: {
-          desktopSessionPaneSide: 'left',
           defaultPermissionMode: 'default',
           chatFontSize: 13,
           chatEditorFontSize: 12,

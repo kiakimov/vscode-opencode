@@ -4,8 +4,7 @@ import type { Message, SessionStatus, ToolPart } from '../../src/shared/opencode
 import { getListDistanceFromBottom, postWebviewMessage, waitForAnimationFrames } from './helpers';
 
 const SESSION_ID = 'session-cold-large-history';
-const SESSION_TITLE = 'Cold large paginated history';
-const AWAY_TITLE = 'History switch target';
+const AWAY_SESSION_ID = 'session-cold-large-switch-target';
 const EDIT_MESSAGE_ID = 'message-session-return-edit';
 
 type Frame = { gap: number; row: number; files: number };
@@ -32,7 +31,6 @@ function setShowFileDiffs(page: Page, showFileDiffs: boolean) {
   return postWebviewMessage(page, {
     type: 'config/update',
     payload: {
-      desktopSessionPaneSide: 'left',
       defaultPermissionMode: 'default',
       chatFontSize: 13,
       chatEditorFontSize: 12,
@@ -188,14 +186,20 @@ test.describe('session return', () => {
       await waitForAnimationFrames(page, 4);
       const loadedHeight = await row.evaluate((element) => element.getBoundingClientRect().height);
 
-      await page.getByLabel('Back to sessions').click();
-      await page.locator('.session-item').filter({ hasText: AWAY_TITLE }).click();
+      // The host switches this editor chat to another session and back in place.
+      await postWebviewMessage(page, {
+        type: 'command/open-session',
+        payload: { sessionId: AWAY_SESSION_ID },
+      });
       await expect(
         page.getByText('The history switch target is ready.', { exact: true })
       ).toBeVisible();
-      await page.getByLabel('Back to sessions').click();
+      await expect(row).toHaveCount(0);
       await startPaintSampler(page);
-      await page.locator('.session-item').filter({ hasText: SESSION_TITLE }).click();
+      await postWebviewMessage(page, {
+        type: 'command/open-session',
+        payload: { sessionId: SESSION_ID },
+      });
       await expect(row.locator('.diff-view-file')).toHaveCount(1);
       await waitForAnimationFrames(page, 60);
       const frames = await stopPaintSampler(page);

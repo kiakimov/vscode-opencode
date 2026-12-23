@@ -1,9 +1,22 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: These E2E callbacks update protocol-shaped subagent state owned by the controlled harness fixture. */
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { getE2EState } from './helpers';
+import { getE2EState, openSessionFromList, waitForHarnessStartup } from './helpers';
 import type { MessageEntry } from '../../src/webview/types';
 import type { ServerEvent } from '../../src/shared/protocol';
+
+/** Reads the session that the editor chat shows. */
+function activeSessionId(page: Page) {
+  return getE2EState(
+    page,
+    () =>
+      (
+        window as Window & {
+          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+        }
+      ).__varroE2E?.getComposerState?.().activeSessionId ?? null
+  );
+}
 
 test('keeps a parent turn pending and shows the waiting block only for off-screen subagents', async ({
   page,
@@ -99,7 +112,7 @@ test('keeps Thinking visible in a working child with visible tool activity', asy
   await expect(parentCard).not.toContainText(/Launched|Completed|Running/);
   await parentCard.click();
   await page.getByTitle('Open subagent session').click();
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Inspect API routes');
+  await expect.poll(() => activeSessionId(page)).toBe('session-child-a');
   await expect(page.locator('.tool-invocation-task .tool-call-spinner')).toBeVisible();
   const thinking = page.locator('.interactive-loading-row:not(.is-reserved) .loading-verb');
   await expect(thinking).toHaveText('Thinking');
@@ -114,7 +127,7 @@ test('does not show parent or sibling work inside a completed child', async ({ p
   await expect(card.locator('.tool-status-completed')).toBeVisible();
   await card.click();
   await page.getByRole('button', { name: 'Open subagent session', exact: true }).click();
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Inspect API routes');
+  await expect.poll(() => activeSessionId(page)).toBe('session-child-a');
   await expect(page.locator('.managed-subagent-footer')).toBeVisible();
   const loading = page.locator('.interactive-loading-row:not(.is-reserved)').filter({
     has: page.locator('.loading-indicator, .background-process'),
@@ -155,7 +168,8 @@ test('does not show parent or sibling work inside a completed child', async ({ p
     });
   });
   await expect(loading).toHaveCount(0);
-  await page.getByLabel('Back to parent session').click();
+  await page.getByRole('button', { name: 'Return to parent', exact: true }).click();
+  await expect.poll(() => activeSessionId(page)).toBe('session-parent');
   await expect(card.locator('.tool-status-completed')).toBeVisible();
 });
 
@@ -407,10 +421,8 @@ test('retains the canonical child model after an empty interruption snapshot', a
   await page.locator('.tool-invocation-header').click();
   await page.getByRole('button', { name: 'Open subagent session', exact: true }).click();
   await expect(page.locator('.managed-subagent-footer')).toBeVisible();
-  await page.getByLabel('Back to parent session').click();
-  await expect(
-    page.locator('.interactive-session > .chat-header .chat-header-title-text')
-  ).toHaveText('Parent orchestration');
+  await page.getByRole('button', { name: 'Return to parent', exact: true }).click();
+  await expect.poll(() => activeSessionId(page)).toBe('session-parent');
   const header = page.locator('.tool-invocation-header');
   if ((await header.getAttribute('aria-expanded')) !== 'true') await header.click();
   const modelRow = page
@@ -425,8 +437,7 @@ test('keeps a native result in Explored and navigates through the original subag
   await page.goto(
     '/e2e/harness/index.html?scenario=subagent-sessions&childTaskState=completed&subagentResult=1'
   );
-  const title = page.locator('.interactive-session > .chat-header .chat-header-title-text');
-  await expect(title).toHaveText('Parent orchestration');
+  await expect.poll(() => activeSessionId(page)).toBe('session-parent');
   const composer = page.locator('[role="textbox"][aria-multiline="true"]').first();
   await composer.fill('Keep this parent draft');
   await expect(page.locator('.tool-invocation-task')).toHaveCount(1);
@@ -457,12 +468,12 @@ test('keeps a native result in Explored and navigates through the original subag
     page.locator('.tool-invocation-detail .tool-invocation-subagent-link')
   ).toBeVisible();
   await page.getByRole('button', { name: 'Open subagent session', exact: true }).click();
-  await expect(title).toHaveText('Inspect API routes');
+  await expect.poll(() => activeSessionId(page)).toBe('session-child-a');
   await expect(page.locator('.managed-subagent-footer .child-task-controls')).toHaveCount(0);
   await expect(page.locator('.managed-subagent-controls')).toHaveCount(0);
   await expect(page.locator('.managed-subagent-footer .child-task-controls')).toHaveCount(0);
-  await page.getByLabel('Back to parent session').click();
-  await expect(title).toHaveText('Parent orchestration');
+  await page.getByRole('button', { name: 'Return to parent', exact: true }).click();
+  await expect.poll(() => activeSessionId(page)).toBe('session-parent');
   await expect(composer).toHaveText('Keep this parent draft');
   await expect(
     page.locator('[data-msg-id="native-result"] .user-message-card-editable')
@@ -531,9 +542,7 @@ test('shows the child permission in the parent when the inherited auto judge ask
   page.on('pageerror', (error) => pageErrors.push(error.message));
   await page.goto('/e2e/harness/index.html?scenario=subagent-permissions&mode=auto&judge=ask');
 
-  await expect(
-    page.locator('.interactive-session > .chat-header .chat-header-title-text')
-  ).toHaveText('Parent permission orchestration');
+  await expect.poll(() => activeSessionId(page)).toBe('session-parent-permissions');
   await expect(page.locator('.permission-prompt-text')).toHaveText('Run command');
   await expect(page.locator('.permission-meta-value')).toHaveText(
     'npm run test:e2e -- child-verification'
@@ -609,26 +618,12 @@ test('does not throw while opening a subagent session from the filtered subagent
     page.getByText('Sub-agents for Parent orchestration', { exact: true })
   ).toBeVisible();
 
-  await page
-    .locator('.session-item')
-    .filter({ hasText: 'Update tests' })
-    .getByRole('button')
-    .first()
-    .click();
-
-  await expect(page.getByLabel('Back to sub-agent sessions')).toBeVisible();
-  await expect(
-    page.locator('.interactive-session > .chat-header .chat-header-title-text')
-  ).toHaveText('Update tests');
-
-  await page.getByLabel('Back to sub-agent sessions').click();
-  await expect(
-    page.getByText('Sub-agents for Parent orchestration', { exact: true })
-  ).toBeVisible();
-  await expect(page.locator('.session-item-title')).toContainText([
-    'Update tests',
-    'Inspect API routes',
-  ]);
+  await openSessionFromList(
+    page,
+    page.locator('.session-item').filter({ hasText: 'Update tests' }).getByRole('button').first()
+  );
+  await expect.poll(() => activeSessionId(page)).toBe('session-child-b');
+  await expect(page.locator('.managed-subagent-footer')).toBeVisible();
   expect(pageErrors).toEqual([]);
 });
 
@@ -644,9 +639,8 @@ test('opens a subagent session with keyboard navigation from the filtered subage
 
   const sessionList = page.locator('.session-list-view').first();
   await sessionList.press('ArrowDown');
-  await sessionList.press('Enter');
+  await Promise.all([page.waitForEvent('load'), sessionList.press('Enter')]);
+  await waitForHarnessStartup(page);
 
-  await expect(
-    page.locator('.interactive-session > .chat-header .chat-header-title-text')
-  ).toHaveText(/Update tests|Inspect API routes/);
+  await expect.poll(() => activeSessionId(page)).toMatch(/^session-child-(a|b)$/);
 });

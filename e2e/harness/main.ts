@@ -2,6 +2,7 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Harness assertions bridge controlled scenario fixtures and browser globals to their protocol-owned shapes. */
 import type {
   EditorContext,
+  ExtensionMessage,
   InitialWebviewState,
   McpDefaults,
   PermissionMode,
@@ -9,6 +10,7 @@ import type {
   ServerStatus,
   SessionDiffSummary,
   WebviewMessage,
+  WebviewRoute,
   WebviewThemeKind,
 } from '../../src/shared/protocol';
 import { isPermissionMode, VARRO_API_ENDPOINTS } from '../../src/shared/protocol';
@@ -54,6 +56,25 @@ type PermissionResponse = {
   response: 'once' | 'always' | 'reject';
 };
 type RequestLog = { method: string; path: string; body?: unknown };
+/**
+ * The VS Code view the harness page emulates. The sidebar shows only the session list; an editor
+ * tab shows one chat, as in VS Code.
+ */
+type HarnessView = { surface: 'sidebar' } | { surface: 'editor'; route: WebviewRoute };
+type HarnessNavigation = HarnessView & {
+  scenarioName: string;
+  /** Commands the host queues for the new view, sent once after it starts. */
+  startupMessages?: ExtensionMessage[];
+};
+/** In-memory scenario state that a harness navigation carries across its page reload. */
+type HarnessSnapshot = {
+  scenarioName: string;
+  sessions: Session[];
+  sessionStatuses: Record<string, SessionStatus>;
+  messagesBySessionId: Record<string, MessageEntry[]>;
+  nextSequence: number;
+  requests: RequestLog[];
+};
 const SCENARIO_NAMES = [
   'blank',
   'pending-permission',
@@ -259,6 +280,12 @@ type HarnessWindow = Window & {
     getPendingPermissions?: () => Array<Record<string, unknown>>;
     getStartupState?: () => { initialized: boolean; loading: boolean };
     getComposerState?: () => HarnessComposerState;
+    /** The emulated view: the sidebar session list or an editor chat with its route. */
+    getView?: () => HarnessView;
+    /** Reloads the page as the sidebar session list, as when the user switches to the sidebar. */
+    showSessionList?: () => void;
+    /** Reloads the page as an editor tab with this route, as VS Code opens a chat tab. */
+    openEditor?: (route: WebviewRoute) => void;
     replayServerEvent?: (event: unknown, projectedMessage?: MessageEntry) => void;
   };
 };
@@ -5467,6 +5494,100 @@ function getSessionTodos(state: ScenarioState, id: string): Todo[] {
   return [];
 }
 
+const HARNESS_NAVIGATION_KEY = 'varro.e2eNavigation';
+const HARNESS_SNAPSHOT_KEY = 'varro.e2eSnapshot';
+const HARNESS_VIEW_STATE_KEY = 'varro.e2eViewState';
+const HARNESS_EDITOR_VIEW_ID = 'e2e-editor';
+let harnessView: HarnessView = { surface: 'sidebar' };
+
+function readSessionStorageJson(key: string): Record<string, unknown> {
+  try {
+    return asRecord(JSON.parse(window.sessionStorage.getItem(key) ?? 'null'));
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Chooses the emulated view: the `surface` URL parameter, then the last harness navigation of
+ * this scenario, then the view the scenario starts on. Without a saved view, several sessions
+ * start on the session list, as VS Code starts on the sidebar.
+ */
+function resolveHarnessView(state: ScenarioState): HarnessView {
+  const requested = new URLSearchParams(window.location.search).get('surface');
+  if (requested === 'sidebar') return { surface: 'sidebar' };
+  const navigation = readSessionStorageJson(HARNESS_NAVIGATION_KEY);
+  if (requested !== 'editor' && navigation.scenarioName === state.scenarioName) {
+    if (navigation.surface === 'sidebar') return { surface: 'sidebar' };
+    if (navigation.surface === 'editor' && navigation.route) {
+      return { surface: 'editor', route: navigation.route as WebviewRoute };
+    }
+  }
+  const saved = state.storedState.lastOpenedView;
+  if (saved?.type === 'session') {
+    return { surface: 'editor', route: { type: 'session', sessionId: saved.sessionId } };
+  }
+  if (saved?.type === 'new-session') return { surface: 'editor', route: { type: 'new-session' } };
+  const primaries = state.sessions.filter((session) => !session.parentID);
+  if (requested !== 'editor' && (saved?.type === 'sessions-list' || primaries.length > 1)) {
+    return { surface: 'sidebar' };
+  }
+  const sessionId = state.persistedActiveSessionId ?? primaries[0]?.id;
+  return sessionId
+    ? { surface: 'editor', route: { type: 'session', sessionId } }
+    : { surface: 'editor', route: { type: 'new-session' } };
+}
+
+/** Reloads the page as another VS Code view and keeps the scenario state it changed. */
+function navigateHarness(
+  state: ScenarioState,
+  view: HarnessView,
+  startupMessages?: ExtensionMessage[]
+) {
+  const navigation: HarnessNavigation = { ...view, scenarioName: state.scenarioName };
+  if (startupMessages) navigation.startupMessages = startupMessages;
+  window.sessionStorage.setItem(HARNESS_NAVIGATION_KEY, JSON.stringify(navigation));
+  const snapshot: HarnessSnapshot = {
+    scenarioName: state.scenarioName,
+    sessions: state.sessions,
+    sessionStatuses: state.sessionStatuses,
+    messagesBySessionId: state.messagesBySessionId,
+    nextSequence: state.nextSequence,
+    requests: state.requests,
+  };
+  window.sessionStorage.setItem(HARNESS_SNAPSHOT_KEY, JSON.stringify(snapshot));
+  persistHarnessMessageState(state);
+  // A requested surface only chooses the first view; the reload shows the navigation target.
+  const url = new URL(window.location.href);
+  url.searchParams.delete('surface');
+  window.history.replaceState(window.history.state, '', url);
+  setTimeout(() => window.location.reload(), 0);
+}
+
+function restoreHarnessSnapshot(state: ScenarioState) {
+  const snapshot = readSessionStorageJson(HARNESS_SNAPSHOT_KEY);
+  window.sessionStorage.removeItem(HARNESS_SNAPSHOT_KEY);
+  if (snapshot.scenarioName !== state.scenarioName) return;
+  const restored = snapshot as HarnessSnapshot;
+  state.sessions = restored.sessions;
+  state.sessionStatuses = restored.sessionStatuses;
+  state.messagesBySessionId = restored.messagesBySessionId;
+  state.nextSequence = restored.nextSequence;
+  state.requests.splice(0, state.requests.length, ...restored.requests);
+}
+
+/** Remembers the route an editor tab shows, as VS Code restores the tab on reload. */
+function rememberEditorRoute(state: ScenarioState, route: WebviewRoute) {
+  if (harnessView.surface !== 'editor') return;
+  const sessionRoute: WebviewRoute =
+    route.type === 'session'
+      ? { type: 'session', sessionId: route.sessionId }
+      : { type: 'new-session' };
+  harnessView = { surface: 'editor', route: sessionRoute };
+  const navigation: HarnessNavigation = { ...harnessView, scenarioName: state.scenarioName };
+  window.sessionStorage.setItem(HARNESS_NAVIGATION_KEY, JSON.stringify(navigation));
+}
+
 function persistHarnessMessageState(state: ScenarioState) {
   window.sessionStorage.setItem(
     PERSISTED_MESSAGE_STATE_KEY,
@@ -5649,6 +5770,17 @@ function isCoveredPermission(source: Record<string, unknown>, candidate: Record<
 }
 
 function buildInitialState(state: ScenarioState): InitialWebviewState {
+  const initial = buildBaseInitialState(state);
+  // Like the extension, give an editor tab the queue of the session it shows.
+  if (harnessView.surface === 'editor' && initial.queuedMessages) {
+    initial.queuedMessages = initial.queuedMessages.map((message) =>
+      message.ownerViewId ? message : { ...message, ownerViewId: HARNESS_EDITOR_VIEW_ID }
+    );
+  }
+  return initial;
+}
+
+function buildBaseInitialState(state: ScenarioState): InitialWebviewState {
   const editorContext: EditorContext = {
     workspacePath: state.workspacePath,
     activeFile: null,
@@ -5677,7 +5809,6 @@ function buildInitialState(state: ScenarioState): InitialWebviewState {
       ),
       grouping: 'none',
       ticketPattern: '',
-      defaultAction: 'sidebar',
       groupsPerPage: 10,
       archiveAfterDays: 2,
     },
@@ -5693,6 +5824,10 @@ function buildInitialState(state: ScenarioState): InitialWebviewState {
     pendingPermissions: state.initialPendingPermissions ?? state.pendingPermissions,
     pendingQuestions: [],
     recycleBinEntries: state.recycleBinEntries,
+    webviewContext:
+      harnessView.surface === 'sidebar'
+        ? { viewId: 'sidebar', surface: 'sidebar', initialRoute: { type: 'new-session' } }
+        : { viewId: HARNESS_EDITOR_VIEW_ID, surface: 'editor', initialRoute: harnessView.route },
     ...(window as HarnessWindow).varroInitialStateOverrides,
   };
 }
@@ -7310,7 +7445,6 @@ function installBridge(state: ScenarioState) {
       case 'files/drop':
       case 'files/drop-content':
       case 'file/read':
-      case 'config/update':
         return;
       case 'ralph/sync': {
         const runs = readRalphRuns();
@@ -7364,6 +7498,29 @@ function installBridge(state: ScenarioState) {
         return;
       case 'chat/reveal-draft':
         harnessWindow.__varroE2E?.revealedDraftViewIds?.push(webviewMessage.payload.viewId);
+        return;
+      // The session list opens chats in editor tabs; the harness page becomes that tab.
+      case 'session/open-in-editor': {
+        const { sessionId, directory } = webviewMessage.payload;
+        navigateHarness(state, {
+          surface: 'editor',
+          route: directory
+            ? { type: 'session', sessionId, directory }
+            : { type: 'session', sessionId },
+        });
+        return;
+      }
+      case 'chat/new-editor':
+      case 'chat/new-window':
+        navigateHarness(state, { surface: 'editor', route: { type: 'new-session' } });
+        return;
+      case 'chat/new-setup':
+        navigateHarness(state, { surface: 'editor', route: { type: 'new-session' } }, [
+          { type: 'command/start-setup', payload: webviewMessage.payload },
+        ]);
+        return;
+      case 'editor/route-changed':
+        rememberEditorRoute(state, webviewMessage.payload.route);
         return;
       case 'chat/close-draft':
         harnessWindow.__varroE2E?.closedDraftViewIds?.push(webviewMessage.payload.viewId);
@@ -7482,6 +7639,33 @@ function setUpHarness() {
     }
   } else {
     restoreHarnessMessageState(scenarioState);
+    restoreHarnessSnapshot(scenarioState);
+  }
+  if (shouldResetStorage) {
+    window.sessionStorage.removeItem(HARNESS_NAVIGATION_KEY);
+    window.sessionStorage.removeItem(HARNESS_SNAPSHOT_KEY);
+    for (const surface of ['sidebar', 'editor']) {
+      window.sessionStorage.removeItem(`${HARNESS_VIEW_STATE_KEY}:${surface}`);
+    }
+  }
+  harnessView = resolveHarnessView(scenarioState);
+  {
+    // The host sends queued commands once, so a later reload of the view does not repeat them.
+    const navigation = readSessionStorageJson(HARNESS_NAVIGATION_KEY);
+    if (navigation.scenarioName === scenarioState.scenarioName && navigation.startupMessages) {
+      scenarioState.postReadyMessages.push(...(navigation.startupMessages as unknown[]));
+      delete navigation.startupMessages;
+      window.sessionStorage.setItem(HARNESS_NAVIGATION_KEY, JSON.stringify(navigation));
+    }
+  }
+  // Like VS Code, each view keeps its own webview state, such as drafts, across reloads.
+  if (!Reflect.has(window, '__vscodeWebviewState')) {
+    const viewStateKey = `${HARNESS_VIEW_STATE_KEY}:${harnessView.surface}`;
+    Reflect.set(window, '__vscodeWebviewState', {
+      getState: () => readSessionStorageJson(viewStateKey),
+      setState: (value: unknown) =>
+        window.sessionStorage.setItem(viewStateKey, JSON.stringify(value)),
+    });
   }
   window.sessionStorage.setItem('varro.e2eScenario', scenarioName);
   harnessWindow.__initialTheme = THEME;
@@ -7510,6 +7694,9 @@ function setUpHarness() {
       return !!resolve;
     },
     pendingHistoryRequestCount: () => deferredHistoryRequestResolves.length,
+    getView: () => harnessView,
+    showSessionList: () => navigateHarness(scenarioState, { surface: 'sidebar' }),
+    openEditor: (route) => navigateHarness(scenarioState, { surface: 'editor', route }),
     getSessionMessages: (sessionId) =>
       structuredClone(scenarioState.messagesBySessionId[sessionId] || []),
     getPendingPermissions: () => structuredClone(scenarioState.pendingPermissions),

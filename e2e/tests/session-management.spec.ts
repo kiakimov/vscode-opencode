@@ -1,42 +1,41 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: These E2E checks inspect controlled session state exposed by the harness browser global. */
 import { expect, test } from '@playwright/test';
-import { getE2EState } from './helpers';
+import type { Page } from '@playwright/test';
+import { getE2EState, openEditorChat, waitForHarnessStartup } from './helpers';
 
-for (const width of [800, 280]) {
-  test(`unsent input follows session navigation and clears after sending at ${width}px`, async ({
-    page,
-  }) => {
-    await page.setViewportSize({ width, height: 800 });
-    await page.goto('/e2e/harness/index.html?scenario=session-search');
-    await page.locator('.session-item').filter({ hasText: 'Beta rollout notes' }).click();
-    const composer = page.getByRole('textbox', { name: 'Message composer' });
-    await composer.fill('Keep this unsent input');
+/** The VS Code view that the harness page emulates. */
+type HarnessView =
+  | { surface: 'sidebar' }
+  | { surface: 'editor'; route: { type: 'new-session' } | { type: 'session'; sessionId: string } };
 
-    await page.getByLabel('Back to sessions').first().click();
-    await page.locator('.session-item').filter({ hasText: 'Gamma cleanup pass' }).click();
-    await expect(composer).toHaveText('Keep this unsent input');
-    await composer.fill('Continue the same unsent input');
+type HarnessViewWindow = Window & {
+  __varroE2E?: {
+    getComposerState?: () => { activeSessionId: string | null };
+    getView?: () => HarnessView;
+  };
+};
 
-    await page.getByLabel('Back to sessions').first().click();
-    await page.locator('.session-item').filter({ hasText: 'Beta rollout notes' }).click();
-    await expect(composer).toHaveText('Continue the same unsent input');
-    await page.getByRole('button', { name: 'New chat', exact: true }).first().click();
-    await expect(composer).toHaveText('Continue the same unsent input');
-
-    await page.getByLabel('Back to sessions').first().click();
-    await page.locator('.session-item').filter({ hasText: 'Gamma cleanup pass' }).click();
-    await expect(composer).toHaveText('Continue the same unsent input');
-    await page.getByLabel('Send (Enter)').click();
-    await expect(page.locator('.chat-turn-user').last()).toContainText(
-      'Continue the same unsent input'
-    );
-    await expect(composer).toHaveText('');
-
-    await page.getByLabel('Back to sessions').first().click();
-    await page.locator('.session-item').filter({ hasText: 'Beta rollout notes' }).click();
-    await expect(composer).toHaveText('');
+/** Reads the session that the editor chat shows and the view the harness emulates. */
+function readEditorChat(page: Page) {
+  return getE2EState(page, () => {
+    const harness = (window as HarnessViewWindow).__varroE2E;
+    return {
+      activeSessionId: harness?.getComposerState?.().activeSessionId ?? null,
+      view: harness?.getView?.(),
+    };
   });
 }
+
+/** Presses a list key that opens a session, which reloads the harness page as its editor tab. */
+async function pressToOpenSession(page: Page, press: () => Promise<void>) {
+  await Promise.all([page.waitForEvent('load'), press()]);
+  await waitForHarnessStartup(page);
+}
+
+const gammaChat = {
+  activeSessionId: 'session-search-gamma',
+  view: { surface: 'editor', route: { type: 'session', sessionId: 'session-search-gamma' } },
+};
 
 test('opens session actions above a bottom row without scrolling', async ({ page }) => {
   await page.setViewportSize({ width: 460, height: 800 });
@@ -127,7 +126,15 @@ test('host new-session command opens a draft chat and creates the session on fir
       );
     });
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('New Chat');
+  // The host sends this command only to the new chat editor tab that it opens.
+  await waitForHarnessStartup(page);
+  await openEditorChat(page);
+  await expect
+    .poll(() => readEditorChat(page))
+    .toEqual({
+      activeSessionId: null,
+      view: { surface: 'editor', route: { type: 'new-session' } },
+    });
   const composer = page.locator('[role="textbox"][aria-multiline="true"]').first();
   await expect(composer).toBeVisible();
   await expect.poll(countSessionCreates).toBe(0);
@@ -135,7 +142,20 @@ test('host new-session command opens a draft chat and creates the session on fir
   await composer.fill('Start the new session now.');
   await page.getByLabel('Send (Enter)').click();
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Mock Session 2');
+  await expect
+    .poll(async () => {
+      const chat = await readEditorChat(page);
+      return (
+        !!chat.activeSessionId &&
+        chat.activeSessionId !== 'session-command-seed' &&
+        JSON.stringify(chat.view) ===
+          JSON.stringify({
+            surface: 'editor',
+            route: { type: 'session', sessionId: chat.activeSessionId },
+          })
+      );
+    })
+    .toBe(true);
   await expect(page.locator('.chat-turn-user').last()).toContainText('Start the new session now.');
   await expect.poll(countSessionCreates).toBe(1);
 });
@@ -189,9 +209,9 @@ test('opens a filtered session with keyboard navigation', async ({ page }) => {
   await search.fill('gamma');
   await expect(page.locator('.session-item')).toHaveCount(1);
   await search.press('ArrowDown');
-  await search.press('Enter');
+  await pressToOpenSession(page, () => search.press('Enter'));
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Gamma cleanup pass');
+  await expect.poll(() => readEditorChat(page)).toEqual(gammaChat);
   await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeVisible();
 });
 
@@ -202,7 +222,7 @@ test('wraps session keyboard focus from the end of the list', async ({ page }) =
   await expect(search).toBeVisible();
 
   await search.press('ArrowUp');
-  await page.keyboard.press('Enter');
+  await pressToOpenSession(page, () => page.keyboard.press('Enter'));
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Gamma cleanup pass');
+  await expect.poll(() => readEditorChat(page)).toEqual(gammaChat);
 });

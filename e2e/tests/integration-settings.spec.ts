@@ -204,6 +204,56 @@ test('MCP settings lists many servers with search and both ways to add one', asy
   });
 });
 
+test('MCP setup chat from the session list starts in a new editor tab', async ({ page }) => {
+  await page.setViewportSize({ width: 465, height: 850 });
+  await page.goto(`${SCENARIO}&surface=sidebar`);
+  await waitForHarnessStartup(page);
+  await postWebviewMessage(page, { type: 'command/open-mcp-settings' });
+  const panel = page.getByRole('region', { name: 'MCP settings' });
+  await panel.getByRole('button', { name: 'Add', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByRole('textbox').fill('The docs MCP server');
+
+  await Promise.all([
+    page.waitForEvent('load'),
+    dialog.getByRole('button', { name: 'Start setup chat' }).click(),
+  ]);
+  await waitForHarnessStartup(page);
+
+  // The session list never shows the chat; the new editor tab starts it.
+  await expect(
+    page
+      .getByRole('log', { name: 'Chat messages' })
+      .getByText('The docs MCP server', { exact: true })
+  ).toBeVisible();
+  const { view, created } = await page.evaluate(() => {
+    // SAFETY: The isolated harness exposes its current view and the requests it served.
+    const harness = (
+      window as Window & {
+        __varroE2E?: {
+          getView(): { surface: string };
+          requests: Array<{ method: string; path: string; body?: unknown }>;
+        };
+      }
+    ).__varroE2E!;
+    return {
+      view: harness.getView(),
+      created: harness.requests.filter(
+        (request) => request.method === 'POST' && /^\/session(?:\?|$)/.test(request.path)
+      ),
+    };
+  });
+  expect(view.surface).toBe('editor');
+  expect(created).toHaveLength(1);
+  expect(created[0]?.body).toEqual(
+    expect.objectContaining({
+      metadata: expect.objectContaining({
+        varro: expect.objectContaining({ setup: { kind: 'mcp', scope: 'global' } }),
+      }),
+    })
+  );
+});
+
 test('Skill settings lists many skills with search, hide disabled, and Add', async ({
   page,
 }, testInfo) => {

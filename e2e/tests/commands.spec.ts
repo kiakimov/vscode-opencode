@@ -1,4 +1,38 @@
+import type { Page } from '@playwright/test';
 import { expect, test } from '@playwright/test';
+import {
+  openEditorChat,
+  openSessionFromList,
+  showSessionList,
+  waitForHarnessStartup,
+} from './helpers';
+
+/** The VS Code view that the harness page emulates. */
+type HarnessView =
+  | { surface: 'sidebar' }
+  | {
+      surface: 'editor';
+      route: { type: 'session'; sessionId: string } | { type: 'new-session' };
+    };
+
+type HarnessStateWindow = Window & {
+  __varroE2E?: {
+    getView?: () => HarnessView;
+    getComposerState?: () => { activeSessionId: string | null };
+  };
+};
+
+function getHarnessView(page: Page) {
+  // SAFETY: The isolated harness exposes its view state on the page window.
+  return page.evaluate(() => (window as HarnessStateWindow).__varroE2E?.getView?.());
+}
+
+function getActiveSessionId(page: Page) {
+  return page.evaluate(
+    // SAFETY: The isolated harness exposes its composer state on the page window.
+    () => (window as HarnessStateWindow).__varroE2E?.getComposerState?.().activeSessionId
+  );
+}
 
 test('explains native command execution without inventing a delegation badge', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=slash-commands&nativeCommand=1');
@@ -137,47 +171,50 @@ test('hides disabled slash commands', async ({ page }) => {
 
 test('reacts to host command events for focus and attention sessions', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
+  // The host sends input focus to an editor chat.
   await page.goto('/e2e/harness/index.html?scenario=command-events');
-  const sessionsPane = page.getByRole('complementary', { name: 'Sessions' });
-
+  await waitForHarnessStartup(page);
+  await expect
+    .poll(() => getHarnessView(page))
+    .toEqual({
+      surface: 'editor',
+      route: { type: 'session', sessionId: 'session-command-events' },
+    });
   await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeFocused();
-  await expect(sessionsPane.getByText('Filtered:', { exact: true })).toBeVisible();
-  await expect(sessionsPane.locator('.chat-header-filter-chip-label')).toHaveText(
-    'Needs attention'
-  );
-  await expect(sessionsPane.locator('.session-item-title')).toContainText([
+
+  // The host sends the attention filter to the sidebar session list.
+  await showSessionList(page);
+  await expect(page.getByText('Filtered:', { exact: true })).toBeVisible();
+  await expect(page.locator('.chat-header-filter-chip-label')).toHaveText('Needs attention');
+  await expect(page.locator('.session-item-title')).toContainText([
     'Follow up attention queue',
     'Build approval required',
   ]);
 });
 
-test('keeps the attention filter applied after opening a session from a host command event', async ({
-  page,
-}) => {
+test('opens a session from the attention-filtered list in an editor chat', async ({ page }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('/e2e/harness/index.html?scenario=command-events');
-  const sessionsPane = page.getByRole('complementary', { name: 'Sessions' });
+  await waitForHarnessStartup(page);
+  await showSessionList(page);
 
-  await expect(sessionsPane.locator('.chat-header-filter-chip-label')).toHaveText(
-    'Needs attention'
+  await expect(page.locator('.chat-header-filter-chip-label')).toHaveText('Needs attention');
+  await openSessionFromList(
+    page,
+    page
+      .locator('.session-item')
+      .filter({ hasText: 'Build approval required' })
+      .getByRole('button')
+      .first()
   );
-  await sessionsPane
-    .locator('.session-item')
-    .filter({ hasText: 'Build approval required' })
-    .getByRole('button')
-    .first()
-    .click();
 
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText(
-    'Build approval required'
-  );
-  await expect(sessionsPane.locator('.chat-header-filter-chip-label')).toHaveText(
-    'Needs attention'
-  );
-  await expect(sessionsPane.locator('.session-item-title')).toContainText([
-    'Follow up attention queue',
-    'Build approval required',
-  ]);
+  await expect
+    .poll(() => getHarnessView(page))
+    .toEqual({
+      surface: 'editor',
+      route: { type: 'session', sessionId: 'session-command-events-3' },
+    });
+  await expect.poll(() => getActiveSessionId(page)).toBe('session-command-events-3');
 });
 
 test('reapplies the attention filter after reload when host command events fire again', async ({
@@ -185,19 +222,21 @@ test('reapplies the attention filter after reload when host command events fire 
 }) => {
   await page.setViewportSize({ width: 1600, height: 1000 });
   await page.goto('/e2e/harness/index.html?scenario=command-events');
-  const sessionsPane = page.getByRole('complementary', { name: 'Sessions' });
+  await waitForHarnessStartup(page);
+  await showSessionList(page);
 
-  await expect(sessionsPane.locator('.chat-header-filter-chip-label')).toHaveText(
-    'Needs attention'
-  );
+  await expect(page.locator('.chat-header-filter-chip-label')).toHaveText('Needs attention');
   await page.reload();
+  await waitForHarnessStartup(page);
 
-  await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeFocused();
-  await expect(sessionsPane.locator('.chat-header-filter-chip-label')).toHaveText(
-    'Needs attention'
-  );
-  await expect(sessionsPane.locator('.session-item-title')).toContainText([
+  await expect(page.locator('.chat-header-filter-chip-label')).toHaveText('Needs attention');
+  await expect(page.locator('.session-item-title')).toContainText([
     'Follow up attention queue',
     'Build approval required',
   ]);
+
+  await openEditorChat(page, 'session-command-events');
+  await page.reload();
+  await waitForHarnessStartup(page);
+  await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeFocused();
 });

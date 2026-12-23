@@ -2200,7 +2200,9 @@ export class SessionStateManager {
       kind === 'question' ? 'Varro is waiting for your input' : 'Varro needs permission approval';
     const message = `${prefix}${this.describeSessionSuffix(sessionID)}.`;
 
-    void vscode.window.showWarningMessage(message, 'Open Chat').then(focusChatOnOpenChat);
+    void vscode.window
+      .showWarningMessage(message, 'Open Chat')
+      .then((action) => openChatOnAction(action, sessionID));
   }
 
   private showFailureNotification(sessionID: string, detail: string | undefined): void {
@@ -2210,12 +2212,17 @@ export class SessionStateManager {
     const message = detail?.trim()
       ? `Varro hit an error${suffix}: ${detail.trim()}`
       : `Varro hit an error${suffix}.`;
-    void vscode.window.showErrorMessage(message, 'Open Chat').then(focusChatOnOpenChat);
+    void vscode.window
+      .showErrorMessage(message, 'Open Chat')
+      .then((action) => openChatOnAction(action, sessionID));
   }
 }
 
-function focusChatOnOpenChat(action: string | undefined): void {
-  if (action === 'Open Chat') void vscode.commands.executeCommand('varro.chat.focusInput');
+/** Opens the chat the notification is about in its editor tab. */
+function openChatOnAction(action: string | undefined, sessionId: string): void {
+  if (action === 'Open Chat') {
+    void vscode.commands.executeCommand('varro.chat.openSession', { sessionId });
+  }
 }
 
 function describeQuestionRequest(props: Record<string, unknown>): string {

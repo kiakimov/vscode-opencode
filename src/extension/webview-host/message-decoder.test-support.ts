@@ -55,6 +55,14 @@ export const VALID_WEBVIEW_MESSAGES = {
     payload: { sessionId: 'session-1', messageId: 'msg-1', resetAt: null },
   },
   'chat/new-editor': { type: 'chat/new-editor' },
+  'chat/new-setup': {
+    type: 'chat/new-setup',
+    payload: {
+      guide: { kind: 'mcp', scope: 'project' },
+      request: 'Install the docs server.',
+      model: { providerID: 'openai', modelID: 'gpt-5' },
+    },
+  },
   'chat/new-window': { type: 'chat/new-window' },
   'chat/reveal-draft': { type: 'chat/reveal-draft', payload: { viewId: 'editor-1' } },
   'chat/close-draft': { type: 'chat/close-draft', payload: { viewId: 'editor-1' } },
@@ -223,11 +231,6 @@ export const VALID_WEBVIEW_MESSAGES = {
     payload: { url: 'https://example.com' },
   },
   'config/session-grouping': { type: 'config/session-grouping', payload: { grouping: 'day' } },
-  'config/show-file-diffs': { type: 'config/show-file-diffs', payload: { showFileDiffs: true } },
-  'config/update': {
-    type: 'config/update',
-    payload: { desktopSessionPaneSide: 'right', defaultPermissionMode: 'auto' },
-  },
   'api/request': { type: 'api/request', payload: { id: 1, method: 'GET', path: '/session' } },
   'api/cancel': { type: 'api/cancel', payload: { id: 1, cancelKey: 'session-1' } },
   'ralph/start': { type: 'ralph/start', payload: { config: RALPH_CONFIG } },

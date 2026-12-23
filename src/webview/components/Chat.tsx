@@ -9,12 +9,8 @@ import {
 } from 'solid-js';
 import {
   connectionInitialized,
-  currentDraftKey,
   getVisibleProviders,
-  desktopSessionPaneSide,
   state,
-  showSessionPicker,
-  setPersistentShowSessionPicker as setShowSessionPicker,
   setSessionListCovered,
   showModels,
   openAttentionSessionsKey,
@@ -36,7 +32,6 @@ import {
   showPluginSettings,
   setShowPluginSettings,
   requestComposerFocus,
-  sessionListOwnsComposer,
 } from '../lib/state';
 import { selectSession, refreshRoutingState } from '../hooks/useOpenCode';
 import { normalizeSessionTitle } from '../../shared/session-title';
@@ -44,11 +39,7 @@ import { ChatWorkspace } from './chat/ChatWorkspace';
 import { ConnectionSetup, type ConnectionChoice } from './ConnectionSetup';
 import { createProviderSetupPrompt } from './chat/provider-setup-prompt';
 import { ralphStore } from '../lib/stores/ralph-store';
-import {
-  newChatDirectory,
-  startNewChatDraft,
-  restoreComposerSelectionForView,
-} from '../lib/new-chat-draft';
+import { newChatDirectory } from '../lib/new-chat-draft';
 import { shouldHideEmptySessionFromList } from '../lib/empty-session';
 import {
   createStableSessionIndicators,
@@ -95,7 +86,6 @@ import {
   clearDirectSessionReturnUnless,
   getDirectSessionReturnId,
 } from '../lib/session-navigation';
-import { isFunction } from '../lib/runtime-values';
 import { asRecord, isString } from '../../shared/type-utils';
 import { ProviderConnectionDialog } from './ProviderConnectionDialog';
 import { BackgroundProcessDialog } from './BackgroundProcessDialog';
@@ -107,6 +97,8 @@ import {
   subagentSessionsRequest,
 } from '../lib/subagent-sessions-view';
 import { readWebviewInstanceContext } from '../lib/state-stored-values';
+import { clearSetupChatRequest, setupChatRequest } from '../lib/setup-chat-request';
+import { startSetupSession } from '../lib/session-setup';
 import { isSessionTransferHidden } from '../lib/session-transfer';
 
 type HeaderSessionCounts = {
@@ -114,10 +106,6 @@ type HeaderSessionCounts = {
   attention: number;
   failed: number;
   completed: number;
-  sidebarRunning: number;
-  sidebarAttention: number;
-  sidebarFailed: number;
-  sidebarCompleted: number;
 };
 
 type PublishedUnreadState = {
@@ -126,14 +114,9 @@ type PublishedUnreadState = {
   markerAt: number;
 };
 
-const DESKTOP_SESSION_LAYOUT_MEDIA_QUERY = '(min-width: 1400px)';
 const RECONNECT_BANNER_SHOW_DELAY_MS = 10_000;
 const RECONNECT_BANNER_MIN_VISIBLE_MS = 2000;
 const SESSION_LIST_CLOCK_INTERVAL_MS = 60_000;
-
-function isDesktopSessionPaneRight() {
-  return desktopSessionPaneSide() === 'right';
-}
 
 function isDirectlyRunningSession(session: Session, compactingSessionIds: ReadonlySet<string>) {
   return (
@@ -222,8 +205,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   );
   onCleanup(closeSideQuestion);
   const [subagentParentId, setSubagentParentId] = createSignal<string | null>(null);
-  const [sidebarSubagentParentId, setSidebarSubagentParentId] = createSignal<string | null>(null);
-  const [isDesktopSessionLayout, setIsDesktopSessionLayout] = createSignal(false);
   const [showReconnectBanner, setShowReconnectBanner] = createSignal(false);
   const hasModel = (provider: Provider) =>
     Object.values(provider.models).some((model) => model.enabled !== false);
@@ -427,41 +408,15 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   const isEventStreamDegraded = createMemo(
     () => state.serverStatus.state === 'running' && state.serverStatus.eventStream === 'degraded'
   );
-  const shouldRenderWorkspace = () =>
-    isEditorSurface || !showSessionPicker() || isDesktopSessionLayout();
-  // An open list here only filters the sidebar, so sends still target the visible chat.
+  // The sidebar is the session list and never renders a chat; an editor tab is one chat.
+  const shouldRenderWorkspace = () => isEditorSurface;
+  // An editor tab has no session list, so its sends target the visible chat.
   createEffect(
-    () => isEditorSurface || isDesktopSessionLayout(),
+    () => isEditorSurface,
     (covered) => setSessionListCovered(covered)
   );
-  // A resize covers the list composer without closing it. Keep its pick local to this draft.
-  let coveredListDraft: { key: string; sessionId: string; agent: string | null } | null = null;
-  createEffect(
-    shouldRenderWorkspace,
-    (renderWorkspace) =>
-      untrack(() => {
-        const sessionId = state.activeSessionId;
-        if (!sessionId) {
-          coveredListDraft = null;
-          return;
-        }
-        const key = currentDraftKey();
-        const draftAgent =
-          coveredListDraft?.key === key && coveredListDraft.sessionId === sessionId
-            ? coveredListDraft.agent
-            : null;
-        coveredListDraft =
-          renderWorkspace && showSessionPicker()
-            ? { key, sessionId, agent: state.selectedAgent }
-            : null;
-        restoreComposerSelectionForView(sessionId, !renderWorkspace, draftAgent);
-      }),
-    { defer: true }
-  );
-  // Only the narrow sidebar shows the session list in place of the chat.
-  const canShowSessionListView = () => !isEditorSurface && !isDesktopSessionLayout();
   const sessionHistoryView = createMemo((): SessionHistoryView => {
-    if (!shouldRenderWorkspace()) {
+    if (!isEditorSurface) {
       return { type: 'list', filter: sessionFilter(), subagentParentId: subagentParentId() };
     }
     // A cross-directory selection waits for activation before it becomes active.
@@ -473,7 +428,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   createEffect(sessionHistoryView, (view) => {
     if (view) setSessionHistory((history) => recordSessionHistory(history, view));
   });
-  const getSessionHistoryOptions = () => ({ canShowList: canShowSessionListView() });
+  const getSessionHistoryOptions = () => ({ canShowList: !isEditorSurface });
   let reconnectBannerShowTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectBannerHideTimer: ReturnType<typeof setTimeout> | undefined;
   let reconnectBannerVisibleSince = 0;
@@ -514,7 +469,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         model: modelPayload,
         modelVisible: shouldRenderWorkspace() && !showModels(),
         sessionId: activeSessionId,
-        listOwnsComposer: sessionListOwnsComposer(),
       };
     },
     (payload) => {
@@ -599,28 +553,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   onSettled(() => {
     const cleanups: Array<() => void> = [];
 
-    if (!isFunction(window.matchMedia))
-      return () => {
-        for (const cleanup of cleanups.toReversed()) cleanup();
-      };
-
-    const mediaQuery = window.matchMedia(DESKTOP_SESSION_LAYOUT_MEDIA_QUERY);
-    const handleChange = (event: MediaQueryListEvent) => {
-      setIsDesktopSessionLayout(event.matches);
-    };
-
-    setIsDesktopSessionLayout(mediaQuery.matches);
-    mediaQuery.addEventListener('change', handleChange);
-    cleanups.push(() => mediaQuery.removeEventListener('change', handleChange));
-
-    return () => {
-      for (const cleanup of cleanups.toReversed()) cleanup();
-    };
-  });
-
-  onSettled(() => {
-    const cleanups: Array<() => void> = [];
-
     const unsubscribe = onSlowApiRequestsChange(setSlowApiRequests);
     cleanups.push(unsubscribe);
 
@@ -686,7 +618,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         setSessionFilter(null);
         setSubagentParentId(null);
         setShowModels(false);
-        setShowSessionPicker(true);
       });
     },
     { defer: true }
@@ -697,18 +628,10 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     clearReconnectBannerHideTimer();
   });
 
-  const activeTitle = () => {
-    const sessionId = state.pendingSessionSelectionId ?? state.activeSessionId;
-    if (!sessionId) return 'New Chat';
-    const session = sessionsById().get(sessionId);
-    return normalizeSessionTitle(session?.title) || 'New Chat';
-  };
   const headerSessionCounts = createMemo(() => {
     const indicators = sessionIndicators();
     return getHeaderSessionCounts(
       recentSessions(),
-      state.activeSessionId,
-      isEditorSurface ? false : showSessionPicker(),
       (sessionId) =>
         isStablyDirectlyRunningSession(sessionId) && !indicators.pendingIds.has(sessionId),
       (sessionId) => indicators.attentionIds.has(sessionId),
@@ -721,8 +644,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     const indicators = sessionIndicators();
     return getHeaderSessionCounts(
       recentSessions(),
-      state.activeSessionId,
-      isEditorSurface ? false : showSessionPicker(),
       (sessionId) => indicators.pendingIds.has(sessionId),
       () => false,
       () => false,
@@ -732,25 +653,19 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   const attentionSessionsCount = () => headerSessionCounts().attention;
   const failedSessionsCount = () => headerSessionCounts().failed;
   const completedSessionsCount = () => headerSessionCounts().completed;
-  const sessionSidebarRunningCount = () => headerSessionCounts().sidebarRunning;
-  const sessionSidebarAttentionCount = () => headerSessionCounts().sidebarAttention;
-  const sessionSidebarFailedCount = () => headerSessionCounts().sidebarFailed;
-  const sessionSidebarCompletedCount = () => headerSessionCounts().sidebarCompleted;
   const primarySessionsCount = () => primarySessions().length;
 
   const openParentSession = async (parentSessionId: string) => {
     setSessionFilter(null);
     setSubagentParentId(null);
-    setShowSessionPicker(false);
     await selectSession(parentSessionId);
   };
 
-  const openSessionFilter = async (filter: SessionListFilter) => {
+  // Header badges filter the session list; a row then opens the chat in an editor tab.
+  const openSessionFilter = (filter: SessionListFilter) => {
+    setSubagentParentId(null);
     if (filter === 'active') {
-      setSubagentParentId(null);
-      setSidebarSubagentParentId(null);
       setSessionFilter(sessionFilter() === 'active' ? null : 'active');
-      setShowSessionPicker(true);
       return;
     }
     const indicators = sessionIndicators();
@@ -765,41 +680,8 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       (session) => indicators.newlyCompletedIds.has(session.id),
       (sessionId) => indicators.pendingIds.has(sessionId)
     );
-    if (matchingSessions.length === 0) return;
-
-    const autoOpenSessionId = getAutoOpenSessionIdForFilter(
-      recentSessions(),
-      filter,
-      state.activeSessionId,
-      showSessionPicker(),
-      filter === 'running'
-        ? isStablyDirectlyRunningSession
-        : (sessionId) => indicators.runningIds.has(sessionId),
-      (sessionId) => indicators.attentionIds.has(sessionId),
-      (sessionId) => indicators.failedIds.has(sessionId),
-      (session) => indicators.newlyCompletedIds.has(session.id),
-      (sessionId) => indicators.pendingIds.has(sessionId)
-    );
-
-    if (autoOpenSessionId) {
-      setSessionFilter(null);
-      setSubagentParentId(null);
-      await selectSession(autoOpenSessionId);
-      return;
-    }
-
-    setSubagentParentId(null);
-    setSessionFilter(filter);
-    setShowSessionPicker(true);
+    if (matchingSessions.length > 0) setSessionFilter(filter);
   };
-
-  createEffect(showSessionPicker, (show) => {
-    if (!show) {
-      coveredListDraft = null;
-      setSessionFilter(null);
-      setSubagentParentId(null);
-    }
-  });
 
   createEffect(
     openAttentionSessionsKey,
@@ -817,38 +699,46 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     { defer: true }
   );
 
-  const openAllSessions = async () => {
-    setSessionFilter(null);
-    setSubagentParentId(null);
+  /**
+   * Shows a session in this editor tab. A session whose tree another tab already shows opens
+   * there instead: switching this tab to it would close one of the two tabs as a duplicate.
+   */
+  const showSessionInEditor = async (sessionId: string, directory?: string) => {
+    const rootId = getSessionTreeRootId(sessionId) || sessionId;
+    const currentId = state.activeSessionId;
+    const currentRootId = currentId ? getSessionTreeRootId(currentId) || currentId : null;
+    if (rootId !== currentRootId && state.openEditorSessionIds.includes(rootId)) {
+      const session = sessionsById().get(sessionId);
+      const target = directory ?? session?.directory;
+      postMessage({
+        type: 'session/open-in-editor',
+        payload: target
+          ? { sessionId, directory: target, rootSessionId: rootId, title: session?.title }
+          : { sessionId, rootSessionId: rootId, title: session?.title },
+      });
+      return;
+    }
+    await (directory ? selectSession(sessionId, { directory }) : selectSession(sessionId));
+  };
+
+  /** Escape in an editor chat returns from a sub-agent, Ralph iteration, or jump to its origin. */
+  const returnToParentSession = async () => {
     const sessionId = state.activeSessionId;
     const directReturnSessionId = getDirectSessionReturnId(sessionId);
     if (directReturnSessionId) {
       clearDirectSessionReturn();
-      setShowSessionPicker(false);
-      await selectSession(directReturnSessionId);
+      await showSessionInEditor(directReturnSessionId);
       return;
     }
     // Ralph owns its iteration and repair sessions, so return to the dashboard
     // before applying generic sub-agent navigation.
     const ralphParentId = ralphStore.findManagerSessionIdForChild(sessionId);
     if (ralphParentId && ralphParentId !== sessionId) {
-      setShowSessionPicker(false);
-      await selectSession(ralphParentId);
+      await showSessionInEditor(ralphParentId);
       return;
     }
     const parentSessionId = sessionId ? sessionsById().get(sessionId)?.parentID : null;
-    if (parentSessionId) {
-      const rootSessionId = getSessionTreeRootId(sessionId) || parentSessionId;
-      if (isDesktopSessionLayout()) {
-        setShowSessionPicker(false);
-        await selectSession(rootSessionId);
-        return;
-      }
-      setSubagentParentId(rootSessionId);
-      setShowSessionPicker(true);
-      return;
-    }
-    setShowSessionPicker(true);
+    if (parentSessionId) await selectSession(getSessionTreeRootId(sessionId) || parentSessionId);
   };
 
   const switchActiveSession = (direction: -1 | 1) => {
@@ -865,7 +755,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     if (activeIndex === -1) return;
 
     const nextIndex = (activeIndex + direction + orderedSessions.length) % orderedSessions.length;
-    void selectSession(orderedSessions[nextIndex]!.id);
+    void showSessionInEditor(orderedSessions[nextIndex]!.id);
   };
 
   const navigateHistory = (direction: SessionHistoryDirection) => {
@@ -887,17 +777,11 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     if (entry.type === 'list') {
       setSessionFilter(entry.filter);
       setSubagentParentId(entry.subagentParentId);
-      setShowSessionPicker(true);
       return;
     }
-    setSessionFilter(null);
-    setSubagentParentId(null);
-    setShowSessionPicker(false);
     // Returning from the list to the session it covered needs no reload.
     if (entry.sessionId === state.activeSessionId && !state.pendingSessionSelectionId) return;
-    void (entry.directory
-      ? selectSession(entry.sessionId, { directory: entry.directory })
-      : selectSession(entry.sessionId));
+    void showSessionInEditor(entry.sessionId, entry.directory);
   };
 
   onSettled(() => {
@@ -996,12 +880,12 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           requestComposerFocus();
           return;
         }
-        if (showSessionPicker()) {
-          // The sidebar is the session list: Escape only widens it back to all sessions.
+        // The sidebar list only widens back to all sessions; an editor chat returns to its parent.
+        if (!isEditorSurface) {
           if (sessionFilter() || subagentParentId()) clearSessionListView();
           return;
         }
-        void openAllSessions();
+        void returnToParentSession();
       });
     };
 
@@ -1020,12 +904,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     };
   });
 
-  const openSubagentListParentSession = () => {
-    const parentSessionId = subagentParentId();
-    if (!parentSessionId) return;
-    void openParentSession(parentSessionId);
-  };
-
   const openRunningSessions = () => {
     void openSessionFilter('running');
   };
@@ -1039,11 +917,8 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   };
 
   const openAttentionSessionsFromCommand = () => {
-    const attentionCount = getHeaderAttentionCount(
-      recentSessions(),
-      (sessionId) => sessionIndicators().attentionIds.has(sessionId),
-      state.activeSessionId,
-      false
+    const attentionCount = getHeaderAttentionCount(recentSessions(), (sessionId) =>
+      sessionIndicators().attentionIds.has(sessionId)
     );
     if (attentionCount > 0) {
       void openSessionFilter('attention');
@@ -1063,7 +938,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   const openSubagentSessions = (parentSessionId: string) => {
     setSessionFilter(null);
     setSubagentParentId(parentSessionId);
-    setShowSessionPicker(true);
   };
 
   createEffect(subagentSessionsRequest, (request) => {
@@ -1077,20 +951,17 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   });
   onCleanup(clearSubagentSessionsRequest);
 
-  const openSidebarSubagentSessions = (parentSessionId: string) => {
-    if (showSessionPicker()) {
-      setSessionFilter(null);
-      setSubagentParentId(parentSessionId);
-      return;
+  // The session list asked the host for this editor tab to start an installation chat.
+  // The host sends it right after the tab loads, so wait for the connection before sending.
+  createEffect(
+    () => (connectionInitialized() ? setupChatRequest() : null),
+    (request) => {
+      if (!request || !isEditorSurface) return;
+      clearSetupChatRequest();
+      untrack(() => void startSetupSession(request.guide, request.request, request.model));
     }
-    setSidebarSubagentParentId(parentSessionId);
-  };
-
-  const openTopLevelSidebarSessions = () => {
-    setSessionFilter(null);
-    setSubagentParentId(null);
-    setSidebarSubagentParentId(null);
-  };
+  );
+  onCleanup(clearSetupChatRequest);
 
   const managedSubagentParent = createMemo(() => {
     const parentId = activeSession()?.parentID;
@@ -1104,41 +975,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     const parentId = activeSession()?.parentID;
     if (parentId) void openParentSession(parentId);
   };
-  const activeBackTitle = createMemo(() => {
-    if (
-      getDirectSessionReturnId(state.activeSessionId) ||
-      ralphStore.findManagerSessionIdForChild(state.activeSessionId) ||
-      (isDesktopSessionLayout() && activeSession()?.parentID)
-    ) {
-      return 'Back to parent session';
-    }
-    return activeSession()?.parentID ? 'Back to sub-agent sessions' : 'Back to sessions';
-  });
-  createEffect(
-    () =>
-      [
-        (() => state.activeSessionId)(),
-        (() => activeSession()?.parentID || null)(),
-        (() => getSessionTreeRootId(state.activeSessionId))(),
-      ] as const,
-    ([, parentSessionId, rootSessionId]) => {
-      setSidebarSubagentParentId(parentSessionId ? rootSessionId || parentSessionId : null);
-    }
-  );
-  const activeSubagentRootId = createMemo(() => {
-    const session = activeSession();
-    return session && !session.parentID ? session.id : null;
-  });
-  const activeSubagentCount = createMemo(() => {
-    const rootSessionId = activeSubagentRootId();
-    if (!rootSessionId) return 0;
-    return sessionIndicators().subagentCounts.get(rootSessionId) || 0;
-  });
-  const activeSubagentLabel = createMemo(() => {
-    const count = activeSubagentCount();
-    return `Show ${count} sub-agent session${count === 1 ? '' : 's'}`;
-  });
-
   const clearSessionListView = () => {
     setSessionFilter(null);
     setSubagentParentId(null);
@@ -1169,20 +1005,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
   });
   const shouldShowHeaderBadge = (filter: SessionListFilter) =>
     shouldShowSessionHeaderBadge(sessionFilter(), filter);
-  const sidebarSubagentParent = createMemo(() => {
-    const parentId = sidebarSubagentParentId();
-    return parentId ? sessionsById().get(parentId) || null : null;
-  });
-  const sidebarSessionListFilterLabel = createMemo(() => {
-    const parent = sidebarSubagentParent();
-    if (parent) return `Sub-agents for ${normalizeSessionTitle(parent.title) || 'Untitled'}`;
-    return sidebarSubagentParentId() ? 'Sub-agents' : null;
-  });
-  const sidebarSessionListFilterTitle = createMemo(() => {
-    const label = sidebarSessionListFilterLabel();
-    return label || undefined;
-  });
-
   return (
     <>
       <Show
@@ -1205,10 +1027,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         <ChatWorkspace
           rawSessionIndicators={rawSessionIndicators()}
           shouldRenderWorkspace={shouldRenderWorkspace()}
-          isDesktopSessionPaneRight={isDesktopSessionPaneRight()}
-          showDesktopSessionPane={!isEditorSurface}
-          showSessionHeader={!isEditorSurface}
-          showSessionPicker={isEditorSurface ? false : showSessionPicker()}
           showModels={showModels()}
           showPermissionSettings={showPermissionSettings()}
           showSkillSettings={showSkillSettings()}
@@ -1220,12 +1038,9 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           slowApiRequests={slowApiRequests()}
           sessionFilter={sessionFilter()}
           subagentParentId={subagentParentId()}
-          sidebarSubagentParentId={sidebarSubagentParentId()}
           sessionListFilterLabel={sessionListFilterLabel()}
           sessionListFilterPrefix={sessionListFilterPrefix()}
           sessionListFilterTitle={sessionListFilterTitle()}
-          sidebarSessionListFilterLabel={sidebarSessionListFilterLabel()}
-          sidebarSessionListFilterTitle={sidebarSessionListFilterTitle()}
           primarySessionsCount={primarySessionsCount()}
           shouldShowFailedBadge={shouldShowHeaderBadge('failed')}
           shouldShowAttentionBadge={shouldShowHeaderBadge('attention')}
@@ -1237,39 +1052,17 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           completedSessionsCount={completedSessionsCount()}
           runningSessionsCount={runningSessionsCount()}
           pendingSessionsCount={pendingSessionCounts().running}
-          activePending={sessionIndicators().pendingIds.has(state.activeSessionId ?? '')}
-          sessionSidebarFailedCount={sessionSidebarFailedCount()}
-          sessionSidebarAttentionCount={sessionSidebarAttentionCount()}
-          sessionSidebarCompletedCount={sessionSidebarCompletedCount()}
-          sessionSidebarRunningCount={sessionSidebarRunningCount()}
-          sessionSidebarPendingCount={pendingSessionCounts().sidebarRunning}
-          activeTitle={activeTitle()}
-          activeBackTitle={activeBackTitle()}
-          showDesktopBackButton={
-            isDesktopSessionLayout() &&
-            (!!activeSession()?.parentID || !!getDirectSessionReturnId(state.activeSessionId))
-          }
-          activeSubagentRootId={activeSubagentCount() > 0 ? activeSubagentRootId() : null}
-          activeSubagentCount={activeSubagentCount()}
-          activeSubagentLabel={activeSubagentLabel()}
           managedSubagentParentId={activeSession()?.parentID || null}
           managedSubagentParentTitle={managedSubagentParentTitle()}
           onClearSessionListView={clearSessionListView}
-          onOpenAllSessions={() => {
-            void openAllSessions();
-          }}
           onReturnToManagedSubagentParent={returnToManagedSubagentParent}
-          onOpenParentSession={openSubagentListParentSession}
           onOpenSubagentSessions={openSubagentSessions}
-          onOpenSidebarSubagentSessions={openSidebarSubagentSessions}
-          onOpenTopLevelSidebarSessions={openTopLevelSidebarSessions}
           onOpenFailedSessions={openFailedSessions}
           onOpenAttentionSessions={openAttentionSessions}
           onOpenCompletedSessions={openCompletedSessions}
           onOpenRunningSessions={openRunningSessions}
-          onOpenActiveSessions={() => void openSessionFilter('active')}
+          onOpenActiveSessions={() => openSessionFilter('active')}
           onOpenPendingSessions={openPendingSessions}
-          onCreateSession={startNewChatDraft}
         />
       </Show>
       <Show when={backgroundProcessView()} keyed>
@@ -1329,43 +1122,11 @@ export function getAttentionSessions(
   return sessions.filter((session) => isNeedingAttention(session.id));
 }
 
-export function getAutoOpenSessionIdForFilter(
-  sessions: typeof state.sessions,
-  filter: Exclude<SessionListFilter, 'active'>,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean,
-  isRunning: (sessionId: string) => boolean,
-  isNeedingAttention: (sessionId: string) => boolean,
-  isFailed: (sessionId: string) => boolean,
-  isCompleted: (session: (typeof state.sessions)[number]) => boolean,
-  isPending: (sessionId: string) => boolean = () => false
-) {
-  if (isSessionPickerOpen) return null;
-
-  const matchingSessions = getPrimarySessionsForFilter(
-    sessions,
-    filter,
-    isRunning,
-    isNeedingAttention,
-    isFailed,
-    isCompleted,
-    isPending
-  ).filter((session) => session.id !== activeSessionId);
-
-  return matchingSessions.length === 1 ? matchingSessions[0]?.id || null : null;
-}
-
 export function getHeaderAttentionCount(
   sessions: typeof state.sessions,
-  isNeedingAttention: (sessionId: string) => boolean,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean
+  isNeedingAttention: (sessionId: string) => boolean
 ) {
-  return getAttentionSessions(sessions, isNeedingAttention).reduce((count, session) => {
-    if (!isPrimarySession(session)) return count;
-    if (!isSessionPickerOpen && session.id === activeSessionId) return count;
-    return count + 1;
-  }, 0);
+  return getAttentionSessions(sessions, isNeedingAttention).filter(isPrimarySession).length;
 }
 
 function shouldHideSessionFromList(
@@ -1387,46 +1148,22 @@ function shouldHideSessionFromList(
   });
 }
 
+/** Counts the primary sessions behind each session list header badge. */
 export function getHeaderSessionCounts(
   sessions: typeof state.sessions,
-  activeSessionId: string | null,
-  isSessionPickerOpen: boolean,
   isRunning: (sessionId: string) => boolean,
   isNeedingAttention: (sessionId: string) => boolean,
   isFailed: (sessionId: string) => boolean,
   isCompleted: (session: (typeof state.sessions)[number]) => boolean
 ): HeaderSessionCounts {
-  const counts: HeaderSessionCounts = {
-    running: 0,
-    attention: 0,
-    failed: 0,
-    completed: 0,
-    sidebarRunning: 0,
-    sidebarAttention: 0,
-    sidebarFailed: 0,
-    sidebarCompleted: 0,
-  };
+  const counts: HeaderSessionCounts = { running: 0, attention: 0, failed: 0, completed: 0 };
 
   for (const session of sessions) {
     if (!isPrimarySession(session)) continue;
-
-    const includeHeader = isSessionPickerOpen || session.id !== activeSessionId;
-    if (isFailed(session.id)) {
-      counts.sidebarFailed += 1;
-      if (includeHeader) counts.failed += 1;
-    }
-    if (isCompleted(session)) {
-      counts.sidebarCompleted += 1;
-      if (includeHeader) counts.completed += 1;
-    }
-    if (isNeedingAttention(session.id)) {
-      counts.sidebarAttention += 1;
-      if (includeHeader) counts.attention += 1;
-    }
-    if (isRunning(session.id)) {
-      counts.sidebarRunning += 1;
-      if (includeHeader) counts.running += 1;
-    }
+    if (isFailed(session.id)) counts.failed += 1;
+    if (isCompleted(session)) counts.completed += 1;
+    if (isNeedingAttention(session.id)) counts.attention += 1;
+    if (isRunning(session.id)) counts.running += 1;
   }
 
   return counts;

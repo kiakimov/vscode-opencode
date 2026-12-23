@@ -14,7 +14,6 @@ async function setMode(page: Page, remoteImages: 'off' | 'ask' | 'on') {
           type: 'config/update',
           payload: {
             remoteImages: mode,
-            desktopSessionPaneSide: 'right',
             defaultPermissionMode: 'default',
             chatFontSize: 13,
             chatEditorFontSize: 12,

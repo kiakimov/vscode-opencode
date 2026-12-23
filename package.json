@@ -691,13 +691,13 @@
         "command": "varro.chat.navigateBack",
         "key": "alt+left",
         "mac": "ctrl+-",
-        "when": "varro:focusedChatSurface == sidebar && varro:canNavigateBack"
+        "when": "varro:chatFocused && varro:canNavigateBack"
       },
       {
         "command": "varro.chat.navigateForward",
         "key": "alt+right",
         "mac": "ctrl+shift+-",
-        "when": "varro:focusedChatSurface == sidebar && varro:canNavigateForward"
+        "when": "varro:chatFocused && varro:canNavigateForward"
       }
     ],
     "configuration": [
@@ -782,35 +782,21 @@
             "default": false,
             "description": "Show the changed files panel above the chat input."
           },
-          "varro.chat.sessionsPaneSide": {
-            "order": 9,
-            "type": "string",
-            "enum": [
-              "left",
-              "right"
-            ],
-            "enumItemLabels": [
-              "Left",
-              "Right"
-            ],
-            "default": "right",
-            "markdownDescription": "Which side of the Varro chat view shows the sessions pane on wide screens."
-          },
           "varro.chat.showContextUsageForActiveSessions": {
-            "order": 10,
+            "order": 9,
             "type": "boolean",
             "default": true,
             "description": "In the session list, show how full the context window is, such as 18%, instead of the age for active and running sessions."
           },
           "varro.chat.sessionTicketPattern": {
-            "order": 11,
+            "order": 10,
             "type": "string",
             "scope": "application",
             "default": "\\b[A-Z][A-Z0-9]*-\\d+\\b",
             "description": "Case-insensitive regular expression for a complete ticket ID. Use alternatives to match different ticket prefixes."
           },
           "varro.chat.sessionArchiveAfterDays": {
-            "order": 12,
+            "order": 11,
             "type": "integer",
             "minimum": 1,
             "maximum": 365,
@@ -818,7 +804,7 @@
             "description": "Number of days without updates after which a session moves to the Archive section of the session list. Pinned, running, failed, and sessions that need attention stay in the main list."
           },
           "varro.chat.sessionGroupsPerPage": {
-            "order": 13,
+            "order": 12,
             "type": "integer",
             "minimum": 1,
             "maximum": 50,
@@ -826,7 +812,7 @@
             "description": "Number of date or ticket groups to show initially and to reveal with the more button."
           },
           "varro.chat.fontSize": {
-            "order": 14,
+            "order": 13,
             "type": [
               "number",
               "null"

@@ -2,10 +2,9 @@ import { flush as flushSolid } from 'solid-js';
 import { storePath } from '@solidjs/signals';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { startNewChatDraft } from './new-chat-draft';
-import {
-  getPersistedLastOpenedView,
-  setPersistentShowSessionPicker,
-} from './state-view-persistence';
+import { normalizeWorkspaceIdentity } from '../../shared/workspace-path';
+import { STORAGE_KEYS, readStored } from './state-storage';
+import { setPersistentShowSessionPicker } from './state-view-persistence';
 import {
   resetDefaultAppState,
   setMessagesIncremental,
@@ -15,6 +14,14 @@ import {
   state,
 } from './state';
 import type { MessageEntry } from '../types';
+
+/** Reads the view this webview saved for its selected folder. */
+function storedLastOpenedView() {
+  const folder = normalizeWorkspaceIdentity(state.editorContext.workspacePath);
+  return readStored<{ type: string }>(
+    folder ? `${STORAGE_KEYS.lastOpenedView}:${folder}` : STORAGE_KEYS.lastOpenedView
+  );
+}
 
 const settledResponse = (sessionID: string): MessageEntry => ({
   info: {
@@ -45,7 +52,7 @@ describe('state read in the same tick as a write', () => {
     setPersistentShowSessionPicker(false);
     flushSolid();
 
-    expect(getPersistedLastOpenedView()).toMatchObject({
+    expect(storedLastOpenedView()).toMatchObject({
       type: 'session',
       sessionId: 'session-2',
     });

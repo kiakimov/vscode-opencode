@@ -7,6 +7,7 @@ import './index.css';
 // oxlint-disable-next-line no-unassigned-import
 import 'katex/dist/katex.min.css';
 import { applyChatFontConfig } from './lib/chat-font-config';
+import { EDITOR_LAYOUT_PENDING_CLASS } from './lib/editor-layout';
 import { isFunction } from './lib/runtime-values';
 import { readInitialWebviewState } from './lib/state-stored-values';
 import { startSteppedAnimationClock } from './lib/stepped-animation-clock';
@@ -14,7 +15,6 @@ import { startSteppedAnimationClock } from './lib/stepped-animation-clock';
 const STARTUP_HANDLERS_KEY = '__clearVarroBootstrapFailureHandlers';
 const APP_CLEANUP_KEY = '__cleanupVarroApp';
 const EDITOR_SURFACE_CLASS = 'varro-editor-surface';
-const EDITOR_LAYOUT_PENDING_CLASS = 'varro-editor-layout-pending';
 const EDITOR_LAYOUT_SETTLE_MS = 50;
 const EDITOR_LAYOUT_MAX_WAIT_MS = 250;
 type BootstrapWindow = Window & {

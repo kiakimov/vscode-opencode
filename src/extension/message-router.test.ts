@@ -43,6 +43,7 @@ function createCallbacks(): MessageRouterCallbacks {
     revealSessionFolder: vi.fn(() => Promise.resolve()),
     openSessionInApp: vi.fn(() => Promise.resolve()),
     openNewEditor: vi.fn(),
+    openSetupChat: vi.fn(),
     openNewWindow: vi.fn(),
     revealEditorDraft: vi.fn(),
     closeEditorDraft: vi.fn(),
@@ -166,11 +167,10 @@ const DISPATCH_VARIANTS: Array<{
       undefined,
       undefined,
       { canNavigateBack: false, canNavigateForward: false },
-      false,
     ],
   },
   {
-    title: 'dispatches a session list that covers the selected session',
+    title: 'dispatches the selected session with command state',
     message: {
       type: 'commands/state',
       payload: {
@@ -178,7 +178,6 @@ const DISPATCH_VARIANTS: Array<{
         canSwitchSessions: false,
         model: null,
         sessionId: 'session-1',
-        listOwnsComposer: true,
       },
     },
     callback: 'updateCommandState',
@@ -189,7 +188,6 @@ const DISPATCH_VARIANTS: Array<{
       'session-1',
       undefined,
       { canNavigateBack: false, canNavigateForward: false },
-      true,
     ],
   },
   {
@@ -212,7 +210,6 @@ const DISPATCH_VARIANTS: Array<{
       undefined,
       undefined,
       { canNavigateBack: true, canNavigateForward: false },
-      false,
     ],
   },
   {
@@ -265,15 +262,6 @@ const DISPATCH_VARIANTS: Array<{
     },
     callback: 'openPath',
     args: [{ path: '/a.ts', line: 10, kind: 'file', view: 'diff' }],
-  },
-  {
-    title: 'dispatches config/update',
-    message: {
-      type: 'config/update',
-      payload: { desktopSessionPaneSide: 'right', defaultPermissionMode: 'full' },
-    },
-    callback: 'updateConfig',
-    args: [{ desktopSessionPaneSide: 'right', defaultPermissionMode: 'full' }],
   },
   {
     title: 'dispatches log',
@@ -454,6 +442,18 @@ const DISPATCH_EXPECTATIONS = {
     },
   ],
   'chat/new-editor': [{ callback: 'openNewEditor', args: [] }],
+  'chat/new-setup': [
+    {
+      callback: 'openSetupChat',
+      args: [
+        {
+          guide: { kind: 'mcp', scope: 'project' },
+          request: 'Install the docs server.',
+          model: { providerID: 'openai', modelID: 'gpt-5' },
+        },
+      ],
+    },
+  ],
   'chat/new-window': [{ callback: 'openNewWindow', args: [] }],
   'chat/reveal-draft': [{ callback: 'revealEditorDraft', args: ['editor-1'] }],
   'chat/close-draft': [{ callback: 'closeEditorDraft', args: ['editor-1'] }],
@@ -472,7 +472,6 @@ const DISPATCH_EXPECTATIONS = {
         'session-1',
         undefined,
         { canNavigateBack: false, canNavigateForward: false },
-        false,
       ],
     },
   ],
@@ -617,13 +616,6 @@ const DISPATCH_EXPECTATIONS = {
   ],
   'vscode/open-external': [{ callback: 'openExternal', args: ['https://example.com', false] }],
   'config/session-grouping': [{ callback: 'updateConfig', args: [{ grouping: 'day' }] }],
-  'config/show-file-diffs': [{ callback: 'updateConfig', args: [{ showFileDiffs: true }] }],
-  'config/update': [
-    {
-      callback: 'updateConfig',
-      args: [{ desktopSessionPaneSide: 'right', defaultPermissionMode: 'auto' }],
-    },
-  ],
   'api/request': [
     { callback: 'handleApiRequest', args: [{ id: 1, method: 'GET', path: '/session' }] },
   ],

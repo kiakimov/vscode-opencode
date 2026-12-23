@@ -243,7 +243,7 @@ describe('SessionStateManager notifications', () => {
     );
   });
 
-  it('opens notification actions through the placement-preserving composer command', async () => {
+  it('opens the chat a notification is about from its Open Chat action', async () => {
     vscodeMock.window.showWarningMessage.mockResolvedValueOnce('Open Chat');
     const manager = createManager();
     emit(manager, 'permission.asked', { id: 'perm-1', sessionID: 'session-1', title: 'Use Bash' });
@@ -252,7 +252,8 @@ describe('SessionStateManager notifications', () => {
     await Promise.resolve();
 
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
-      'varro.chat.focusInput'
+      'varro.chat.openSession',
+      { sessionId: 'session-1' }
     );
     manager.dispose();
   });

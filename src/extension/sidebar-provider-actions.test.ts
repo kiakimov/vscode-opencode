@@ -186,6 +186,7 @@ function createActionFixture() {
     openSessionInTerminal: vi.fn(),
     openSessionInEditor: vi.fn(),
     openNewEditor: vi.fn(),
+    openSetupChat: vi.fn(),
     openNewWindow: vi.fn(),
     revealEditorDraft: vi.fn(),
     closeEditorDraft: vi.fn(),
@@ -647,10 +648,12 @@ describe('createSidebarProviderActions', () => {
 
     expect(webviewSession.updateCommandState).toHaveBeenCalledWith(true, false, undefined);
     expect(deps.setActiveChatModel).toHaveBeenCalledWith(model, true);
+    expect(deps.setActiveRoute).toHaveBeenCalledWith(undefined);
     const history = { canNavigateBack: true, canNavigateForward: false };
-    actions.updateCommandState(true, false, model, undefined, false, history);
+    actions.updateCommandState(true, false, model, 'session-1', false, history);
     expect(deps.setActiveChatModel).toHaveBeenLastCalledWith(model, false);
     expect(webviewSession.updateCommandState).toHaveBeenLastCalledWith(true, false, history);
+    expect(deps.setActiveRoute).toHaveBeenLastCalledWith('session-1');
   });
 
   it('forwards session read acknowledgements', () => {
@@ -989,23 +992,6 @@ describe('createSidebarProviderActions', () => {
     }
   );
 
-  it('persists supported config values and posts the refreshed state', async () => {
-    const { actions, deps } = createActionFixture();
-
-    await actions.updateConfig({
-      desktopSessionPaneSide: 'right',
-      defaultPermissionMode: 'full',
-    });
-
-    expect(mocks.vscode.workspace.getConfiguration).toHaveBeenCalledTimes(2);
-    expect(mocks.vscode.workspace.getConfiguration).toHaveBeenNthCalledWith(1, 'varro');
-    expect(mocks.config.update.mock.calls).toEqual([
-      ['chat.sessionsPaneSide', 'right', 'global'],
-      ['permissions.defaultMode', 'full', 'global'],
-    ]);
-    expect(deps.postConfigState).toHaveBeenCalledOnce();
-  });
-
   it('saves grouping from the panel without writing to settings', async () => {
     const { actions, deps } = createActionFixture();
     await actions.updateConfig({ grouping: 'day' });
@@ -1014,17 +1000,15 @@ describe('createSidebarProviderActions', () => {
     expect(deps.postConfigState).toHaveBeenCalledOnce();
   });
 
-  it('switches file diffs from the chat header through the diff commands', async () => {
+  it('reports a failed grouping save without posting the config state', async () => {
     const { actions, deps } = createActionFixture();
+    vi.mocked(deps.saveSessionGrouping).mockRejectedValueOnce(new Error('storage is read-only'));
 
-    await actions.updateConfig({ showFileDiffs: true });
-    await actions.updateConfig({ showFileDiffs: false });
+    await actions.updateConfig({ grouping: 'ticket' });
 
-    expect(mocks.vscode.commands.executeCommand.mock.calls).toEqual([
-      ['varro.chat.showFileDiffs'],
-      ['varro.chat.hideFileDiffs'],
-    ]);
-    expect(mocks.config.update).not.toHaveBeenCalled();
+    expect(mocks.vscode.window.showErrorMessage).toHaveBeenCalledWith(
+      'Varro could not change session grouping: storage is read-only'
+    );
     expect(deps.postConfigState).not.toHaveBeenCalled();
   });
 

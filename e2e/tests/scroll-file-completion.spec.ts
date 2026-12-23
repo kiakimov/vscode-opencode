@@ -15,7 +15,6 @@ test('keeps painted content fixed when an inline file edit drops its running sta
   await postWebviewMessage(page, {
     type: 'config/update',
     payload: {
-      desktopSessionPaneSide: 'left',
       defaultPermissionMode: 'default',
       chatFontSize: 13,
       chatEditorFontSize: 12,

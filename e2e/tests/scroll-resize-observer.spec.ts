@@ -246,7 +246,6 @@ test('keeps the latest reply visible when resetting the chat font at the bottom'
         {
           type: 'config/update',
           payload: {
-            desktopSessionPaneSide: 'left',
             defaultPermissionMode: 'default',
             chatFontSize,
             chatEditorFontSize: 12,

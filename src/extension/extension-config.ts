@@ -5,12 +5,7 @@ import {
   DEFAULT_PROMPT_CACHE_WARNING_TOKENS,
   DEFAULT_RESET_WARNING_DAYS,
 } from '../shared/provider-limit-config';
-import {
-  isPermissionMode,
-  type BusySendMode,
-  type DesktopSessionPaneSide,
-  type PermissionMode,
-} from '../shared/protocol';
+import { isPermissionMode, type BusySendMode, type PermissionMode } from '../shared/protocol';
 import { isNumber, isString } from '../shared/type-utils';
 import { parseRemoteImageMode } from '../shared/remote-images';
 import { readRenamedString } from './renamed-settings';
@@ -32,7 +27,6 @@ export function readServerMode(config: {
 const DEFAULT_CHAT_EDITOR_FONT_SIZE = 12;
 const DEFAULT_CHAT_FONT_FAMILY = 'default';
 // These mirror the contributed defaults in package.json.
-const DEFAULT_DESKTOP_SESSION_PANE_SIDE: DesktopSessionPaneSide = 'right';
 const DEFAULT_BUSY_SEND_MODE: BusySendMode = 'queue';
 const DEFAULT_PERMISSION_MODE: PermissionMode = 'auto';
 /** Least to most permissive. */
@@ -65,7 +59,6 @@ export function readExtensionConfigState(
     promptCacheWarningTokens: readPromptCacheWarningTokens(config),
     autoAttachProblems: config.get<boolean>('chat.autoAttachProblems', false),
     autoAttachActiveFile: config.get<boolean>('chat.autoAttachActiveFile', true),
-    desktopSessionPaneSide: readDesktopSessionPaneSide(config),
     defaultPermissionMode: readDefaultPermissionMode(config),
     chatFontSize: readChatFontSize(config, chatConfig),
     chatEditorFontSize: readFontSize(
@@ -134,11 +127,6 @@ function readPromptCacheWarningTokens(config: vscode.WorkspaceConfiguration): nu
   return isNumber(value) && Number.isFinite(value) && value >= 0
     ? Math.round(value)
     : DEFAULT_PROMPT_CACHE_WARNING_TOKENS;
-}
-
-function readDesktopSessionPaneSide(config: vscode.WorkspaceConfiguration): DesktopSessionPaneSide {
-  const value = config.get<unknown>('chat.sessionsPaneSide');
-  return value === 'left' || value === 'right' ? value : DEFAULT_DESKTOP_SESSION_PANE_SIDE;
 }
 
 function readBusySendMode(config: vscode.WorkspaceConfiguration): BusySendMode {

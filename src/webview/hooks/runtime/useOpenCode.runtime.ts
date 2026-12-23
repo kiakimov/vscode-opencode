@@ -7,7 +7,6 @@ import {
 } from './open-code-runtime-instance';
 import type { QuestionAnswer, PermissionMode } from '../../../shared/protocol';
 import type { SessionSelectionOptions } from '../../lib/app-state-types';
-import type { SessionCommandOptions } from '../session/session-actions';
 
 let currentOpenCodeRuntime = createOpenCodeRuntime();
 
@@ -162,12 +161,8 @@ export async function initSession() {
   await getCurrentOpenCodeRuntime().initSession();
 }
 
-export async function runSlashCommandByName(
-  name: string,
-  args: string,
-  options?: SessionCommandOptions
-) {
-  return getCurrentOpenCodeRuntime().runSlashCommandByName(name, args, options);
+export async function runSlashCommandByName(name: string, args: string) {
+  return getCurrentOpenCodeRuntime().runSlashCommandByName(name, args);
 }
 
 export async function reviewSession() {

@@ -1,46 +1,20 @@
 import { ariaBoolean } from '../../lib/aria';
 import { createEffect, Show, createMemo, createSignal } from 'solid-js';
-import { storePath } from '@solidjs/signals';
 import { supportsDetachedEditors } from '../../host/extensions';
 import { HostActions } from '../HostActions';
 import { Portal } from '@solidjs/web';
-import type { SessionDiffSummary, SiblingWorkspaceAlertKind } from '../../../shared/protocol';
-import { readSessionPauses } from '../../../shared/session-pauses';
-import { isSameWorkspacePath } from '../../../shared/workspace-path';
-import { deleteSession } from '../../hooks/useOpenCode';
+import type { SiblingWorkspaceAlertKind } from '../../../shared/protocol';
 import { postMessage } from '../../lib/bridge';
 import { requestWorkspaceSelection } from '../../lib/workspace-selection';
-import { client } from '../../lib/client';
-import { useSecondClock } from '../../lib/clock';
-import { formatDuration } from '../../lib/message-metrics';
 import { clampPopupToViewport } from '../../lib/popup-position';
-import {
-  alignRightIcon,
-  cableTagIcon,
-  gitCompareIcon,
-  hourglassIcon,
-  alignJustifyIcon,
-  listIcon,
-  pinIcon,
-  warningCircleIcon,
-  xmarkIcon,
-} from '../../lib/ui-icons';
-import { findStuckBackgroundReason } from '../../lib/background-session-status';
+import { alignRightIcon, alignJustifyIcon, xmarkIcon } from '../../lib/ui-icons';
 import {
   hasNestedSubagents,
   setSubagentListView,
   subagentListView,
 } from '../../lib/subagent-list-view';
 import { NavArrowLeftControlIcon } from '../ControlIcons';
-import {
-  getSessionTreeIds,
-  setError,
-  setManualWorkspaceSelection,
-  setPersistentShowSessionPicker as setShowSessionPicker,
-  setState,
-  showFileDiffs,
-  state,
-} from '../../lib/state';
+import { setManualWorkspaceSelection, state } from '../../lib/state';
 import {
   ActiveSessionsBadge,
   AttentionSessionsBadge,
@@ -50,30 +24,12 @@ import {
   PendingSessionsBadge,
 } from './HeaderBadges';
 import type { SessionListFilter } from '../../lib/session-history';
-import { SessionActionsMenu, createSessionActionsState } from './SessionActionsMenu';
 import { Tooltip } from '../Tooltip';
 import { UiIcon } from '../UiIcon';
 import { PlusIcon } from '../PlusIcon';
-import { SessionLocationIndicator } from './SessionLocationIndicator';
 
 const SIBLING_ALERT_REMINDER_INTERVAL_MS = 10_000;
 const SIBLING_ALERT_COLOR_INTERVAL_MS = 2_000;
-
-function getActiveSession() {
-  return state.sessions.find((session) => session.id === state.activeSessionId) ?? null;
-}
-
-function isActiveSessionPinned() {
-  const sessionId = state.activeSessionId;
-  return !!sessionId && state.pinnedSessionIds.includes(sessionId);
-}
-
-function isActiveSessionRunning() {
-  const sessionId = state.activeSessionId;
-  if (!sessionId) return false;
-  const type = state.sessionStatus[sessionId]?.type;
-  return type === 'busy' || type === 'retry';
-}
 
 function siblingWorkspaceAlerts() {
   return state.siblingWorkspaceAlerts;
@@ -102,34 +58,8 @@ function SubagentLayoutToggle() {
   );
 }
 
-/** Shows what a click does, like the former view title buttons: show or hide line-by-line edits. */
-function FileDiffsToggle() {
-  const label = () => (showFileDiffs() ? 'Hide file diffs' : 'Show file diffs');
-  return (
-    <Tooltip content={label()}>
-      <button
-        type="button"
-        class="chat-header-btn chat-header-file-diffs"
-        onClick={() =>
-          postMessage({
-            type: 'config/show-file-diffs',
-            payload: { showFileDiffs: !showFileDiffs() },
-          })
-        }
-        aria-label={label()}
-      >
-        <UiIcon
-          source={showFileDiffs() ? listIcon : gitCompareIcon}
-          class="chat-header-button-icon"
-          width={16}
-          height={16}
-        />
-      </button>
-    </Tooltip>
-  );
-}
-
-function NewChatButton(props: { onCreateSession: () => void }) {
+/** The sidebar is the session list, so every new chat opens in an editor tab. */
+function NewChatButton() {
   const [menuPosition, setMenuPosition] = createSignal<{ x: number; y: number } | null>(null);
   let buttonRef: HTMLButtonElement | undefined;
   let menuRef: HTMLDivElement | undefined;
@@ -170,14 +100,7 @@ function NewChatButton(props: { onCreateSession: () => void }) {
             buttonRef = element;
           }}
           class="chat-header-btn"
-          onClick={() => {
-            // The sidebar is the session list, so a new chat always opens in an editor tab.
-            if (state.sessionList.defaultAction === 'editor') {
-              postMessage({ type: 'chat/new-editor' });
-              return;
-            }
-            props.onCreateSession();
-          }}
+          onClick={() => postMessage({ type: 'chat/new-editor' })}
           onContextMenu={(event) => {
             event.preventDefault();
             setMenuPosition({ x: event.clientX, y: event.clientY });
@@ -207,18 +130,6 @@ function NewChatButton(props: { onCreateSession: () => void }) {
                 buttonRef?.focus();
               }}
             >
-              <Show when={state.sessionList.defaultAction === 'sidebar'}>
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    closeMenu();
-                    props.onCreateSession();
-                  }}
-                >
-                  New Chat
-                </button>
-              </Show>
               <button
                 type="button"
                 role="menuitem"
@@ -274,7 +185,6 @@ function SiblingWorkspaceAlertsButton() {
       : `Events in ${siblingWorkspaceAlerts().length} sibling workspaces`;
   const openWorkspace = (path: string) => {
     setShowMenu(false);
-    setShowSessionPicker(true);
     setManualWorkspaceSelection(true);
     requestWorkspaceSelection(path);
   };
@@ -453,30 +363,12 @@ function SiblingWorkspaceAlertsButton() {
   );
 }
 
-async function toggleSessionPinned(sessionId: string) {
-  const pinned = !state.pinnedSessionIds.includes(sessionId);
-  try {
-    const pinnedSessionIds = await client.varro.session.setPinned(sessionId, pinned, {
-      directory: state.sessions.find((session) => session.id === sessionId)?.directory,
-    });
-    setState(storePath('pinnedSessionIds', pinnedSessionIds));
-  } catch (error) {
-    setError(error instanceof Error ? error.message : String(error));
-  }
-}
-
-function deleteSessionFromHeader(sessionId: string) {
-  setShowSessionPicker(true);
-  return deleteSession(sessionId);
-}
-
 export function SessionPickerHeader(props: {
   filterLabel: string | null;
   filterPrefix: string;
   filterTitle?: string;
   primarySessionsCount: number;
   showBackButton?: boolean;
-  backTitle?: string;
   showFailedBadge: boolean;
   showAttentionBadge: boolean;
   showCompletedBadge: boolean;
@@ -487,10 +379,9 @@ export function SessionPickerHeader(props: {
   completedCount: number;
   runningCount: number;
   pendingCount?: number;
-  showNewChatButton?: boolean;
   /** Sub-agent list shown under this header; offers the tree/flat toggle when nested. */
   subagentParentId?: string | null;
-  onBack?: () => void;
+  /** Clears the filter, or returns from a sub-agent list to all sessions. */
   onClearFilter: () => void;
   onMarkAllRead?: (() => void) | null;
   onOpenFailedSessions: () => void;
@@ -499,17 +390,16 @@ export function SessionPickerHeader(props: {
   onOpenRunningSessions: () => void;
   onOpenPendingSessions: () => void;
   onOpenActiveSessions?: () => void;
-  onCreateSession: () => void;
 }) {
   return (
     <>
       <div class="chat-header-left">
         <Show when={props.showBackButton}>
-          <Tooltip content={props.backTitle || 'Back to parent session'}>
+          <Tooltip content="Back to sessions">
             <button
               class="chat-header-btn"
-              onClick={() => props.onBack?.()}
-              aria-label={props.backTitle || 'Back to parent session'}
+              onClick={() => props.onClearFilter()}
+              aria-label="Back to sessions"
             >
               <NavArrowLeftControlIcon class="chat-header-button-icon chat-header-back-icon" />
             </button>
@@ -592,275 +482,8 @@ export function SessionPickerHeader(props: {
         <Show when={props.onOpenActiveSessions && !props.subagentParentId}>
           <ActiveSessionsBadge onClick={() => props.onOpenActiveSessions?.()} />
         </Show>
-        <Show when={props.showNewChatButton}>
-          <NewChatButton onCreateSession={props.onCreateSession} />
-        </Show>
+        <NewChatButton />
       </div>
-    </>
-  );
-}
-
-export function ActiveChatHeader(props: {
-  title: string;
-  showBackButton: boolean;
-  backTitle: string;
-  showActions?: boolean;
-  activeSubagentRootId: string | null;
-  activeSubagentCount: number;
-  activeSubagentLabel: string;
-  failedCount: number;
-  attentionCount: number;
-  completedCount: number;
-  runningCount: number;
-  pendingCount?: number;
-  activePending?: boolean;
-  onBack: () => void;
-  onOpenSubagents: (rootSessionId: string) => void;
-  onOpenFailedSessions: () => void;
-  onOpenAttentionSessions: () => void;
-  onOpenCompletedSessions: () => void;
-  onOpenRunningSessions: () => void;
-  onOpenPendingSessions: () => void;
-  onCreateSession: () => void;
-}) {
-  const [workSummary, setWorkSummary] = createSignal<Pick<
-    SessionDiffSummary,
-    'durationMs' | 'activeStartedAt'
-  > | null>(null);
-  const [workSummaryReceivedAt, setWorkSummaryReceivedAt] = createSignal(Date.now());
-  const clockNow = useSecondClock(
-    () => isActiveSessionRunning() && workSummary()?.activeStartedAt != null
-  );
-  // A fresh summary must not be compared with a clock value from before it arrived.
-  const workNow = () => Math.max(clockNow(), workSummaryReceivedAt());
-  const workedDurationMs = () => {
-    const summary = workSummary();
-    if (!summary) return null;
-    const activeDuration =
-      isActiveSessionRunning() && summary.activeStartedAt !== null
-        ? Math.max(0, workNow() - summary.activeStartedAt)
-        : 0;
-    const total = summary.durationMs + activeDuration;
-    return total > 0 ? total : null;
-  };
-
-  createEffect(
-    () => {
-      const sessionId = getActiveSession()?.id ?? state.activeSessionId;
-      if (!sessionId) return null;
-      isActiveSessionRunning();
-      const session = state.sessions.find((entry) => entry.id === sessionId);
-      const directory = session?.directory;
-      const pausedAt = readSessionPauses(session?.metadata).at(-1)?.pausedAt;
-      return {
-        sessionId,
-        directory,
-        updated:
-          pausedAt === undefined ? undefined : Math.max(pausedAt, session?.time.updated ?? 0),
-      };
-    },
-    (request) => {
-      if (!request) {
-        setWorkSummary(null);
-        return;
-      }
-      let cancelled = false;
-      client.varro.session
-        .diffSummary(request.sessionId, request.updated, { directory: request.directory })
-        .then((summary) => {
-          if (cancelled) return;
-          setWorkSummaryReceivedAt(Date.now());
-          setWorkSummary({
-            durationMs: summary.durationMs,
-            activeStartedAt: summary.activeStartedAt,
-          });
-        })
-        .catch(() => {});
-      return () => {
-        cancelled = true;
-      };
-    }
-  );
-
-  let titleRef: HTMLSpanElement | undefined;
-  let actionsMenuRef: HTMLDivElement | undefined;
-  const sessionActions = createSessionActionsState();
-  const actionsSession = () => {
-    const sessionId = sessionActions.sessionId();
-    return sessionId ? (state.sessions.find((session) => session.id === sessionId) ?? null) : null;
-  };
-  const isActionsSessionPinned = () => {
-    const sessionId = sessionActions.sessionId();
-    return !!sessionId && state.pinnedSessionIds.includes(sessionId);
-  };
-  const openActions = (event: MouseEvent) => {
-    const session = getActiveSession();
-    if (!session) return;
-    sessionActions.open(session.id, event);
-    queueMicrotask(() =>
-      actionsMenuRef?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus()
-    );
-  };
-  createEffect(sessionActions.sessionId, (id) => {
-    if (!id) return;
-    const closeIfOutside = (event: Event) => {
-      const target = event.target;
-      if (target instanceof Node && actionsMenuRef?.contains(target)) return;
-      sessionActions.close();
-    };
-    window.addEventListener('contextmenu', closeIfOutside, true);
-    window.addEventListener('pointerdown', closeIfOutside, true);
-    window.addEventListener('focusin', closeIfOutside);
-    return () => {
-      window.removeEventListener('contextmenu', closeIfOutside, true);
-      window.removeEventListener('pointerdown', closeIfOutside, true);
-      window.removeEventListener('focusin', closeIfOutside);
-    };
-  });
-  // Pending rolls up from subagents, so a stuck process anywhere in the tree marks the chat.
-  const activeStuck = createMemo(() => {
-    const sessionId = state.activeSessionId;
-    return sessionId
-      ? findStuckBackgroundReason([sessionId, ...getSessionTreeIds(sessionId)], state.sessionStatus)
-      : undefined;
-  });
-  const pendingMarkerLabel = () => {
-    const stuck = activeStuck();
-    return stuck ? `Background process may be stuck: ${stuck}` : 'Pending background task';
-  };
-
-  return (
-    <>
-      <div class="chat-header-left">
-        <Show when={props.showBackButton}>
-          <Tooltip content={props.backTitle}>
-            <button class="chat-header-btn" onClick={props.onBack} aria-label={props.backTitle}>
-              <NavArrowLeftControlIcon class="chat-header-button-icon chat-header-back-icon" />
-            </button>
-          </Tooltip>
-        </Show>
-        <div
-          class={['chat-header-session-meta', { 'has-subagents': !!props.activeSubagentRootId }]}
-        >
-          <span
-            ref={(element) => {
-              titleRef = element;
-            }}
-            class="chat-header-session-title"
-            tabindex={-1}
-            onContextMenu={openActions}
-          >
-            <span class="chat-header-title-text">{props.title}</span>
-            <Show when={props.activePending}>
-              <Tooltip content={pendingMarkerLabel()}>
-                <span
-                  class={['chat-header-pending-marker', { 'is-stuck': !!activeStuck() }]}
-                  aria-label={pendingMarkerLabel()}
-                >
-                  <UiIcon
-                    source={activeStuck() ? warningCircleIcon : hourglassIcon}
-                    width={14}
-                    height={14}
-                  />
-                </span>
-              </Tooltip>
-            </Show>
-            <Show when={isActiveSessionPinned()}>
-              <Tooltip content="Pinned session">
-                <span class="session-item-pinned-marker" aria-label="Pinned session">
-                  <UiIcon
-                    source={pinIcon}
-                    class="session-item-pinned-icon"
-                    width={12}
-                    height={12}
-                  />
-                </span>
-              </Tooltip>
-            </Show>
-          </span>
-          <Show when={getActiveSession()}>
-            {(session) => (
-              <SessionLocationIndicator
-                sessionId={session().id}
-                directory={session().directory}
-                isGitWorktree={session().isGitWorktree}
-                moved={Boolean(
-                  session().transfer &&
-                  !isSameWorkspacePath(session().directory, session().transfer?.originDirectory)
-                )}
-                readOnly={session().transfer?.available === false}
-              />
-            )}
-          </Show>
-          <Show when={props.activeSubagentRootId}>
-            {(rootSessionId) => (
-              <Tooltip content={props.activeSubagentLabel}>
-                <button
-                  type="button"
-                  class="session-item-subagents session-item-subagents-counter chat-header-subagents"
-                  onClick={() => props.onOpenSubagents(rootSessionId())}
-                  aria-label={props.activeSubagentLabel}
-                >
-                  <UiIcon
-                    source={cableTagIcon}
-                    class="session-item-subagents-icon"
-                    width={16}
-                    height={16}
-                  />
-                  <span class="session-item-subagents-count">{props.activeSubagentCount}</span>
-                </button>
-              </Tooltip>
-            )}
-          </Show>
-          <Show when={workedDurationMs()}>
-            {(durationMs) => (
-              <span class="chat-header-session-duration">{formatDuration(durationMs())}</span>
-            )}
-          </Show>
-        </div>
-      </div>
-      <div class="chat-header-actions">
-        <Show when={props.showActions}>
-          <SiblingWorkspaceAlertsButton />
-          <FailedSessionsBadge count={props.failedCount} onClick={props.onOpenFailedSessions} />
-          <AttentionSessionsBadge
-            count={props.attentionCount}
-            onClick={props.onOpenAttentionSessions}
-          />
-          <CompletedSessionsBadge
-            count={props.completedCount}
-            onClick={props.onOpenCompletedSessions}
-          />
-          <RunningSessionsBadge count={props.runningCount} onClick={props.onOpenRunningSessions} />
-          <PendingSessionsBadge
-            count={props.pendingCount ?? 0}
-            onClick={props.onOpenPendingSessions}
-          />
-        </Show>
-        {/* The session pane hides the other actions; the diff switch belongs to this chat. */}
-        <FileDiffsToggle />
-        <Show when={props.showActions}>
-          <NewChatButton onCreateSession={props.onCreateSession} />
-        </Show>
-      </div>
-      <Show when={actionsSession()}>
-        {(session) => (
-          <SessionActionsMenu
-            session={session()}
-            state={sessionActions}
-            isPinned={isActionsSessionPinned()}
-            showOpenAsEditor
-            inputIdPrefix="header-session-rename"
-            onMenuRef={(element) => {
-              actionsMenuRef = element;
-            }}
-            onEscape={() => titleRef?.focus()}
-            onOpenAsEditor={() => setShowSessionPicker(true)}
-            onTogglePinned={toggleSessionPinned}
-            onDelete={deleteSessionFromHeader}
-          />
-        )}
-      </Show>
     </>
   );
 }

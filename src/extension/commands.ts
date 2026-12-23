@@ -128,8 +128,7 @@ export function registerCommands(
     // Leave varro.chat.focus to VS Code so revealing a moved view never resets its location.
     vscode.commands.registerCommand('varro.chat.focusInput', async () => {
       try {
-        await revealSidebar();
-        sidebar.requestInputFocus();
+        await sidebar.focusChat();
       } catch (err) {
         logger.error(`varro.chat.focusInput: ${err instanceof Error ? err.message : String(err)}`);
       }
@@ -145,9 +144,7 @@ export function registerCommands(
         }
         if (action === 'sibling') {
           await sidebar.openSiblingWorkspaceSessions();
-          return;
         }
-        sidebar.requestInputFocus();
       } catch (err) {
         logger.error(
           `varro.chat.statusBarClick: ${err instanceof Error ? err.message : String(err)}`
@@ -156,8 +153,7 @@ export function registerCommands(
     }),
 
     vscode.commands.registerCommand('varro.chat.newSession', async () => {
-      sidebar.postCommand('new-session');
-      await revealSidebar();
+      await sidebar.openNewEditor();
     }),
 
     vscode.commands.registerCommand('varro.chat.newSessionHere', async (uri?: vscode.Uri) => {
@@ -324,35 +320,26 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.abort', async () => {
-      sidebar.postCommand('abort');
-      await revealSidebar();
-    }),
+    vscode.commands.registerCommand('varro.chat.abort', () => sidebar.abortChat()),
 
     vscode.commands.registerCommand('varro.chat.nextAgent', () => sidebar.switchAgent('next')),
     vscode.commands.registerCommand('varro.chat.previousAgent', () =>
       sidebar.switchAgent('previous')
     ),
 
-    vscode.commands.registerCommand('varro.chat.previousSession', async () => {
-      sidebar.switchSession('previous');
-      await revealSidebar();
-    }),
+    vscode.commands.registerCommand('varro.chat.previousSession', () =>
+      sidebar.switchSession('previous')
+    ),
 
-    vscode.commands.registerCommand('varro.chat.nextSession', async () => {
-      sidebar.switchSession('next');
-      await revealSidebar();
-    }),
+    vscode.commands.registerCommand('varro.chat.nextSession', () => sidebar.switchSession('next')),
 
-    vscode.commands.registerCommand('varro.chat.navigateBack', async () => {
-      sidebar.navigateHistory('back');
-      await revealSidebar();
-    }),
+    vscode.commands.registerCommand('varro.chat.navigateBack', () =>
+      sidebar.navigateHistory('back')
+    ),
 
-    vscode.commands.registerCommand('varro.chat.navigateForward', async () => {
-      sidebar.navigateHistory('forward');
-      await revealSidebar();
-    }),
+    vscode.commands.registerCommand('varro.chat.navigateForward', () =>
+      sidebar.navigateHistory('forward')
+    ),
 
     vscode.commands.registerCommand('varro.about', async () => {
       let openedPanel: vscode.WebviewPanel | undefined;
@@ -614,9 +601,7 @@ export function registerCommands(
 
       try {
         await openAgentsFile(vscode.Uri.file(workspacePath));
-        await revealSidebar();
-        sidebar.postCommand('new-session', { prefill: '/init' });
-        sidebar.requestInputFocus();
+        await sidebar.openNewChat('/init');
       } catch (err) {
         showAgentsFileError('project', err);
       }
@@ -672,7 +657,7 @@ export function registerCommands(
       }
     }),
 
-    ...registerSelectionPromptCommands(sidebar, revealSidebar),
+    ...registerSelectionPromptCommands(sidebar),
 
     // Flat Review attaches its comments to the draft; Varro never sends them by itself.
     vscode.commands.registerCommand(
@@ -782,10 +767,7 @@ const SELECTION_PROMPT_COMMANDS = [
   },
 ] as const;
 
-function registerSelectionPromptCommands(
-  sidebar: SidebarProvider,
-  revealSidebar: () => PromiseLike<unknown>
-) {
+function registerSelectionPromptCommands(sidebar: SidebarProvider) {
   return SELECTION_PROMPT_COMMANDS.map(({ id, prompt }) =>
     vscode.commands.registerCommand(id, async () => {
       try {
@@ -795,10 +777,7 @@ function registerSelectionPromptCommands(
           return;
         }
 
-        await revealSidebar();
-        sidebar.postCommand('new-session', { prefill: prompt });
-        sidebar.postDroppedFiles([selectionTarget]);
-        sidebar.requestInputFocus();
+        await sidebar.openNewChat(prompt, [selectionTarget]);
       } catch (err) {
         logger.error(`${id}: ${err instanceof Error ? err.message : String(err)}`);
       }

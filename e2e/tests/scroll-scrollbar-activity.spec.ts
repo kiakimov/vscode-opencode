@@ -6,9 +6,11 @@ import {
   getListDistanceFromBottom,
   getScrollMetrics,
   getVisibleMessageAnchor,
+  openSessionFromList,
   postWebviewMessage,
   sampleMessageTopAcrossFrames,
   scrollToBottom,
+  showSessionList,
   waitForAnimationFrames,
 } from './helpers';
 import { appendDeltaToRapidStreaming, runDiffEditBurst } from './scroll-helpers';
@@ -317,9 +319,12 @@ test('reveals new streamed parts once without replaying entrances when reopening
   for (const [index, session] of [first, second, first].entries()) {
     const [sessionID, messageID, initialPartID] = session;
     if (index) {
-      await page.getByLabel('Back to sessions').click();
+      await showSessionList(page);
       await expect(list).toHaveCount(0);
-      await page.locator(`[data-session-id="${sessionID}"] .session-item-main`).click();
+      await openSessionFromList(
+        page,
+        page.locator(`[data-session-id="${sessionID}"] .session-item-main`)
+      );
     }
     const row = list.locator(`[data-msg-id="${messageID}"]`);
     await expect(row).toContainText('Starting...');
@@ -591,7 +596,6 @@ test('hiding diff previews under a held thumb never leaves an empty viewport', a
       postWebviewMessage(page, {
         type: 'config/update',
         payload: {
-          desktopSessionPaneSide: 'left',
           defaultPermissionMode: 'default',
           chatFontSize: 13,
           chatEditorFontSize: 12,

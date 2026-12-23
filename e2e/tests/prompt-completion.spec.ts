@@ -50,7 +50,6 @@ async function enableCompletion(page: Page, failFirst = false) {
           type: 'config/update',
           payload: {
             promptCompletionModel: 'test/fast',
-            desktopSessionPaneSide: 'right',
             defaultPermissionMode: 'default',
             chatFontSize: 13,
             chatEditorFontSize: 12,

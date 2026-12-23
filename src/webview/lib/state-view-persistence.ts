@@ -1,8 +1,5 @@
 import type { SelectedModel } from './app-state-types';
-import {
-  getRelativePathWithinWorkspace,
-  normalizeWorkspaceIdentity,
-} from '../../shared/workspace-path';
+import { normalizeWorkspaceIdentity } from '../../shared/workspace-path';
 import {
   readLatestActiveSessionId,
   sessionListOwnsComposer,
@@ -15,13 +12,12 @@ import {
   getSelectedModelForSession,
   setSelectedModel,
 } from './state-model-selection';
-import { STORAGE_KEYS, readStored, writeStored } from './state-storage';
+import { STORAGE_KEYS, writeStored } from './state-storage';
 import {
   readStoredSelectedModelForWorkspace,
   readStoredString,
   readWebviewInstanceContext,
 } from './state-stored-values';
-import { isNumber, isString, type UnknownRecord, isObject } from './runtime-values';
 
 export type LastOpenedView =
   | { type: 'new-session'; directory?: string; timestamp: number }
@@ -87,65 +83,10 @@ function viewStorageKey(key: string): string {
   return workspaceIdentity ? `${key}:${workspaceIdentity}` : key;
 }
 
-function normalizeLastOpenedView<T>(value: T): LastOpenedView | null {
-  if (!value || !isObject(value)) return null;
-  // SAFETY: The surrounding shape or discriminator check establishes the UnknownRecord contract used below.
-  const record = value as UnknownRecord;
-  const timestamp = isNumber(record.timestamp) ? record.timestamp : null;
-  if (timestamp === null || !Number.isFinite(timestamp)) return null;
-
-  if (record.type === 'new-session') {
-    return isString(record.directory)
-      ? { type: 'new-session', directory: record.directory, timestamp }
-      : { type: 'new-session', timestamp };
-  }
-  if (record.type === 'sessions-list') return { type: 'sessions-list', timestamp };
-  if (record.type === 'session' && isString(record.sessionId)) {
-    return isString(record.directory)
-      ? { type: 'session', sessionId: record.sessionId, directory: record.directory, timestamp }
-      : { type: 'session', sessionId: record.sessionId, timestamp };
-  }
-  return null;
-}
-
 export function persistLastOpenedView(view: LastOpenedViewInput, now = Date.now()) {
   const key = viewStorageKey(STORAGE_KEYS.lastOpenedView);
   const stored = { ...view, timestamp: now };
   writeStored(key, stored);
-  if (key === STORAGE_KEYS.lastOpenedView) return;
-  // Keep an explicitly targeted draft recoverable even if its folder can no longer be opened.
-  if (view.type === 'new-session' && view.directory) {
-    writeStored(STORAGE_KEYS.lastOpenedView, stored);
-  } else if (readTargetedDraft()) {
-    writeStored(STORAGE_KEYS.lastOpenedView, null);
-  }
-}
-
-function readTargetedDraft() {
-  const route = normalizeLastOpenedView(readStored<unknown>(STORAGE_KEYS.lastOpenedView));
-  return route?.type === 'new-session' && route.directory ? route : null;
-}
-
-export function getPersistedLastOpenedView(): LastOpenedView | null {
-  const key = viewStorageKey(STORAGE_KEYS.lastOpenedView);
-  if (readWebviewInstanceContext()?.surface === 'sidebar') {
-    const draft = readTargetedDraft();
-    if (draft) return draft;
-  }
-  const stored = readStored<unknown>(key);
-  if (stored !== null || key === STORAGE_KEYS.lastOpenedView)
-    return normalizeLastOpenedView(stored);
-
-  // Migrate the old shared route only when its directory belongs to this folder.
-  const legacy = normalizeLastOpenedView(readStored<unknown>(STORAGE_KEYS.lastOpenedView));
-  if (
-    legacy?.type !== 'session' ||
-    getRelativePathWithinWorkspace(legacy.directory, state.editorContext.workspacePath) === null
-  ) {
-    return null;
-  }
-  writeStored(key, legacy);
-  return legacy;
 }
 
 export function getPersistedSelectedModel(): SelectedModel | null {
@@ -156,8 +97,4 @@ export function getPersistedSelectedAgent(): string | null {
   const agent = readStoredString(STORAGE_KEYS.selectedAgent);
   // Earlier versions also saved Ask and Plan.
   return agent && canBeNewChatDefaultAgent(agent) ? agent : null;
-}
-
-export function getPersistedActiveSessionId(): string | null {
-  return readStoredString(viewStorageKey(STORAGE_KEYS.lastActiveSessionId));
 }

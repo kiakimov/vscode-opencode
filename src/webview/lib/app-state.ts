@@ -38,7 +38,6 @@ import type {
   SchedulesSummary,
   QuotaContinuation,
   BusySendMode,
-  DesktopSessionPaneSide,
   EditorContext,
   InlineProblemAttachment,
   DroppedFile,
@@ -96,7 +95,6 @@ import {
 import { createSessionTreeIndex } from './session-tree-index';
 import { STORAGE_KEYS, readStored, writeStored } from './state-storage';
 import {
-  readDesktopSessionPaneSide,
   readInitialWebviewState,
   readShowThinking,
   readStoredBooleanRecord,
@@ -295,8 +293,6 @@ export interface AppStateInstance {
   onBeforeGroupActiveEditsPreferenceChange(listener: (next: boolean) => void): () => void;
   showChangedFiles: Accessor<boolean>;
   setShowChangedFiles: Setter<boolean>;
-  desktopSessionPaneSide: Accessor<DesktopSessionPaneSide>;
-  setDesktopSessionPaneSide: Setter<DesktopSessionPaneSide>;
   inputText: Accessor<string>;
   readLatestDraftText: () => string;
   setInputText: (value: string | ((current: string) => string)) => string;
@@ -679,11 +675,9 @@ export function createAppState(): AppStateInstance {
   const [showChangedFiles, setShowChangedFiles] = createSignal(
     initialWebviewState.showChangedFiles ?? false
   );
-  const [desktopSessionPaneSide, setDesktopSessionPaneSide] = createSignal<DesktopSessionPaneSide>(
-    readDesktopSessionPaneSide(initialWebviewState)
-  );
   let activeId: string | null = null;
-  let picker = false;
+  // The sidebar is the session list from its first frame; it never shows a chat.
+  let picker = initialWebviewState.webviewContext?.surface === 'sidebar';
   // A covered list leaves the visible chat's composer in charge of sends.
   let listCovered = false;
   let pendingFolder: string | null = null;
@@ -821,7 +815,7 @@ export function createAppState(): AppStateInstance {
   const [connectionInitialized, setConnectionInitialized] = createSignal(false);
   const [startupWaitingForPlugins, setStartupWaitingForPlugins] = createSignal(false);
   const [startupAddonWarning, setStartupAddonWarning] = createSignal<string | null>(null);
-  const [showSessionPicker, publishSessionPicker] = createSignal(false);
+  const [showSessionPicker, publishSessionPicker] = createSignal(picker);
   const setShowSessionPicker: Setter<boolean> = (value) => {
     picker = isFunction(value) ? value(picker) : value;
     selectDraft(activeId, workspace, state);
@@ -917,8 +911,6 @@ export function createAppState(): AppStateInstance {
     onBeforeGroupActiveEditsPreferenceChange,
     showChangedFiles,
     setShowChangedFiles,
-    desktopSessionPaneSide,
-    setDesktopSessionPaneSide,
     inputText,
     readLatestDraftText: () => text,
     setInputText,
@@ -1064,8 +1056,6 @@ export const onBeforeGroupActiveEditsPreferenceChange =
   defaultAppState.onBeforeGroupActiveEditsPreferenceChange;
 export const showChangedFiles = defaultAppState.showChangedFiles;
 export const setShowChangedFiles = defaultAppState.setShowChangedFiles;
-export const desktopSessionPaneSide = defaultAppState.desktopSessionPaneSide;
-export const setDesktopSessionPaneSide = defaultAppState.setDesktopSessionPaneSide;
 export const inputText = defaultAppState.inputText;
 export const readLatestDraftText = defaultAppState.readLatestDraftText;
 export const setInputText = defaultAppState.setInputText;
@@ -1153,7 +1143,6 @@ export function resetDefaultAppState() {
   setExpandThinking(next.expandThinking());
   setGroupActiveEdits(next.groupActiveEdits());
   setShowChangedFiles(next.showChangedFiles());
-  setDesktopSessionPaneSide(next.desktopSessionPaneSide());
   setNextPastedImageIndex(next.nextPastedImageIndex());
   setIsLoading(next.isLoading());
   setLoadingStartedAt(next.loadingStartedAt());

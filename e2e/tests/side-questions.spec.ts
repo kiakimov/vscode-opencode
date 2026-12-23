@@ -753,19 +753,18 @@ for (const width of [390, 1100]) {
     expect(writes![0]).toContain('/side-question');
   });
 
-  test(`side-question menu preserves draft, history, focus, and scroll at ${width}px`, async ({
+  test(`empty /btw side question preserves history, focus, and scroll at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await prepare(page);
     const composer = page.locator('.rich-composer').first();
-    await composer.fill('Keep this unsent draft');
     const messages = await page.locator('.user-message-card').count();
     const list = page.locator('.interactive-list').first();
     const scrollTop = await list.evaluate((element) => element.scrollTop);
-    const title = page.locator('.chat-header-session-title:visible');
-    await title.click({ button: 'right' });
-    await page.getByRole('menuitem', { name: 'Ask side-question', exact: true }).click();
+    // Editor chats have no header menu, so /btw without a question opens the empty dialog.
+    await composer.fill('/btw');
+    await composer.press('Enter');
     const dialog = page.getByRole('dialog', { name: 'Side question' });
     await expect(dialog).toBeVisible();
     const header = await dialog.locator('.side-question-header').evaluate((element) => {
@@ -966,8 +965,7 @@ for (const width of [390, 1100]) {
     ).toMatchObject({ question: 'First line\nSecond line\nThird line' });
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
-    await expect(title).toBeFocused();
-    await expect(composer).toHaveText('Keep this unsent draft');
+    await expect(composer).toBeFocused();
     await expect(page.locator('.user-message-card')).toHaveCount(messages);
     expect(await list.evaluate((element) => element.scrollTop)).toBe(scrollTop);
   });

@@ -1,7 +1,29 @@
 import { expect, test } from '@playwright/test';
 import type { ServerEvent } from '../../src/shared/protocol';
 import type { MessageEntry } from '../../src/webview/types';
-import { waitForAnimationFrames } from './helpers';
+import type { Page } from '@playwright/test';
+import {
+  getE2EState,
+  openSessionFromList,
+  postWebviewMessage,
+  showSessionList,
+  waitForAnimationFrames,
+  waitForHarnessStartup,
+} from './helpers';
+
+/** Reads the session that the editor chat shows. */
+function activeSessionId(page: Page) {
+  return getE2EState(
+    page,
+    () =>
+      // SAFETY: The isolated harness exposes its read-only composer state on the page window.
+      (
+        window as Window & {
+          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+        }
+      ).__varroE2E?.getComposerState?.().activeSessionId ?? null
+  );
+}
 
 for (const source of ['metadata', 'events'] as const) {
   test(`shows idle session compaction as running with a static compress icon via ${source}`, async ({
@@ -148,7 +170,7 @@ test('clears manual compaction activity when the completed action arrives withou
   const row = page
     .locator('.session-item:visible')
     .filter({ hasText: 'Plan awaiting implementation' });
-  await row.click();
+  await openSessionFromList(page, row);
   await expect(page.getByText('Layout fixed.', { exact: true })).toBeVisible();
   const compaction: MessageEntry = {
     info: {
@@ -192,18 +214,16 @@ test('clears manual compaction activity when the completed action arrives withou
       { message: compaction, completed }
     );
   };
-  await replayCompaction(false);
-  await expect(row.locator('.is-compacting')).toBeVisible();
-  await expect(page.locator('.manual-compaction-action')).toContainText('Compacting context');
-
   const part = compaction.parts[0];
   if (part?.type !== 'compaction') throw new Error('Missing compaction fixture part');
+  await replayCompaction(false);
+  await expect(page.locator('.manual-compaction-action')).toContainText('Compacting context');
+
   part.status = 'completed';
   await replayCompaction(true);
   await expect(page.locator('.manual-compaction-action')).toContainText(
     'Context compacted manually'
   );
-  await expect(row.locator('.is-compacting, .is-running')).toHaveCount(0);
   await expect(page.locator('.interactive-session .loading-indicator')).toHaveCount(0);
   await expect(page.locator('.message-compaction-divider')).toHaveCount(0);
   const summary = page.locator(
@@ -216,6 +236,15 @@ test('clears manual compaction activity when the completed action arrives withou
   expect(actionBox!.y).toBeGreaterThanOrEqual(summaryBox!.y + summaryBox!.height);
   await expect(action.locator('.ui-icon')).not.toHaveCSS('mask-image', 'none');
   await page.screenshot({ path: testInfo.outputPath('manual-compaction-completed.png') });
+
+  // The sidebar session list clears the row activity from the same completed action.
+  await showSessionList(page);
+  part.status = 'running';
+  await replayCompaction(false);
+  await expect(row.locator('.is-compacting')).toBeVisible();
+  part.status = 'completed';
+  await replayCompaction(true);
+  await expect(row.locator('.is-compacting, .is-running')).toHaveCount(0);
 });
 
 test('keeps large-list search, status filtering, and session switching working', async ({
@@ -255,14 +284,16 @@ test('keeps large-list search, status filtering, and session switching working',
   await page.getByRole('button', { name: 'Clear Running filter' }).click();
   await search.fill('Load session 0019');
   await expect(page.locator('.session-item')).toHaveCount(1);
-  await page.locator('.session-item').click();
-  await expect(page.locator('.chat-header-title-text').first()).toHaveText('Load session 0019');
+  await openSessionFromList(page, page.locator('.session-item'));
+  await expect.poll(() => activeSessionId(page)).toBe('load-19');
   await expect(page.getByText('Response 19', { exact: true })).toBeVisible();
-  await page.getByLabel('Back to sessions').click();
+  await showSessionList(page);
   await search.fill('Load session 0018');
   await expect(page.locator('.session-item')).toHaveCount(1);
   await search.press('ArrowDown');
-  await search.press('Enter');
+  await Promise.all([page.waitForEvent('load'), search.press('Enter')]);
+  await waitForHarnessStartup(page);
+  await expect.poll(() => activeSessionId(page)).toBe('load-18');
   await expect(page.getByText('Response 18', { exact: true })).toBeVisible();
 });
 
@@ -616,9 +647,7 @@ test('keeps persistent statuses static and visible with reduced motion', async (
 test('restores a persisted active session', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=restored-session');
 
-  await expect(
-    page.getByLabel('Back to sessions').locator('..').getByText('Restored Session')
-  ).toBeVisible();
+  await expect.poll(() => activeSessionId(page)).toBe('session-restored');
   await expect(page.getByText('Review the refactor status', { exact: true })).toBeVisible();
   await expect(
     page.getByText('Refactor status looks good. The latest cleanup is ready for review.', {
@@ -627,29 +656,39 @@ test('restores a persisted active session', async ({ page }) => {
   ).toBeVisible();
 });
 
-test('shows queued message counts in the desktop session list', async ({ page }) => {
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/e2e/harness/index.html?scenario=todo-queue');
-
-  const composer = page.locator('[role="textbox"][aria-multiline="true"]').first();
-  await composer.fill('Queue this follow-up');
-  await page.getByLabel('Add to queue (Enter)').click();
+test('shows the queued message count of a session in the session list', async ({ page }) => {
+  // The sidebar holds the queue of a session that no editor tab shows; a paused item stays queued.
+  await page.addInitScript(() => {
+    Reflect.set(window, 'varroInitialStateOverrides', {
+      queuedMessages: [
+        {
+          id: 'queued-1',
+          sessionId: 'session-todo-queue',
+          text: 'Queue this follow-up',
+          paused: true,
+          droppedFiles: [],
+          clipboardImages: [],
+          terminalSelection: null,
+        },
+      ],
+    });
+  });
+  await page.goto('/e2e/harness/index.html?scenario=todo-queue&surface=sidebar');
+  await waitForHarnessStartup(page);
 
   const sessionRow = page.locator('.session-item').filter({ hasText: 'Queued follow-up coverage' });
   await expect(sessionRow.getByLabel('1 queued message')).toBeVisible();
 
-  await page.getByLabel('Remove from queue').focus();
-  await page.keyboard.press('Enter');
+  await postWebviewMessage(page, { type: 'queued-messages/sync', payload: { messages: [] } });
   await expect(sessionRow.locator('.session-item-queued-counter')).toHaveCount(0);
 });
 
-test('centers the session history scope in the desktop search field', async ({ page }) => {
+test('centers the session history scope in the session list search field', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto('/e2e/harness/index.html?scenario=todo-queue');
+  await page.goto('/e2e/harness/index.html?scenario=todo-queue&surface=sidebar');
 
-  const sessionsPane = page.getByRole('complementary', { name: 'Sessions' });
-  const search = sessionsPane.getByLabel('Search sessions');
-  const scope = sessionsPane.getByLabel('Session history: Folder');
+  const search = page.getByLabel('Search sessions');
+  const scope = page.getByLabel('Session history: Folder');
   await expect(scope).toBeVisible();
 
   const centers = await Promise.all([
@@ -668,11 +707,12 @@ test('centers the session history scope in the desktop search field', async ({ p
 test('filters sessions by running, failed, attention, and completed status', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=status-filters');
 
-  await page.locator('.session-item').filter({ hasText: 'Completed sticky cleanup' }).click();
-  await expect(
-    page.getByLabel('Back to sessions').locator('..').getByText('Completed sticky cleanup')
-  ).toBeVisible();
-  await page.getByLabel('Back to sessions').click();
+  await openSessionFromList(
+    page,
+    page.locator('.session-item').filter({ hasText: 'Completed sticky cleanup' })
+  );
+  await expect.poll(() => activeSessionId(page)).toBe('session-completed');
+  await showSessionList(page);
   await expect(page.getByText('Sessions', { exact: false })).toBeVisible();
 
   const visibleSessionTitles = page.locator('.session-item:visible .session-item-title-text');

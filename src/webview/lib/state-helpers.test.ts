@@ -3,6 +3,7 @@ import { storePath } from '@solidjs/signals';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { WebviewMessage } from '../../shared/protocol';
 import { parseExtensionMessage } from '../../shared/extension-message';
+import { normalizeWorkspaceIdentity } from '../../shared/workspace-path';
 import type { AssistantMessage, Part, Provider, Session, UserMessage } from '../types';
 
 type TestBridgeWindow = Window & {
@@ -91,6 +92,13 @@ function provider(id: string, modelIds: string[]): Provider {
 }
 
 /** Imports a fresh state module (after `vi.resetModules()`) and flushes its initial writes. */
+/** Reads a value this webview saved for its selected folder. */
+async function storedViewValue(stateModule: Awaited<ReturnType<typeof loadState>>, key: string) {
+  const { readStored } = await import('./state-storage');
+  const folder = normalizeWorkspaceIdentity(stateModule.state.editorContext.workspacePath);
+  return readStored<unknown>(folder ? `${key}:${folder}` : key);
+}
+
 async function loadState() {
   const stateModule = await import('./state');
   flushSolid();
@@ -665,10 +673,10 @@ describe('state helpers', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_000);
 
     stateModule.persistActiveSessionId('session-1');
-    expect(stateModule.getPersistedActiveSessionId()).toBe('session-1');
+    expect(await storedViewValue(stateModule, 'varro.lastActiveSessionId')).toBe('session-1');
 
     stateModule.persistLastOpenedView({ type: 'session', sessionId: 'session-1' });
-    expect(stateModule.getPersistedLastOpenedView()).toEqual({
+    expect(await storedViewValue(stateModule, 'varro.lastOpenedView')).toEqual({
       type: 'session',
       sessionId: 'session-1',
       timestamp: 1_000,
@@ -1565,7 +1573,6 @@ describe('state helpers', () => {
       JSON.stringify({ 'session-1': 'full', 'session-2': 'invalid' })
     );
     flushSolid();
-    window.localStorage.setItem('varro.lastActiveSessionId', JSON.stringify(42));
     flushSolid();
 
     const stateModule = await loadState();
@@ -1593,7 +1600,6 @@ describe('state helpers', () => {
       providerID: 'openai',
       modelID: 'gpt-5',
     });
-    expect(stateModule.getPersistedActiveSessionId()).toBeNull();
   });
 
   it('rejects malformed routing values from VS Code webview state', async () => {
@@ -3321,27 +3327,5 @@ describe('state helpers', () => {
 
     expect(stateModule.state.messages[0]?.parts).toHaveLength(1);
     expect(stateModule.state.messages[0]?.parts[0]).toMatchObject({ id: 'tool-1' });
-  });
-
-  it('reads desktop session pane side from initial webview state', async () => {
-    // SAFETY: The fixture provides the unknown fields read by this statement.
-    (window as { __initialWebviewState?: unknown }).__initialWebviewState = {
-      theme: 'dark',
-      serverStatus: { state: 'stopped' },
-      editorContext: {
-        workspacePath: '/repo',
-        activeFile: null,
-        selection: null,
-        diagnostics: [],
-      },
-      terminalSelection: null,
-      droppedFiles: [],
-      emptyStateLogoUri: '',
-      desktopSessionPaneSide: 'right',
-    };
-
-    const stateModule = await loadState();
-
-    expect(stateModule.desktopSessionPaneSide()).toBe('right');
   });
 });

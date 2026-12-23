@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import type { AssistantMessage, MessageEntry } from '../../src/webview/types';
 import type { ServerEvent, WebviewMessage } from '../../src/shared/protocol';
-import { installPlaybackCapture } from './helpers';
+import { installPlaybackCapture, openSessionFromList, showSessionList } from './helpers';
 
 const sessionId = 'followups-fixture';
 const created = 1_780_000_000_000;
@@ -173,12 +173,6 @@ for (const width of [480, 1280]) {
                 document.documentElement.dataset.followupOpeningFrames = JSON.stringify(frames);
               } else requestAnimationFrame(sample);
             };
-            window.addEventListener('varro-test-followup-frames-start', () => {
-              frames.length = 0;
-              document.documentElement.dataset.stopFollowupFrames = 'false';
-              delete document.documentElement.dataset.followupOpeningFrames;
-              requestAnimationFrame(sample);
-            });
             requestAnimationFrame(sample);
           },
           {
@@ -203,15 +197,13 @@ for (const width of [480, 1280]) {
         const list = page.locator('.interactive-list');
         for (const visit of cacheHit ? ['cold', 'warm'] : ['cold']) {
           if (visit === 'warm') {
-            await page.getByLabel('Back to sessions').click();
+            await showSessionList(page);
             await expect(list).toHaveCount(0);
-            await page.evaluate(() => {
-              window.dispatchEvent(new Event('varro-test-followup-frames-start'));
-            });
-            await page
-              .locator('.session-item')
-              .filter({ hasText: 'Cached follow-ups fixture' })
-              .click();
+            // The reopened editor tab samples its own opening frames from its first frame.
+            await openSessionFromList(
+              page,
+              page.locator('.session-item').filter({ hasText: 'Cached follow-ups fixture' })
+            );
           }
           await expect(
             page.getByRole('button', { name: 'Inspect parser failures', exact: true })
@@ -357,7 +349,6 @@ for (const width of [480, 1280]) {
               type: 'config/update',
               payload: {
                 followupModel: 'test/small',
-                desktopSessionPaneSide: 'right',
                 defaultPermissionMode: 'default',
                 chatFontSize: 13,
                 chatEditorFontSize: 12,

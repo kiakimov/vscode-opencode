@@ -1,5 +1,6 @@
 import type {
   ChatPlanDraft,
+  SessionSetupRequest,
   ExternalApp,
   WebviewMessage,
   SessionReadMarker,
@@ -10,10 +11,7 @@ import { logger } from './logger';
 
 type ApiRequestPayload = Extract<WebviewMessage, { type: 'api/request' }>['payload'];
 type ApiCancelPayload = Extract<WebviewMessage, { type: 'api/cancel' }>['payload'];
-type ConfigUpdateMessage = Extract<
-  WebviewMessage,
-  { type: 'config/update' | 'config/session-grouping' | 'config/show-file-diffs' }
->;
+type ConfigUpdateMessage = Extract<WebviewMessage, { type: 'config/session-grouping' }>;
 type ConfigUpdatePayload = ConfigUpdateMessage['payload'];
 type CommandStatePayload = Extract<WebviewMessage, { type: 'commands/state' }>['payload'];
 export type CommandHistoryState = { canNavigateBack: boolean; canNavigateForward: boolean };
@@ -75,8 +73,7 @@ export interface MessageRouterCallbacks {
     model: CommandStatePayload['model'],
     sessionId?: string | null,
     modelVisible?: boolean,
-    history?: CommandHistoryState,
-    listOwnsComposer?: boolean
+    history?: CommandHistoryState
   ): void;
   acknowledgeSessionSeen(sessionId: string): void;
   updateSessionReadState(markers: SessionReadMarker[]): Promise<void>;
@@ -104,6 +101,7 @@ export interface MessageRouterCallbacks {
   revealSessionFolder(sessionId: string, directory: string): Promise<void>;
   openSessionInApp(sessionId: string, directory: string, app: ExternalApp): Promise<void>;
   openNewEditor(plan?: ChatPlanDraft): void | Promise<void>;
+  openSetupChat(request: SessionSetupRequest): void | Promise<void>;
   openNewWindow(): void | Promise<void>;
   revealEditorDraft(viewId: string): void;
   closeEditorDraft(viewId: string): void;
@@ -239,8 +237,7 @@ export class MessageRouter {
             {
               canNavigateBack: msg.payload.canNavigateBack === true,
               canNavigateForward: msg.payload.canNavigateForward === true,
-            },
-            msg.payload.listOwnsComposer === true
+            }
           );
           break;
         case 'session/seen':
@@ -335,6 +332,9 @@ export class MessageRouter {
         case 'chat/new-editor':
           if (msg.payload) await this.callbacks.openNewEditor(msg.payload);
           else await this.callbacks.openNewEditor();
+          break;
+        case 'chat/new-setup':
+          await this.callbacks.openSetupChat(msg.payload);
           break;
         case 'chat/new-window':
           await this.callbacks.openNewWindow();
@@ -438,9 +438,7 @@ export class MessageRouter {
         case 'vscode/open-external':
           await this.handleOpenExternalMessage(msg);
           break;
-        case 'config/update':
         case 'config/session-grouping':
-        case 'config/show-file-diffs':
           await this.callbacks.updateConfig(msg.payload);
           break;
         case 'api/request':

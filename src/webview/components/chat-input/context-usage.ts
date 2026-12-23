@@ -55,7 +55,6 @@ interface UsageOptions {
     ReturnType<typeof createComposerActivity>,
     'composerBackgroundPending' | 'isComposerBusy' | 'isComposerDisplayBusy'
   >;
-  props: { newSession?: boolean };
   showContextPopup: Accessor<boolean>;
   setShowContextPopup: Setter<boolean>;
   composerSessionId: () => string | null;
@@ -66,7 +65,7 @@ interface UsageOptions {
   ) => boolean;
 }
 export function createContextUsage(options: UsageOptions) {
-  const { props, showContextPopup, setShowContextPopup, composerSessionId, togglePopup } = options;
+  const { showContextPopup, setShowContextPopup, composerSessionId, togglePopup } = options;
   const { currentModel } = options;
   const { composerBackgroundPending, isComposerBusy, isComposerDisplayBusy } = options.busy;
 
@@ -93,7 +92,6 @@ export function createContextUsage(options: UsageOptions) {
     composerSessionId() ? messagesBySession().get(composerSessionId()!) || [] : []
   );
   const activeTurnStartedAt = createMemo(() => {
-    if (props.newSession) return null;
     const entries = currentSessionMessageEntries();
     let latestAssistant: ReturnType<typeof getLatestAssistantMessageInfo> = null;
     let startedAt: number | null = null;
