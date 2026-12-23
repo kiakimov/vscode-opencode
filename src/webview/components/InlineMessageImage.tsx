@@ -1,8 +1,10 @@
 import { createEffect, Show, createMemo, createSignal, onSettled, untrack } from 'solid-js';
 import { isFunction } from '../lib/runtime-values';
 import { createDeferredImage, deferredFilePath, IMAGE_PLACEHOLDER } from '../lib/deferred-content';
+import { observeSettledResize } from '../lib/settled-resize-observer';
+import { THUMBNAIL_MAX_EDGE } from '../../shared/thumbnails';
 
-export type InlineImagePresentation = 'contain' | 'cover' | 'ambient';
+export type InlineImagePresentation = 'contain' | 'cover' | 'ambient' | 'natural';
 
 const MIN_COVER_VISIBLE_FRACTION = 0.72;
 const MAX_CACHED_IMAGE_DIMENSIONS = 16;
@@ -66,9 +68,13 @@ export function getInlineImagePresentation(
   naturalWidth: number,
   naturalHeight: number,
   frameWidth: number,
-  frameHeight: number
+  frameHeight: number,
+  downscaled = false
 ): InlineImagePresentation {
   if (naturalWidth <= 0 || naturalHeight <= 0) return 'contain';
+  // An image that fits the frame keeps its own size; upscaling only blurs small images and icons.
+  // A thumbnail of a larger original still fills the frame, as the original would.
+  if (!downscaled && naturalWidth <= frameWidth && naturalHeight <= frameHeight) return 'natural';
 
   const imageRatio = naturalWidth / naturalHeight;
   if (imageRatio < 1) return 'ambient';
@@ -141,11 +147,15 @@ export function InlineMessageImage(props: { src: string; alt: string; allowCover
     height: number
   ) => {
     const frame = image.parentElement?.getBoundingClientRect();
+    // Deferred parts show host thumbnails; one that reaches the edge limit was scaled down.
+    const downscaled =
+      !!deferredFilePath(untrack(source)) && Math.max(width, height) >= THUMBNAIL_MAX_EDGE;
     const nextPresentation = getInlineImagePresentation(
       width,
       height,
       frame?.width ?? 0,
-      frame?.height ?? 0
+      frame?.height ?? 0,
+      downscaled
     );
     setPresentation(
       props.allowCover === false && nextPresentation === 'cover' ? 'ambient' : nextPresentation
@@ -200,7 +210,7 @@ export function InlineMessageImage(props: { src: string; alt: string; allowCover
     }
   );
 
-  onSettled(() => {
+  const refreshPresentation = () => {
     if (!imageRef) return;
     const cachedDimensions = getCachedImageDimensions(currentSrc);
     if (cachedDimensions) {
@@ -208,6 +218,13 @@ export function InlineMessageImage(props: { src: string; alt: string; allowCover
     } else if (imageRef.complete && imageRef.naturalWidth > 0) {
       updatePresentation(imageRef);
     }
+  };
+
+  onSettled(() => {
+    refreshPresentation();
+    // Whether the image fits depends on the frame, which follows the chat width.
+    const frame = imageRef?.parentElement;
+    return frame ? observeSettledResize(frame, refreshPresentation) : undefined;
   });
 
   const handleLoad = (event: Event & { currentTarget: HTMLImageElement }) => {

@@ -170,6 +170,17 @@ it('requests only a thumbnail near the viewport and the original only when the p
     )
   );
   flushSolid();
+  // A thumbnail at the edge limit stands for a larger original, so it still fills the frame.
+  const thumbnail = container.querySelector<HTMLImageElement>('.chat-image-img')!;
+  Object.defineProperties(thumbnail, {
+    naturalWidth: { configurable: true, value: 384 },
+    naturalHeight: { configurable: true, value: 216 },
+  });
+  // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
+  container.getBoundingClientRect = () => ({ width: 758, height: 426 }) as DOMRect;
+  thumbnail.dispatchEvent(new Event('load'));
+  flushSolid();
+  expect(thumbnail.classList.contains('chat-image-img-natural')).toBe(false);
   setOpen(true);
   flushSolid();
   await settled(() => expect(requests).toHaveLength(2), { quiet: true });

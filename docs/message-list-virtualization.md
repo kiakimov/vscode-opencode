@@ -259,7 +259,10 @@ the shared invariants below remain true.
 - History file parts carry scoped content references. Request bounded image thumbnails only near the
   viewport, and request the original only for an open preview or an edit draft. Single thumbnails reserve
   a 384 px frame, capped by the available width, with the existing 16:9 aspect ratio. Their intrinsic
-  dimensions must not resize the row on arrival. Unsupported formats retain a placeholder until opened.
+  dimensions must not resize the row on arrival. An image that fits its frame keeps its own size,
+  centered in the unchanged frame, and is re-evaluated when the frame resizes. A thumbnail whose longest
+  edge reaches the thumbnail limit stands for a larger original and still fills the frame.
+  Unsupported formats retain a placeholder until opened.
   Thumbnails are generated on demand in a lazy host-side ImageMagick WASM worker, including for uncached
   sessions created in other clients. The bounded memory cache has fixed expiry and periodic cleanup;
   generation must not depend on cache contents. See `docs/thumbnail-distribution.md` for runtime limits,

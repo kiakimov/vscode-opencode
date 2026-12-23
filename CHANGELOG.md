@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.1 - December 2026
+
+### Fixes
+
+- Small images in chats, such as icons that a tool reads, keep their own size instead of being stretched across the chat width. Larger images and history thumbnails of larger originals still fill the image frame. The frame keeps its size, so rows do not move when an image loads.
+
 ## 3.0.0 - December 2026
 
 The extension is now **OpenCode for VS Code**, with its own extension ID, and keeps its session data on this machine.

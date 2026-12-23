@@ -181,14 +181,63 @@ describe('InlineMessageImage', () => {
     expect(StalledImage.latest?.src).toBe('');
   });
 
-  it('keeps small landscape images contained instead of upscaling them to cover', () => {
+  it('shows a small image at its own size instead of upscaling it', () => {
     const image = renderImage();
     flushSolid();
 
-    loadImage(image, 320, 180);
+    loadImage(image, 256, 256);
 
-    expect(image.classList.contains('chat-image-img-contain')).toBe(true);
+    expect(image.classList.contains('chat-image-img-natural')).toBe(true);
     expect(container?.querySelector('.chat-image-ambient')).toBeNull();
+  });
+
+  it('switches to the natural size when the frame grows around a loaded image', () => {
+    vi.useFakeTimers();
+    let notifyResize: ResizeObserverCallback | undefined;
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          notifyResize = callback;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    const image = renderImage('https://example.test/resized-icon.png');
+    flushSolid();
+    const frame = image.parentElement!;
+    Object.defineProperties(image, {
+      naturalWidth: { configurable: true, value: 256 },
+      naturalHeight: { configurable: true, value: 256 },
+    });
+    const resize = (width: number, height: number) => {
+      // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
+      frame.getBoundingClientRect = () => ({ width, height }) as DOMRect;
+      const entry: ResizeObserverEntry = {
+        target: frame,
+        borderBoxSize: [],
+        contentBoxSize: [],
+        contentRect: frame.getBoundingClientRect(),
+        devicePixelContentBoxSize: [],
+      };
+      // SAFETY: The settled observer ignores its observer argument.
+      notifyResize?.([entry], {} as ResizeObserver);
+      vi.advanceTimersByTime(100);
+      flushSolid();
+    };
+    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
+    frame.getBoundingClientRect = () => ({ width: 400, height: 225 }) as DOMRect;
+    image.dispatchEvent(new Event('load'));
+    flushSolid();
+    expect(image.classList.contains('chat-image-img-ambient')).toBe(true);
+
+    resize(758, 426);
+    expect(image.classList.contains('chat-image-img-natural')).toBe(true);
+
+    resize(400, 225);
+    expect(image.classList.contains('chat-image-img-ambient')).toBe(true);
   });
 });
 
@@ -197,7 +246,19 @@ describe('getInlineImagePresentation', () => {
     expect(getInlineImagePresentation(3000, 1000, 640, 360)).toBe('ambient');
   });
 
-  it('uses ambient fill around a small image with a mismatched aspect ratio', () => {
-    expect(getInlineImagePresentation(400, 320, 640, 360)).toBe('ambient');
+  it('keeps the natural size of images that fit the frame, whatever their aspect ratio', () => {
+    expect(getInlineImagePresentation(400, 320, 640, 360)).toBe('natural');
+    expect(getInlineImagePresentation(180, 320, 640, 360)).toBe('natural');
+    expect(getInlineImagePresentation(640, 360, 640, 360)).toBe('natural');
+  });
+
+  it('fills the frame with a thumbnail that was scaled down from a larger original', () => {
+    expect(getInlineImagePresentation(384, 216, 640, 360, true)).toBe('contain');
+    expect(getInlineImagePresentation(216, 384, 640, 360, true)).toBe('ambient');
+  });
+
+  it('scales an image down when only one side exceeds the frame', () => {
+    expect(getInlineImagePresentation(200, 400, 640, 360)).toBe('ambient');
+    expect(getInlineImagePresentation(700, 300, 640, 360)).toBe('contain');
   });
 });

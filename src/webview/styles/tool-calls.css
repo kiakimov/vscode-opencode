@@ -2643,6 +2643,15 @@ kbd {
   object-fit: cover;
 }
 
+/* An image smaller than its frame keeps its own size, centered in the unchanged frame. */
+img.chat-image-img.chat-image-img-natural {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 100%;
+  margin: auto;
+}
+
 .chat-image-ambient {
   position: absolute;
   inset: -18px;
