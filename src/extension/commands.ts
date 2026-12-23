@@ -31,6 +31,7 @@ import { diagnosticTimeline } from './diagnostics';
 import { parseExtensionMessage } from '../shared/extension-message';
 import { toEditorDiagnostic } from './workspace-problems';
 import { isAllowedExternalUrl } from './webview-host/external-url-policy';
+import { panelIconPath } from './panel-icon';
 
 type ExtensionPackageJson = {
   name?: unknown;
@@ -376,7 +377,7 @@ export function registerCommands(
         ownsRefresh = true;
         if (!aboutPanel) {
           aboutPanel = panel;
-          panel.iconPath = iconPath;
+          panel.iconPath = panelIconPath(context.extensionUri);
           aboutDiagnostics = '';
           aboutDiagnosticsWithPaths = '';
           const messageSubscription = panel.webview.onDidReceiveMessage(

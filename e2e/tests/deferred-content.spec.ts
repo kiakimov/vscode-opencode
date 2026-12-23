@@ -7,11 +7,12 @@ type DeferredImageWindow = {
   deferredImageRequests?: Array<{ id: number; path: string }>;
 };
 
-for (const [width, height] of [
-  [320, 180],
-  [180, 320],
+// A thumbnail that fits the 384x216 frame keeps its own size, and the frame shrinks to it.
+for (const [width, height, fits] of [
+  [320, 180, true],
+  [180, 320, false],
 ] as const) {
-  test(`deferred ${width}x${height} thumbnails keep their row fixed and load originals only on opening`, async ({
+  test(`deferred ${width}x${height} thumbnails ${fits ? 'fit their frame' : 'keep their row fixed'} and load originals only on opening`, async ({
     page,
   }) => {
     await page.goto('/e2e/harness/index.html?scenario=heterogeneous-large-transcript');
@@ -93,15 +94,30 @@ for (const [width, height] of [
       window.postMessage({ type: 'api/response', payload: { id: request.id, data: { url } } }, '*');
     }, thumbnail);
     await expect(row.locator('.chat-image-img')).toHaveAttribute('src', thumbnail);
-    for (const top of await sampleMessageTopAcrossFrames(list, 'deferred-image', 12)) {
+    if (fits) {
+      await expect(row.locator('.chat-image-img-fits-frame')).toBeAttached();
+      const frame = await row.locator('.chat-image-preview-trigger').boundingBox();
+      expect(frame?.height).toBe(height);
+      // The shorter row stays pinned to the bottom of the followed transcript.
+      await expect
+        .poll(() =>
+          list.evaluate(
+            (element) => element.scrollHeight - element.clientHeight - element.scrollTop
+          )
+        )
+        .toBeLessThan(2);
+    }
+    for (const top of fits ? [] : await sampleMessageTopAcrossFrames(list, 'deferred-image', 12)) {
       expect(top).not.toBeNull();
       expect(
         Math.abs(top! - anchorTop),
         JSON.stringify({ before, after: await row.boundingBox(), anchorTop, top })
       ).toBeLessThan(1);
     }
-    expect((await row.boundingBox())?.height).toBe(before?.height);
-    expect((await row.boundingBox())?.y).toBeCloseTo(before!.y, 0);
+    if (!fits) {
+      expect((await row.boundingBox())?.height).toBe(before?.height);
+      expect((await row.boundingBox())?.y).toBeCloseTo(before!.y, 0);
+    }
     await row.getByRole('button', { name: 'Open image preview: deferred.png' }).click();
     await expect
       .poll(() =>

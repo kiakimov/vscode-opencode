@@ -88,6 +88,22 @@ export function getInlineImagePresentation(
   return coverScale <= 1 ? 'cover' : 'contain';
 }
 
+/** Room a fitted frame keeps for the margin around it, so fitting never grows a row. */
+const FIT_FRAME_MARGIN = 20;
+
+/**
+ * Whether a frame at `frameTop` can get `shrink` pixels shorter without moving the text a
+ * reader sees: it must not start above the top of the transcript, and the transcript must either
+ * follow its end or have enough content below to absorb the change without a scroll clamp.
+ */
+function canShrinkFrame(element: HTMLElement, frameTop: number, shrink: number) {
+  const scroller = element.closest('.interactive-list');
+  if (!scroller) return frameTop >= -0.5;
+  if (frameTop < scroller.getBoundingClientRect().top - 0.5) return false;
+  const distanceFromBottom = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+  return distanceFromBottom < 2 || distanceFromBottom >= shrink;
+}
+
 export function InlineMessageImage(props: { src: string; alt: string; allowCover?: boolean }) {
   const [visible, setVisible] = createSignal(false);
   // Repeated snapshots replace FilePart objects without changing the attachment URL.
@@ -138,6 +154,9 @@ export function InlineMessageImage(props: { src: string; alt: string; allowCover
     }
   );
   const [presentation, setPresentation] = createSignal<InlineImagePresentation>('contain');
+  // A single preview frame can shrink from its 16:9 reserve to a small image. Once fitted, its
+  // height only ever shrinks, so later sources and widths never grow the row.
+  const [fittedHeight, setFittedHeight] = createSignal<number | null>(null);
   let currentSrc = untrack(src);
   let imageRef: HTMLImageElement | undefined;
 
@@ -146,7 +165,13 @@ export function InlineMessageImage(props: { src: string; alt: string; allowCover
     width: number,
     height: number
   ) => {
-    const frame = image.parentElement?.getBoundingClientRect();
+    const parent = image.parentElement;
+    const frame = parent?.getBoundingClientRect();
+    // A preview frame may already fit a natural image, so use the 16:9 height it reserves.
+    const frameHeight =
+      frame && parent?.classList.contains('chat-image-preview-trigger')
+        ? (frame.width * 9) / 16
+        : (frame?.height ?? 0);
     // Deferred parts show host thumbnails; one that reaches the edge limit was scaled down.
     const downscaled =
       !!deferredFilePath(untrack(source)) && Math.max(width, height) >= THUMBNAIL_MAX_EDGE;
@@ -154,12 +179,24 @@ export function InlineMessageImage(props: { src: string; alt: string; allowCover
       width,
       height,
       frame?.width ?? 0,
-      frame?.height ?? 0,
+      frameHeight,
       downscaled
     );
     setPresentation(
       props.allowCover === false && nextPresentation === 'cover' ? 'ambient' : nextPresentation
     );
+    // Carousel slides keep one height and tiles are square; only single frames fit.
+    if (
+      !frame ||
+      !parent?.classList.contains('chat-image-preview-trigger') ||
+      parent.classList.contains('message-image-carousel-preview-trigger') ||
+      nextPresentation !== 'natural' ||
+      height + FIT_FRAME_MARGIN > frameHeight
+    )
+      return;
+    const current = untrack(fittedHeight) ?? frameHeight;
+    if (height < current && canShrinkFrame(parent, frame.top, current - height))
+      setFittedHeight(height);
   };
 
   const updatePresentation = (image: HTMLImageElement) => {
@@ -242,7 +279,10 @@ export function InlineMessageImage(props: { src: string; alt: string; allowCover
         }}
         src={src()}
         alt={props.alt}
-        class={`chat-image-img chat-image-img-${presentation()}`}
+        class={`chat-image-img chat-image-img-${presentation()}${fittedHeight() === null ? '' : ' chat-image-img-fits-frame'}`}
+        style={
+          fittedHeight() === null ? undefined : { '--chat-image-fit-height': `${fittedHeight()}px` }
+        }
         onLoad={handleLoad}
       />
     </>

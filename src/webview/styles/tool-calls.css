@@ -2643,13 +2643,34 @@ kbd {
   object-fit: cover;
 }
 
-/* An image smaller than its frame keeps its own size, centered in the unchanged frame. */
+/* An image smaller than its frame keeps its own size, centered in the frame. */
 img.chat-image-img.chat-image-img-natural {
   width: auto;
   height: auto;
   max-width: 100%;
   max-height: 100%;
   margin: auto;
+}
+
+/* A fitted single frame drops its 16:9 reserve and keeps the height it fitted, so a later
+   source or width never grows it; the image is shown at its own size or contained. */
+.chat-image-preview-trigger:not(.message-image-carousel-preview-trigger):has(
+    > .chat-image-img-fits-frame
+  ) {
+  aspect-ratio: auto;
+}
+
+img.chat-image-img.chat-image-img-fits-frame {
+  width: 100%;
+  height: var(--chat-image-fit-height, auto);
+  max-height: none;
+  margin: 0;
+  object-fit: scale-down;
+}
+
+/* Tool results share a flex row; a fitted figure keeps its own height there. */
+.assistant-activity-media .chat-image-figure:has(.chat-image-img-fits-frame) {
+  align-self: flex-start;
 }
 
 .chat-image-ambient {
@@ -3351,6 +3372,12 @@ img.chat-image-img.chat-image-img-natural {
 .user-message-content-has-image > .chat-image-figure:not(.message-image-carousel-figure) {
   padding: 0;
   overflow: hidden;
+}
+
+/* A fitted small image keeps the same margin from the border as in other image frames. */
+.user-message-content-has-image
+  > .chat-image-figure:not(.message-image-carousel-figure):has(.chat-image-img-fits-frame) {
+  padding-block: 10px;
 }
 
 .user-message-card > .rendered-markdown > .chat-attachment-chip {

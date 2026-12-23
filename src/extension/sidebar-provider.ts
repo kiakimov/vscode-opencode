@@ -189,6 +189,7 @@ import { ContextInspector } from './context-inspector';
 import { EditorMcp } from './editor-mcp';
 import { getWorkspaceSessionIdsForEvent } from './sidebar-provider-utils';
 import { resolveServerLaunch } from './util/server-launch';
+import { panelIconPath } from './panel-icon';
 
 function differsByMajorOrMinor(left: string, right: string) {
   const [leftMajor, leftMinor] = left.split('.').map(Number);
@@ -2172,7 +2173,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    * editor that kept the focus instead.
    */
   private createSingleChatTab(host: vscode.WebviewPanel, inBackground = false) {
-    host.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icon.png');
+    host.iconPath = panelIconPath(this.extensionUri);
     const tab = new SingleChatTab(
       host,
       () => {
@@ -2284,7 +2285,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       if (sleeping.images.length > 0) await this.draftImages.update(sleeping.images, viewId);
     }
     panel.title = this.editorTitle(route);
-    panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icon.png');
+    panel.iconPath = panelIconPath(this.extensionUri);
     const bridge = new SidebarProviderBridge(this.extensionUri, frameNonce);
     const context: WebviewInstanceContext = { viewId, surface: 'editor', initialRoute: route };
     if (frameNonce) context.singleChatTab = true;

@@ -1527,7 +1527,7 @@ describe('extension manifest', () => {
       for (const view of views) expect(view.icon).toBe(icon);
     }
     expect(packageJson.files).toContain(icon);
-    expect(packageJson.icon).toBe('assets/icon.png');
+    expect(packageJson.icon).toBe('assets/app-icon.png');
     const svg = readFileSync(new URL('../../assets/workbench-icon.svg', import.meta.url), 'utf8');
     expect(svg).toContain('width="24" height="24" viewBox="0 0 24 24"');
     expect(svg).toContain('@media (max-width: 16px)');

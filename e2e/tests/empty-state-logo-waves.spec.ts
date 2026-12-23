@@ -15,7 +15,7 @@ async function wavePixels(canvas: Locator) {
     let coloredPixels = 0;
     let checksum = 0;
     const intensities = new Set<number>();
-    let orangePixels = 0;
+    let blackPixels = 0;
     let whitePixels = 0;
     let maxAlpha = 0;
     for (let index = 0; index < pixels.length; index += 4) {
@@ -28,14 +28,14 @@ async function wavePixels(canvas: Locator) {
       const red = pixels[index]!;
       const green = pixels[index + 1]!;
       const blue = pixels[index + 2]!;
-      if (red > green && green > blue) orangePixels++;
+      if (Math.max(red, green, blue) <= 3) blackPixels++;
       if (Math.min(red, green, blue) >= 252) whitePixels++;
     }
     return {
       coloredPixels,
       checksum,
       intensities: intensities.size,
-      orangePixels,
+      blackPixels,
       whitePixels,
       maxAlpha,
     };
@@ -152,7 +152,7 @@ test('logo hover draws moving square waves masked to its graphics, with theme-sp
   await logo.hover({ position: { x: 16, y: 16 } });
   await expect.poll(async () => (await wavePixels(canvas)).intensities).toBeGreaterThan(1);
   const firstWave = await wavePixels(canvas);
-  expect(firstWave.orangePixels).toBe(firstWave.coloredPixels);
+  expect(firstWave.blackPixels).toBe(firstWave.coloredPixels);
   await expect.poll(async () => (await wavePixels(canvas)).checksum).not.toBe(firstWave.checksum);
   expect(await logo.boundingBox()).toEqual(logoBox);
   await test.info().attach('dark-logo-wave', {
@@ -178,14 +178,14 @@ test('logo hover draws moving square waves masked to its graphics, with theme-sp
       element.classList.add(nextTheme);
     }, theme);
     const light = theme === 'vscode-light' || theme === 'vscode-high-contrast-light';
-    await expect(canvas).toHaveCSS('color', light ? 'rgb(255, 255, 255)' : 'rgb(232, 137, 54)');
+    await expect(canvas).toHaveCSS('color', light ? 'rgb(255, 255, 255)' : 'rgb(0, 0, 0)');
     await logo.hover({ position: { x: index % 2 === 0 ? 48 : 16, y: 32 } });
     await expect
       .poll(async () => {
         const pixels = await wavePixels(canvas);
         return (
           pixels.coloredPixels > 0 &&
-          (light ? pixels.whitePixels : pixels.orangePixels) === pixels.coloredPixels
+          (light ? pixels.whitePixels : pixels.blackPixels) === pixels.coloredPixels
         );
       })
       .toBe(true);

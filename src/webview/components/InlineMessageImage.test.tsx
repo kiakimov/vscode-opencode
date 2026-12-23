@@ -1,4 +1,4 @@
-import { flush as flushSolid } from 'solid-js';
+import { createSignal, flush as flushSolid } from 'solid-js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from '@solidjs/web';
 import {
@@ -238,6 +238,138 @@ describe('InlineMessageImage', () => {
 
     resize(400, 225);
     expect(image.classList.contains('chat-image-img-ambient')).toBe(true);
+  });
+});
+
+describe('InlineMessageImage preview frame', () => {
+  let notifyResize: ResizeObserverCallback | undefined;
+  let frameTop = 100;
+  let frameWidth = 640;
+
+  /** Renders the image in a 16:9 preview frame inside a transcript scroller at top 0. */
+  function renderInFrame() {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          notifyResize = callback;
+        }
+        observe() {}
+        unobserve() {}
+        disconnect() {}
+      }
+    );
+    container = document.createElement('div');
+    container.className = 'interactive-list';
+    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
+    container.getBoundingClientRect = () => ({ top: 0 }) as DOMRect;
+    const frame = document.createElement('button');
+    frame.className = 'chat-image-preview-trigger';
+    const [src, setSrc] = createSignal('https://example.test/icon.png');
+    container.append(frame);
+    document.body.append(container);
+    cleanup = render(() => <InlineMessageImage src={src()} alt="icon.png" />, frame);
+    flushSolid();
+    const image = frame.querySelector<HTMLImageElement>('.chat-image-img')!;
+    // Like the CSS frame: 16:9 of its width, or its fitted height.
+    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
+    frame.getBoundingClientRect = () =>
+      ({
+        top: frameTop,
+        width: frameWidth,
+        height: fittedHeight() ?? (frameWidth * 9) / 16,
+      }) as DOMRect;
+    const fittedHeight = () =>
+      image.classList.contains('chat-image-img-fits-frame')
+        ? Number.parseFloat(image.style.getPropertyValue('--chat-image-fit-height'))
+        : null;
+    const load = (width: number, height: number) => {
+      Object.defineProperties(image, {
+        naturalWidth: { configurable: true, value: width },
+        naturalHeight: { configurable: true, value: height },
+      });
+      image.dispatchEvent(new Event('load'));
+      flushSolid();
+    };
+    const resize = (width: number) => {
+      frameWidth = width;
+      const entry: ResizeObserverEntry = {
+        target: frame,
+        borderBoxSize: [],
+        contentBoxSize: [],
+        contentRect: frame.getBoundingClientRect(),
+        devicePixelContentBoxSize: [],
+      };
+      // SAFETY: The settled observer ignores its observer argument.
+      notifyResize?.([entry], {} as ResizeObserver);
+      vi.advanceTimersByTime(100);
+      flushSolid();
+    };
+    const replace = (next: string) => {
+      setSrc(next);
+      flushSolid();
+    };
+    return { image, load, resize, replace, fittedHeight };
+  }
+
+  it('decides by width alone and never grows a fitted frame', () => {
+    frameTop = 100;
+    frameWidth = 400;
+    const { image, load, resize, fittedHeight } = renderInFrame();
+    load(256, 256);
+    expect(image.className).toContain('chat-image-img-ambient');
+    expect(fittedHeight()).toBeNull();
+
+    resize(640);
+    expect(image.className).toContain('chat-image-img-natural');
+    expect(fittedHeight()).toBe(256);
+
+    // The fitted frame is 256px tall; the 16:9 reserve of the width still decides presentation.
+    resize(400);
+    expect(image.className).toContain('chat-image-img-ambient');
+    expect(fittedHeight()).toBe(256);
+  });
+
+  it('keeps the frame of an image that loads above the scrolled view', () => {
+    frameTop = -50;
+    frameWidth = 640;
+    const { image, load, resize, fittedHeight } = renderInFrame();
+    load(256, 256);
+
+    expect(image.classList.contains('chat-image-img-natural')).toBe(true);
+    expect(fittedHeight()).toBeNull();
+
+    // A later check in view, such as a width change, may fit it.
+    frameTop = 100;
+    resize(640);
+    expect(fittedHeight()).toBe(256);
+  });
+
+  it('keeps a fitted height when another image replaces it above the scrolled view', () => {
+    frameTop = 100;
+    frameWidth = 640;
+    const { load, resize, replace, fittedHeight } = renderInFrame();
+    load(256, 256);
+    expect(fittedHeight()).toBe(256);
+
+    frameTop = -50;
+    replace('https://example.test/smaller.png');
+    load(64, 48);
+    expect(fittedHeight()).toBe(256);
+
+    frameTop = 100;
+    resize(640);
+    expect(fittedHeight()).toBe(48);
+  });
+
+  it('leaves room for the frame margin before fitting', () => {
+    frameTop = 100;
+    frameWidth = 382;
+    const { load, fittedHeight } = renderInFrame();
+    // 210px fits the 215px reserve, but not with a 10px margin above and below.
+    load(320, 210);
+    expect(fittedHeight()).toBeNull();
   });
 });
 

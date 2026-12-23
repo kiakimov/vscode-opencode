@@ -46,7 +46,10 @@ describe('openMermaidDiagramPanel', () => {
       { viewColumn: -1, preserveFocus: false },
       { enableScripts: false, localResourceRoots: [] }
     );
-    expect(mocks.panel.iconPath).toEqual({ fsPath: '/extension/assets/icon.png' });
+    expect(mocks.panel.iconPath).toEqual({
+      light: { fsPath: '/extension/assets/icon.png' },
+      dark: { fsPath: '/extension/assets/icon-dark.png' },
+    });
     expect(mocks.panel.webview.html).toContain('<img src="data:image/svg+xml;base64,');
     expect(mocks.panel.webview.html).toContain('background: #1e1e1e;');
   });

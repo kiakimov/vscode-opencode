@@ -68,6 +68,8 @@ export function renderAboutHtml(data: AboutViewData, cspSource: string): string 
     .hero-version { color: var(--vscode-descriptionForeground); font-size: 16px; white-space: nowrap; }
     .description { max-width: 570px; margin: 7px 0 0; color: var(--vscode-descriptionForeground); }
     .brand-mark img { display: block; width: 54px; height: 54px; }
+    /* The black mark turns white in dark themes, like the editor icons. */
+    body:not(.vscode-light, .vscode-high-contrast-light) .brand-mark img { filter: invert(1); }
     .status-bar {
       display: flex;
       flex-wrap: wrap;

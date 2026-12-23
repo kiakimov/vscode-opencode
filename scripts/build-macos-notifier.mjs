@@ -14,7 +14,7 @@ const manifestPath = join(assets, 'opencode-notifier.json');
 const inputs = [
   'native/macos-notifications/main.m',
   'native/macos-notifications/Info.plist',
-  'assets/icon.png',
+  'assets/app-icon.png',
   'scripts/build-macos-notifier.mjs',
 ];
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
@@ -90,7 +90,7 @@ async function buildMacOSNotifier() {
     await initializeImageMagick(
       await readFile(require.resolve('@imagemagick/magick-wasm/magick.wasm'))
     );
-    const original = await readFile(join(root, 'assets/icon.png'));
+    const original = await readFile(join(root, 'assets/app-icon.png'));
     const iconset = join(temporary, 'OpenCode.iconset');
     await mkdir(iconset);
     for (const size of [16, 32, 128, 256, 512]) {

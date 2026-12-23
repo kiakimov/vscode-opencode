@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.2 - December 2026
+
+### Fixes
+
+- The frame of a small single image is as tall as the image, with a small margin, instead of reserving a 16:9 area around it. Image carousels keep their 16:9 frame. An image that loads above the visible part of the chat keeps the larger frame, so the text you read does not move.
+- Whether an image keeps its own size no longer depends on earlier window widths.
+
+### Branding
+
+- The icons are no longer orange. Editor tabs show a black OpenCode mark in light themes and a white one in dark themes, like the session list. The empty-chat logo, the loading screen, and About follow the theme the same way. The extension icon, macOS notifications, and the tray app use a white mark on a black tile, because they have no theme.
+
 ## 3.0.1 - December 2026
 
 ### Fixes

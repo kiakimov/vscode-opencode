@@ -1,7 +1,7 @@
 {
   "name": "opencode",
   "displayName": "OpenCode",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.",
   "categories": [
     "AI",
@@ -53,7 +53,9 @@
     "dist/extension/macos-notifier.json",
     "native/macos-notifications",
     "dist/webview",
+    "assets/app-icon.png",
     "assets/icon.png",
+    "assets/icon-dark.png",
     "assets/workbench-icon.svg",
     "README.md",
     "CHANGELOG.md",
@@ -1173,7 +1175,7 @@
   "extensionKind": [
     "workspace"
   ],
-  "icon": "assets/icon.png",
+  "icon": "assets/app-icon.png",
   "galleryBanner": {
     "color": "#232323",
     "theme": "dark"

@@ -2068,6 +2068,50 @@ test('image previews reserve stable 16:9 frames before loading', async ({ page }
   expect(resizedFrame.width / resizedFrame.height).toBeCloseTo(16 / 9, 2);
 });
 
+test('a small single image frame fits its height while a carousel slide keeps 16:9', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 800, height: 800 });
+  await page.goto('/e2e/harness/index.html?scenario=blank');
+  await expect(page.locator('.interactive-session')).toBeVisible();
+
+  await page.locator('.interactive-session').evaluate(async (root) => {
+    const images: HTMLImageElement[] = [];
+    for (const isCarousel of [false, true]) {
+      const figure = document.createElement('figure');
+      figure.className = `chat-image-figure${isCarousel ? ' message-image-carousel-figure' : ''}`;
+      const button = document.createElement('button');
+      button.className = `chat-image-preview-trigger${isCarousel ? ' message-image-carousel-preview-trigger' : ''}`;
+      const image = document.createElement('img');
+      image.className = 'chat-image-img chat-image-img-natural chat-image-img-fits-frame';
+      image.style.setProperty('--chat-image-fit-height', '48px');
+      image.src =
+        'data:image/svg+xml,' +
+        encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="48"/>');
+      button.append(image);
+      figure.append(button);
+      root.append(figure);
+      images.push(image);
+    }
+    await Promise.all(images.map((image) => image.decode()));
+  });
+
+  const boxes = await page.locator('.chat-image-preview-trigger').evaluateAll((elements) =>
+    elements.map((element) => {
+      const frame = element.getBoundingClientRect();
+      const image = element.querySelector('img')!.getBoundingClientRect();
+      return { frame: { width: frame.width, height: frame.height }, image };
+    })
+  );
+  const [single, carousel] = boxes;
+  if (!single || !carousel) throw new Error('Image preview frames are missing');
+  // The fitted image box spans the frame; object-fit keeps the picture at its own size.
+  expect(single.image.height).toBe(48);
+  expect(single.frame.height).toBe(48);
+  expect(single.frame.width).toBeGreaterThan(64);
+  expect(carousel.frame.width / carousel.frame.height).toBeCloseTo(16 / 9, 2);
+});
+
 test('multi-image messages use one normalized responsive width', async ({ page }) => {
   await page.setViewportSize({ width: 552, height: 800 });
   await page.goto('/e2e/harness/index.html?scenario=blank');

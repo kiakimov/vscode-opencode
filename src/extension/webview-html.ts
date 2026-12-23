@@ -29,11 +29,12 @@ body { background: var(--vscode-sideBar-background, #181818); }
 .opencode-startup-logo {
   width: clamp(64px, 12vw, 88px);
   height: auto;
-  filter: grayscale(1);
   user-select: none;
   -webkit-user-drag: none;
   animation: opencode-startup-logo-pulse 1.5s ease-in-out infinite;
 }
+/* The black mark turns white in dark themes, like the editor icons. */
+body:not(.vscode-light, .vscode-high-contrast-light) .opencode-startup-logo { filter: invert(1); }
 @keyframes opencode-startup-logo-pulse {
   0%, 100% { opacity: 0.4; }
   50% { opacity: 1; }

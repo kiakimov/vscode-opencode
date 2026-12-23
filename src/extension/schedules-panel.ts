@@ -5,6 +5,7 @@ import { isSafePersistedSessionId } from '../shared/protocol';
 import { asRecord, isString } from '../shared/type-utils';
 import { isAbsoluteWorkspacePath } from '../shared/workspace-path';
 import { logger } from './logger';
+import { panelIconPath } from './panel-icon';
 import {
   DELETE_ACTIVE_REASON,
   canDelete,
@@ -57,7 +58,7 @@ export class SchedulesPanel {
       { enableScripts: true, localResourceRoots: [] }
     );
     this.panel = panel;
-    panel.iconPath = vscode.Uri.joinPath(this.deps.extensionUri, 'assets', 'icon.png');
+    panel.iconPath = panelIconPath(this.deps.extensionUri);
     panel.webview.html = renderSchedulesHtml(panel.webview.cspSource);
     this.unsubscribe = this.deps.service.onDidChange(() => this.postState());
     this.disposables.push(

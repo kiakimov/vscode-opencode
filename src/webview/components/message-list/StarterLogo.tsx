@@ -6,11 +6,12 @@ import { toCssUrl } from '../UiIcon';
 import { TileWaves } from './TileWaves';
 
 const WAVE_SIZE = 64;
-// Pick a point inside one of the three discs, clear of the transparent gaps.
-const DISC_CENTERS = [
-  { x: 12, y: 12 },
-  { x: 52, y: 28 },
-  { x: 19, y: 52 },
+// Pick a point on one side of the frame mark, clear of the transparent hole.
+const FRAME_POINTS = [
+  { x: 32, y: 12 },
+  { x: 17, y: 32 },
+  { x: 47, y: 32 },
+  { x: 32, y: 52 },
 ];
 
 export function StarterLogo(
@@ -72,7 +73,7 @@ export function StarterLogo(
         onPointerCancel={() => waves?.leave()}
       />
       {!props.contained && (
-        <img class="chat-empty-logo-orange" src={chatLogoUri} alt="" draggable="false" />
+        <img class="chat-empty-logo-solid" src={chatLogoUri} alt="" draggable="false" />
       )}
       <canvas
         ref={canvasRef}
@@ -107,8 +108,8 @@ export function StarterLogo(
     () => (enabled() ? props.splashKey : undefined),
     (key) => {
       if (key === undefined) return;
-      const disc = DISC_CENTERS[Math.floor(Math.random() * DISC_CENTERS.length)]!;
-      waves?.splash(disc.x + Math.random() * 12 - 6, disc.y + Math.random() * 12 - 6);
+      const point = FRAME_POINTS[Math.floor(Math.random() * FRAME_POINTS.length)]!;
+      waves?.splash(point.x + Math.random() * 8 - 4, point.y + Math.random() * 8 - 4);
     }
   );
 

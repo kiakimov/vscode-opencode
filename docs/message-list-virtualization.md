@@ -259,9 +259,17 @@ the shared invariants below remain true.
 - History file parts carry scoped content references. Request bounded image thumbnails only near the
   viewport, and request the original only for an open preview or an edit draft. Single thumbnails reserve
   a 384 px frame, capped by the available width, with the existing 16:9 aspect ratio. Their intrinsic
-  dimensions must not resize the row on arrival. An image that fits its frame keeps its own size,
-  centered in the unchanged frame, and is re-evaluated when the frame resizes. A thumbnail whose longest
-  edge reaches the thumbnail limit stands for a larger original and still fills the frame.
+  dimensions must not grow the row on arrival. An image that fits the 16:9 reserve of its frame keeps
+  its own size, centered. A single image's frame then shrinks to the image height, with room left for
+  its margin, so the row only gets shorter. A frame shrinks only when that cannot move the text the
+  reader sees: it must not start above the top of the list, and the list must follow its end or have
+  at least the shrink amount of content below the viewport, so no scroll clamp occurs. A fitted frame
+  keeps its height for later sources and widths; it can shrink again under the same rule but never
+  grows. Carousel slides keep the 16:9 frame. The choice is re-evaluated when the frame resizes,
+  always against the 16:9 reserve of the current width. A thumbnail whose longest edge reaches the
+  thumbnail limit stands for a larger original and still fills the frame.
+  `natural-image-anchor.spec.ts` checks visible text above, in the same row as, and near the end
+  below a shrinking image.
   Unsupported formats retain a placeholder until opened.
   Thumbnails are generated on demand in a lazy host-side ImageMagick WASM worker, including for uncached
   sessions created in other clients. The bounded memory cache has fixed expiry and periodic cleanup;

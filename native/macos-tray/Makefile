@@ -12,15 +12,15 @@ SOURCES := $(wildcard Sources/*.swift)
 
 build: build/.built
 
-build/.built: $(SOURCES) Resources/Info.plist ../../assets/icon.png Makefile
+build/.built: $(SOURCES) Resources/Info.plist ../../assets/app-icon.png Makefile
 	mkdir -p "$(CONTENTS)/MacOS" "$(CONTENTS)/Resources" build/OpenCode.iconset
 	$(SWIFTC) $(FLAGS) -O -framework Cocoa -framework SwiftUI -framework ServiceManagement $(SOURCES) -o "$(CONTENTS)/MacOS/opencode-tray"
 	cp Resources/Info.plist "$(CONTENTS)/Info.plist"
 	rm -f "$(CONTENTS)/Resources/OpenCodeTemplate.png"
 	@for size in 16 32 128 256 512; do \
-		sips -z $$size $$size ../../assets/icon.png --out "build/OpenCode.iconset/icon_$${size}x$${size}.png" >/dev/null; \
+		sips -z $$size $$size ../../assets/app-icon.png --out "build/OpenCode.iconset/icon_$${size}x$${size}.png" >/dev/null; \
 		double=$$((size * 2)); \
-		sips -z $$double $$double ../../assets/icon.png --out "build/OpenCode.iconset/icon_$${size}x$${size}@2x.png" >/dev/null; \
+		sips -z $$double $$double ../../assets/app-icon.png --out "build/OpenCode.iconset/icon_$${size}x$${size}@2x.png" >/dev/null; \
 	done
 	iconutil -c icns build/OpenCode.iconset -o "$(CONTENTS)/Resources/OpenCode.icns"
 	codesign --force --sign - --timestamp=none "$(APP)"

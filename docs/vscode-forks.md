@@ -35,8 +35,10 @@ An SVG media query selects a compact drawing on a whole-pixel 16px grid at the
 smallest size, while retaining the regular drawing at 24px.
 The editor colors the mask, so separate theme-colored SVGs are unnecessary.
 Cursor's horizontal activity bar uses 16px; its vertical bar uses 24px.
-Keep the larger color `assets/icon.png`
-for marketplace and in-chat branding, not editor chrome.
+Editor tabs use `assets/icon.png`, a black mark, in light themes and `assets/icon-dark.png`,
+a white mark, in dark themes. Webview logos use the black mark and invert it in dark themes.
+Surfaces without a theme, such as the extension listing, macOS notifications, and the tray app,
+use `assets/app-icon.png`: a white mark on a black rounded tile. No icon uses a brand color.
 
 If the host does not expose the required view-moving command or the migration fails:
 

@@ -582,9 +582,13 @@ body.vscode-light .question-custom-input {
 .server-status-detecting-logo {
   width: clamp(64px, 12vw, 88px);
   height: auto;
-  filter: grayscale(1);
   user-select: none;
   -webkit-user-drag: none;
+}
+
+/* The black mark turns white in dark themes, like the editor icons. */
+body:not(.vscode-light, .vscode-high-contrast-light) .server-status-detecting-logo {
+  filter: invert(1);
 }
 
 .server-status-action-button {

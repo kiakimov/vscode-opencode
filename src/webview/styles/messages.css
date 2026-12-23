@@ -2155,7 +2155,7 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .assistant-activity-
   position: absolute;
 }
 
-.chat-empty-logo-orange {
+.chat-empty-logo-solid {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -2165,13 +2165,13 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .assistant-activity-
 }
 
 /* Both views coexist during flight. Fade to the themed logo only after landing,
-   without animating its grayscale and drop-shadow filters. */
+   without animating its invert and drop-shadow filters. */
 @media (prefers-reduced-motion: no-preference) {
-  .chat-empty-logo-orange {
+  .chat-empty-logo-solid {
     transition: opacity 80ms linear;
   }
 
-  .chat-starters + .chat-empty-logo-shell .chat-empty-logo-orange {
+  .chat-starters + .chat-empty-logo-shell .chat-empty-logo-solid {
     opacity: 1;
     transition-duration: 48ms;
   }
@@ -2182,7 +2182,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .assistant-activity-
   inset: 0;
   width: 100%;
   height: 100%;
-  color: rgb(232 137 54);
+  /* Neutral waves over the white mark of dark themes; light themes use white below. */
+  color: rgb(0 0 0);
   mask-size: 100% 100%;
   mask-repeat: no-repeat;
   pointer-events: none;
@@ -2193,8 +2194,8 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .assistant-activity-
   width: 64px;
   height: auto;
   opacity: 0.5;
-  filter: grayscale(1) brightness(1.1)
-    drop-shadow(0 1px 1px var(--vscode-keybindingLabel-shadow, rgb(0 0 0 / 28%)));
+  /* The black mark turns white in dark themes, like the editor icons. */
+  filter: invert(1) drop-shadow(0 1px 1px var(--vscode-keybindingLabel-shadow, rgb(0 0 0 / 28%)));
   user-select: none;
   -webkit-user-drag: none;
   pointer-events: auto;
@@ -2206,6 +2207,10 @@ body:is(.vscode-light, .vscode-high-contrast-light) .chat-empty-logo-waves {
 
 body:is(.vscode-light, .vscode-high-contrast-light) .chat-empty-logo {
   filter: drop-shadow(0 1px 1px var(--vscode-keybindingLabel-shadow, rgb(0 0 0 / 28%)));
+}
+
+body:not(.vscode-light, .vscode-high-contrast-light) .chat-empty-logo-solid {
+  filter: invert(1);
 }
 
 @media (prefers-reduced-motion: reduce) {

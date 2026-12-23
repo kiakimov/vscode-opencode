@@ -1,6 +1,6 @@
 # macOS notification helper
 
-This first-party Objective-C app uses Apple's UserNotifications framework. It supplies the OpenCode name, `assets/icon.png`, and bundle identifier `com.kiakimov.opencode.notifications`. It sends notifications and checks editor visibility. Banners are silent; the extension plays its configured sound separately.
+This first-party Objective-C app uses Apple's UserNotifications framework. It supplies the OpenCode name, `assets/app-icon.png`, and bundle identifier `com.kiakimov.opencode.notifications`. It sends notifications and checks editor visibility. Banners are silent; the extension plays its configured sound separately.
 
 ## Build and packaging
 

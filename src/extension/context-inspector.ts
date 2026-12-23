@@ -7,6 +7,7 @@ import type { ServerEvent } from '../shared/protocol';
 import type { OpenCodeServer } from './server';
 import { workspaceFile } from './util/workspace-file';
 import { inspectorHtml } from './context-inspector-view';
+import { panelIconPath } from './panel-icon';
 
 export function promptIndex<T>(
   value: T,
@@ -89,7 +90,7 @@ export class ContextInspector {
       { enableScripts: true, localResourceRoots: [] }
     );
     this.panel = panel;
-    panel.iconPath = vscode.Uri.joinPath(this.extensionUri, 'assets', 'icon.png');
+    panel.iconPath = panelIconPath(this.extensionUri);
     panel.onDidDispose(() => {
       this.reset();
       this.panel = undefined;

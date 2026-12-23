@@ -1,4 +1,4 @@
-<img src="assets/icon.png" alt="OpenCode" width="64" />
+<img src="assets/app-icon.png" alt="OpenCode" width="64" />
 
 # OpenCode for VS Code
 
