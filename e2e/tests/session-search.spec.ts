@@ -828,7 +828,7 @@ const chatFilesCases = {
           },
           { filePath: '/workspace/test/reports/legacy.test.ts', type: 'delete', deletions: 41 },
         ]),
-        { tool: 'varro_step_files', stepFiles: ['package-lock.json'] },
+        { tool: 'opencode_step_files', stepFiles: ['package-lock.json'] },
       ]),
     ],
   },
@@ -1355,8 +1355,8 @@ test('lists files changed by nested claude-agent subagents across paged historie
   ]);
   const historyReads = await page.evaluate(() =>
     // SAFETY: The e2e harness installs this request log before the webview mounts.
-    (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
-      .__varroE2E!.requests.map(({ path }) =>
+    (window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } })
+      .__openCodeE2E!.requests.map(({ path }) =>
         /^\/session\/([^/?]+)\/message(?:\?(.*))?$/.exec(path)
       )
       .filter((match) => !!match)
@@ -1380,8 +1380,8 @@ test('lists files changed by nested claude-agent subagents across paged historie
     await page.evaluate(() =>
       // SAFETY: The e2e harness records open requests on this window object.
       (
-        window as Window & { __varroE2E?: { openTargets?: Array<{ path: string }> } }
-      ).__varroE2E?.openTargets?.at(-1)
+        window as Window & { __openCodeE2E?: { openTargets?: Array<{ path: string }> } }
+      ).__openCodeE2E?.openTargets?.at(-1)
     )
   ).toMatchObject({ path: '/workspace/src/report.ts' });
 });

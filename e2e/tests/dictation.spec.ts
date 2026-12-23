@@ -6,7 +6,7 @@ import { waitForHarnessStartup } from './helpers';
 interface DictationHarnessWindow extends Window {
   dictationActions?: string[];
   dictationState?: DictationRecordingState;
-  __varroE2E?: { requests: Array<{ path: string }> };
+  __openCodeE2E?: { requests: Array<{ path: string }> };
 }
 
 for (const provider of ['handy', 'hex'] as const) {
@@ -185,7 +185,7 @@ for (const provider of ['handy', 'hex'] as const) {
         const harness = window as DictationHarnessWindow;
         return {
           actions: harness.dictationActions,
-          sends: harness.__varroE2E?.requests.filter((request) =>
+          sends: harness.__openCodeE2E?.requests.filter((request) =>
             request.path.includes('/prompt_async')
           ).length,
         };

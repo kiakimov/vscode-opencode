@@ -346,7 +346,7 @@ describe('AssistantMessageContent', () => {
         sessionID: 'session-1',
         messageID,
         type: 'file' as const,
-        url: `varro-content:/session/session-1/message/${messageID}/part/${id}:file:${index}`,
+        url: `opencode-content:/session/session-1/message/${messageID}/part/${id}:file:${index}`,
         mime,
         filename: `/tmp/shot-${index}.png`,
       }));

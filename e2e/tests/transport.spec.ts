@@ -9,9 +9,9 @@ function getActiveSessionId(page: Page) {
       // SAFETY: The isolated harness exposes its composer state on the page window.
       (
         window as Window & {
-          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+          __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
         }
-      ).__varroE2E?.getComposerState?.().activeSessionId
+      ).__openCodeE2E?.getComposerState?.().activeSessionId
   );
 }
 

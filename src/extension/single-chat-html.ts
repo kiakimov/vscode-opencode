@@ -1,5 +1,5 @@
 /** Marks the container's persisted state; the container has no route of its own to restore. */
-export const SINGLE_CHAT_CONTAINER_STATE = 'varro.singleChatContainer';
+export const SINGLE_CHAT_CONTAINER_STATE = 'opencode.singleChatContainer';
 
 // Only the container acquires the VS Code API.
 export function containerHtml(source: string, nonce: string) {
@@ -14,7 +14,7 @@ let selected;
 function setHidden(frame, hidden) {
   if (frame.inert === hidden) return;
   frame.inert = hidden;
-  frame.contentWindow.dispatchEvent(new Event('varro-frame-visibility'));
+  frame.contentWindow.dispatchEvent(new Event('opencode-frame-visibility'));
 }
 function theme(frame) {
   const doc = frame.contentDocument;
@@ -46,11 +46,11 @@ window.addEventListener('message', event => {
     }
   } else if (type === 'render') {
     const frame = document.createElement('iframe');
-    frame.title = 'Varro chat';
+    frame.title = 'OpenCode chat';
     frame.inert = selected !== id;
     // A chat that slept or a recreated container starts from the copy the extension kept.
-    let state = old?.varroApi.getState() ?? savedState;
-    frame.varroApi = {
+    let state = old?.openCodeApi.getState() ?? savedState;
+    frame.openCodeApi = {
       initialize: () => {
         theme(frame);
         const styles = document.getElementById('_defaultStyles');
@@ -70,7 +70,7 @@ window.addEventListener('message', event => {
         state = next;
         if (frames.get(id) !== frame) return;
         // Queued messages have their own store in the extension and can carry large images.
-        const { 'varro.queuedMessages': _queued, ...kept } = next ?? {};
+        const { 'opencode.queuedMessages': _queued, ...kept } = next ?? {};
         vscode.postMessage({type:'frame-state', id, state: kept});
       },
       postMessage: message => {
@@ -86,7 +86,7 @@ window.addEventListener('message', event => {
       if (frames.get(id) !== frame) return;
       const doc = frame.contentDocument;
       if (!doc) {
-        frame.replaceWith('Varro could not load the chat document.');
+        frame.replaceWith('The extension could not load the chat document.');
         return;
       }
       doc.open();

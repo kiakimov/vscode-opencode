@@ -30,9 +30,9 @@ test.afterEach(async ({ page }, testInfo) => {
     // SAFETY: This read-only state belongs to the isolated E2E harness.
     const harness = (
       window as typeof window & {
-        __varroE2E?: { getComposerState?: () => HarnessComposerState };
+        __openCodeE2E?: { getComposerState?: () => HarnessComposerState };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return {
       harnessPresent: Boolean(harness),
       composer: harness?.getComposerState?.(),
@@ -84,7 +84,7 @@ for (const scenario of ['large-transcript', 'blank', 'busy-stop-send']) {
             data: {
               type: 'files/dropped',
               payload: Array.from({ length: 6 }, (_, index) => ({
-                path: `/workspace/varro/src/attachment-${index}.ts`,
+                path: `/workspace/opencode/src/attachment-${index}.ts`,
                 relativePath: `src/attachment-${index}.ts`,
                 type: 'file',
               })),

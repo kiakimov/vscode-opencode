@@ -47,7 +47,7 @@ const STEP_FILES_API_TIMEOUT_MS = 10_000;
 export const STEP_FILES_API_STOP_MS = 15_000;
 const STEP_FILES_MAX_BYTES = 16 * 1024 * 1024;
 export const STEP_FILES_MAX_API_SESSIONS = 500;
-/** Also counts Varro's helper sessions, which are listed as children but not used. */
+/** Also counts the extension's helper sessions, which are listed as children but not used. */
 export const STEP_FILES_MAX_API_CHILD_ROWS = 1_000;
 export const STEP_FILES_SMALL_CHILD_PAGE = 10;
 const FORK_MOVES_MAX_BYTES = 1024 * 1024;

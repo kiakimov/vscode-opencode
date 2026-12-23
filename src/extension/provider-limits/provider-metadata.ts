@@ -6,7 +6,7 @@ import type {
   ProviderLimitWindow,
 } from '../../shared/protocol';
 import { asRecord, getString } from '../../shared/type-utils';
-import { resolveProviderAuthToken, toLabel, VARRO_USER_AGENT } from './adapter-utils';
+import { resolveProviderAuthToken, toLabel, OC_VSCODE_USER_AGENT } from './adapter-utils';
 
 import type { ProviderAuthRecord, ProviderMetadata } from './types';
 const PROVIDER_LIMIT_PROBE_BASES: Record<string, string> = {
@@ -183,9 +183,9 @@ export function buildProviderLimitProbe(
   };
 
   if (provider.id === 'github-copilot') {
-    headers['User-Agent'] = VARRO_USER_AGENT;
+    headers['User-Agent'] = OC_VSCODE_USER_AGENT;
     headers['Editor-Version'] = 'vscode/1.91.0';
-    headers['Editor-Plugin-Version'] = 'varro/0.1.0';
+    headers['Editor-Plugin-Version'] = 'opencode/0.1.0';
   }
 
   return {

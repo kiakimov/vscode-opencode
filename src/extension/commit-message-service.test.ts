@@ -399,7 +399,7 @@ describe('CommitMessageService', () => {
         const body = requestBody(request, native ? '/api/experimental/generate' : '/message?');
         expect(body).toMatchObject({
           [native ? 'prompt' : 'system']: expect.stringMatching(
-            /^VARRO_TRACE_V1 \{"purpose":"commit-message","workspaceID":"[a-f0-9]{64}"/
+            /^OC_VSCODE_TRACE_V1 \{"purpose":"commit-message","workspaceID":"[a-f0-9]{64}"/
           ),
         });
         expect(body?.[native ? 'prompt' : 'system']).not.toContain('"sessionID"');
@@ -413,12 +413,12 @@ describe('CommitMessageService', () => {
 
   it('replaces Generate with Cancel in the same toolbar position for the active repository only', () => {
     const menus = packageJson.contributes.menus['scm/title'];
-    expect(menus.find((menu) => menu.command === 'varro.generateCommitMessage')).toMatchObject({
-      when: 'scmProvider == git && scmProviderRootUri not in varro:commitMessageGenerationRoots',
+    expect(menus.find((menu) => menu.command === 'opencode.generateCommitMessage')).toMatchObject({
+      when: 'scmProvider == git && scmProviderRootUri not in opencode:commitMessageGenerationRoots',
       group: 'navigation@99',
     });
-    expect(menus.find((menu) => menu.command === 'varro.cancelCommitMessage')).toMatchObject({
-      when: 'scmProvider == git && scmProviderRootUri in varro:commitMessageGenerationRoots',
+    expect(menus.find((menu) => menu.command === 'opencode.cancelCommitMessage')).toMatchObject({
+      when: 'scmProvider == git && scmProviderRootUri in opencode:commitMessageGenerationRoots',
       group: 'navigation@99',
     });
   });
@@ -599,19 +599,19 @@ describe('CommitMessageService', () => {
     );
     expect(mocks.executeCommand).toHaveBeenCalledWith(
       'setContext',
-      'varro:commitMessageGenerationRoots',
+      'opencode:commitMessageGenerationRoots',
       ['file:///repo-a', 'file:///repo-b']
     );
     await service.cancel({ rootUri: firstRepository.rootUri } as vscode.SourceControl);
     await first;
     expect(mocks.executeCommand).toHaveBeenCalledWith(
       'setContext',
-      'varro:commitMessageGenerationRoots',
+      'opencode:commitMessageGenerationRoots',
       ['file:///repo-b']
     );
     expect(mocks.executeCommand).toHaveBeenLastCalledWith(
       'setContext',
-      'varro:generatingCommitMessage',
+      'opencode:generatingCommitMessage',
       true
     );
     secondStatus.resolve();
@@ -622,12 +622,12 @@ describe('CommitMessageService', () => {
     expect(secondRepository.inputBox.value).toContain('feat: generated message');
     expect(mocks.executeCommand).toHaveBeenLastCalledWith(
       'setContext',
-      'varro:generatingCommitMessage',
+      'opencode:generatingCommitMessage',
       false
     );
     expect(mocks.executeCommand).toHaveBeenCalledWith(
       'setContext',
-      'varro:commitMessageGenerationRoots',
+      'opencode:commitMessageGenerationRoots',
       []
     );
   });
@@ -710,7 +710,7 @@ describe('CommitMessageService', () => {
     ]);
 
     const sessionBody = requestBody(request, '/session?');
-    expect(sessionBody?.metadata).toEqual({ varroInternal: 'commit-message' });
+    expect(sessionBody?.metadata).toEqual({ openCodeInternal: 'commit-message' });
     const rules = sessionBody?.permission as PermissionRule[];
     expect(resolveToolAction(rules, 'StructuredOutput')).toBe('allow');
     expect(resolveToolAction(rules, 'bash')).toBe('deny');
@@ -1506,7 +1506,7 @@ describe('CommitMessageService', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     await generation;
     expect(mocks.window.showErrorMessage).toHaveBeenCalledWith(
-      'Preparing commit message timed out. Check the Varro connection.'
+      'Preparing commit message timed out. Check the OpenCode connection.'
     );
     startup.resolve();
     await flush();

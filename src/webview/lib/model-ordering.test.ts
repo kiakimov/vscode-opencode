@@ -91,7 +91,7 @@ describe('sortProviderModels', () => {
     ]);
   });
 
-  describe.each(['varro-claude', 'claude-agent'])('%s model ordering', (providerID) => {
+  describe.each(['opencode-claude', 'claude-agent'])('%s model ordering', (providerID) => {
     it('orders tiers as Fable, Opus, Sonnet, then Haiku', () => {
       const models = [
         createModel('haiku', 'Haiku', { release_date: '2027-01-01' }),
@@ -164,7 +164,7 @@ describe('sortProviderModels', () => {
     });
   });
 
-  it.each([undefined, 'anthropic', 'varro-claude-copy', 'claude-agent-copy'])(
+  it.each([undefined, 'anthropic', 'opencode-claude-copy', 'claude-agent-copy'])(
     'does not apply Claude tier ordering to provider %s',
     (providerID) => {
       const models = [

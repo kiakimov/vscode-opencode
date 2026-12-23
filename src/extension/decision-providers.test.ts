@@ -105,9 +105,9 @@ describe('native decision model settings', () => {
     expect(status.jev.autoApprove).toBe(true);
   });
 });
-describe('Jev selection in varro.permissions.decisionModel', () => {
+describe('Jev selection in opencode.permissions.decisionModel', () => {
   const secrets = () => {
-    const stored = new Map<string, string>([['varro.typesafe.apiKey', 'ts-key']]);
+    const stored = new Map<string, string>([['opencode.typesafe.apiKey', 'ts-key']]);
     return {
       stored,
       storage: {
@@ -187,7 +187,7 @@ describe('Jev selection in varro.permissions.decisionModel', () => {
     // SAFETY: The fixture implements every SecretStorage member DecisionProviders calls.
     const providers = new DecisionProviders(storage as never);
     await providers.handle({ action: 'disconnect' });
-    expect(stored.has('varro.typesafe.apiKey')).toBe(false);
+    expect(stored.has('opencode.typesafe.apiKey')).toBe(false);
     expect(settings.get('permissions.decisionModel')).toBe(remaining);
   });
 
@@ -202,7 +202,7 @@ describe('Jev selection in varro.permissions.decisionModel', () => {
         connected: true,
         credentialSource: 'secret',
       });
-      stored.set('varro.typesafe.apiKey', '   ');
+      stored.set('opencode.typesafe.apiKey', '   ');
       expect(await providers.getApiKey()).toBe('env-key');
       expect((await providers.status()).jev.credentialSource).toBe('environment');
       vi.stubEnv('TYPESAFE_API_KEY', '');
@@ -234,7 +234,7 @@ describe('Jev selection in varro.permissions.decisionModel', () => {
       });
       // A rejected key is never written, not even temporarily.
       expect(store).not.toHaveBeenCalled();
-      expect(stored.has('varro.typesafe.apiKey')).toBe(false);
+      expect(stored.has('opencode.typesafe.apiKey')).toBe(false);
       expect(ui.showErrorMessage).toHaveBeenCalledWith(
         'Could not connect TypeSafe Jev: 401 Unauthorized'
       );
@@ -253,12 +253,12 @@ describe('Jev selection in varro.permissions.decisionModel', () => {
       expect(createClient).toHaveBeenLastCalledWith('ts-new');
       expect(evaluate).toHaveBeenLastCalledWith(
         'jev-latest',
-        'Connection check from Varro.',
+        'Connection check from the extension.',
         expect.any(Object),
         10_000
       );
-      expect(store).toHaveBeenCalledExactlyOnceWith('varro.typesafe.apiKey', 'ts-new');
-      expect(stored.get('varro.typesafe.apiKey')).toBe('ts-new');
+      expect(store).toHaveBeenCalledExactlyOnceWith('opencode.typesafe.apiKey', 'ts-new');
+      expect(stored.get('opencode.typesafe.apiKey')).toBe('ts-new');
       expect(ui.showInformationMessage).toHaveBeenCalledOnce();
 
       ui.showInputBox.mockResolvedValue('   ');

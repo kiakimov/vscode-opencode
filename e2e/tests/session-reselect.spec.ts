@@ -14,13 +14,13 @@ test('recovers a missed reply when a retained chat receives focus without a visi
         // SAFETY: The loaded fixture exposes these methods without emitting a UI event.
         const harness = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               getSessionMessages(sessionId: string): MessageEntry[];
               updateMessageInfo(info: Message): void;
               updateMessagePart(part: Part): void;
             };
           }
-        ).__varroE2E!;
+        ).__openCodeE2E!;
         const sessionId = 'session-sticky-preview';
         const latest = harness
           .getSessionMessages(sessionId)
@@ -98,7 +98,7 @@ for (const theme of ['dark', 'light']) {
         element.dispatchEvent(new Event('scroll'));
       });
       await expect(page.locator('.latest-user-message-sticky')).toBeVisible();
-      await page.evaluate(() => document.documentElement.classList.add('varro-editor-surface'));
+      await page.evaluate(() => document.documentElement.classList.add('opencode-editor-surface'));
       const shell = page.locator('.chat-main-shell');
       const before = await list.evaluate((element) => element.scrollTop);
       const geometry = await shell.evaluate((element) => {

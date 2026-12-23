@@ -116,7 +116,7 @@ export async function dispatchCdpClick(
 
 /** Resolves the VS Code GUI executable; `expected` completes the not-found guidance. */
 export async function resolveVscodeExecutable(expected) {
-  const configured = process.env.VARRO_VSCODE_EXECUTABLE?.trim();
+  const configured = process.env.OC_VSCODE_VSCODE_EXECUTABLE?.trim();
   if (configured) {
     await access(configured);
     return configured;
@@ -140,7 +140,7 @@ export async function resolveVscodeExecutable(expected) {
   }
 
   throw new Error(
-    `Could not locate the VS Code application executable; set VARRO_VSCODE_EXECUTABLE to ${expected}`
+    `Could not locate the VS Code application executable; set OC_VSCODE_VSCODE_EXECUTABLE to ${expected}`
   );
 }
 
@@ -247,7 +247,7 @@ async function bringTargetToFront(webSocketDebuggerUrl) {
   }
 }
 
-export function hasRecreatedVarroTarget(originalTargetId, currentTargetId, sawUnavailable) {
+export function hasRecreatedOpenCodeTarget(originalTargetId, currentTargetId, sawUnavailable) {
   if (!currentTargetId) return false;
   return originalTargetId ? currentTargetId !== originalTargetId : sawUnavailable;
 }
@@ -257,7 +257,7 @@ export function getVscodeSidebarGeometry(documentValue, viewportWidth) {
     (element) => element.getBoundingClientRect()
   );
   const candidates = [...documentValue.querySelectorAll('iframe.webview')].filter((iframe) => {
-    if (!iframe.src.includes('extensionId=koltyakov.varro') && !iframe.title.includes('Varro')) {
+    if (!iframe.src.includes('extensionId=kiakimov.opencode') && !iframe.title.includes('OpenCode')) {
       return false;
     }
     const frame = iframe.getBoundingClientRect();
@@ -277,7 +277,7 @@ export function getVscodeSidebarGeometry(documentValue, viewportWidth) {
   });
   if (candidates.length !== 1) {
     return {
-      error: `expected one visible Varro sidebar iframe, found ${String(candidates.length)}`,
+      error: `expected one visible OpenCode sidebar iframe, found ${String(candidates.length)}`,
     };
   }
 
@@ -292,7 +292,7 @@ export function getVscodeSidebarGeometry(documentValue, viewportWidth) {
     .filter(({ distance }) => distance < 12)
     .toSorted((left, right) => left.distance - right.distance)
     .find(({ element, x }) => element.contains(documentValue.elementFromPoint(x, y)));
-  if (!sash) return { error: 'could not find a vertical sash beside the Varro sidebar iframe' };
+  if (!sash) return { error: 'could not find a vertical sash beside the OpenCode sidebar iframe' };
   return {
     frame: [frame.x, frame.y, frame.width, frame.height],
     sashX: sash.x,
@@ -404,7 +404,7 @@ export async function executeVscodeCommand(
         }
       }
       if (
-        commandLabel !== 'Varro: Focus Chat' ||
+        commandLabel !== 'OpenCode: Focus Chat' ||
         !(error instanceof Error) ||
         !error.message.startsWith('VS Code command palette did not find the requested command:')
       ) {
@@ -415,7 +415,7 @@ export async function executeVscodeCommand(
       await dismissPalette();
       const response = await requests.call('Runtime.evaluate', {
         expression: `(() => {
-          const points = [...document.querySelectorAll('a[aria-label="OpenCode"], a[aria-label="Varro"]')].flatMap(element => {
+          const points = [...document.querySelectorAll('a[aria-label="OpenCode"], a[aria-label="OpenCode"]')].flatMap(element => {
             const rect = element.getBoundingClientRect();
             const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
             if (rect.width <= 0 || rect.height <= 0 || x < 0 || x >= innerWidth || y < 0 || y >= innerHeight) return [];
@@ -524,7 +524,7 @@ export async function resizeVscodeSidebar(remoteDebuggingPort, targetWidth, time
         });
         const value = geometry.result.value;
         if (!value || value.error) {
-          throw new Error(value?.error || 'Varro iframe or secondary-sidebar sash is not ready');
+          throw new Error(value?.error || 'OpenCode iframe or secondary-sidebar sash is not ready');
         }
 
         lastWidth = value.frame[2];
@@ -559,7 +559,7 @@ export async function resizeVscodeSidebar(remoteDebuggingPort, targetWidth, time
         const measuredValue = measured.result.value;
         if (!measuredValue || measuredValue.error) {
           throw new Error(
-            measuredValue?.error || 'Varro iframe or secondary-sidebar sash is not ready'
+            measuredValue?.error || 'OpenCode iframe or secondary-sidebar sash is not ready'
           );
         }
         lastWidth = measuredValue.frame[2];
@@ -578,28 +578,28 @@ export async function resizeVscodeSidebar(remoteDebuggingPort, targetWidth, time
   }
 
   throw new Error(
-    `Could not resize the Varro sidebar to ${String(targetWidth)}px${lastWidth === null ? '' : ` (last measured ${String(lastWidth)}px)`}${lastError === null ? '' : `; last error: ${lastError}`}`
+    `Could not resize the OpenCode sidebar to ${String(targetWidth)}px${lastWidth === null ? '' : ` (last measured ${String(lastWidth)}px)`}${lastError === null ? '' : `; last error: ${lastError}`}`
   );
 }
 
 export async function reloadVscodeWindow(
   remoteDebuggingPort,
   timeoutMs = 20_000,
-  expectedVarroTargetId = null
+  expectedOpenCodeTargetId = null
 ) {
   const targets = await listCdpTargets(remoteDebuggingPort);
   const workbench = targets.find(isVscodeWorkbenchTarget);
   if (!workbench?.webSocketDebuggerUrl) throw new Error('VS Code workbench target is not ready');
-  const originalVarroTargetIds = new Set(
+  const originalOpenCodeTargetIds = new Set(
     targets
       .filter(
-        (target) => target.type === 'iframe' && target.url.includes('extensionId=koltyakov.varro')
+        (target) => target.type === 'iframe' && target.url.includes('extensionId=kiakimov.opencode')
       )
       .map((target) => target.id)
   );
-  if (expectedVarroTargetId && !originalVarroTargetIds.has(expectedVarroTargetId)) {
+  if (expectedOpenCodeTargetId && !originalOpenCodeTargetIds.has(expectedOpenCodeTargetId)) {
     throw new Error(
-      `Requested Varro target ${expectedVarroTargetId} is not attached to the workbench`
+      `Requested OpenCode target ${expectedOpenCodeTargetId} is not attached to the workbench`
     );
   }
 
@@ -610,20 +610,20 @@ export async function reloadVscodeWindow(
     try {
       const currentTargets = await listCdpTargets(remoteDebuggingPort);
       const currentWorkbench = currentTargets.find(isVscodeWorkbenchTarget);
-      const varroTargets = currentTargets.filter(
-        (target) => target.type === 'iframe' && target.url.includes('extensionId=koltyakov.varro')
+      const openCodeTargets = currentTargets.filter(
+        (target) => target.type === 'iframe' && target.url.includes('extensionId=kiakimov.opencode')
       );
-      const hasRecreatedVarro = varroTargets.some(
-        (target) => !originalVarroTargetIds.has(target.id)
+      const hasRecreatedOpenCode = openCodeTargets.some(
+        (target) => !originalOpenCodeTargetIds.has(target.id)
       );
-      if (currentWorkbench?.webSocketDebuggerUrl && hasRecreatedVarro) {
+      if (currentWorkbench?.webSocketDebuggerUrl && hasRecreatedOpenCode) {
         await bringTargetToFront(currentWorkbench.webSocketDebuggerUrl);
         return;
       }
     } catch {}
     await new Promise((resolve) => setTimeout(resolve, 200));
   }
-  throw new Error('VS Code did not finish reloading the Varro webview');
+  throw new Error('VS Code did not finish reloading the OpenCode webview');
 }
 
 async function readProcessBirthIdentity(pid) {

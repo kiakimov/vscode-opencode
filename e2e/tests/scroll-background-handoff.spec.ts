@@ -120,8 +120,8 @@ for (const measured of [false, true]) {
       await page.evaluate((sessionID) => {
         // SAFETY: This isolated page installs the production-event replay transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E;
         if (!harness) throw new Error('Missing playback harness');
         harness.replayServerEvent({
           type: 'session.status',
@@ -141,8 +141,8 @@ for (const measured of [false, true]) {
         async ({ sessionID, assistant: resumedFrom, split: splitNotice }) => {
           // SAFETY: This isolated page installs the production-event replay transport.
           const harness = (
-            window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-          ).__varroE2E;
+            window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+          ).__openCodeE2E;
           const list = document.querySelector<HTMLElement>('.interactive-list');
           const marker = list?.querySelector<HTMLElement>(
             '[data-msg-id="background-answer"] .rendered-markdown p:last-child'

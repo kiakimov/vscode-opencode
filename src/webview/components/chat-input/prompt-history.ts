@@ -132,7 +132,7 @@ export function createPromptHistory(options: NavigationOptions) {
       !sendAnimationActive() &&
       !workspaceSendPending(),
     request: (input, signal) =>
-      client.varro.completePrompt(
+      client.opencode.completePrompt(
         {
           ...input,
           variant: getPromptCompletionVariant(state.promptCompletionModel, state.providers),

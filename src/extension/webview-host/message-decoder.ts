@@ -66,7 +66,7 @@ import { sanitizeQueuedMessages, sanitizeClipboardImages } from './queued-messag
 import { isAllowedExternalUrl } from './external-url-policy';
 import { isSafeCssColor } from '../mermaid-diagram-html';
 
-// The webview may only ask for the provider authentication commands Varro itself
+// The webview may only ask for the provider authentication commands the extension itself
 // authored. Anything else is dropped, so a compromised webview cannot run arbitrary
 // shell text in the user's terminal.
 const ALLOWED_TERMINAL_COMMANDS = new Set<string>([

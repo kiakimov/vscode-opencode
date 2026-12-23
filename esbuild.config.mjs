@@ -28,7 +28,7 @@ const verifySelfContainedBundle = {
       await verifyMacOSNotifierAsset();
       for (const extension of ['zip', 'json']) {
         copyFileSync(
-          resolve(projectRoot, `assets/notifications/varro-notifier.${extension}`),
+          resolve(projectRoot, `assets/notifications/opencode-notifier.${extension}`),
           resolve(dirname(extensionOutfile), `macos-notifier.${extension}`)
         );
       }
@@ -43,7 +43,7 @@ const common = {
   outfile: extensionOutfile,
   bundle: true,
   loader: { '.svg': 'text' },
-  define: { __VARRO_VERSION__: JSON.stringify(version) },
+  define: { __OC_VSCODE_VERSION__: JSON.stringify(version) },
   external: ['vscode'],
   format: 'cjs',
   mainFields: ['module', 'main'],

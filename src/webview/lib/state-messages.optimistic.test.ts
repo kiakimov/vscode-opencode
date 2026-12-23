@@ -671,7 +671,7 @@ describe('optimistic file part de-duplication', () => {
       const canonicalPdf = {
         ...localPdf,
         id: 'server-pdf',
-        url: 'varro-content:/session/session-1/message/msg-1/part/server-pdf',
+        url: 'opencode-content:/session/session-1/message/msg-1/part/server-pdf',
       };
       upsertMessage({ info, parts: [textPart('msg-1-part-0', 'msg-1', 'Review this'), localPdf] });
       flushSolid();
@@ -710,11 +710,11 @@ describe('optimistic image part de-duplication', () => {
     flushSolid();
     const renamed = imagePart('server-second', 'msg-1', {
       filename: 'renamed.png',
-      url: 'varro-content:/second',
+      url: 'opencode-content:/second',
     });
     const first = imagePart('server-first', 'msg-1', {
       filename: 'first.png',
-      url: 'varro-content:/first',
+      url: 'opencode-content:/first',
     });
     setMessagesIncremental([{ info: userMessage('msg-1'), parts: [renamed, first] }], {
       preserveExtraParts: true,
@@ -733,7 +733,7 @@ describe('optimistic image part de-duplication', () => {
     const canonical = local.map((part, index) => ({
       ...part,
       id: `server-${index}`,
-      url: `varro-content:/session/session-1/message/msg-1/part/server-${index}`,
+      url: `opencode-content:/session/session-1/message/msg-1/part/server-${index}`,
     }));
     upsertMessage({
       info: userMessage('msg-1'),
@@ -764,7 +764,7 @@ describe('optimistic image part de-duplication', () => {
     flushSolid();
     upsertMessageInfo(userMessage('msg-1'));
     flushSolid();
-    upsertPart(imagePart('server-image', 'msg-1', { url: 'varro-content:/image' }));
+    upsertPart(imagePart('server-image', 'msg-1', { url: 'opencode-content:/image' }));
     flushSolid();
     upsertMessageInfo(userMessage('msg-1'));
     flushSolid();
@@ -780,7 +780,7 @@ describe('optimistic image part de-duplication', () => {
     );
     const first = imagePart('server-0', 'msg-1', {
       filename: '0.png',
-      url: 'varro-content:/image-0',
+      url: 'opencode-content:/image-0',
     });
     upsertMessage({ info: userMessage('msg-1'), parts: local });
     flushSolid();
@@ -807,7 +807,7 @@ describe('optimistic image part de-duplication', () => {
     flushSolid();
     const second = imagePart('server-1', 'msg-1', {
       filename: '1.png',
-      url: 'varro-content:/image-1',
+      url: 'opencode-content:/image-1',
     });
     setMessagesIncremental([{ info: userMessage('msg-1'), parts: [second] }], {
       preserveExtraParts: true,

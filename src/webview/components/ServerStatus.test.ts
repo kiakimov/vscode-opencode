@@ -68,7 +68,7 @@ describe('ServerStatus', () => {
   });
 
   it('shows only detection progress before a startup decision', () => {
-    setState(storePath('emptyStateLogoUri', 'https://example.test/varro.png'));
+    setState(storePath('emptyStateLogoUri', 'https://example.test/opencode.png'));
     display({ state: 'stopped' });
     expect(
       container.querySelector('[aria-label="Detecting OpenCode server"] img')?.classList
@@ -96,7 +96,7 @@ describe('ServerStatus', () => {
     click('Show Output');
     expect(post.mock.calls).toEqual([
       [{ type: 'server/restart' }],
-      [{ type: 'vscode/open-settings', payload: { query: 'varro.server' } }],
+      [{ type: 'vscode/open-settings', payload: { query: 'opencode.server' } }],
       [{ type: 'vscode/show-output' }],
     ]);
   });

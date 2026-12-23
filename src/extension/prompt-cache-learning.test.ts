@@ -61,7 +61,7 @@ describe('PromptCacheLearner', () => {
 
   it('ignores malformed stored state', () => {
     const { persistence } = memoryPersistence({
-      key: 'varro.promptCache.learned',
+      key: 'opencode.promptCache.learned',
       value: { histograms: { 'claude-agent/opus': [[1, 2]] }, watermarks: { ses_1: 'late' } },
     });
     const learner = new PromptCacheLearner(persistence);

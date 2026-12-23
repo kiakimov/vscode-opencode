@@ -1,9 +1,9 @@
 import { mkdir } from 'node:fs/promises';
 import path from 'node:path';
 
-/** Scope current records and the HOME/temp paths used by older Varro builds. */
-export async function isolateVarroTestState(environment, root) {
-  if (!path.isAbsolute(root)) throw new Error('Varro test profile root must be absolute');
+/** Scope current records and the HOME/temp paths used by older OpenCode builds. */
+export async function isolateOpenCodeTestState(environment, root) {
+  if (!path.isAbsolute(root)) throw new Error('OpenCode test profile root must be absolute');
   const home = path.join(root, 'home');
   const temporary = path.join(root, 'tmp');
   const state = path.join(root, 'state');
@@ -14,7 +14,7 @@ export async function isolateVarroTestState(environment, root) {
     )
   );
   Object.assign(environment, {
-    VARRO_TEST_STATE_ROOT: path.join(state, 'varro-test'),
+    OC_VSCODE_TEST_STATE_ROOT: path.join(state, 'opencode-test'),
     HOME: home,
     USERPROFILE: home,
     LOCALAPPDATA: localAppData,
@@ -26,5 +26,5 @@ export async function isolateVarroTestState(environment, root) {
     TMP: temporary,
     TEMP: temporary,
   });
-  return environment.VARRO_TEST_STATE_ROOT;
+  return environment.OC_VSCODE_TEST_STATE_ROOT;
 }

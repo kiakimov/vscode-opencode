@@ -26,7 +26,7 @@ export function DecisionProviderSection(props: {
     setBusy(true);
     setError('');
     try {
-      props.onStatusChange(await client.varro.decisionProviders.update(request));
+      props.onStatusChange(await client.opencode.decisionProviders.update(request));
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
@@ -69,7 +69,7 @@ export function DecisionProviderSection(props: {
       <Show when={expanded()}>
         <div class="decision-provider-body">
           <p class="decision-provider-description">
-            Jev can approve or deny permission requests. When Jev is unsure, Varro asks you.
+            Jev can approve or deny permission requests. When Jev is unsure, the extension asks you.
           </p>
           <label class="decision-provider-option">
             <input

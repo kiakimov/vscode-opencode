@@ -202,7 +202,7 @@ describe('migrateRenamedSettings', () => {
     await expect(migrateRenamedSettings(warn)).resolves.toBeUndefined();
 
     expect(warn).toHaveBeenCalledWith(
-      'Could not move varro.chat.autoApproveModel to varro.permissions.approveModel: settings file is read-only'
+      'Could not move opencode.chat.autoApproveModel to opencode.permissions.approveModel: settings file is read-only'
     );
     expect(readRenamedString('permissions.approveModel')).toBe('openai/judge');
   });

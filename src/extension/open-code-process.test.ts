@@ -42,7 +42,7 @@ import {
   OpenCodeProcess,
   readServerPortSetting,
 } from './open-code-process';
-import { getVarroStateDirectory } from './varro-state-paths';
+import { getOpenCodeStateDirectory } from './opencode-state-paths';
 
 const originalPlatform = process.platform;
 const SERVICE_PID = 1_074_000_000 + process.pid;
@@ -64,7 +64,7 @@ async function temporaryDirectory(prefix: string) {
 
 /** Writes the OpenCode service registration under a temporary XDG state directory. */
 async function registerLocalService(registration: unknown) {
-  const state = await temporaryDirectory('varro-local-service-');
+  const state = await temporaryDirectory('opencode-local-service-');
   vi.stubEnv('XDG_STATE_HOME', state);
   await mkdir(join(state, 'opencode'), { recursive: true });
   const file = join(state, 'opencode', 'service.json');
@@ -164,7 +164,7 @@ describe('OpenCode config paths', () => {
   });
 });
 
-describe('varro.server.port setting', () => {
+describe('opencode.server.port setting', () => {
   it.each([null, undefined, 'auto'])('treats %s as the default port', (value) => {
     expect(readServerPortSetting(value)).toBe('auto');
     expect(new OpenCodeProcess(readServerPortSetting(value), 'remote').url).toBe(
@@ -181,7 +181,7 @@ describe('varro.server.port setting', () => {
     'rejects %s with guidance to set a valid port or clear the setting',
     (value) => {
       expect(() => readServerPortSetting(value)).toThrow(
-        'Set varro.server.port to an integer between 1 and 65535, or clear it to use port 4096.'
+        'Set opencode.server.port to an integer between 1 and 65535, or clear it to use port 4096.'
       );
     }
   );
@@ -189,7 +189,7 @@ describe('varro.server.port setting', () => {
   it.each([0, -1, 1.5, 65_536, Number.NaN, Number.POSITIVE_INFINITY])(
     'rejects the invalid runtime port %s',
     (port) => {
-      expect(() => new OpenCodeProcess(port, 'remote')).toThrow('varro.server.port');
+      expect(() => new OpenCodeProcess(port, 'remote')).toThrow('opencode.server.port');
     }
   );
 });
@@ -216,12 +216,12 @@ describe('local OpenCode service registration', () => {
   });
 
   it('explains a missing registration without inspecting any listener', async () => {
-    const state = await temporaryDirectory('varro-no-service-');
+    const state = await temporaryDirectory('opencode-no-service-');
     vi.stubEnv('XDG_STATE_HOME', state);
     const manager = new OpenCodeProcess('auto', 'local');
 
     await expect(manager.connectLocalService(new AbortController().signal)).rejects.toThrow(
-      'No verified local OpenCode V2 service. Run "opencode service start", then reconnect Varro.'
+      'No verified local OpenCode V2 service. Run "opencode service start", then reconnect the extension.'
     );
     expect(mocks.inspectLocalServerAccount).not.toHaveBeenCalled();
   });
@@ -419,7 +419,7 @@ describe('replacement evidence', () => {
 
 describe('CLI resolution', () => {
   async function binaries(...names: string[]) {
-    const directory = await temporaryDirectory('varro-cli-');
+    const directory = await temporaryDirectory('opencode-cli-');
     for (const name of names) {
       await mkdir(join(directory, name, '..'), { recursive: true });
       await writeFile(join(directory, name), '#!/bin/sh\n');
@@ -458,7 +458,7 @@ describe('CLI resolution', () => {
 
   it('looks up a configured bare command through the server PATH', async () => {
     const directory = await binaries('opencode-custom');
-    mocks.pathEntries = ['/missing-varro-bin', directory];
+    mocks.pathEntries = ['/missing-opencode-bin', directory];
 
     const manager = new OpenCodeProcess(4096, 'remote', 'opencode-custom');
     expect(manager.resolveCommandInfo()).toEqual({
@@ -466,11 +466,11 @@ describe('CLI resolution', () => {
       found: true,
     });
 
-    const absent = new OpenCodeProcess(4096, 'remote', 'varro-missing-opencode-command');
+    const absent = new OpenCodeProcess(4096, 'remote', 'opencode-missing-opencode-command');
     expect(absent.getInstallInfo()).toMatchObject({
-      resolvedCommand: 'varro-missing-opencode-command',
+      resolvedCommand: 'opencode-missing-opencode-command',
       found: false,
-      searchedPaths: ['/missing-varro-bin', directory],
+      searchedPaths: ['/missing-opencode-bin', directory],
     });
   });
 
@@ -586,6 +586,6 @@ describe('workspace directory', () => {
     expect(manager.getWorkspaceCwd()).toBe('/repo');
 
     mocks.vscode.workspace.workspaceFolders = undefined;
-    expect(manager.getWorkspaceCwd()).toBe(getVarroStateDirectory('scratch'));
+    expect(manager.getWorkspaceCwd()).toBe(getOpenCodeStateDirectory('scratch'));
   });
 });

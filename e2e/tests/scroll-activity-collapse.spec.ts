@@ -129,12 +129,12 @@ for (const scenario of exitCases) {
           }> = [];
           const harness = (
             window as typeof window & {
-              __varroE2E: {
+              __openCodeE2E: {
                 getSessionMessages: (id: string) => MessageEntry[];
                 updateMessagePart: (part: Part) => void;
               };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           const running = harness
             .getSessionMessages(options.sessionId)
             .flatMap((message) => message.parts)
@@ -330,8 +330,8 @@ for (const scenario of exitCases) {
               text: payload.text,
             };
             const harness = (
-              window as typeof window & { __varroE2E: { updateMessagePart: (part: Part) => void } }
-            ).__varroE2E;
+              window as typeof window & { __openCodeE2E: { updateMessagePart: (part: Part) => void } }
+            ).__openCodeE2E;
             harness.updateMessagePart(part);
             window.postMessage(
               {
@@ -455,12 +455,12 @@ test('summary anchoring does not accumulate reserve for already-reachable layout
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: {
+        __openCodeE2E: {
           getSessionMessages: (id: string) => MessageEntry[];
           updateMessagePart: (part: Part) => void;
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     const running = harness
       .getSessionMessages('session-tool-cards')
       .flatMap((message) => message.parts)
@@ -616,12 +616,12 @@ test('activity exit tolerates persistent summary drift without observer feedback
     try {
       const harness = (
         window as typeof window & {
-          __varroE2E: {
+          __openCodeE2E: {
             getSessionMessages: (id: string) => MessageEntry[];
             updateMessagePart: (part: Part) => void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const running = harness
         .getSessionMessages('session-tool-cards')
         .flatMap((message) => message.parts)

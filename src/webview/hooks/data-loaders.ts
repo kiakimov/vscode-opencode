@@ -157,7 +157,7 @@ export function createStateBoundDataLoaderOperations(deps: {
     setSessionsLoadingMore: (value) => appStore.setState(storePath('sessionsLoadingMore', value)),
     setSessionsPaginationError: (message) =>
       appStore.setState(storePath('sessionsPaginationError', message)),
-    listRecycleBin: () => client.varro.recycleBin.list(),
+    listRecycleBin: () => client.opencode.recycleBin.list(),
     setRecycleBinEntries: sessionStore.setRecycleBinEntries,
     setRecycleBinLoadError: (message) =>
       appStore.setState(storePath('recycleBinLoadError', message)),

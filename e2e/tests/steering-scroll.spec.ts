@@ -7,7 +7,7 @@ import { getListDistanceFromBottom, getScrollMetrics, waitForAnimationFrames } f
 
 type SteeringWindow = Window & {
   capturedSteer?: { requestId: number; body: SessionSendBody };
-  __varroE2E?: {
+  __openCodeE2E?: {
     getSessionMessages(sessionId: string): MessageEntry[];
     updateMessagePart(part: Part): void;
     replayServerEvent(event: ServerEvent): void;
@@ -33,7 +33,7 @@ for (const virtual of [false, true]) {
       // Preserve production retention, then collapse the live tool into its summary.
       await page.waitForTimeout(2100);
       await page.evaluate((id) => {
-        const harness = (window as SteeringWindow).__varroE2E!;
+        const harness = (window as SteeringWindow).__openCodeE2E!;
         const running = harness
           .getSessionMessages(id)
           .flatMap((entry) => entry.parts)
@@ -136,12 +136,12 @@ for (const virtual of [false, true]) {
               },
             ],
           };
-          harness.__varroE2E!.replayServerEvent({
+          harness.__openCodeE2E!.replayServerEvent({
             type: 'message.updated',
             properties: { info: entry.info },
           });
           for (const part of entry.parts)
-            harness.__varroE2E!.replayServerEvent({
+            harness.__openCodeE2E!.replayServerEvent({
               type: 'message.part.updated',
               properties: { part },
             });

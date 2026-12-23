@@ -25,7 +25,7 @@ describe('RestProxy configuration', () => {
       try {
         const { proxy, callbacks } = createProxy();
         await proxy.handleRequest(
-          makePayload(504, 'POST', '/varro/prompt-completion/test', {
+          makePayload(504, 'POST', '/opencode/prompt-completion/test', {
             providerID: 'openrouter',
             modelID: 'openai/gpt-6-luna',
           })
@@ -57,7 +57,7 @@ describe('RestProxy configuration', () => {
   it('rejects malformed test requests before inference', async () => {
     const { proxy, callbacks } = createProxy();
     await proxy.handleRequest(
-      makePayload(505, 'POST', '/varro/prompt-completion/test', { modelID: 'missing-provider' })
+      makePayload(505, 'POST', '/opencode/prompt-completion/test', { modelID: 'missing-provider' })
     );
     expectLastApiResponse(callbacks, { id: 505, error: 'Invalid prompt completion test model' });
     expect(callbacks.server.request).not.toHaveBeenCalled();
@@ -73,7 +73,7 @@ describe('RestProxy configuration', () => {
     });
     try {
       await proxy.handleRequest(
-        makePayload(508, 'POST', '/varro/session/session-1/followups', {
+        makePayload(508, 'POST', '/opencode/session/session-1/followups', {
           assistantMessageId: 'a',
           userMessageId: 'u',
           userPrompt: 'Fix the parser',
@@ -104,7 +104,7 @@ describe('RestProxy configuration', () => {
         .mockResolvedValue({ summary: '', actions: [] });
       try {
         await proxy.handleRequest(
-          makePayload(513, 'POST', '/varro/session/session-1/followups', {
+          makePayload(513, 'POST', '/opencode/session/session-1/followups', {
             ...FOLLOWUP_SOURCE,
             model: { providerID: 'openai', modelID: 'session' },
             allowGenerate: true,
@@ -140,7 +140,7 @@ describe('RestProxy configuration', () => {
       const model = { providerID: 'openai', modelID: 'session', variant: 'high' };
       try {
         await proxy.handleRequest(
-          makePayload(511, 'POST', '/varro/session/session-1/followups', {
+          makePayload(511, 'POST', '/opencode/session/session-1/followups', {
             ...FOLLOWUP_SOURCE,
             model,
             allowGenerate: true,
@@ -171,7 +171,7 @@ describe('RestProxy configuration', () => {
   ])('does not infer without a valid session fallback: %j', async (model) => {
     const { proxy, callbacks } = createProxy();
     await proxy.handleRequest(
-      makePayload(512, 'POST', '/varro/session/session-1/followups', {
+      makePayload(512, 'POST', '/opencode/session/session-1/followups', {
         ...FOLLOWUP_SOURCE,
         model,
         allowGenerate: true,
@@ -199,7 +199,7 @@ describe('RestProxy configuration', () => {
         .mockResolvedValue({ summary: '', actions: [] });
       try {
         await proxy.handleRequest(
-          makePayload(509, 'POST', '/varro/session/session-1/followups', {
+          makePayload(509, 'POST', '/opencode/session/session-1/followups', {
             ...FOLLOWUP_SOURCE,
             allowGenerate,
             cacheOnly,
@@ -222,7 +222,7 @@ describe('RestProxy configuration', () => {
       .mockResolvedValue();
     try {
       await proxy.handleRequest(
-        makePayload(510, 'POST', '/varro/session/session-1/followups/dismiss', {
+        makePayload(510, 'POST', '/opencode/session/session-1/followups/dismiss', {
           ...FOLLOWUP_SOURCE,
         })
       );
@@ -251,7 +251,7 @@ describe('RestProxy configuration', () => {
     };
     try {
       await proxy.handleRequest(
-        makePayload(513, 'POST', '/varro/session/session-1/followups/session', {
+        makePayload(513, 'POST', '/opencode/session/session-1/followups/session', {
           ...source,
           action,
         })
@@ -278,7 +278,7 @@ describe('RestProxy configuration', () => {
         .mockResolvedValue(true);
       try {
         await proxy.handleRequest(
-          makePayload(514, 'POST', '/varro/session/session-1/followups/session', {
+          makePayload(514, 'POST', '/opencode/session/session-1/followups/session', {
             ...FOLLOWUP_SOURCE,
             action: { title: 'Fix the bug', prompt: 'Fix the reported bug.', sessionId },
           })
@@ -333,7 +333,7 @@ describe('RestProxy configuration', () => {
     mocks.vscode.window.showInformationMessage.mockClear();
     try {
       await proxy.handleRequest(
-        makePayload(506, 'POST', '/varro/prompt-completion/test', {
+        makePayload(506, 'POST', '/opencode/prompt-completion/test', {
           providerID: 'openai',
           modelID: 'fast',
         })
@@ -354,7 +354,7 @@ describe('RestProxy configuration', () => {
     mocks.vscode.window.showErrorMessage.mockClear();
     try {
       const pending = proxy.handleRequest({
-        ...makePayload(507, 'POST', '/varro/prompt-completion/test', {
+        ...makePayload(507, 'POST', '/opencode/prompt-completion/test', {
           providerID: 'openai',
           modelID: 'fast',
         }),
@@ -373,7 +373,7 @@ describe('RestProxy configuration', () => {
   it('rejects prompt completion assignment before saving an unsupported connection', async () => {
     const { proxy, callbacks } = createProxy();
     await proxy.handleRequest(
-      makePayload(500, 'POST', '/varro/opencode-config/model-routing', {
+      makePayload(500, 'POST', '/opencode/opencode-config/model-routing', {
         target: 'prompt_completion',
         providerID: 'openai',
         modelID: 'subscription-model',
@@ -401,7 +401,10 @@ describe('RestProxy configuration', () => {
     });
     const { proxy, callbacks } = createProxy();
     await proxy.handleRequest(
-      makePayload(502, 'POST', '/varro/prompt-completion', { draft: 'Add a feature', history: [] })
+      makePayload(502, 'POST', '/opencode/prompt-completion', {
+        draft: 'Add a feature',
+        history: [],
+      })
     );
     expectLastApiResponse(callbacks, {
       id: 502,
@@ -420,7 +423,7 @@ describe('RestProxy configuration', () => {
 
   it('rejects eligibility checks when native credentials are malformed', async () => {
     const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(makePayload(503, 'GET', '/varro/prompt-completion/models'));
+    await proxy.handleRequest(makePayload(503, 'GET', '/opencode/prompt-completion/models'));
     expectLastApiResponse(callbacks, {
       id: 503,
       error: 'Cannot verify prompt completion API credentials.',
@@ -438,7 +441,7 @@ describe('RestProxy configuration', () => {
   it('does not generate or create helpers when prompt completion is disabled', async () => {
     const { proxy, callbacks } = createProxy();
     await proxy.handleRequest(
-      makePayload(501, 'POST', '/varro/prompt-completion', {
+      makePayload(501, 'POST', '/opencode/prompt-completion', {
         draft: 'Add a feature',
         history: [],
       })

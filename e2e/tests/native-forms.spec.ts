@@ -238,8 +238,8 @@ for (const width of [480, 1100]) {
     const reply = await getE2EState(page, () => {
       // SAFETY: The harness owns this recorded API request list.
       const harness = (
-        window as Window & { __varroE2E?: { requests: Array<{ path: string; body?: unknown }> } }
-      ).__varroE2E;
+        window as Window & { __openCodeE2E?: { requests: Array<{ path: string; body?: unknown }> } }
+      ).__openCodeE2E;
       return harness?.requests.find(
         (request) => request.path === '/question/frm_native_question/reply'
       );
@@ -370,9 +370,9 @@ test('submits typed answers by key and omits an inactive required field', async 
     // SAFETY: The controlled harness exposes recorded API requests on this browser global.
     const harness = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ path: string; method: string; body?: unknown }> };
+        __openCodeE2E?: { requests: Array<{ path: string; method: string; body?: unknown }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return harness?.requests ?? [];
   });
   expect(requests.filter((request) => request.path === '/question/frm_native/reply')).toMatchObject(
@@ -422,8 +422,8 @@ test('restores pending form answers after reload without submitting them', async
   await expect(page.getByRole('textbox', { name: 'Retry count', exact: true })).toHaveValue('0');
   const noReply = await getE2EState(page, () => {
     // SAFETY: This browser global is the harness-owned recorded request list.
-    const harness = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
-      .__varroE2E;
+    const harness = (window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } })
+      .__openCodeE2E;
     return !harness?.requests.some((request) => request.path === '/question/frm_native/reply');
   });
   expect(noReply).toBe(true);
@@ -440,7 +440,7 @@ test('keeps question choices and Submit visible with a transparent focus border,
     const root = document.documentElement.style;
     root.setProperty('--vscode-focusBorder', '#ffffff00');
     root.setProperty('--vscode-button-background', 'rgb(173, 131, 1)');
-    root.setProperty('--varro-chat-font-size', '15px');
+    root.setProperty('--opencode-chat-font-size', '15px');
   });
   const choice = form.getByRole('radio', { name: 'Switch chat to Codex', exact: true });
   await choice.check();
@@ -534,8 +534,8 @@ test('shows native question choices, descriptions and custom input without openi
   const reply = await getE2EState(page, () => {
     // SAFETY: The harness owns this recorded API request list.
     const harness = (
-      window as Window & { __varroE2E?: { requests: Array<{ path: string; body?: unknown }> } }
-    ).__varroE2E;
+      window as Window & { __openCodeE2E?: { requests: Array<{ path: string; body?: unknown }> } }
+    ).__openCodeE2E;
     return harness?.requests.find(
       (request) => request.path === '/question/frm_native_question/reply'
     );
@@ -624,8 +624,8 @@ test('retains a native question custom answer on reload and submits multiline te
   const reply = await getE2EState(page, () => {
     // SAFETY: The harness owns this recorded API request list.
     const harness = (
-      window as Window & { __varroE2E?: { requests: Array<{ path: string; body?: unknown }> } }
-    ).__varroE2E;
+      window as Window & { __openCodeE2E?: { requests: Array<{ path: string; body?: unknown }> } }
+    ).__openCodeE2E;
     return harness?.requests.find(
       (request) => request.path === '/question/frm_native_question/reply'
     );

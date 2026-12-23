@@ -216,7 +216,7 @@ vi.mock('./logger', () => ({ logger: loggerMock }));
 vi.mock('vscode', () => vscodeMock);
 
 import { ContextProvider } from './context-provider';
-import * as varroStatePaths from './varro-state-paths';
+import * as openCodeStatePaths from './opencode-state-paths';
 
 function noop() {}
 
@@ -367,7 +367,9 @@ describe('ContextProvider', () => {
   });
 
   it('uses scratch in an empty window without claiming a project or an active file directory', () => {
-    const scratch = vscodeMock.Uri.file(varroStatePaths.getVarroStateDirectory('scratch')).fsPath;
+    const scratch = vscodeMock.Uri.file(
+      openCodeStatePaths.getOpenCodeStateDirectory('scratch')
+    ).fsPath;
     vscodeMock.window.activeTextEditor = {
       document: {
         uri: { fsPath: '/other/project/file.ts' },
@@ -399,7 +401,9 @@ describe('ContextProvider', () => {
   it('returns to scratch when the last project closes and revokes scratch when a project opens', async () => {
     vi.useFakeTimers();
     const provider = new ContextProvider(noop);
-    const scratch = vscodeMock.Uri.file(varroStatePaths.getVarroStateDirectory('scratch')).fsPath;
+    const scratch = vscodeMock.Uri.file(
+      openCodeStatePaths.getOpenCodeStateDirectory('scratch')
+    ).fsPath;
     const workspaceChanged =
       vscodeMock.workspace.onDidChangeWorkspaceFolders.mock.calls.at(-1)![0]!;
     try {
@@ -422,7 +426,9 @@ describe('ContextProvider', () => {
 
   it('resolves scratch files but keeps restricted reads inside scratch, including symlinks', async () => {
     const provider = new ContextProvider(noop);
-    const scratch = vscodeMock.Uri.file(varroStatePaths.getVarroStateDirectory('scratch')).fsPath;
+    const scratch = vscodeMock.Uri.file(
+      openCodeStatePaths.getOpenCodeStateDirectory('scratch')
+    ).fsPath;
     const options = { restrictToWorkspace: true, workspaceDirectory: scratch };
     vscodeMock.workspace.fs.stat.mockResolvedValue({ type: 0 });
     try {
@@ -445,7 +451,9 @@ describe('ContextProvider', () => {
 
   it('opens relative scratch file links with the captured working directory', async () => {
     const provider = new ContextProvider(noop);
-    const scratch = vscodeMock.Uri.file(varroStatePaths.getVarroStateDirectory('scratch')).fsPath;
+    const scratch = vscodeMock.Uri.file(
+      openCodeStatePaths.getOpenCodeStateDirectory('scratch')
+    ).fsPath;
     vscodeMock.workspace.fs.stat.mockResolvedValue({ type: 0 });
     try {
       await expect(provider.openPath('notes.txt', { workspaceDirectory: scratch })).resolves.toBe(
@@ -462,9 +470,9 @@ describe('ContextProvider', () => {
   });
 
   it('uses the URI path representation when the scratch state path has Windows separators', async () => {
-    const nativeScratch = 'C:\\Users\\runneradmin\\AppData\\Local\\Varro\\scratch';
+    const nativeScratch = 'C:\\Users\\runneradmin\\AppData\\Local\\OpenCode\\scratch';
     const statePath = vi
-      .spyOn(varroStatePaths, 'getVarroStateDirectory')
+      .spyOn(openCodeStatePaths, 'getOpenCodeStateDirectory')
       .mockReturnValue(nativeScratch);
     const scratch = vscodeMock.Uri.file(nativeScratch).fsPath;
     const provider = new ContextProvider(noop);
@@ -547,7 +555,7 @@ describe('ContextProvider', () => {
     const terminal = { name: 'zsh', processId: Promise.resolve(42) };
     vscodeMock.window.activeTerminal = terminal;
     async function* output() {
-      yield 'DONE  Packaged: varro-0.29.12.vsix\r\n';
+      yield 'DONE  Packaged: opencode-0.29.12.vsix\r\n';
     }
     try {
       vscodeMock.window.onDidStartTerminalShellExecution.mock.calls.at(-1)![0]!({
@@ -565,8 +573,8 @@ describe('ContextProvider', () => {
     const after = new ContextProvider(vi.fn(), workspaceState);
     try {
       await vi.advanceTimersByTimeAsync(0);
-      expect(after.findTerminalText('DONE  Packaged: varro-0.29.12.vsix')).toEqual({
-        text: 'DONE  Packaged: varro-0.29.12.vsix',
+      expect(after.findTerminalText('DONE  Packaged: opencode-0.29.12.vsix')).toEqual({
+        text: 'DONE  Packaged: opencode-0.29.12.vsix',
         terminalName: 'zsh',
       });
     } finally {
@@ -588,7 +596,7 @@ describe('ContextProvider', () => {
       expect(result).toEqual({ ok: false, reason: 'empty-selection' });
       expect(provider.terminalSelection).toBeNull();
       expect(
-        clipboardState.writes.some((value) => value.includes('varro-terminal-selection-'))
+        clipboardState.writes.some((value) => value.includes('opencode-terminal-selection-'))
       ).toBe(true);
       expect(vscodeMock.env.clipboard.writeText).toHaveBeenCalledWith('existing clipboard');
       expect(clipboardState.current).toBe('existing clipboard');
@@ -679,7 +687,7 @@ describe('ContextProvider', () => {
         terminalName: 'Terminal 1',
       });
       expect(clipboardState.current).toBe('existing clipboard');
-      expect(clipboardState.current).not.toContain('varro-terminal-selection-');
+      expect(clipboardState.current).not.toContain('opencode-terminal-selection-');
     } finally {
       provider.dispose();
     }
@@ -739,7 +747,7 @@ describe('ContextProvider', () => {
       await vi.advanceTimersByTimeAsync(5_000);
 
       expect(clipboardState.current).toBe('existing clipboard');
-      expect(clipboardState.current).not.toContain('varro-terminal-selection-');
+      expect(clipboardState.current).not.toContain('opencode-terminal-selection-');
     } finally {
       provider.dispose();
       vi.useRealTimers();
@@ -1442,13 +1450,13 @@ describe('ContextProvider', () => {
 
   it('opens absolute paths outside the workspace', async () => {
     const provider = new ContextProvider(vi.fn());
-    const uri = { fsPath: '/tmp/varro-drop.txt' };
+    const uri = { fsPath: '/tmp/opencode-drop.txt' };
 
     vscodeMock.workspace.fs.stat.mockResolvedValue({ type: 0 });
     vscodeMock.workspace.getWorkspaceFolder.mockReturnValue(undefined);
 
     try {
-      await provider.openPath('/tmp/varro-drop.txt');
+      await provider.openPath('/tmp/opencode-drop.txt');
 
       expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith('vscode.open', uri, {
         preview: false,
@@ -2140,13 +2148,13 @@ describe('ContextProvider', () => {
 
   it('reveals directories instead of opening them as files', async () => {
     const provider = new ContextProvider(vi.fn());
-    const uri = { fsPath: '/tmp/varro-dir' };
+    const uri = { fsPath: '/tmp/opencode-dir' };
 
     vscodeMock.workspace.fs.stat.mockResolvedValue({ type: vscodeMock.FileType.Directory });
     vscodeMock.workspace.getWorkspaceFolder.mockReturnValue(undefined);
 
     try {
-      await provider.openPath('/tmp/varro-dir');
+      await provider.openPath('/tmp/opencode-dir');
 
       expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith('revealInExplorer', uri);
       expect(vscodeMock.workspace.openTextDocument).not.toHaveBeenCalled();
@@ -2774,7 +2782,7 @@ describe('ContextProvider', () => {
       expect(provider.context.activeWorkspacePath).toBe('/first');
       expect(provider.context.activeFile?.path).toBe('/first/app.ts');
       expect(workspaceState.update).toHaveBeenCalledWith(
-        'varro.selectedWorkspaceFolder',
+        'opencode.selectedWorkspaceFolder',
         '/second'
       );
     } finally {
@@ -2799,7 +2807,7 @@ describe('ContextProvider', () => {
 
       expect(provider.context.workspacePath).toBe(canonicalPath);
       expect(workspaceState.update).toHaveBeenCalledWith(
-        'varro.selectedWorkspaceFolder',
+        'opencode.selectedWorkspaceFolder',
         canonicalPath
       );
     } finally {

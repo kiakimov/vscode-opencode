@@ -41,7 +41,7 @@ describe('RestProxy permissions', () => {
     });
 
     await proxy.handleRequest({
-      ...makePayload(81, 'POST', '/varro/permission/judge', {
+      ...makePayload(81, 'POST', '/opencode/permission/judge', {
         permission: { id: 'perm-1', type: 'bash', sessionID: 'session-1' },
         model: { providerID: 'openai', modelID: 'gpt-4.1' },
         approvedReferences: [{ type: 'bash', title: 'bash npm publish', response: 'reject' }],
@@ -79,7 +79,7 @@ describe('RestProxy permissions', () => {
     });
 
     await proxy.handleRequest({
-      ...makePayload(83, 'POST', '/varro/permission/judge', {
+      ...makePayload(83, 'POST', '/opencode/permission/judge', {
         permission: { id: 'perm-1', type: 'bash', sessionID: 'session-1' },
         approvedReferences: [
           {
@@ -113,7 +113,7 @@ describe('RestProxy permissions', () => {
     const { proxy, callbacks } = createProxy();
 
     await proxy.handleRequest(
-      makePayload(82, 'POST', '/varro/permission/judge', {
+      makePayload(82, 'POST', '/opencode/permission/judge', {
         permission: { id: 'perm-1', type: 'bash', sessionID: 'session-1' },
       })
     );
@@ -172,7 +172,7 @@ describe('RestProxy permissions', () => {
       makePayload(
         89,
         'GET',
-        '/varro/permission/server-memory?sessionId=session-1&directory=%2Frepo'
+        '/opencode/permission/server-memory?sessionId=session-1&directory=%2Frepo'
       )
     );
 
@@ -200,7 +200,7 @@ describe('RestProxy permissions', () => {
     });
 
     await proxy.handleRequest({
-      ...makePayload(84, 'POST', '/varro/permission/judge', {
+      ...makePayload(84, 'POST', '/opencode/permission/judge', {
         permission: { id: 'perm-1', type: 'bash', sessionID: 'session-1' },
       }),
       permissionAutomationLease: 7,
@@ -225,7 +225,7 @@ describe('RestProxy permissions', () => {
     });
 
     const request = proxy.handleRequest({
-      ...makePayload(86, 'POST', '/varro/permission/judge', {
+      ...makePayload(86, 'POST', '/opencode/permission/judge', {
         permission: { id: 'perm-1', type: 'bash', sessionID: 'session-1' },
       }),
       permissionAutomationLease: 7,
@@ -298,7 +298,7 @@ describe('RestProxy permissions', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(85, 'POST', '/varro/session/session-1/permission-mode', { mode: 'auto' })
+      makePayload(85, 'POST', '/opencode/session/session-1/permission-mode', { mode: 'auto' })
     );
 
     expect(callbacks.updatePermissionMode).toHaveBeenCalledWith('session-1', 'auto', '/repo');
@@ -314,7 +314,7 @@ describe('RestProxy permissions', () => {
     ];
 
     await proxy.handleRequest(
-      makePayload(850, 'POST', '/varro/session/session-1/permission-mode', {
+      makePayload(850, 'POST', '/opencode/session/session-1/permission-mode', {
         mode: 'default',
         defaultPermission,
       })
@@ -345,7 +345,7 @@ describe('RestProxy permissions', () => {
         server: callbackPart('server', { request: serverRequest }),
       });
       await proxy.handleRequest(
-        makePayload(8525, 'POST', '/varro/permission/project-allow?directory=%2Frepo', {
+        makePayload(8525, 'POST', '/opencode/permission/project-allow?directory=%2Frepo', {
           sessionId: 'session-1',
           permissionId: 'perm-native',
         })
@@ -389,7 +389,7 @@ describe('RestProxy permissions', () => {
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
     await proxy.handleRequest(
-      makePayload(852, 'POST', '/varro/permission/project-allow?directory=%2Frepo', {
+      makePayload(852, 'POST', '/opencode/permission/project-allow?directory=%2Frepo', {
         sessionId: 'session-1',
         permissionId: 'perm-1',
       })
@@ -470,7 +470,7 @@ describe('RestProxy permissions', () => {
       makePayload(
         8521,
         'POST',
-        `/varro/permission/${scope}-allow?directory=${encodeURIComponent(directory)}`,
+        `/opencode/permission/${scope}-allow?directory=${encodeURIComponent(directory)}`,
         { sessionId: 'session-other', permissionId: 'perm-other' }
       )
     );
@@ -516,7 +516,7 @@ describe('RestProxy permissions', () => {
       });
 
       await proxy.handleRequest(
-        makePayload(8522, 'POST', `/varro/permission/${scope}-allow?directory=%2Frepo-b`, {
+        makePayload(8522, 'POST', `/opencode/permission/${scope}-allow?directory=%2Frepo-b`, {
           sessionId: 'session-1',
           permissionId: 'perm-1',
         })
@@ -555,7 +555,7 @@ describe('RestProxy permissions', () => {
       });
 
       await proxy.handleRequest(
-        makePayload(8523, 'POST', `/varro/permission/${scope}-allow?directory=%2Frepo-b`, {
+        makePayload(8523, 'POST', `/opencode/permission/${scope}-allow?directory=%2Frepo-b`, {
           sessionId: 'session-1',
           permissionId: 'perm-1',
         })
@@ -578,7 +578,7 @@ describe('RestProxy permissions', () => {
     const { proxy } = createProxy({ server: serverWith(serverRequest) });
 
     await proxy.handleRequest(
-      makePayload(856, 'POST', '/varro/permission/project-allow?directory=%2Frepo', {
+      makePayload(856, 'POST', '/opencode/permission/project-allow?directory=%2Frepo', {
         sessionId: 'session-1',
         permissionId: 'perm-webfetch',
       })
@@ -600,7 +600,7 @@ describe('RestProxy permissions', () => {
     const { proxy } = createProxy({ server: serverWith(serverRequest) });
 
     await proxy.handleRequest(
-      makePayload(857, 'POST', '/varro/permission/project-allow?directory=%2Frepo', {
+      makePayload(857, 'POST', '/opencode/permission/project-allow?directory=%2Frepo', {
         sessionId: 'session-1',
         permissionId: 'perm-bash',
       })
@@ -632,7 +632,7 @@ describe('RestProxy permissions', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(854, 'POST', '/varro/permission/session-allow?directory=%2Frepo', {
+      makePayload(854, 'POST', '/opencode/permission/session-allow?directory=%2Frepo', {
         sessionId: 'session-1',
         permissionId: 'perm-1',
       })
@@ -664,7 +664,7 @@ describe('RestProxy permissions', () => {
       server: callbackPart('server', { request: serverRequest }),
     });
     await proxy.handleRequest(
-      makePayload(985, 'POST', '/varro/permission/session-allow?directory=%2Frepo', {
+      makePayload(985, 'POST', '/opencode/permission/session-allow?directory=%2Frepo', {
         sessionId: 'session-1',
         permissionId: 'perm-1',
         permission: '*',
@@ -678,7 +678,7 @@ describe('RestProxy permissions', () => {
       '/repo'
     );
     await proxy.handleRequest(
-      makePayload(986, 'POST', '/varro/permission/session-allow?directory=%2Frepo', {
+      makePayload(986, 'POST', '/opencode/permission/session-allow?directory=%2Frepo', {
         sessionId: 'session-1',
         permissionId: 'not-pending',
         patterns: ['*'],
@@ -697,7 +697,7 @@ describe('RestProxy permissions', () => {
       server: callbackPart('server', {}),
     });
     await proxy.handleRequest(
-      makePayload(987, 'POST', '/varro/permission/session-allow', {
+      makePayload(987, 'POST', '/opencode/permission/session-allow', {
         sessionId: 'session-1',
         permissionId: 'perm-1',
         patterns,
@@ -717,7 +717,7 @@ describe('RestProxy permissions', () => {
     const { proxy, callbacks } = createProxy({ updatePermissionRulesForSession });
 
     await proxy.handleRequest(
-      makePayload(855, 'POST', '/varro/permission/session-rules?directory=%2Frepo', {
+      makePayload(855, 'POST', '/opencode/permission/session-rules?directory=%2Frepo', {
         sessionId: 'session-1',
         rules,
       })
@@ -766,11 +766,11 @@ describe('RestProxy permissions', () => {
       makePayload(
         856,
         'GET',
-        '/varro/permission/server-memory?sessionId=session-1&directory=%2Frepo'
+        '/opencode/permission/server-memory?sessionId=session-1&directory=%2Frepo'
       )
     );
     await proxy.handleRequest(
-      makePayload(857, 'DELETE', '/varro/permission/server-memory?directory=%2Frepo', {
+      makePayload(857, 'DELETE', '/opencode/permission/server-memory?directory=%2Frepo', {
         sessionId: 'session-1',
         id: 'saved-1',
       })
@@ -837,10 +837,10 @@ describe('RestProxy permissions', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(858, 'GET', '/varro/permission/server-memory?directory=%2Frepo')
+      makePayload(858, 'GET', '/opencode/permission/server-memory?directory=%2Frepo')
     );
     await proxy.handleRequest(
-      makePayload(859, 'DELETE', '/varro/permission/server-memory?directory=%2Frepo', {
+      makePayload(859, 'DELETE', '/opencode/permission/server-memory?directory=%2Frepo', {
         id: 'saved-1',
       })
     );
@@ -981,7 +981,7 @@ describe('RestProxy permissions', () => {
       state.pending = true;
       state.saved[0]!.resource = 'git status --short';
       const reloaded = createProxy({ server: callbacks.server, ...observers });
-      const path = '/varro/permission/server-memory?directory=%2Frepo';
+      const path = '/opencode/permission/server-memory?directory=%2Frepo';
       await reloaded.proxy.handleRequest(makePayload(871, 'GET', path));
       const untrackedRules = [
         { id: 'internal-1', projectID: 'project-1', permission: 'bash', pattern: 'internal *' },
@@ -1031,7 +1031,7 @@ describe('RestProxy permissions', () => {
 
     it('shows a replacement as untracked without adopting its removed predecessor scope', async () => {
       const { proxy, callbacks, state } = fixture();
-      const path = '/varro/permission/server-memory?directory=%2Frepo';
+      const path = '/opencode/permission/server-memory?directory=%2Frepo';
       await proxy.handleRequest(makePayload(870, 'GET', path));
       state.saved[0]!.id = 'internal-replacement';
       await proxy.handleRequest(makePayload(871, 'GET', path));
@@ -1058,7 +1058,7 @@ describe('RestProxy permissions', () => {
       async (sessionId) => {
         const { proxy, callbacks, request } = fixture();
         await proxy.handleRequest(
-          makePayload(860, 'PATCH', '/varro/permission/server-memory?directory=%2Frepo', {
+          makePayload(860, 'PATCH', '/opencode/permission/server-memory?directory=%2Frepo', {
             sessionId,
             id: 'saved-1',
             permission: 'bash',
@@ -1099,7 +1099,7 @@ describe('RestProxy permissions', () => {
 
     it('tracks external edits by native ID and drops externally removed native rules', async () => {
       const { proxy, callbacks, state } = fixture();
-      const path = '/varro/permission/server-memory?directory=%2Frepo';
+      const path = '/opencode/permission/server-memory?directory=%2Frepo';
       await proxy.handleRequest(makePayload(860, 'GET', path));
       state.saved[0]!.resource = 'git diff *';
       await proxy.handleRequest(makePayload(861, 'GET', path));
@@ -1120,7 +1120,7 @@ describe('RestProxy permissions', () => {
       const { proxy, callbacks, state, request } = fixture({
         getServerMemoryPermissions: vi.fn(() => []),
       });
-      const path = '/varro/permission/server-memory?directory=%2Frepo';
+      const path = '/opencode/permission/server-memory?directory=%2Frepo';
       await proxy.handleRequest(makePayload(880, 'GET', path));
       expectLastApiResponse(callbacks, {
         id: 880,
@@ -1181,7 +1181,7 @@ describe('RestProxy permissions', () => {
         if (scenario === 'address change') identity = 'server-b';
         store = new ServerMemoryPermissionStore(persistence);
         await proxy.handleRequest(
-          makePayload(883, 'GET', '/varro/permission/server-memory?directory=%2Frepo')
+          makePayload(883, 'GET', '/opencode/permission/server-memory?directory=%2Frepo')
         );
         expectLastApiResponse(callbacks, {
           id: 883,
@@ -1206,7 +1206,7 @@ describe('RestProxy permissions', () => {
       'blocks %s on a stale cached snapshot',
       async (method) => {
         const { proxy, callbacks, request } = fixture();
-        const path = '/varro/permission/server-memory?directory=%2Frepo';
+        const path = '/opencode/permission/server-memory?directory=%2Frepo';
         await proxy.handleRequest(makePayload(884, 'GET', path));
         const original = request.getMockImplementation()!;
         request.mockImplementation(async (verb, route, body) => {
@@ -1239,7 +1239,7 @@ describe('RestProxy permissions', () => {
       'does not falsely confirm removal after %s',
       async (failure) => {
         const { proxy, callbacks, request } = fixture();
-        const path = '/varro/permission/server-memory?directory=%2Frepo';
+        const path = '/opencode/permission/server-memory?directory=%2Frepo';
         await proxy.handleRequest(makePayload(887, 'GET', path));
         const original = request.getMockImplementation()!;
         let deleted = false;
@@ -1277,7 +1277,7 @@ describe('RestProxy permissions', () => {
       const { proxy, callbacks, state, request } = fixture();
       state.saved.push({ id: 'foreign', projectID: 'project-2', action: 'shell', resource: '*' });
       await proxy.handleRequest(
-        makePayload(889, 'DELETE', '/varro/permission/server-memory?directory=%2Frepo', {
+        makePayload(889, 'DELETE', '/opencode/permission/server-memory?directory=%2Frepo', {
           id: 'foreign',
         })
       );
@@ -1290,7 +1290,7 @@ describe('RestProxy permissions', () => {
 
     it('does not treat malformed native records as proof that a deleted approval disappeared', async () => {
       const { proxy, callbacks, request } = fixture();
-      const path = '/varro/permission/server-memory?directory=%2Frepo';
+      const path = '/opencode/permission/server-memory?directory=%2Frepo';
       await proxy.handleRequest(makePayload(891, 'GET', path));
       const original = request.getMockImplementation()!;
       let deleted = false;
@@ -1323,7 +1323,7 @@ describe('RestProxy permissions', () => {
         return result;
       });
       await proxy.handleRequest(
-        makePayload(890, 'DELETE', '/varro/permission/server-memory?directory=%2Frepo', {
+        makePayload(890, 'DELETE', '/opencode/permission/server-memory?directory=%2Frepo', {
           id: 'saved-1',
         })
       );
@@ -1338,7 +1338,7 @@ describe('RestProxy permissions', () => {
       const { proxy, callbacks, state, request } = fixture();
       state.spec = { paths: {} };
       await proxy.handleRequest(
-        makePayload(860, 'PATCH', '/varro/permission/server-memory?directory=%2Frepo', {
+        makePayload(860, 'PATCH', '/opencode/permission/server-memory?directory=%2Frepo', {
           id: 'saved-1',
           permission: 'bash',
           pattern: 'git diff *',
@@ -1353,7 +1353,7 @@ describe('RestProxy permissions', () => {
 
     it('does not reuse a cached editable flag when the current saved snapshot is unavailable', async () => {
       const { proxy, callbacks, request } = fixture();
-      const path = '/varro/permission/server-memory?directory=%2Frepo';
+      const path = '/opencode/permission/server-memory?directory=%2Frepo';
       await proxy.handleRequest(makePayload(860, 'GET', path));
       const original = request.getMockImplementation()!;
       request.mockImplementation(async (method, route, body) => {
@@ -1380,7 +1380,7 @@ describe('RestProxy permissions', () => {
           { id: 'other-project', projectID: 'project-2', action: 'shell', resource: 'git status *' }
         );
         await proxy.handleRequest(
-          makePayload(860, 'PATCH', '/varro/permission/server-memory?directory=%2Frepo', {
+          makePayload(860, 'PATCH', '/opencode/permission/server-memory?directory=%2Frepo', {
             id,
             permission: 'bash',
             pattern: '*',
@@ -1400,7 +1400,7 @@ describe('RestProxy permissions', () => {
       const { proxy, callbacks, state } = fixture();
       state.failure = failure;
       await proxy.handleRequest(
-        makePayload(860, 'PATCH', '/varro/permission/server-memory?directory=%2Frepo', {
+        makePayload(860, 'PATCH', '/opencode/permission/server-memory?directory=%2Frepo', {
           id: 'saved-1',
           permission: 'bash',
           pattern: 'git diff *',
@@ -1419,7 +1419,7 @@ describe('RestProxy permissions', () => {
     ])('rejects invalid saved-rule input: %j', async (rule) => {
       const { proxy, callbacks, request } = fixture();
       await proxy.handleRequest(
-        makePayload(860, 'PATCH', '/varro/permission/server-memory?directory=%2Frepo', {
+        makePayload(860, 'PATCH', '/opencode/permission/server-memory?directory=%2Frepo', {
           id: 'saved-1',
           ...rule,
         })
@@ -1439,7 +1439,7 @@ describe('RestProxy permissions', () => {
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
     await proxy.handleRequest(
-      makePayload(853, 'POST', '/varro/permission/project-allow', {
+      makePayload(853, 'POST', '/opencode/permission/project-allow', {
         sessionId: 'session-1',
         permissionId: 'perm-missing',
       })
@@ -1454,7 +1454,7 @@ describe('RestProxy permissions', () => {
     const { proxy, callbacks } = createProxy({ updatePermissionMode });
 
     await proxy.handleRequest(
-      makePayload(851, 'POST', '/varro/session/session-1/permission-mode', {
+      makePayload(851, 'POST', '/opencode/session/session-1/permission-mode', {
         mode: 'full',
         preconfigured: true,
       })
@@ -1474,7 +1474,7 @@ describe('RestProxy permissions', () => {
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
     await proxy.handleRequest({
-      ...makePayload(83, 'POST', '/varro/permission/judge', {
+      ...makePayload(83, 'POST', '/opencode/permission/judge', {
         permission: { id: 'perm-foreign', type: 'edit', sessionID: 'session-foreign' },
       }),
       permissionAutomationLease: 0,
@@ -1497,7 +1497,7 @@ describe('RestProxy permissions', () => {
       makePayload(
         82,
         'GET',
-        '/varro/permission/judge/model?providerID=openai&modelID=gpt-4.1&variant=low'
+        '/opencode/permission/judge/model?providerID=openai&modelID=gpt-4.1&variant=low'
       )
     );
 

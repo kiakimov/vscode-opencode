@@ -94,9 +94,9 @@ const stagedBoundaries = (page: Page) =>
   page.evaluate((sessionID) => {
     // SAFETY: The isolated harness exposes its request log for rewind assertions.
     const harness = window as typeof window & {
-      __varroE2E: { requests: Array<{ path: string; body?: { messageID?: string } }> };
+      __openCodeE2E: { requests: Array<{ path: string; body?: { messageID?: string } }> };
     };
-    return harness.__varroE2E.requests.flatMap((request) =>
+    return harness.__openCodeE2E.requests.flatMap((request) =>
       request.path.startsWith(`/session/${sessionID}/revert`) ? [request.body?.messageID] : []
     );
   }, sessionId);
@@ -105,9 +105,9 @@ const olderPages = (page: Page) =>
   page.evaluate((sessionID) => {
     // SAFETY: The isolated harness exposes its request log for pagination assertions.
     const harness = window as typeof window & {
-      __varroE2E: { requests: Array<{ method: string; path: string }> };
+      __openCodeE2E: { requests: Array<{ method: string; path: string }> };
     };
-    return harness.__varroE2E.requests.flatMap((request) => {
+    return harness.__openCodeE2E.requests.flatMap((request) => {
       const url = new URL(request.path, 'http://localhost');
       const before = url.searchParams.get('before');
       return before && url.pathname === `/session/${sessionID}/message` ? [before] : [];
@@ -118,9 +118,9 @@ const releaseHistory = (page: Page) =>
   page.evaluate(() => {
     // SAFETY: The isolated harness holds older pages until this control releases them.
     const harness = window as typeof window & {
-      __varroE2E: { releaseHistoryRequests: () => void };
+      __openCodeE2E: { releaseHistoryRequests: () => void };
     };
-    harness.__varroE2E.releaseHistoryRequests();
+    harness.__openCodeE2E.releaseHistoryRequests();
   });
 
 const bottomGap = (page: Page) =>

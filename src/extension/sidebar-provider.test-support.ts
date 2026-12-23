@@ -167,7 +167,7 @@ export function getVscodeMock() {
   return mocks.vscode;
 }
 
-/** The status bar item the provider created with `id`, for example `varro.opencode-version`. */
+/** The status bar item the provider created with `id`, for example `opencode.opencode-version`. */
 export function getStatusBarItem(id: string) {
   const create = mocks.vscode.window.createStatusBarItem;
   return create.mock.results[create.mock.calls.findIndex(([itemId]) => itemId === id)]?.value;
@@ -350,7 +350,7 @@ export async function createSidebarProviderInstance(
   if (options.singleChatTab) {
     const read = workspaceState.get.getMockImplementation();
     workspaceState.get.mockImplementation((key: string, fallback?: unknown) =>
-      key === 'varro.singleChatTab' ? true : read ? read(key, fallback) : fallback
+      key === 'opencode.singleChatTab' ? true : read ? read(key, fallback) : fallback
     );
   }
   const globalState = options.globalState ?? createWorkspaceState();
@@ -362,7 +362,7 @@ export async function createSidebarProviderInstance(
     globalState as never,
     contextProvider as never,
     server as never,
-    'koltyakov.varro',
+    'kiakimov.opencode',
     false,
     options.providerSignatureFileSystem ?? mocks.providerSignatureFileSystem,
     undefined,
@@ -400,7 +400,7 @@ beforeEach(async () => {
 
   mocks.spawn.mockReset();
   mocks.mkdtemp.mockReset();
-  mocks.mkdtemp.mockResolvedValue('/tmp/varro-opencode-export-123');
+  mocks.mkdtemp.mockResolvedValue('/tmp/opencode-opencode-export-123');
   mocks.open.mockReset();
   mocks.exportFileChunks.clear();
   mocks.open.mockImplementation(async (filename: string) => {

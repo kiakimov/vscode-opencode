@@ -69,7 +69,7 @@ test('navigates within one response and prefers its own duplicate top anchor', a
   await expectAtVisibleTop(page.locator(latest).locator('h2', { hasText: 'Later section' }));
 
   await link(page, 'Back to top').click();
-  await expectAtVisibleTop(page.locator(`${latest} [data-varro-anchor="top"]`));
+  await expectAtVisibleTop(page.locator(`${latest} [data-opencode-anchor="top"]`));
   // The previous report also has #top, but the clicked response owns the nearest match.
   await expect(page.locator(latest)).toBeInViewport();
   expect(errors).toEqual([]);
@@ -85,7 +85,7 @@ test('renders a named anchor without an href as text, not as a link', async ({ p
       'a code { text-decoration: underline; }',
     ].join('\n'),
   });
-  const anchor = page.locator(`${latest} [data-varro-anchor="tracking-r1"]`);
+  const anchor = page.locator(`${latest} [data-opencode-anchor="tracking-r1"]`);
 
   // A fragment link still goes to the anchor.
   await link(page, 'Tracking R1').click();
@@ -93,7 +93,7 @@ test('renders a named anchor without an href as text, not as a link', async ({ p
   await expect(anchor).toHaveText('Tracking R1');
   await expect(anchor).not.toHaveAttribute('href');
   const codeDecoration = await page
-    .locator(`${latest} [data-varro-anchor="tracking-code"] code`)
+    .locator(`${latest} [data-opencode-anchor="tracking-code"] code`)
     .evaluate((element) => getComputedStyle(element).textDecorationLine);
   expect(codeDecoration).toBe('none');
 
@@ -131,7 +131,7 @@ test('scrolls up to earlier and unmounted responses', async ({ page }) => {
   await returnToLatest(page);
   await link(page, 'R1').click();
   await expectAtVisibleTop(
-    page.locator('[data-msg-id="message-large-assistant-200"] [data-varro-anchor="r1"]')
+    page.locator('[data-msg-id="message-large-assistant-200"] [data-opencode-anchor="r1"]')
   );
 
   await returnToLatest(page);
@@ -150,8 +150,8 @@ test('keeps the anchor when a pending history page arrives', async ({ page }) =>
     page.evaluate(() =>
       // SAFETY: The isolated harness holds older pages until the test releases them.
       (
-        window as typeof window & { __varroE2E: { pendingHistoryRequestCount(): number } }
-      ).__varroE2E.pendingHistoryRequestCount()
+        window as typeof window & { __openCodeE2E: { pendingHistoryRequestCount(): number } }
+      ).__openCodeE2E.pendingHistoryRequestCount()
     );
   await list.hover();
   await expect
@@ -190,8 +190,8 @@ test('keeps the anchor when a pending history page arrives', async ({ page }) =>
   await page.evaluate(() =>
     // SAFETY: The isolated harness exposes its deferred history controls.
     (
-      window as typeof window & { __varroE2E: { releaseHistoryRequests(): void } }
-    ).__varroE2E.releaseHistoryRequests()
+      window as typeof window & { __openCodeE2E: { releaseHistoryRequests(): void } }
+    ).__openCodeE2E.releaseHistoryRequests()
   );
   await expect(list.locator('.message-history-banner.is-loading')).toHaveCount(0);
   await waitForAnimationFrames(page, 10);

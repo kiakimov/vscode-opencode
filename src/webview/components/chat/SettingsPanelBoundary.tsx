@@ -41,7 +41,7 @@ export function SettingsPanelBoundary(props: {
                   </h2>
                   <p class="settings-panel-error-description">
                     {importFailed()
-                      ? 'A required sidebar file is unavailable. This can happen after Varro is updated or reinstalled. Reload the sidebar to load the current files.'
+                      ? 'A required sidebar file is unavailable. This can happen after the extension is updated or reinstalled. Reload the sidebar to load the current files.'
                       : 'This panel ran into a problem. Reload the sidebar to try again, or return to chat without reloading.'}
                   </p>
                   <Show when={!importFailed()}>

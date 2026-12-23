@@ -101,9 +101,9 @@ for (const shortHistory of [false, true]) {
           // SAFETY: This page owns the isolated E2E event transport.
           const harness = (
             window as typeof window & {
-              __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+              __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           harness.replayServerEvent({
             type: 'message.updated',
             properties: { info: assistantInfo },
@@ -154,9 +154,9 @@ for (const shortHistory of [false, true]) {
           // SAFETY: This page owns the isolated E2E event transport.
           const harness = (
             window as typeof window & {
-              __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+              __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           const marker = element.querySelector<HTMLElement>('.assistant-activity-summary')!;
           const frameSamples = [
             { top: marker.getBoundingClientRect().top, scrollTop: element.scrollTop },

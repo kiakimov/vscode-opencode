@@ -1164,12 +1164,12 @@ describe('Message user prompt rendering', () => {
     const image = imageFilePart('image-1', '1786723794731-image-1');
     image.source = {
       text: {
-        value: '{file:/tmp/varro-drops/drop-1/1786723794731-image-1}',
+        value: '{file:/tmp/opencode-drops/drop-1/1786723794731-image-1}',
         start: 102,
         end: 162,
       },
       type: 'file',
-      path: '/tmp/varro-drops/drop-1/1786723794731-image-1',
+      path: '/tmp/opencode-drops/drop-1/1786723794731-image-1',
     };
 
     mount(() =>
@@ -1187,8 +1187,8 @@ describe('Message user prompt rendering', () => {
           },
           textPart(
             'text-2',
-            '[Image for @vision: /tmp/varro-drops/drop-1/1786723794731-image-1]\n' +
-              `${instruction} {file:/tmp/varro-drops/drop-1/1786723794731-image-1} in its task prompt.`
+            '[Image for @vision: /tmp/opencode-drops/drop-1/1786723794731-image-1]\n' +
+              `${instruction} {file:/tmp/opencode-drops/drop-1/1786723794731-image-1} in its task prompt.`
           ),
           image,
         ],
@@ -1443,12 +1443,12 @@ describe('parseUserMessageContent', () => {
     'Yes\\',
     'Yes',
     'Continue where you left off. Do not repeat completed work.',
-    'Check ~/.varro',
-    'Check ~/.varro/',
+    'Check ~/.opencode',
+    'Check ~/.opencode/',
     'Check src/index.ts',
     'Check src/',
     'Check src\\index.ts',
-    'Check\t~/.varro',
+    'Check\t~/.opencode',
     'Check ./README.md',
     'Check ../README.md',
   ])('keeps ordinary prompt text %j out of file attachments', (text) => {
@@ -1476,8 +1476,8 @@ describe('parseUserMessageContent', () => {
     'src/index.ts',
     'src\\components\\',
     'C:\\repo\\',
-    '~/.varro',
-    '~/.varro/',
+    '~/.opencode',
+    '~/.opencode/',
     '~/My Documents/report.pdf',
     './My Documents/report.pdf',
     '../My Documents/report.pdf',

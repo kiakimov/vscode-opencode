@@ -44,11 +44,11 @@ const mocks = vi.hoisted(() => ({
     mcpDisconnect: vi.fn(),
     questionList: vi.fn(),
     permissionList: vi.fn(),
-    varroOpenPlan: vi.fn(),
-    varroJudgePermission: vi.fn(),
-    varroResolveJudgeModel: vi.fn(),
-    varroSessionRenameIfUntitled: vi.fn(),
-    varroSessionUpdatePermissionMode: vi.fn(),
+    openCodeOpenPlan: vi.fn(),
+    openCodeJudgePermission: vi.fn(),
+    openCodeResolveJudgeModel: vi.fn(),
+    openCodeSessionRenameIfUntitled: vi.fn(),
+    openCodeSessionUpdatePermissionMode: vi.fn(),
     recycleBinList: vi.fn(),
     recycleBinRestore: vi.fn(),
     recycleBinDelete: vi.fn(),
@@ -121,13 +121,13 @@ vi.mock('../lib/client', () => ({
       providers: clientMocks.providerList,
       providerLimit: clientMocks.providerLimit,
     },
-    varro: {
-      openPlan: clientMocks.varroOpenPlan,
-      judgePermission: clientMocks.varroJudgePermission,
-      resolveJudgeModel: clientMocks.varroResolveJudgeModel,
+    opencode: {
+      openPlan: clientMocks.openCodeOpenPlan,
+      judgePermission: clientMocks.openCodeJudgePermission,
+      resolveJudgeModel: clientMocks.openCodeResolveJudgeModel,
       session: {
-        renameIfUntitled: clientMocks.varroSessionRenameIfUntitled,
-        updatePermissionMode: clientMocks.varroSessionUpdatePermissionMode,
+        renameIfUntitled: clientMocks.openCodeSessionRenameIfUntitled,
+        updatePermissionMode: clientMocks.openCodeSessionUpdatePermissionMode,
       },
       recycleBin: {
         list: clientMocks.recycleBinList,
@@ -346,11 +346,11 @@ beforeEach(() => {
   clientMocks.mcpConnect.mockResolvedValue(true);
   clientMocks.mcpAuthenticate.mockResolvedValue(undefined);
   clientMocks.mcpDisconnect.mockResolvedValue(true);
-  clientMocks.varroOpenPlan.mockResolvedValue({ path: '/tmp/plan.md' });
-  clientMocks.varroJudgePermission.mockResolvedValue({ decision: 'ask', reason: 'test' });
-  clientMocks.varroResolveJudgeModel.mockResolvedValue(null);
-  clientMocks.varroSessionRenameIfUntitled.mockResolvedValue(null);
-  clientMocks.varroSessionUpdatePermissionMode.mockImplementation(async (sessionId: string) =>
+  clientMocks.openCodeOpenPlan.mockResolvedValue({ path: '/tmp/plan.md' });
+  clientMocks.openCodeJudgePermission.mockResolvedValue({ decision: 'ask', reason: 'test' });
+  clientMocks.openCodeResolveJudgeModel.mockResolvedValue(null);
+  clientMocks.openCodeSessionRenameIfUntitled.mockResolvedValue(null);
+  clientMocks.openCodeSessionUpdatePermissionMode.mockImplementation(async (sessionId: string) =>
     session(sessionId)
   );
   clientMocks.recycleBinList.mockResolvedValue([]);

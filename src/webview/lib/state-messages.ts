@@ -1241,7 +1241,7 @@ function areMatchingFileParts(left: Part, right: Part) {
   return (
     left.url === right.url ||
     (Boolean(left.filename) &&
-      (left.url.startsWith('varro-content:') || right.url.startsWith('varro-content:')))
+      (left.url.startsWith('opencode-content:') || right.url.startsWith('opencode-content:')))
   );
 }
 

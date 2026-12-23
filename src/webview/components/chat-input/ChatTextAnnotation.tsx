@@ -16,7 +16,7 @@ type AnnotationSelection = {
   bounds?: { top: number; bottom: number };
 };
 
-const SELECTION_HIGHLIGHT = 'varro-chat-annotation-selection';
+const SELECTION_HIGHLIGHT = 'opencode-chat-annotation-selection';
 
 export function ChatTextAnnotation(props: {
   chatRoot: () => HTMLElement | null;

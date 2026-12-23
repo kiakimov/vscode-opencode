@@ -18,23 +18,23 @@ test('busy send menu supports stop-and-send for follow-up instructions', async (
   const requests = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return value?.requests || [];
   });
 
   expect(
     requests.filter((request) => {
-      const url = new URL(request.path, 'http://varro.test');
+      const url = new URL(request.path, 'http://opencode.test');
       return (
-        url.pathname.endsWith('/abort') && url.searchParams.get('directory') === '/workspace/varro'
+        url.pathname.endsWith('/abort') && url.searchParams.get('directory') === '/workspace/opencode'
       );
     })
   ).toHaveLength(1);
   expect(
     requests.filter((request) =>
-      new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+      new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
     )
   ).toHaveLength(1);
 });
@@ -55,9 +55,9 @@ test('restores the active busy session after webview reload', async ({ page }) =
         () =>
           (
             window as Window & {
-              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+              __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
             }
-          ).__varroE2E?.getComposerState?.().activeSessionId
+          ).__openCodeE2E?.getComposerState?.().activeSessionId
       )
     )
     .toBe('session-busy-stop-send');
@@ -78,23 +78,23 @@ test('restores the active busy session after webview reload', async ({ page }) =
   const requests = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return value?.requests || [];
   });
 
   expect(
     requests.filter((request) => {
-      const url = new URL(request.path, 'http://varro.test');
+      const url = new URL(request.path, 'http://opencode.test');
       return (
-        url.pathname.endsWith('/abort') && url.searchParams.get('directory') === '/workspace/varro'
+        url.pathname.endsWith('/abort') && url.searchParams.get('directory') === '/workspace/opencode'
       );
     })
   ).toHaveLength(1);
   expect(
     requests.filter((request) =>
-      new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+      new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
     )
   ).toHaveLength(1);
 });

@@ -201,7 +201,7 @@ function clickMenuItem(label: string) {
 }
 
 function mockEmptyDiffSummary(overrides: Partial<SessionDiffSummary> = {}) {
-  return vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue({
+  return vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue({
     files: 0,
     additions: 0,
     deletions: 0,
@@ -521,7 +521,7 @@ describe('session list preferences', () => {
   it('closes an active session and marks another one active from the button over its age', async () => {
     applyState(storePath('workingSessionIds', ['working']));
     const setWorkingSession = vi
-      .spyOn(client.varro.session, 'setWorkingSession')
+      .spyOn(client.opencode.session, 'setWorkingSession')
       .mockResolvedValueOnce([])
       .mockResolvedValueOnce(['historical']);
     try {
@@ -937,7 +937,7 @@ describe('SessionListView model details', () => {
     seedSessions([moved, session('local', Date.now() - 1)]);
     applyState(storePath('activeSessionId', 'moved'));
     applyState(storePath('sessionsHasMore', true));
-    const hide = vi.spyOn(client.varro.session, 'hideTransfer').mockResolvedValue(true);
+    const hide = vi.spyOn(client.opencode.session, 'hideTransfer').mockResolvedValue(true);
     const reload = deferred<void>();
     reloadSessionsMock.mockReturnValueOnce(reload.promise);
     const count = vi.fn();
@@ -972,7 +972,7 @@ describe('SessionListView model details', () => {
         transfer: { originDirectory: '/repo', available: false },
       }),
     ]);
-    vi.spyOn(client.varro.session, 'hideTransfer').mockRejectedValue(
+    vi.spyOn(client.opencode.session, 'hideTransfer').mockRejectedValue(
       new Error('Storage unavailable')
     );
     renderSessionList();
@@ -1119,10 +1119,10 @@ describe('SessionListView model details', () => {
 
   it('persists project scope from the search-row picker and hides it while searching', async () => {
     const getScope = vi
-      .spyOn(client.varro.sessionHistoryScope, 'get')
+      .spyOn(client.opencode.sessionHistoryScope, 'get')
       .mockResolvedValue({ scope: 'project', git: true });
     const setScope = vi
-      .spyOn(client.varro.sessionHistoryScope, 'set')
+      .spyOn(client.opencode.sessionHistoryScope, 'set')
       .mockResolvedValue({ scope: 'descendants', git: true });
     openRepoWorkspace();
 
@@ -1163,7 +1163,7 @@ describe('SessionListView model details', () => {
   });
 
   it('updates the scope picker immediately while persistence remains pending', async () => {
-    vi.spyOn(client.varro.sessionHistoryScope, 'get').mockResolvedValue({
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
       scope: 'directory',
       git: true,
     });
@@ -1171,7 +1171,7 @@ describe('SessionListView model details', () => {
     const setRequest = new Promise<{ scope: 'descendants'; git: true }>((resolve) => {
       resolveSet = resolve;
     });
-    vi.spyOn(client.varro.sessionHistoryScope, 'set').mockReturnValue(setRequest);
+    vi.spyOn(client.opencode.sessionHistoryScope, 'set').mockReturnValue(setRequest);
     openRepoWorkspace();
 
     renderSessionList();
@@ -1200,12 +1200,12 @@ describe('SessionListView model details', () => {
 
   it('ignores a scope save that completes after the directory changes', async () => {
     const save = deferred<{ scope: 'directory'; git: true }>();
-    vi.spyOn(client.varro.sessionHistoryScope, 'get').mockImplementation(async (directory) => ({
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockImplementation(async (directory) => ({
       scope: directory === '/repo-b' ? 'project' : 'directory',
       git: true,
     }));
     const setScope = vi
-      .spyOn(client.varro.sessionHistoryScope, 'set')
+      .spyOn(client.opencode.sessionHistoryScope, 'set')
       .mockReturnValue(save.promise);
     applyState(
       storePath('editorContext', {
@@ -1272,11 +1272,11 @@ describe('SessionListView model details', () => {
 
   it('ignores a scope save error after unmount', async () => {
     const save = deferred<{ scope: 'descendants'; git: true }>();
-    vi.spyOn(client.varro.sessionHistoryScope, 'get').mockResolvedValue({
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
       scope: 'directory',
       git: true,
     });
-    vi.spyOn(client.varro.sessionHistoryScope, 'set').mockReturnValue(save.promise);
+    vi.spyOn(client.opencode.sessionHistoryScope, 'set').mockReturnValue(save.promise);
     openRepoWorkspace();
 
     renderSessionList();
@@ -1307,7 +1307,7 @@ describe('SessionListView model details', () => {
   it.each(['descendants', 'project'] as const)(
     'shows compact folder names for sessions outside the current folder in %s scope',
     async (scope) => {
-      vi.spyOn(client.varro.sessionHistoryScope, 'get').mockResolvedValue({ scope, git: true });
+      vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({ scope, git: true });
       openRepoWorkspace();
       applyState(
         storePath('sessions', [
@@ -1337,7 +1337,7 @@ describe('SessionListView model details', () => {
 
   it('shows folder scope only after selecting a folder in a multi-root workspace', async () => {
     const onPrimarySessionsCountChange = vi.fn();
-    const getScope = vi.spyOn(client.varro.sessionHistoryScope, 'get').mockResolvedValue({
+    const getScope = vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
       scope: 'project',
       git: true,
     });
@@ -2155,7 +2155,7 @@ describe('SessionListView diff summaries', () => {
     const old = deferred<SessionDiffSummary>();
     const current = deferred<SessionDiffSummary>();
     const load = vi
-      .spyOn(client.varro.session, 'diffSummary')
+      .spyOn(client.opencode.session, 'diffSummary')
       .mockReturnValueOnce(old.promise)
       .mockReturnValueOnce(current.promise);
     seedSessions([session('pending', Date.now())]);
@@ -2231,7 +2231,7 @@ describe('SessionListView diff summaries', () => {
       durationMs: 65_000,
       activeStartedAt: null,
     };
-    vi.spyOn(client.varro.session, 'diffSummary').mockImplementation((id) =>
+    vi.spyOn(client.opencode.session, 'diffSummary').mockImplementation((id) =>
       id === 'settled' ? Promise.resolve(settled) : pending.promise
     );
     const now = Date.now();
@@ -2274,7 +2274,7 @@ describe('SessionListView diff summaries', () => {
       durationMs: number;
       activeStartedAt: number | null;
     }>();
-    vi.spyOn(client.varro.session, 'diffSummary').mockReturnValue(pending.promise);
+    vi.spyOn(client.opencode.session, 'diffSummary').mockReturnValue(pending.promise);
     applyState(storePath('sessions', [session('session-1', Date.now())]));
 
     renderSessionList();
@@ -2303,7 +2303,7 @@ describe('SessionListView diff summaries', () => {
   });
 
   it('uses the aggregate session diff response instead of loading full diffs or messages', async () => {
-    const diffSummarySpy = vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue({
+    const diffSummarySpy = vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue({
       files: 2,
       additions: 6,
       deletions: 4,
@@ -2365,7 +2365,7 @@ describe('SessionListView diff summaries', () => {
   });
 
   it('compacts large edit counts', async () => {
-    vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue({
+    vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue({
       files: 62,
       additions: 8_190,
       deletions: 32_568,
@@ -2387,7 +2387,7 @@ describe('SessionListView diff summaries', () => {
   });
 
   it('labels trimmed file summaries without zero line counts', async () => {
-    vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue({
+    vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue({
       files: 0,
       filesTruncated: true,
       historyStatsUnavailable: true,
@@ -2412,7 +2412,7 @@ describe('SessionListView diff summaries', () => {
   });
 
   it('uses loaded diff counts when stale edit counts already exist on the session', async () => {
-    const diffSummarySpy = vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue({
+    const diffSummarySpy = vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue({
       files: 2,
       additions: 6,
       deletions: 4,
@@ -2450,7 +2450,7 @@ describe('SessionListView diff summaries', () => {
     vi.useFakeTimers();
     vi.setSystemTime(100_000);
     flushSolid();
-    vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue({
+    vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue({
       files: 0,
       additions: 0,
       deletions: 0,
@@ -2486,7 +2486,7 @@ describe('SessionListView diff summaries', () => {
       durationMs: number;
       activeStartedAt: number | null;
     }>();
-    vi.spyOn(client.varro.session, 'diffSummary').mockReturnValue(pending.promise);
+    vi.spyOn(client.opencode.session, 'diffSummary').mockReturnValue(pending.promise);
     applyState(
       storePath(
         'sessions',
@@ -2600,7 +2600,7 @@ describe('SessionListView diff summaries', () => {
 
   it('settles failures for a revision instead of immediately retrying', async () => {
     const diffSummarySpy = vi
-      .spyOn(client.varro.session, 'diffSummary')
+      .spyOn(client.opencode.session, 'diffSummary')
       .mockRejectedValue(new Error('server unavailable'));
     const updated = Date.now();
     applyState(storePath('sessions', [session('session-1', updated)]));
@@ -2622,7 +2622,7 @@ describe('SessionListView diff summaries', () => {
   });
 
   it('refreshes a root summary when a descendant session updates', async () => {
-    const diffSummarySpy = vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue({
+    const diffSummarySpy = vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue({
       files: 0,
       additions: 0,
       deletions: 0,
@@ -2693,7 +2693,7 @@ describe('SessionListView pins', () => {
 
   it('pins and unpins a session from its row menu and marks it', async () => {
     const setPinned = vi
-      .spyOn(client.varro.session, 'setPinned')
+      .spyOn(client.opencode.session, 'setPinned')
       .mockResolvedValueOnce(['session-1'])
       .mockResolvedValueOnce([]);
     mockEmptyDiffSummary();
@@ -2735,7 +2735,7 @@ describe('SessionListView pins', () => {
 
   it('marks a session as todo from its row menu without changing its order', async () => {
     const setTodo = vi
-      .spyOn(client.varro.session, 'setTodo')
+      .spyOn(client.opencode.session, 'setTodo')
       .mockResolvedValueOnce(['older'])
       .mockResolvedValueOnce([]);
     mockEmptyDiffSummary();
@@ -2879,7 +2879,7 @@ describe('SessionListView pins', () => {
 
   it('renders persisted pin order and reorders pinned sessions by drag and drop', async () => {
     const reorderPinned = vi
-      .spyOn(client.varro.session, 'reorderPinned')
+      .spyOn(client.opencode.session, 'reorderPinned')
       .mockResolvedValue(['pinned-newer', 'pinned-older']);
     const now = Date.now();
     applyState(
@@ -2945,7 +2945,7 @@ describe('SessionListView pins', () => {
 
   it('supports keyboard pin reordering and restores order after a failed write', async () => {
     const reorderPinned = vi
-      .spyOn(client.varro.session, 'reorderPinned')
+      .spyOn(client.opencode.session, 'reorderPinned')
       .mockRejectedValue(new Error('write failed'));
     const now = Date.now();
     applyState(storePath('sessions', [session('first', now), session('second', now - 1_000)]));
@@ -2974,7 +2974,7 @@ describe('SessionListView pins', () => {
     ).toEqual(['first', 'second']);
   });
   it('keeps a pin snapshot that arrives while a failed reorder is in flight', async () => {
-    vi.spyOn(client.varro.session, 'reorderPinned').mockImplementation(async () => {
+    vi.spyOn(client.opencode.session, 'reorderPinned').mockImplementation(async () => {
       applyPinnedSessionsSync(['second', 'third', 'first']);
       throw new Error('write failed');
     });

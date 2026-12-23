@@ -6,7 +6,7 @@ tmp/
 .DS_Store
 opencode.json
 opencode.jsonc
-varro-playback.db*
+*-playback.db*
 .idea
 research_notes/
 reports/

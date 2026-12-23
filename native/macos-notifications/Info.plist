@@ -3,12 +3,12 @@
 <plist version="1.0">
 <dict>
   <key>CFBundleDevelopmentRegion</key><string>en</string>
-  <key>CFBundleExecutable</key><string>varro-notifier</string>
-  <key>CFBundleIconFile</key><string>Varro</string>
-  <key>CFBundleIdentifier</key><string>com.koltyakov.varro.notifications</string>
+  <key>CFBundleExecutable</key><string>opencode-notifier</string>
+  <key>CFBundleIconFile</key><string>OpenCode</string>
+  <key>CFBundleIdentifier</key><string>com.kiakimov.opencode.notifications</string>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
-  <key>CFBundleName</key><string>Varro</string>
-  <key>CFBundleDisplayName</key><string>Varro</string>
+  <key>CFBundleName</key><string>OpenCode</string>
+  <key>CFBundleDisplayName</key><string>OpenCode</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.2.4</string>
   <key>CFBundleVersion</key><string>7</string>

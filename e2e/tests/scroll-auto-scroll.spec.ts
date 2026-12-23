@@ -852,8 +852,8 @@ test.describe('auto-scroll', () => {
       async (element, info) => {
         const top = element.getBoundingClientRect().top;
         const { replayServerEvent } = (
-          window as typeof window & { __varroE2E: { replayServerEvent(event: unknown): void } }
-        ).__varroE2E;
+          window as typeof window & { __openCodeE2E: { replayServerEvent(event: unknown): void } }
+        ).__openCodeE2E;
         replayServerEvent({ type: 'message.updated', properties: { info } });
         const offsets = [];
         for (let i = 0; i < 15; i++) {
@@ -968,7 +968,7 @@ test.describe('auto-scroll', () => {
   });
 
   test('starts an active reasoning row without a full-shell jump', async ({ page }) => {
-    await page.addInitScript(() => localStorage.setItem('varro.showThinking', 'true'));
+    await page.addInitScript(() => localStorage.setItem('opencode.showThinking', 'true'));
     await page.goto('/e2e/harness/index.html?scenario=large-transcript&activeReasoningEntrance=1');
     const previousMessage = page.locator('[data-msg-id="message-large-assistant-238"]');
     await expect(page.locator('.interactive-list-track')).toHaveClass(/virtualized/);
@@ -1013,7 +1013,7 @@ test.describe('auto-scroll', () => {
       const sessionID = 'session-large-transcript';
       const messageID = 'message-large-assistant-active';
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
+        __openCodeE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
       };
       const part = {
         id: 'reasoning-bottom-follow',
@@ -1023,7 +1023,7 @@ test.describe('auto-scroll', () => {
         text: 'Planning offscreen message expansion',
         time: { start: Date.now() },
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(part);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
       window.postMessage(
         { type: 'server/event', payload: { type: 'message.part.updated', properties: { part } } },
         '*'
@@ -1067,9 +1067,9 @@ test.describe('auto-scroll', () => {
       const messageID = 'message-large-assistant-active';
       const harness = (
         window as Window & {
-          __varroE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
+          __openCodeE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const part = {
         id: 'text-bottom-follow-final',
         sessionID,
@@ -1099,13 +1099,13 @@ test.describe('auto-scroll', () => {
       const messageID = 'message-large-assistant-active';
       const harnessWindow = window as Window & {
         completionSlotSamples?: Array<{ top: number; slotHeight: number }>;
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages?: (sessionId: string) => Array<{ info: Record<string, unknown> }>;
           updateMessageInfo?: (info: Record<string, unknown>) => void;
           updateSessionStatus?: (sessionId: string, status: { type: string }) => void;
         };
       };
-      const harness = harnessWindow.__varroE2E;
+      const harness = harnessWindow.__openCodeE2E;
       const container = document.querySelector<HTMLElement>('.interactive-list')!;
       const anchor = container.querySelector<HTMLElement>(
         '[data-msg-id="message-large-assistant-238"]'
@@ -1229,14 +1229,14 @@ test.describe('auto-scroll', () => {
           request.type === 'api/request' &&
           request.payload?.method === 'POST' &&
           request.payload.path &&
-          new URL(request.payload.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+          new URL(request.payload.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
         ) {
           replacementMessageId = request.payload.body?.messageID ?? null;
         }
         await originalSend?.(message);
         if (isMessageDelete) {
           const path = request.payload?.path
-            ? new URL(request.payload.path, 'http://varro.test').pathname
+            ? new URL(request.payload.path, 'http://opencode.test').pathname
             : '';
           const match = path.match(/^\/session\/([^/]+)\/message\/([^/]+)$/);
           if (!match) throw new Error('Edited-message delete path is invalid');
@@ -1423,7 +1423,7 @@ test.describe('auto-scroll', () => {
   test('does not move the transcript backward when streamed text moves reasoning into Explored', async ({
     page,
   }) => {
-    await page.addInitScript(() => localStorage.setItem('varro.showThinking', 'true'));
+    await page.addInitScript(() => localStorage.setItem('opencode.showThinking', 'true'));
     await page.goto('/e2e/harness/index.html?scenario=large-transcript&activeReasoningEntrance=1');
     const anchor = page.locator('[data-msg-id="message-large-assistant-238"]');
     const activeReasoning = page.locator('[data-activity-part-id="reasoning-stream-to-text"]');
@@ -1441,11 +1441,11 @@ test.describe('auto-scroll', () => {
       };
       const harness = (
         window as typeof window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             updateMessagePart?: (updatedPart: Record<string, unknown>) => void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const textPart = {
         id: 'text-stream-after-reasoning',
         sessionID: part.sessionID,
@@ -1499,14 +1499,14 @@ test.describe('auto-scroll', () => {
       const container = element.closest<HTMLElement>('.interactive-list')!;
       const harness = (
         window as typeof window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             getSessionMessages?: (
               sessionId: string
             ) => Array<{ parts: Array<Record<string, unknown>> }>;
             updateMessagePart?: (updatedPart: Record<string, unknown>) => void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const reasoning = harness
         ?.getSessionMessages?.('session-large-transcript')
         .flatMap((message) => message.parts)
@@ -1621,9 +1621,9 @@ test.describe('auto-scroll', () => {
     await page.evaluate(() => {
       const sessionID = 'session-tool-cards-large-transcript';
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateSessionStatus?: (id: string, status: { type: 'busy' }) => void };
+        __openCodeE2E?: { updateSessionStatus?: (id: string, status: { type: 'busy' }) => void };
       };
-      harnessWindow.__varroE2E?.updateSessionStatus?.(sessionID, { type: 'busy' });
+      harnessWindow.__openCodeE2E?.updateSessionStatus?.(sessionID, { type: 'busy' });
       window.postMessage(
         {
           type: 'server/event',
@@ -1654,7 +1654,7 @@ test.describe('auto-scroll', () => {
         tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
       });
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           updateMessageInfo?: (info: ReturnType<typeof messageInfo>) => void;
           updateMessagePart?: (part: Record<string, unknown>) => void;
         };
@@ -1693,7 +1693,7 @@ test.describe('auto-scroll', () => {
                 time: { start: Date.now() - 2, end: Date.now() - 1 },
               },
       }));
-      harnessWindow.__varroE2E?.updateMessageInfo?.(firstInfo);
+      harnessWindow.__openCodeE2E?.updateMessageInfo?.(firstInfo);
       window.postMessage(
         {
           type: 'server/event',
@@ -1702,7 +1702,7 @@ test.describe('auto-scroll', () => {
         '*'
       );
       for (const part of [reasoningPart, ...activityParts]) {
-        harnessWindow.__varroE2E?.updateMessagePart?.(part);
+        harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
         window.postMessage(
           {
             type: 'server/event',
@@ -1728,7 +1728,7 @@ test.describe('auto-scroll', () => {
               time: { start: Date.now() - 2, end: Date.now() - 1 },
             },
           };
-          harnessWindow.__varroE2E?.updateMessagePart?.(completedPart);
+          harnessWindow.__openCodeE2E?.updateMessagePart?.(completedPart);
           window.postMessage(
             {
               type: 'server/event',
@@ -1796,7 +1796,7 @@ test.describe('auto-scroll', () => {
         if (
           request.type === 'api/request' &&
           request.payload?.path &&
-          new URL(request.payload.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+          new URL(request.payload.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
         ) {
           await new Promise((resolve) => setTimeout(resolve, 500));
         }
@@ -2358,12 +2358,12 @@ test.describe('auto-scroll', () => {
 
     await page.evaluate(() => {
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages?: (id: string) => Array<{ parts: Array<Record<string, unknown>> }>;
           updateMessagePart?: (part: Record<string, unknown>) => void;
         };
       };
-      const part = harnessWindow.__varroE2E
+      const part = harnessWindow.__openCodeE2E
         ?.getSessionMessages?.('session-tool-cards-large-transcript')
         .flatMap((message) => message.parts)
         .find((candidate) => candidate.id === 'message-tool-cards-assistant-20-tool');
@@ -2377,7 +2377,7 @@ test.describe('auto-scroll', () => {
         metadata: {},
         time: { start: Date.now() - 1_000, end: Date.now() },
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(part);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
     });
 
     // Cover the full active hold, exit animation, and grouped settle window.
@@ -2428,12 +2428,12 @@ test.describe('auto-scroll', () => {
       .locator('.interactive-list')
       .evaluate(async (element, anchorId) => {
         const harnessWindow = window as typeof window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             getSessionMessages?: (id: string) => Array<{ parts: Array<Record<string, unknown>> }>;
             updateMessagePart?: (part: Record<string, unknown>) => void;
           };
         };
-        const part = harnessWindow.__varroE2E
+        const part = harnessWindow.__openCodeE2E
           ?.getSessionMessages?.('session-tool-cards-large-transcript')
           .flatMap((message) => message.parts)
           .find((candidate) => candidate.id === 'message-tool-cards-assistant-69-tool');
@@ -2447,7 +2447,7 @@ test.describe('auto-scroll', () => {
           metadata: {},
           time: { start: Date.now() - 1_000, end: Date.now() },
         };
-        harnessWindow.__varroE2E?.updateMessagePart?.(part);
+        harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
         // Persistence updates alone wait for polling. Deliver the event and sample in the same
         // browser turn so retention, exit, and the reserve handoff cannot escape the assertions.
         window.postMessage(
@@ -2519,9 +2519,9 @@ test.describe('auto-scroll', () => {
         text: '',
       };
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
+        __openCodeE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(part);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
       window.postMessage(
         {
           type: 'server/event',
@@ -2568,12 +2568,12 @@ test.describe('auto-scroll', () => {
 
     await page.evaluate(() => {
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages?: (id: string) => Array<{ parts: Array<Record<string, unknown>> }>;
           updateMessagePart?: (part: Record<string, unknown>) => void;
         };
       };
-      const part = harnessWindow.__varroE2E
+      const part = harnessWindow.__openCodeE2E
         ?.getSessionMessages?.('session-tool-cards-large-transcript')
         .flatMap((message) => message.parts)
         .find((candidate) => candidate.id === 'message-tool-cards-assistant-69-tool');
@@ -2587,7 +2587,7 @@ test.describe('auto-scroll', () => {
         metadata: {},
         time: { start: Date.now() - 1_000, end: Date.now() },
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(part);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
       window.postMessage(
         { type: 'server/event', payload: { type: 'message.part.updated', properties: { part } } },
         '*'
@@ -2608,9 +2608,9 @@ test.describe('auto-scroll', () => {
         ).join('\n\n'),
       };
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
+        __openCodeE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(part);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
       window.postMessage(
         {
           type: 'server/event',
@@ -2636,7 +2636,7 @@ test.describe('auto-scroll', () => {
       await page.evaluate(() => {
         const harnessWindow = window as typeof window & {
           __sendToExtension?: (message: unknown) => void | Promise<void>;
-          __varroE2E?: {
+          __openCodeE2E?: {
             getSessionMessages?: (sessionId: string) => Array<{
               info: Record<string, unknown>;
               parts: Array<Record<string, unknown>>;
@@ -2658,7 +2658,7 @@ test.describe('auto-scroll', () => {
             payload?: { path?: string; body?: Record<string, unknown> };
           };
           const path = request.payload?.path
-            ? new URL(request.payload.path, 'http://varro.test').pathname
+            ? new URL(request.payload.path, 'http://opencode.test').pathname
             : '';
           const match = path.match(/^\/session\/([^/]+)\/prompt_async$/);
           if (request.type !== 'api/request' || !match) {
@@ -2668,7 +2668,7 @@ test.describe('auto-scroll', () => {
 
           const sessionId = decodeURIComponent(match[1]!);
           await originalSend?.(message);
-          const assistant = harnessWindow.__varroE2E
+          const assistant = harnessWindow.__openCodeE2E
             ?.getSessionMessages?.(sessionId)
             .findLast((entry) => entry.info.role === 'assistant');
           if (!assistant) throw new Error('Persisted first-turn assistant is missing');
@@ -2708,10 +2708,10 @@ test.describe('auto-scroll', () => {
             },
           }));
           harnessWindow.firstTurnActivityFixture = { sessionId, info, running };
-          harnessWindow.__varroE2E?.updateSessionStatus?.(sessionId, { type: 'busy' });
-          harnessWindow.__varroE2E?.updateMessageInfo?.(info);
-          harnessWindow.__varroE2E?.updateMessagePart?.(completed);
-          for (const part of running) harnessWindow.__varroE2E?.updateMessagePart?.(part);
+          harnessWindow.__openCodeE2E?.updateSessionStatus?.(sessionId, { type: 'busy' });
+          harnessWindow.__openCodeE2E?.updateMessageInfo?.(info);
+          harnessWindow.__openCodeE2E?.updateMessagePart?.(completed);
+          for (const part of running) harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
           for (const payload of [
             {
               type: 'session.status',
@@ -2754,7 +2754,7 @@ test.describe('auto-scroll', () => {
       const assistantText = await page.evaluate(() => {
         const harnessWindow = window as typeof window & {
           firstTurnActivityFixture?: { info: { id?: string }; sessionId: string };
-          __varroE2E?: {
+          __openCodeE2E?: {
             getSessionMessages?: (sessionId: string) => Array<{
               info: { id: string };
               parts: Array<{ type: string; text?: string }>;
@@ -2764,7 +2764,7 @@ test.describe('auto-scroll', () => {
         const turn = harnessWindow.firstTurnActivityFixture;
         const assistant =
           turn &&
-          harnessWindow.__varroE2E
+          harnessWindow.__openCodeE2E
             ?.getSessionMessages?.(turn.sessionId)
             .find((entry) => entry.info.id === turn.info.id);
         if (!assistant) throw new Error('First-turn response is missing');
@@ -2801,7 +2801,7 @@ test.describe('auto-scroll', () => {
       const completeAndSample = (indexes: number[]) =>
         list.evaluate(async (element, completedIndexes) => {
           const harnessWindow = window as typeof window & {
-            __varroE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
+            __openCodeE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
             firstTurnActivityFixture?: { running: Array<Record<string, unknown>> };
           };
           const fixture = harnessWindow.firstTurnActivityFixture;
@@ -2822,7 +2822,7 @@ test.describe('auto-scroll', () => {
               },
             };
             fixture.running[index] = completed;
-            harnessWindow.__varroE2E?.updateMessagePart?.(completed);
+            harnessWindow.__openCodeE2E?.updateMessagePart?.(completed);
             window.postMessage(
               {
                 type: 'server/event',
@@ -2864,7 +2864,7 @@ test.describe('auto-scroll', () => {
 
       await page.evaluate(() => {
         const harnessWindow = window as typeof window & {
-          __varroE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
+          __openCodeE2E?: { updateMessagePart?: (part: Record<string, unknown>) => void };
           firstTurnActivityFixture?: {
             sessionId: string;
             info: Record<string, unknown>;
@@ -2892,7 +2892,7 @@ test.describe('auto-scroll', () => {
         });
         fixture.running.push(...next);
         for (const part of next) {
-          harnessWindow.__varroE2E?.updateMessagePart?.(part);
+          harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
           window.postMessage(
             {
               type: 'server/event',
@@ -2935,7 +2935,7 @@ test.describe('auto-scroll', () => {
 
       const samples = await list.evaluate(async (element) => {
         const harnessWindow = window as typeof window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             updateMessageInfo?: (info: Record<string, unknown>) => void;
             updateSessionStatus?: (sessionId: string, status: { type: 'idle' }) => void;
           };
@@ -2951,8 +2951,8 @@ test.describe('auto-scroll', () => {
           time: { created: Date.now() - 2_000, completed: Date.now() },
           finish: 'stop',
         };
-        harnessWindow.__varroE2E?.updateMessageInfo?.(completedInfo);
-        harnessWindow.__varroE2E?.updateSessionStatus?.(fixture.sessionId, { type: 'idle' });
+        harnessWindow.__openCodeE2E?.updateMessageInfo?.(completedInfo);
+        harnessWindow.__openCodeE2E?.updateSessionStatus?.(fixture.sessionId, { type: 'idle' });
         window.postMessage(
           {
             type: 'server/event',
@@ -3016,7 +3016,7 @@ test.describe('auto-scroll', () => {
     });
     await page.evaluate(() => {
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
+        __openCodeE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
       };
       for (let index = 1; index <= 2; index += 1) {
         const part = {
@@ -3033,7 +3033,7 @@ test.describe('auto-scroll', () => {
             time: { start: Date.now() + index },
           },
         };
-        harnessWindow.__varroE2E?.updateMessagePart?.(part);
+        harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
         window.postMessage(
           {
             type: 'server/event',
@@ -3049,12 +3049,12 @@ test.describe('auto-scroll', () => {
 
     await page.evaluate(() => {
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages?: (id: string) => Array<{ parts: Array<Record<string, unknown>> }>;
           updateMessagePart?: (part: Record<string, unknown>) => void;
         };
       };
-      const parts = harnessWindow.__varroE2E
+      const parts = harnessWindow.__openCodeE2E
         ?.getSessionMessages?.('session-tool-cards-large-transcript')
         .flatMap((message) => message.parts)
         .filter(
@@ -3073,7 +3073,7 @@ test.describe('auto-scroll', () => {
           metadata: {},
           time: { start: Date.now() - 1_000, end: Date.now() },
         };
-        harnessWindow.__varroE2E?.updateMessagePart?.(part);
+        harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
         window.postMessage(
           { type: 'server/event', payload: { type: 'message.part.updated', properties: { part } } },
           '*'
@@ -3120,9 +3120,9 @@ test.describe('auto-scroll', () => {
         },
       };
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
+        __openCodeE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(part);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
       window.postMessage(
         {
           type: 'server/event',
@@ -3176,7 +3176,7 @@ test.describe('auto-scroll', () => {
 
     await page.evaluate(() => {
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
+        __openCodeE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
       };
       for (let index = 1; index < 8; index += 1) {
         const part = {
@@ -3196,7 +3196,7 @@ test.describe('auto-scroll', () => {
             time: { start: Date.now() - 1_000 + index },
           },
         };
-        harnessWindow.__varroE2E?.updateMessagePart?.(part);
+        harnessWindow.__openCodeE2E?.updateMessagePart?.(part);
         window.postMessage(
           {
             type: 'server/event',
@@ -3216,12 +3216,12 @@ test.describe('auto-scroll', () => {
 
     await page.evaluate(() => {
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages?: (id: string) => Array<{ parts: Array<Record<string, unknown>> }>;
           updateMessagePart?: (updatedPart: unknown) => void;
         };
       };
-      const part = harnessWindow.__varroE2E
+      const part = harnessWindow.__openCodeE2E
         ?.getSessionMessages?.('session-tool-cards-large-transcript')
         .flatMap((message) => message.parts)
         .find((candidate) => candidate.id === 'message-tool-cards-assistant-69-tool');
@@ -3238,7 +3238,7 @@ test.describe('auto-scroll', () => {
           time: { start: Date.now() - 1_000, end: Date.now() },
         },
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(completed);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(completed);
       window.postMessage(
         {
           type: 'server/event',
@@ -3267,11 +3267,11 @@ test.describe('auto-scroll', () => {
     await page.evaluate(() => {
       const sessionId = 'session-tool-cards-large-transcript';
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           updateSessionStatus?: (id: string, status: { type: 'idle' }) => void;
         };
       };
-      harnessWindow.__varroE2E?.updateSessionStatus?.(sessionId, { type: 'idle' });
+      harnessWindow.__openCodeE2E?.updateSessionStatus?.(sessionId, { type: 'idle' });
       window.postMessage(
         {
           type: 'server/event',
@@ -3351,11 +3351,11 @@ test.describe('auto-scroll', () => {
         },
       };
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           updateSessionStatus?: (id: string, status: { type: 'busy' }) => void;
         };
       };
-      harnessWindow.__varroE2E?.updateSessionStatus?.(sessionID, { type: 'busy' });
+      harnessWindow.__openCodeE2E?.updateSessionStatus?.(sessionID, { type: 'busy' });
       window.postMessage(
         {
           type: 'server/event',
@@ -3410,9 +3410,9 @@ test.describe('auto-scroll', () => {
     await page.evaluate(() => {
       const sessionID = 'session-tool-cards-large-transcript';
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateSessionStatus?: (id: string, status: { type: 'idle' }) => void };
+        __openCodeE2E?: { updateSessionStatus?: (id: string, status: { type: 'idle' }) => void };
       };
-      harnessWindow.__varroE2E?.updateSessionStatus?.(sessionID, { type: 'idle' });
+      harnessWindow.__openCodeE2E?.updateSessionStatus?.(sessionID, { type: 'idle' });
       window.postMessage(
         {
           type: 'server/event',
@@ -3583,9 +3583,9 @@ test.describe('auto-scroll', () => {
       .poll(() =>
         page.evaluate(() => {
           const harness = window as Window & {
-            __varroE2E?: { pendingHistoryRequestCount?: () => number };
+            __openCodeE2E?: { pendingHistoryRequestCount?: () => number };
           };
-          return harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0;
+          return harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0;
         })
       )
       .toBe(1);
@@ -3625,7 +3625,7 @@ test.describe('auto-scroll', () => {
     await page.addInitScript(() => {
       const originalAddEventListener = EventTarget.prototype.addEventListener;
       const listenerOptions: Array<{ passive: boolean; target: EventTarget }> = [];
-      Object.defineProperty(window, 'varroWheelListenerOptions', {
+      Object.defineProperty(window, 'openCodeWheelListenerOptions', {
         configurable: true,
         value: listenerOptions,
       });
@@ -3649,16 +3649,16 @@ test.describe('auto-scroll', () => {
       .poll(() =>
         page.evaluate(() => {
           const harness = window as Window & {
-            __varroE2E?: { pendingHistoryRequestCount?: () => number };
+            __openCodeE2E?: { pendingHistoryRequestCount?: () => number };
           };
-          return harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0;
+          return harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0;
         })
       )
       .toBe(1);
 
     const result = await list.evaluate(async (element) => {
       const harness = window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           pendingHistoryRequestCount?: () => number;
           releaseNextHistoryRequest?: () => boolean;
           requests?: Array<{ path: string }>;
@@ -3667,7 +3667,7 @@ test.describe('auto-scroll', () => {
       const waitForFrame = () =>
         new Promise<void>((resolve) => requestAnimationFrame(() => setTimeout(() => resolve(), 0)));
       const getRequestCount = () =>
-        (harness.__varroE2E?.requests ?? []).filter((request) =>
+        (harness.__openCodeE2E?.requests ?? []).filter((request) =>
           request.path.includes('/session/session-cold-large-history/message')
         ).length;
       const getVisibleRow = () => {
@@ -3741,14 +3741,14 @@ test.describe('auto-scroll', () => {
         element.scrollTop = Math.max(0, previousScrollTop - movement);
         element.dispatchEvent(new Event('scroll'));
 
-        if ((harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0) > 0) {
+        if ((harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0) > 0) {
           pendingSince ??= performance.now();
           // This fixture defers successful history responses, not network failures.
           // A slow host can take longer than the bridge's 35s request deadline to
           // traverse a page. Bound the artificial delay so retries do not replace
           // the history owner in the middle of this painted-anchor scenario.
           if (element.scrollTop <= 1 || performance.now() - pendingSince >= 10_000) {
-            if (harness.__varroE2E?.releaseNextHistoryRequest?.()) {
+            if (harness.__openCodeE2E?.releaseNextHistoryRequest?.()) {
               releasedPages += 1;
               releasePositions.push(element.scrollTop);
             }
@@ -3804,7 +3804,7 @@ test.describe('auto-scroll', () => {
         if (
           element.scrollTop <= 1 &&
           releasedPages === 2 &&
-          (harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0) === 0 &&
+          (harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0) === 0 &&
           !element.querySelector('.message-history-banner')
         ) {
           break;
@@ -3847,9 +3847,9 @@ test.describe('auto-scroll', () => {
     await expect(page.locator('.interactive-list-track')).toHaveClass(/virtualized/);
     const wheelListenerOptions = await page.evaluate(() => {
       const instrumentedWindow = window as Window & {
-        varroWheelListenerOptions?: Array<{ passive: boolean; target: EventTarget }>;
+        openCodeWheelListenerOptions?: Array<{ passive: boolean; target: EventTarget }>;
       };
-      return (instrumentedWindow.varroWheelListenerOptions ?? [])
+      return (instrumentedWindow.openCodeWheelListenerOptions ?? [])
         .filter(
           (entry) =>
             entry.target instanceof HTMLElement &&
@@ -3884,9 +3884,9 @@ test.describe('auto-scroll', () => {
     await expect(page.locator('.message-history-banner')).toHaveCount(0);
     const reopenedHistoryRequests = await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { requests?: Array<{ path: string }> };
+        __openCodeE2E?: { requests?: Array<{ path: string }> };
       };
-      return (harness.__varroE2E?.requests ?? [])
+      return (harness.__openCodeE2E?.requests ?? [])
         .filter((request) => request.path.includes('/session/session-cold-large-history/message'))
         .map((request) => {
           const params = new URL(request.path, 'https://example.test').searchParams;
@@ -3918,9 +3918,9 @@ test.describe('auto-scroll', () => {
       .poll(() =>
         page.evaluate(() => {
           const harness = window as Window & {
-            __varroE2E?: { pendingHistoryRequestCount?: () => number };
+            __openCodeE2E?: { pendingHistoryRequestCount?: () => number };
           };
-          return harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0;
+          return harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0;
         })
       )
       .toBe(1);
@@ -3948,9 +3948,9 @@ test.describe('auto-scroll', () => {
       });
       const released = await page.evaluate(() => {
         const harness = window as Window & {
-          __varroE2E?: { releaseNextHistoryRequest?: () => boolean };
+          __openCodeE2E?: { releaseNextHistoryRequest?: () => boolean };
         };
-        return harness.__varroE2E?.releaseNextHistoryRequest?.() ?? false;
+        return harness.__openCodeE2E?.releaseNextHistoryRequest?.() ?? false;
       });
       expect(released).toBe(true);
       const samples = await sampleMessageTopAcrossFrames(list, anchor.id);
@@ -3968,9 +3968,9 @@ test.describe('auto-scroll', () => {
       .poll(() =>
         page.evaluate(() => {
           const harness = window as Window & {
-            __varroE2E?: { pendingHistoryRequestCount?: () => number };
+            __openCodeE2E?: { pendingHistoryRequestCount?: () => number };
           };
-          return harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0;
+          return harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0;
         })
       )
       .toBe(1);
@@ -4012,9 +4012,9 @@ test.describe('auto-scroll', () => {
 
     const historyRequests = await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { requests?: Array<{ path: string }> };
+        __openCodeE2E?: { requests?: Array<{ path: string }> };
       };
-      return (harness.__varroE2E?.requests ?? [])
+      return (harness.__openCodeE2E?.requests ?? [])
         .filter((request) =>
           request.path.includes('/session/session-assistant-heavy-history/message')
         )
@@ -4083,9 +4083,9 @@ test.describe('auto-scroll', () => {
 
     const released = await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { releaseNextHistoryRequest?: () => boolean };
+        __openCodeE2E?: { releaseNextHistoryRequest?: () => boolean };
       };
-      return harness.__varroE2E?.releaseNextHistoryRequest?.() ?? false;
+      return harness.__openCodeE2E?.releaseNextHistoryRequest?.() ?? false;
     });
     expect(released).toBe(true);
 
@@ -4136,17 +4136,17 @@ test.describe('auto-scroll', () => {
     const pendingHistoryRequestCount = () =>
       page.evaluate(() => {
         const harness = window as Window & {
-          __varroE2E?: { pendingHistoryRequestCount?: () => number };
+          __openCodeE2E?: { pendingHistoryRequestCount?: () => number };
         };
-        return harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0;
+        return harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0;
       });
 
     const fixtureMessageCount = await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { getSessionMessages?: (sessionId: string) => unknown[] };
+        __openCodeE2E?: { getSessionMessages?: (sessionId: string) => unknown[] };
       };
       return (
-        harness.__varroE2E?.getSessionMessages?.('session-incident-delayed-image-history').length ??
+        harness.__openCodeE2E?.getSessionMessages?.('session-incident-delayed-image-history').length ??
         0
       );
     });
@@ -4189,9 +4189,9 @@ test.describe('auto-scroll', () => {
       });
       const released = await page.evaluate(() => {
         const harness = window as Window & {
-          __varroE2E?: { releaseNextHistoryRequest?: () => boolean };
+          __openCodeE2E?: { releaseNextHistoryRequest?: () => boolean };
         };
-        return harness.__varroE2E?.releaseNextHistoryRequest?.() ?? false;
+        return harness.__openCodeE2E?.releaseNextHistoryRequest?.() ?? false;
       });
       expect(released).toBe(true);
 
@@ -4212,9 +4212,9 @@ test.describe('auto-scroll', () => {
 
     const historyRequests = await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { requests?: Array<{ path: string }> };
+        __openCodeE2E?: { requests?: Array<{ path: string }> };
       };
-      return (harness.__varroE2E?.requests ?? [])
+      return (harness.__openCodeE2E?.requests ?? [])
         .filter((request) =>
           request.path.includes('/session/session-incident-delayed-image-history/message')
         )
@@ -4283,9 +4283,9 @@ test.describe('auto-scroll', () => {
       .poll(() =>
         page.evaluate(() => {
           const harness = window as Window & {
-            __varroE2E?: { pendingHistoryRequestCount?: () => number };
+            __openCodeE2E?: { pendingHistoryRequestCount?: () => number };
           };
-          return harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0;
+          return harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0;
         })
       )
       .toBe(1);
@@ -4326,9 +4326,9 @@ test.describe('auto-scroll', () => {
     });
     await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { releaseNextHistoryRequest?: () => boolean };
+        __openCodeE2E?: { releaseNextHistoryRequest?: () => boolean };
       };
-      if (!harness.__varroE2E?.releaseNextHistoryRequest?.()) {
+      if (!harness.__openCodeE2E?.releaseNextHistoryRequest?.()) {
         throw new Error('Deferred history page was not pending');
       }
     });
@@ -4419,9 +4419,9 @@ test.describe('auto-scroll', () => {
 
     await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { releaseNextHistoryRequest?: () => boolean };
+        __openCodeE2E?: { releaseNextHistoryRequest?: () => boolean };
       };
-      if (!harness.__varroE2E?.releaseNextHistoryRequest?.()) {
+      if (!harness.__openCodeE2E?.releaseNextHistoryRequest?.()) {
         throw new Error('Deferred history page was not pending');
       }
     });
@@ -4501,9 +4501,9 @@ test.describe('auto-scroll', () => {
     });
     await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { releaseHistoryRequests?: () => void };
+        __openCodeE2E?: { releaseHistoryRequests?: () => void };
       };
-      harness.__varroE2E?.releaseHistoryRequests?.();
+      harness.__openCodeE2E?.releaseHistoryRequests?.();
     });
 
     await expect(historyBanner).not.toHaveClass(/is-loading/);
@@ -4551,9 +4551,9 @@ test.describe('auto-scroll', () => {
 
     await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { releaseHistoryRequests?: () => void };
+        __openCodeE2E?: { releaseHistoryRequests?: () => void };
       };
-      harness.__varroE2E?.releaseHistoryRequests?.();
+      harness.__openCodeE2E?.releaseHistoryRequests?.();
     });
     await expect(historyBanner).not.toHaveClass(/is-loading/);
     await waitForAnimationFrames(page, 6);
@@ -4827,16 +4827,16 @@ function activeEditorContext(open: boolean, extensionContexts: string[] = []) {
     type: 'context/update',
     payload: {
       extensionContexts: extensionContexts.map((label) => ({
-        provider: 'varro.e2e',
+        provider: 'opencode.e2e',
         version: 1,
         label,
         placement: 'alongside-document',
         data: null,
       })),
-      workspacePath: '/workspace/varro',
+      workspacePath: '/workspace/opencode',
       activeFile: open
         ? {
-            path: '/workspace/varro/comment-pr70.md',
+            path: '/workspace/opencode/comment-pr70.md',
             relativePath: 'comment-pr70.md',
             language: 'markdown',
           }

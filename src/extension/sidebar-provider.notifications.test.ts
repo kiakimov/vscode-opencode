@@ -28,7 +28,7 @@ async function createHarness(enabled = true) {
     .mockResolvedValue(false);
   const vscode = getVscodeMock();
   vscode.window.state.focused = false;
-  const config = vscode.workspace.getConfiguration('varro.notifications');
+  const config = vscode.workspace.getConfiguration('opencode.notifications');
   await config.update('native', enabled);
   await config.update('sound', enabled);
   const values = new Map<string, unknown>();
@@ -242,7 +242,7 @@ describe('SidebarProvider desktop notifications', () => {
       const test = await createHarness();
       try {
         const markerAt = Date.now();
-        await test.globalState.update('varro.sessionReadState', { root: markerAt });
+        await test.globalState.update('opencode.sessionReadState', { root: markerAt });
         // Session state can hydrate from events before a webview publishes unread indicators.
         test.state.setSessionUnreadState('root', kind, true, '/repo', markerAt);
         expect(test.state.completed.has('root')).toBe(true);
@@ -449,7 +449,7 @@ describe('SidebarProvider desktop notifications', () => {
       };
       const url = new URL(await provider.notificationWindowUrl('child'));
       expect(url.protocol).toBe('vscode:');
-      expect(url.hostname).toBe('koltyakov.varro');
+      expect(url.hostname).toBe('kiakimov.opencode');
       expect(url.pathname).toBe('/notification');
       expect(Object.fromEntries(url.searchParams)).toEqual({
         session: 'child',
@@ -498,7 +498,7 @@ describe('SidebarProvider desktop notifications', () => {
   it('routes a scratch notification to its originating window without opening a folder', async () => {
     const test = await createHarness();
     try {
-      const scratch = '/varro/scratch folder';
+      const scratch = '/opencode/scratch folder';
       test.vscode.workspace.workspaceFolders = [];
       test.contextProvider.context.workspacePath = scratch;
       const provider = test.provider as unknown as {
@@ -506,7 +506,7 @@ describe('SidebarProvider desktop notifications', () => {
       };
       const url = new URL(await provider.notificationWindowUrl('child'));
       expect(url.protocol).toBe('vscode:');
-      expect(url.hostname).toBe('koltyakov.varro');
+      expect(url.hostname).toBe('kiakimov.opencode');
       expect(url.pathname).toBe('/notification');
       expect(Object.fromEntries(url.searchParams)).toEqual({
         session: 'child',
@@ -583,7 +583,7 @@ describe('SidebarProvider desktop notifications', () => {
     'accepts a native macOS click before VS Code can route window 1 to window 14 (%s watch event)',
     async (delivery) => {
       const fs = await vi.importActual<typeof FsPromises>('node:fs/promises');
-      const storage = await fs.mkdtemp(join(tmpdir(), 'varro-native-click-'));
+      const storage = await fs.mkdtemp(join(tmpdir(), 'opencode-native-click-'));
       const { provider } = await createSidebarProviderInstance({
         globalStorageUri: { fsPath: storage, scheme: 'vscode-userdata', authority: '' },
       });
@@ -623,7 +623,7 @@ describe('SidebarProvider desktop notifications', () => {
 
   it('hands a misrouted notification back to the live sender without reopening its project', async () => {
     const fs = await vi.importActual<typeof FsPromises>('node:fs/promises');
-    const storage = await fs.mkdtemp(join(tmpdir(), 'varro-click-'));
+    const storage = await fs.mkdtemp(join(tmpdir(), 'opencode-click-'));
     const globalStorageUri = { fsPath: storage, scheme: 'file', authority: '' };
     const vscode = getVscodeMock();
     const { provider: sender } = await createSidebarProviderInstance({ globalStorageUri });
@@ -734,7 +734,7 @@ describe('SidebarProvider desktop notifications', () => {
     const test = await createHarness();
     try {
       test.vscode.workspace.workspaceFolders = [];
-      test.contextProvider.context.workspacePath = '/varro/scratch';
+      test.contextProvider.context.workspacePath = '/opencode/scratch';
       test.vscode.env.asExternalUri.mockRejectedValueOnce(new Error('Window routing unavailable'));
       const provider = test.provider as unknown as {
         notificationWindowUrl(sessionID: string): Promise<string>;
@@ -754,7 +754,7 @@ describe('SidebarProvider desktop notifications', () => {
       const handler = test.vscode.window.registerUriHandler.mock.calls.at(-1)?.[0];
       if (!handler) throw new Error('Missing notification URI handler');
       const uri = {
-        authority: 'koltyakov.varro',
+        authority: 'kiakimov.opencode',
         path: '/notification',
         query: 'session=child&root=root&directory=%2Frepo',
       };
@@ -831,7 +831,7 @@ describe('SidebarProvider desktop notifications', () => {
       ])('honors notification settings: %o', async ({ native, sound }) => {
         const test = await createHarness();
         try {
-          const config = test.vscode.workspace.getConfiguration('varro.notifications');
+          const config = test.vscode.workspace.getConfiguration('opencode.notifications');
           await config.update('native', native);
           await config.update('sound', {
             permission: sound,
@@ -923,7 +923,9 @@ describe('SidebarProvider desktop notifications', () => {
       try {
         const sound = { permission: true, question: true, completed: true };
         sound[setting] = false;
-        await test.vscode.workspace.getConfiguration('varro.notifications').update('sound', sound);
+        await test.vscode.workspace
+          .getConfiguration('opencode.notifications')
+          .update('sound', sound);
         if (kind === 'permission') {
           test.state.handleServerEvent({
             type: 'permission.asked',
@@ -962,7 +964,7 @@ describe('SidebarProvider desktop notifications', () => {
       }
       expect(test.sound).toHaveBeenCalledTimes(2);
       expect(test.vscode.window.showWarningMessage).toHaveBeenCalledExactlyOnceWith(
-        'Varro could not show a system notification: Notification service unavailable.',
+        'The extension could not show a system notification: Notification service unavailable.',
         'Show Output'
       );
     } finally {
@@ -979,7 +981,7 @@ describe('SidebarProvider desktop notifications', () => {
   ])('reads the single sound setting $value', async ({ value, plays }) => {
     const test = await createHarness();
     try {
-      await test.vscode.workspace.getConfiguration('varro.notifications').update('sound', value);
+      await test.vscode.workspace.getConfiguration('opencode.notifications').update('sound', value);
       test.state.handleServerEvent({
         type: 'question.asked',
         properties: { id: 'question', sessionID: 'child', questions: [] },

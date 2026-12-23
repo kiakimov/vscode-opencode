@@ -10,9 +10,9 @@ function activeSessionId(page: Page) {
     () =>
       (
         window as Window & {
-          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+          __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
         }
-      ).__varroE2E?.getComposerState?.().activeSessionId ?? null
+      ).__openCodeE2E?.getComposerState?.().activeSessionId ?? null
   );
 }
 
@@ -24,8 +24,8 @@ test('shows restored chat while optional startup status never settles', async ({
   await expect
     .poll(() =>
       getE2EState(page, () => {
-        const state = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
-          .__varroE2E;
+        const state = (window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } })
+          .__openCodeE2E;
         return state?.requests.map((request) => request.path) ?? [];
       })
     )
@@ -34,7 +34,7 @@ test('shows restored chat while optional startup status never settles', async ({
         '/mcp',
         '/provider/auth',
         '/experimental/workspace/status',
-        '/varro/session-trash',
+        '/opencode/session-trash',
       ])
     );
 });
@@ -47,9 +47,9 @@ test('retries transient startup health without needing another server status eve
   await expect
     .poll(() =>
       getE2EState(page, () => {
-        const state = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
-          .__varroE2E;
-        return state?.requests.filter((request) => request.path === '/varro/health').length ?? 0;
+        const state = (window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } })
+          .__openCodeE2E;
+        return state?.requests.filter((request) => request.path === '/opencode/health').length ?? 0;
       })
     )
     .toBe(2);
@@ -77,9 +77,9 @@ test('keeps failed essential catalogs gated and retries without restarting the s
   await expect
     .poll(() =>
       getE2EState(page, () => {
-        const state = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
-          .__varroE2E;
-        return state?.requests.filter((request) => request.path === '/varro/health').length ?? 0;
+        const state = (window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } })
+          .__openCodeE2E;
+        return state?.requests.filter((request) => request.path === '/opencode/health').length ?? 0;
       })
     )
     .toBe(2);
@@ -92,8 +92,8 @@ test('finishes startup when catalog events supersede the first routing loads', a
   await expect
     .poll(() =>
       getE2EState(page, () => {
-        const state = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
-          .__varroE2E;
+        const state = (window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } })
+          .__openCodeE2E;
         return state?.requests.filter((request) => request.path === '/agent').length ?? 0;
       })
     )
@@ -153,8 +153,8 @@ test('offers provider setup only after empty provider reads are confirmed', asyn
   await expect(banner).toContainText('No providers connected');
   expect(
     await getE2EState(page, () => {
-      const state = (window as Window & { __varroE2E?: { requests: Array<{ path: string }> } })
-        .__varroE2E;
+      const state = (window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } })
+        .__openCodeE2E;
       return state?.requests.filter((request) => request.path === '/config/providers').length ?? 0;
     })
   ).toBeGreaterThanOrEqual(4);
@@ -179,12 +179,12 @@ test('offers provider setup only after empty provider reads are confirmed', asyn
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               terminalCommands?: Array<{ command: string; title?: string }>;
               externalUrls?: string[];
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return {
           terminal: value?.terminalCommands ?? [],
           urls: value?.externalUrls ?? [],
@@ -206,8 +206,8 @@ test('recovers when the webview reloads while startup is still in progress', asy
 
   await expect(page.getByText('Connecting to OpenCode...', { exact: true })).toBeVisible();
   await page.evaluate(() => {
-    const harness = (window as Window & { __varroE2E?: { releaseStartup?: () => void } })
-      .__varroE2E;
+    const harness = (window as Window & { __openCodeE2E?: { releaseStartup?: () => void } })
+      .__openCodeE2E;
     if (!harness?.releaseStartup) throw new Error('Startup release gate was not installed');
     harness.releaseStartup();
   });
@@ -226,12 +226,12 @@ test('recovers when the first startup connection attempt loses the race', async 
       page.evaluate(() => {
         const value = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ method: string; path: string }> };
+            __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (
           value?.requests.filter(
-            (request) => request.method === 'GET' && request.path === '/varro/health'
+            (request) => request.method === 'GET' && request.path === '/opencode/health'
           ).length || 0
         );
       })
@@ -243,15 +243,15 @@ test('recovers when the first startup connection attempt loses the race', async 
       page.evaluate(() => {
         const value = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ method: string; path: string }> };
+            __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (value?.requests || []).map((request) => `${request.method} ${request.path}`);
       })
     )
     .toEqual(
       expect.arrayContaining([
-        'GET /varro/health',
+        'GET /opencode/health',
         'GET /session?limit=100',
         'GET /agent',
         'GET /config/providers',
@@ -311,7 +311,7 @@ test('keeps the transcript while OpenCode recovers, then names OpenCode if it ca
     type: 'server/status',
     payload: {
       state: 'error',
-      message: 'No OpenCode V2 server at http://127.0.0.1:4096. Start it, then reconnect Varro.',
+      message: 'No OpenCode V2 server at http://127.0.0.1:4096. Start it, then reconnect the extension.',
     },
   });
   await expect(page.getByRole('heading', { name: 'OpenCode is unavailable' })).toBeVisible();

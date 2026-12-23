@@ -809,11 +809,13 @@ describe('mount bridge helpers', () => {
     expect(state.autoAttachProblems).toBe(false);
     expect(state.autoAttachActiveFile).toBe(false);
     expect(state.busySendMode).toBe('steer');
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-font-size')).toBe('16px');
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-editor-font-size')).toBe(
-      '15px'
+    expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-size')).toBe(
+      '16px'
     );
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-font-family')).toBe(
+    expect(
+      document.documentElement.style.getPropertyValue('--opencode-chat-editor-font-size')
+    ).toBe('15px');
+    expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-family')).toBe(
       'Iosevka, monospace'
     );
 
@@ -826,7 +828,7 @@ describe('mount bridge helpers', () => {
         chatFontFamily: 'default',
       },
     });
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-font-family')).toBe('');
+    expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-family')).toBe('');
     operations.handleExtensionMessage({
       type: 'config/update',
       payload: {
@@ -839,9 +841,9 @@ describe('mount bridge helpers', () => {
     });
     flushSolid();
     expect(state.followupsEnabled).toBe(true);
-    document.documentElement.style.removeProperty('--varro-chat-font-size');
+    document.documentElement.style.removeProperty('--opencode-chat-font-size');
     flushSolid();
-    document.documentElement.style.removeProperty('--varro-chat-editor-font-size');
+    document.documentElement.style.removeProperty('--opencode-chat-editor-font-size');
     flushSolid();
   });
 

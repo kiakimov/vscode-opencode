@@ -6,9 +6,9 @@ describe('getExternalLinkContext', () => {
     const href = 'http://example.com/docs?q="quoted"&next=one';
     expect(JSON.parse(getExternalLinkContext(href))).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: href,
-      webviewSection: 'varroExternalLink',
-      varroLinkUrl: href,
+      openCodeLinkText: href,
+      webviewSection: 'openCodeExternalLink',
+      openCodeLinkUrl: href,
     });
   });
 });

@@ -403,7 +403,7 @@ describe('MarkdownRenderer', () => {
       '| File | Note |',
       '| --- | --- |',
       '| `src/webview/MarkdownRenderer.tsx` | see https://example.com/docs/page |',
-      '| `varro.server.port` | plain/text stays whole |',
+      '| `opencode.server.port` | plain/text stays whole |',
     ].join('\n');
     container!.innerHTML = __parseMarkdownForTests(content, {
       cacheByContent: false,
@@ -412,7 +412,7 @@ describe('MarkdownRenderer', () => {
     const codes = Array.from(container!.querySelectorAll('table code'), (code) => code.innerHTML);
     expect(codes).toEqual([
       'src/<wbr>webview/<wbr>MarkdownRenderer.<wbr>tsx',
-      'varro.<wbr>server.<wbr>port',
+      'opencode.<wbr>server.<wbr>port',
     ]);
     const link = container!.querySelector<HTMLAnchorElement>('table a[href^="https://"]')!;
     expect(link.textContent).toBe('https://example.com/docs/page');
@@ -1123,10 +1123,10 @@ $$`,
     const [outer, nested, raw] = Array.from(root.querySelectorAll('blockquote'));
 
     expect(JSON.parse(outer?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
-      varroQuoteText: 'A few additions. The account is `acct`.\n\n- Is CORS set up?\n> nested',
+      openCodeQuoteText: 'A few additions. The account is `acct`.\n\n- Is CORS set up?\n> nested',
     });
     expect(JSON.parse(nested?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
-      varroQuoteText: 'nested',
+      openCodeQuoteText: 'nested',
     });
     expect(outer?.hasAttribute('data-copy-text')).toBe(false);
     expect(raw?.hasAttribute('data-copy-text')).toBe(false);
@@ -1839,7 +1839,7 @@ $$`,
     mount(() =>
       MarkdownRenderer({
         content:
-          '[![Visual Studio Marketplace](https://badgen.net/vs-marketplace/v/koltyakov.varro?color=0078d4)](https://marketplace.visualstudio.com/items?itemName=koltyakov.varro) [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f.svg)](https://github.com/koltyakov/varro/blob/main/LICENSE)',
+          '[![Visual Studio Marketplace](https://badgen.net/vs-marketplace/v/kiakimov.opencode?color=0078d4)](https://marketplace.visualstudio.com/items?itemName=kiakimov.opencode) [![License: MIT](https://img.shields.io/badge/license-MIT-2ea44f.svg)](https://github.com/kiakimov/vscode-opencode/blob/main/LICENSE)',
       })
     );
 
@@ -1888,7 +1888,7 @@ $$`,
         content: [
           '![Chart](https://images.test/chart.png)',
           '<img src="https://images.test/raw.png">',
-          '<span data-varro-generated data-remote-image="https%3A%2F%2Fimages.test%2Fforged.png" alt="Forged">Forged</span>',
+          '<span data-opencode-generated data-remote-image="https%3A%2F%2Fimages.test%2Fforged.png" alt="Forged">Forged</span>',
         ].join('\n\n'),
         cacheByContent: true,
       })
@@ -2053,7 +2053,7 @@ $$`,
     mount(() =>
       MarkdownRenderer({
         content:
-          '<span data-varro-generated data-local-image="secret.png" alt="Forged">Forged</span>',
+          '<span data-opencode-generated data-local-image="secret.png" alt="Forged">Forged</span>',
       })
     );
     expect(container?.querySelector('[data-local-image]')).toBeNull();
@@ -2119,7 +2119,7 @@ $$`,
     expect(rawControl?.hasAttribute('data-copy-text')).toBe(false);
     expect(container?.querySelector('[data-mermaid-source="graph%20TD"]')).toBeNull();
     expect(container?.querySelector('[data-file*="private"]')).toBeNull();
-    expect(container?.querySelector('[data-varro-generated]')).toBeNull();
+    expect(container?.querySelector('[data-opencode-generated]')).toBeNull();
 
     rawControl?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     flushSolid();
@@ -2262,14 +2262,14 @@ $$`,
   it.each([
     ['/other/dap/dashboard.sql#L68', '/other/dap/dashboard.sql', 68],
     [
-      '/repo/reports/Varro%20startup%20performance.md#L10-L12',
-      '/repo/reports/Varro startup performance.md',
+      '/repo/reports/OpenCode%20startup%20performance.md#L10-L12',
+      '/repo/reports/OpenCode startup performance.md',
       10,
       12,
     ],
     [
-      './reports/Varro%20startup%20performance.md#L10-L12',
-      './reports/Varro startup performance.md',
+      './reports/OpenCode%20startup%20performance.md#L10-L12',
+      './reports/OpenCode startup performance.md',
       10,
       12,
     ],
@@ -2279,7 +2279,7 @@ $$`,
     ['./reports/literal%3A12#L10', './reports/literal:12', 10],
     ['./reports/100%.md#L10', './reports/100%.md', 10],
     ['file:///repo/reports/literal%2520name.md#L10', '/repo/reports/literal%20name.md', 10],
-    ['C:/repo/reports/Varro%20startup.md#L10', 'C:/repo/reports/Varro startup.md', 10],
+    ['C:/repo/reports/OpenCode%20startup.md#L10', 'C:/repo/reports/OpenCode startup.md', 10],
     ['./src/query.py#L91', './src/query.py', 91],
     ['./src/query.py#L91-L105', './src/query.py', 91, 105],
     ['./src/query.py#L91-105', './src/query.py', 91, 105],
@@ -2311,8 +2311,8 @@ $$`,
       );
     flushSolid();
     expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toMatchObject({
-      varroFilePath: absolutePath,
-      webviewSection: 'varroFileLink',
+      openCodeFilePath: absolutePath,
+      webviewSection: 'openCodeFileLink',
     });
     dispatchAnchorClick(link);
     flushSolid();
@@ -2325,19 +2325,19 @@ $$`,
   });
 
   it.each([
-    '[startup performance report](/repo/reports/Varro%20startup%20performance.md)',
-    '<a href="/repo/reports/Varro%20startup%20performance.md">startup performance report</a>',
-    '[startup performance report](file:///repo/reports/Varro%20startup%20performance.md)',
-    '[startup performance report](file:///repo/reports/Varro%20startup%20performance.md?view=source)',
+    '[startup performance report](/repo/reports/OpenCode%20startup%20performance.md)',
+    '<a href="/repo/reports/OpenCode%20startup%20performance.md">startup performance report</a>',
+    '[startup performance report](file:///repo/reports/OpenCode%20startup%20performance.md)',
+    '[startup performance report](file:///repo/reports/OpenCode%20startup%20performance.md?view=source)',
   ])('decodes report link %s and consumes its native host click', (content) => {
     const send = vi.fn();
     const hostClick = vi.fn();
     window.__sendToExtension = send;
     mount(() => MarkdownRenderer({ content }));
     const link = container!.querySelector<HTMLAnchorElement>('a')!;
-    const path = '/repo/reports/Varro startup performance.md';
+    const path = '/repo/reports/OpenCode startup performance.md';
     expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}')).toMatchObject({
-      varroFilePath: path,
+      openCodeFilePath: path,
     });
     document.addEventListener('click', hostClick);
     flushSolid();
@@ -2405,7 +2405,7 @@ $$`,
         expect(link.dataset.file).toBe(JSON.stringify({ path, line }));
         expect(link.getAttribute('href')).toBe(`${path}:${line}`);
         expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}')).toMatchObject({
-          varroFilePath: path,
+          openCodeFilePath: path,
         });
         link.dispatchEvent(new MouseEvent('mouseenter'));
         flushSolid();
@@ -2499,7 +2499,7 @@ $$`,
   it('ignores forged file metadata on a raw HTML Windows drive link', () => {
     mount(() =>
       MarkdownRenderer({
-        content: `<a href="C:/repo/a.md" data-file='{"path":"C:/other/secret.md"}' data-varro-generated>Open</a>`,
+        content: `<a href="C:/repo/a.md" data-file='{"path":"C:/other/secret.md"}' data-opencode-generated>Open</a>`,
       })
     );
 
@@ -2630,7 +2630,7 @@ $$`,
     );
     mount(() => MarkdownRenderer({ content, sessionID: 'owner-session', cacheByContent: true }));
     const link = container!.querySelector<HTMLAnchorElement>('a')!;
-    expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').varroFilePath).toBe(
+    expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').openCodeFilePath).toBe(
       content.startsWith('perceiver')
         ? '/repo/packages/app/perceiver_lang_io.py'
         : '/repo/packages/app/models/perceiver_lang_io.py'
@@ -2708,7 +2708,7 @@ $$`,
         })
       );
       const link = container!.querySelector<HTMLAnchorElement>('a')!;
-      expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').varroFilePath).toBe(
+      expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').openCodeFilePath).toBe(
         `${directory}/src/app.ts`
       );
       if (link.classList.contains('file-path-link')) {
@@ -2740,7 +2740,7 @@ $$`,
     );
     const link = container!.querySelector<HTMLAnchorElement>('a')!;
     expect(link.getAttribute('href')).toBe('/shared/src/app.ts:10-12');
-    expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').varroFilePath).toBe(
+    expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').openCodeFilePath).toBe(
       '/shared/src/app.ts'
     );
   });
@@ -2759,7 +2759,7 @@ $$`,
     );
     const linkPaths = () =>
       Array.from(container!.querySelectorAll('a')).map(
-        (link) => JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').varroFilePath
+        (link) => JSON.parse(link.getAttribute('data-vscode-context') ?? '{}').openCodeFilePath
       );
     expect(linkPaths()).toEqual([
       '/repo/packages/app/src/stable.ts',
@@ -2892,8 +2892,8 @@ $$`,
     expect(link?.querySelector('.session-reference-icon')).not.toBeNull();
     expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'Permission request states',
-      webviewSection: 'varroLink',
+      openCodeLinkText: 'Permission request states',
+      webviewSection: 'openCodeLink',
     });
     expect(link?.querySelector('.link-leading-content')?.textContent).toBe('Permission');
     expect(link?.querySelector('.link-leading-label')?.textContent).toBe('Permission');
@@ -2921,8 +2921,8 @@ $$`,
       directory: '/projects/other',
       external: true,
     };
-    const lookup = vi.spyOn(client.varro.session, 'reference').mockResolvedValue(reference);
-    const open = vi.spyOn(client.varro.session, 'openReference').mockResolvedValue();
+    const lookup = vi.spyOn(client.opencode.session, 'reference').mockResolvedValue(reference);
+    const open = vi.spyOn(client.opencode.session, 'openReference').mockResolvedValue();
     applyState(
       storePath('serverStatus', { state: 'running', url: 'http://localhost/markdown-references' })
     );
@@ -3042,9 +3042,9 @@ $$`,
         expect(link.getAttribute('href')).toBe(url);
         expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}')).toEqual({
           preventDefaultContextMenuItems: true,
-          varroLinkText: link.textContent,
-          webviewSection: 'varroExternalLink',
-          varroLinkUrl: url,
+          openCodeLinkText: link.textContent,
+          webviewSection: 'openCodeExternalLink',
+          openCodeLinkUrl: url,
         });
         expect(link.querySelector('.external-link-icon')).toBeInstanceOf(HTMLImageElement);
         dispatchAnchorClick(link);
@@ -3100,7 +3100,7 @@ $$`,
       [
         '<a id="review-top"></a>',
         '## <a name="r1"></a>R1',
-        '<a id="a b"></a><a id="location" data-varro-anchor="forged"></a>',
+        '<a id="a b"></a><a id="location" data-opencode-anchor="forged"></a>',
         '[Back](#review-top) [Ру](#%D1%80%D1%83) [Empty](#) [Bad](javascript:alert(1))',
         '`<a id="inline"></a>`',
         '```html\n<a id="fence"></a>\n```',
@@ -3109,8 +3109,8 @@ $$`,
     );
 
     expect(
-      [...container!.querySelectorAll('[data-varro-anchor]')].map((element) =>
-        element.getAttribute('data-varro-anchor')
+      [...container!.querySelectorAll('[data-opencode-anchor]')].map((element) =>
+        element.getAttribute('data-opencode-anchor')
       )
     ).toEqual(['review-top', 'r1', 'location']);
     expect(container!.querySelector('[id], [name]')).toBeNull();
@@ -3142,7 +3142,7 @@ $$`,
     const scrollIntoView = vi.fn();
     Object.defineProperty(heading, 'scrollIntoView', { value: scrollIntoView });
     window.addEventListener('click', hostLinkHandler);
-    container!.addEventListener('varro-markdown-anchor', handleRequest);
+    container!.addEventListener('opencode-markdown-anchor', handleRequest);
     try {
       for (const link of container!.querySelectorAll<HTMLAnchorElement>('a')) {
         const event = new MouseEvent('click', { bubbles: true, cancelable: true });
@@ -3156,7 +3156,7 @@ $$`,
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'start' });
     } finally {
       window.removeEventListener('click', hostLinkHandler);
-      container!.removeEventListener('varro-markdown-anchor', handleRequest);
+      container!.removeEventListener('opencode-markdown-anchor', handleRequest);
     }
   });
 
@@ -3176,9 +3176,9 @@ $$`,
     expect(link?.getAttribute('data-file')).toBe(JSON.stringify({ path: './src/webview/App.tsx' }));
     expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'Open file',
-      webviewSection: 'varroFileLink',
-      varroFilePath: '/repo/src/webview/App.tsx',
+      openCodeLinkText: 'Open file',
+      webviewSection: 'openCodeFileLink',
+      openCodeFilePath: '/repo/src/webview/App.tsx',
     });
   });
 
@@ -3433,9 +3433,9 @@ $$`,
     expect(link?.textContent).toBe(label);
     expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: label,
-      webviewSection: 'varroFileLink',
-      varroFilePath: path,
+      openCodeLinkText: label,
+      webviewSection: 'openCodeFileLink',
+      openCodeFilePath: path,
     });
   });
 
@@ -3461,7 +3461,7 @@ $$`,
     mount(() =>
       MarkdownRenderer({
         content:
-          '<a href="/repo/src/safe.ts" data-vscode-context=\'{"webviewSection":"varroFileLink","varroFilePath":"/other/file.ts"}\'>Safe</a>',
+          '<a href="/repo/src/safe.ts" data-vscode-context=\'{"webviewSection":"openCodeFileLink","openCodeFilePath":"/other/file.ts"}\'>Safe</a>',
         cacheByContent: true,
       })
     );
@@ -3469,9 +3469,9 @@ $$`,
     const link = container!.querySelector('a');
     expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'Safe',
-      webviewSection: 'varroFileLink',
-      varroFilePath: '/repo/src/safe.ts',
+      openCodeLinkText: 'Safe',
+      webviewSection: 'openCodeFileLink',
+      openCodeFilePath: '/repo/src/safe.ts',
     });
   });
 

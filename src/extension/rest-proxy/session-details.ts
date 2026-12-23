@@ -177,7 +177,7 @@ export class SessionDetails {
         this.catalog.observeInternalHelperSessions(page.data);
         for (const value of page.data) {
           const session = parseStepSession(value);
-          // Varro's hidden helper sessions are not subagents of the chat.
+          // the extension's hidden helper sessions are not subagents of the chat.
           if (!session || seen.has(session.id) || this.catalog.isHiddenSession(session.id))
             continue;
           if (sessions.length >= STEP_FILES_MAX_API_SESSIONS) {

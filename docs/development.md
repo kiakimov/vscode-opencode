@@ -1,6 +1,6 @@
 # Development Guide
 
-This document covers source setup, packaging, and debugging for the Varro VS Code extension.
+This document covers source setup, packaging, and debugging for the OpenCode VS Code extension.
 
 ## Prerequisites
 
@@ -16,8 +16,8 @@ This npm command is for macOS, Linux, or WSL. On native Windows, use the standal
 
 ## OpenCode source checkout
 
-OpenCode sources are expected at `../opencode`, alongside the Varro repository.
-Paths and commands below are relative to the Varro root.
+OpenCode sources are expected at `../opencode`, alongside the OpenCode repository.
+Paths and commands below are relative to the OpenCode root.
 
 If the sibling checkout is missing, clone it:
 
@@ -84,7 +84,7 @@ CI runs these suites fresh and caches only npm dependency downloads. E2E duratio
 as an artifact, not as cached test results. Its pinned Playwright container
 already includes Chromium, so CI skips the browser install hook and runs E2E across four shards.
 
-The Playwright suite is browser-level webview E2E coverage. It runs the real Solid webview in Chromium through `e2e/harness/index.html`, while the harness mocks the VS Code message bridge and the OpenCode/Varro request and event boundary. It does not launch VS Code, an extension host, or a real OpenCode CLI/server.
+The Playwright suite is browser-level webview E2E coverage. It runs the real Solid webview in Chromium through `e2e/harness/index.html`, while the harness mocks the VS Code message bridge and the OpenCode/OpenCode request and event boundary. It does not launch VS Code, an extension host, or a real OpenCode CLI/server.
 
 Local E2E runs use half the available CPU cores, capped at four workers to leave room for frame-sensitive browser checks. Override this with `npm run test:e2e -- --workers=2` on a busy machine. Playback and diagnostics default to one worker. CI splits the suite across four jobs with two workers each.
 
@@ -102,7 +102,7 @@ its assignment JSON and exact test list alongside its timing report; merging rep
 that appear in multiple shards. These files stay in `tmp/e2e-sharding/`, outside Playwright's cleaned
 output directory.
 
-For shorter feedback loops, select a spec as above, filter test names with `npm run test:e2e -- --grep "composer"`, or rerun failures with `npm run test:e2e -- --last-failed`. Standard and raster E2E runs use port 4174 when available and automatically select a free port when it is occupied. Runs on a port other than 4174 write artifacts to `tmp/playwright-<port>/` so concurrent runs do not delete each other's traces. To require a specific port, set `VARRO_E2E_PORT`, for example `VARRO_E2E_PORT=4184 npm run test:e2e` in macOS/Linux shells. Playback keeps its existing-server behavior.
+For shorter feedback loops, select a spec as above, filter test names with `npm run test:e2e -- --grep "composer"`, or rerun failures with `npm run test:e2e -- --last-failed`. Standard and raster E2E runs use port 4174 when available and automatically select a free port when it is occupied. Runs on a port other than 4174 write artifacts to `tmp/playwright-<port>/` so concurrent runs do not delete each other's traces. To require a specific port, set `OC_VSCODE_E2E_PORT`, for example `OC_VSCODE_E2E_PORT=4184 npm run test:e2e` in macOS/Linux shells. Playback keeps its existing-server behavior.
 
 The normal E2E suite excludes `e2e/tests/diagnostics/`. Run those investigations explicitly with
 `npm run test:e2e:diagnostics`; their evidence stays in `tmp/playwright-diagnostics/`. For the local
@@ -133,12 +133,12 @@ npm run test
 npm run test:e2e
 ```
 
-Use `npm run vscode:install` when you specifically want to package and install the VSIX into your local VS Code. The helper removes old Varro VSIX files, packages the current version, and passes its exact filename to the VS Code CLI on macOS, Linux, and Windows. Run `npm run vscode:install -- --dry-run` to inspect those operations without changing files or invoking the build or VS Code.
+Use `npm run vscode:install` when you specifically want to package and install the VSIX into your local VS Code. The helper removes old OpenCode VSIX files, packages the current version, and passes its exact filename to the VS Code CLI on macOS, Linux, and Windows. Run `npm run vscode:install -- --dry-run` to inspect those operations without changing files or invoking the build or VS Code.
 
-The default target is `code` only. `VARRO_VSCODE_CLI` can select another CLI or an executable path.
+The default target is `code` only. `OC_VSCODE_VSCODE_CLI` can select another CLI or an executable path.
 To install into multiple editors explicitly, use `npm run vscode:install -- --target code --target codium`.
 Repeat `--target` for each editor; quote executable paths containing spaces. Explicit targets override
-`VARRO_VSCODE_CLI`. The helper packages once, attempts every requested target, and reports failures
+`OC_VSCODE_VSCODE_CLI`. The helper packages once, attempts every requested target, and reports failures
 with a nonzero exit status. It never discovers or installs into other editors automatically.
 Every target receives `--force`, including the default `code` target. Passing `--force` to this helper
 explicitly is also accepted, but is not required.
@@ -171,7 +171,7 @@ Package the extension:
 npm run package
 ```
 
-This produces `varro-*.vsix` in the project root.
+This produces `opencode-*.vsix` in the project root.
 
 To install manually, pass the exact generated VSIX path to `code --install-extension`. Do not use a wildcard, because Windows command shells do not expand it consistently.
 
@@ -183,7 +183,7 @@ There is also a convenience script for this flow:
 npm run vscode:install
 ```
 
-The script requires the `code` CLI on `PATH`. Set `VARRO_VSCODE_CLI` to another executable or command shim, such as `code-insiders`, when needed.
+The script requires the `code` CLI on `PATH`. Set `OC_VSCODE_VSCODE_CLI` to another executable or command shim, such as `code-insiders`, when needed.
 
 After installation, reload the window:
 
@@ -216,7 +216,7 @@ This serves the existing `preview.html`, which proxies to your local OpenCode se
 
 ## Runtime Overview
 
-Varro has three layers:
+The extension has three layers:
 
 1. VS Code extension host code in `src/extension/`
 2. Shared protocol and context helpers in `src/shared/`
@@ -224,13 +224,13 @@ Varro has three layers:
 
 At activation time, `src/extension/extension.ts`:
 
-- Reads `varro.*` configuration
+- Reads `opencode.*` configuration
 - Creates `OpenCodeServer`
 - Creates `ContextProvider`
 - Creates and registers `SidebarProvider`
 - Registers commands
 
-Varro does not connect at activation. `WebviewSession` and request handlers call `SidebarProviderRuntime.ensureServerStarted()` only when the UI needs it. It attaches to the local OpenCode service or the remote server. Varro never spawns OpenCode.
+The extension does not connect at activation. `WebviewSession` and request handlers call `SidebarProviderRuntime.ensureServerStarted()` only when the UI needs it. It attaches to the local OpenCode service or the remote server. The extension never spawns OpenCode.
 
 See [architecture.md](architecture.md) for a deeper component-by-component breakdown.
 
@@ -241,7 +241,7 @@ See [architecture.md](architecture.md) for a deeper component-by-component break
 `src/extension/server.ts` orchestrates the bridge to an OpenCode HTTP server that runs independently of the editor. Endpoint selection, local service registration, and CLI lookup live in `open-code-process.ts`; REST and SSE transport lives in `open-code-transport.ts`; `server-lifecycle.ts` coordinates lifecycle state; and `server-recovery.ts` shares connection attempts and recovery.
 
 - In `local` mode, reads `$XDG_STATE_HOME/opencode/service.json` and verifies the loopback URL, the password, and that the listener belongs to the same OS user and has the registered PID
-- In `remote` mode, attaches to `http://127.0.0.1:<varro.server.port>` (default `4096`) and uses only the server API
+- In `remote` mode, attaches to `http://127.0.0.1:<opencode.server.port>` (default `4096`) and uses only the server API
 - Verifies the server through `/api/info` or `/api/status`
 - Scopes workspace-sensitive requests and filters deliberately unscoped responses
 - Opens an SSE connection to `/api/event` and normalizes events for workspace-scoped endpoints
@@ -250,10 +250,10 @@ See [architecture.md](architecture.md) for a deeper component-by-component break
 
 Important behavior:
 
-- The extension-host adapter maps Varro's internal request paths onto V2 routes and normalizes V2 data into Varro's shared contracts. V2 uses authenticated requests and location-scoped APIs. The directory query/header behavior below describes Varro's internal request paths before the adapter maps them. See [OpenCode V2 support](opencode-v2-support.md).
+- The extension-host adapter maps the extension's internal request paths onto V2 routes and normalizes V2 data into the extension's shared contracts. V2 uses authenticated requests and location-scoped APIs. The directory query/header behavior below describes the extension's internal request paths before the adapter maps them. See [OpenCode V2 support](opencode-v2-support.md).
 
 - Workspace-sensitive non-global requests carry both a `directory` query param and `x-opencode-directory` header. Global paths omit the `directory` query param; health checks and the event stream are explicitly unscoped, while generic global REST calls can still carry the directory header. Session status and most session-child routes are deliberately unscoped; Windows leaves additional session reads unscoped to avoid path casing and separator regressions. Aggregate session lists, statuses, permissions, and questions are filtered locally to the active workspace. Direct session-child routes remain ID-addressed and are normally reached through IDs from filtered session state.
-- If the SSE stream drops while REST is still available, Varro keeps the chat usable and reports the event stream as degraded.
+- If the SSE stream drops while REST is still available, the extension keeps the chat usable and reports the event stream as degraded.
 
 ### `ContextProvider`
 
@@ -277,60 +277,60 @@ It debounces editor and diagnostics updates before posting them to the webview.
 - Owns host services for commit messages, usage reports, queued-message persistence, provider-file observation and revalidation, session diffs, long tool output, and fallback session titles
 - Delegates loading and lifecycle recovery to `WebviewSession`
 - Routes validated webview messages through `MessageRouter` and `sidebar-provider-actions.ts`
-- Proxies OpenCode and local `/varro/*` calls through `RestProxy`
+- Proxies OpenCode and local `/opencode/*` calls through `RestProxy`
 - Forwards workspace-scoped server events through `ServerEventBridge`
 - Tracks session attention through `SessionStateManager` for notifications and the status bar
 
-It also exposes the Varro extension-host API namespace, `/varro/*`. `VARRO_API_ENDPOINTS` and `VarroSessionEndpointAction` in `src/shared/protocol.ts` are the canonical inventory; representative routes include:
+It also exposes the OpenCode extension-host API namespace, `/opencode/*`. `OC_VSCODE_API_ENDPOINTS` and `OpenCodeSessionEndpointAction` in `src/shared/protocol.ts` are the canonical inventory; representative routes include:
 
-- `GET /varro/provider-limit`
-- `POST /varro/plan/open`
-- `GET /varro/opencode-config`
-- `POST /varro/opencode-config/model-routing`
-- `GET /varro/workspace-file`
-- `GET /varro/workspace-file/pick`
-- `GET /varro/workspace-path/resolve`
-- `POST /varro/permission/judge`
-- `GET /varro/permission/judge/model`
-- `GET /varro/session/:sessionID/diff-summary`
-- `GET /varro/session/:sessionID/step-files`
-- `POST /varro/session/:sessionID/pin`
-- `POST /varro/session/:sessionID/rename-if-untitled`
-- `POST /varro/session/:sessionID/activate`
-- `DELETE /varro/session/:sessionID/delete`
-- `GET /varro/session-trash`
-- `POST /varro/session-trash/:rootID/restore`
-- `DELETE /varro/session-trash/:rootID/delete`
-- `DELETE /varro/session-trash`
+- `GET /opencode/provider-limit`
+- `POST /opencode/plan/open`
+- `GET /opencode/opencode-config`
+- `POST /opencode/opencode-config/model-routing`
+- `GET /opencode/workspace-file`
+- `GET /opencode/workspace-file/pick`
+- `GET /opencode/workspace-path/resolve`
+- `POST /opencode/permission/judge`
+- `GET /opencode/permission/judge/model`
+- `GET /opencode/session/:sessionID/diff-summary`
+- `GET /opencode/session/:sessionID/step-files`
+- `POST /opencode/session/:sessionID/pin`
+- `POST /opencode/session/:sessionID/rename-if-untitled`
+- `POST /opencode/session/:sessionID/activate`
+- `DELETE /opencode/session/:sessionID/delete`
+- `GET /opencode/session-trash`
+- `POST /opencode/session-trash/:rootID/restore`
+- `DELETE /opencode/session-trash/:rootID/delete`
+- `DELETE /opencode/session-trash`
 
 Other endpoint groups cover images, prompt completion, model pricing, startup diagnostics, OpenCode config permissions and provider disabling, MCP config, permission allow scopes, decision providers, citations, workspace problems, and session transfers. See [architecture.md](architecture.md#srcextensionsidebar-providerts) for the full grouping.
 
 Those paths share the same `api/request` bridge as OpenCode REST calls, but the extension host resolves them locally instead of forwarding them to OpenCode.
 
-Commit-message generation is invoked by a VS Code command. Usage reports, opening a session in the OpenCode TUI, and read-only tool-output documents use dedicated bridge messages rather than `/varro/*` routes.
+Commit-message generation is invoked by a VS Code command. Usage reports, opening a session in the OpenCode TUI, and read-only tool-output documents use dedicated bridge messages rather than `/opencode/*` routes.
 
-This is also the architecture boundary: the extension host acts as transport plus local `/varro/*` services, while the webview computes higher-level UI state from raw `server/event` traffic and follow-up `/varro/*` reads when needed.
+This is also the architecture boundary: the extension host acts as transport plus local `/opencode/*` services, while the webview computes higher-level UI state from raw `server/event` traffic and follow-up `/opencode/*` reads when needed.
 
-Drag and drop also has a fallback path for environments that do not expose local file paths. In that case, the webview sends file bytes and the extension writes them to a temporary `varro-drops` directory before attaching them as context.
+Drag and drop also has a fallback path for environments that do not expose local file paths. In that case, the webview sends file bytes and the extension writes them to a temporary `opencode-drops` directory before attaching them as context.
 
 ### `commands.ts`
 
 `src/extension/commands.ts` registers the VS Code command surface.
 
-- Focus the Varro view and composer
+- Focus the OpenCode view and composer
 - Handle status-bar navigation to sessions that need attention
 - Start a new session, a chat editor, a compact chat window, or a terminal editor
 - Search, move to the previous session, or move to the next session, and step back or forward through session history
 - Abort the active session
 - Reconnect to OpenCode
-- Open Varro settings, skill, MCP, and plugin settings, or the global OpenCode config, and show or hide file diffs
+- Open OpenCode settings, skill, MCP, and plugin settings, or the global OpenCode config, and show or hide file diffs
 - Switch this window between one shared chat tab and separate chat tabs
 - Open About details, GitHub, output, Source Control, or global/project `AGENTS.md`
 - Generate or cancel a commit message from staged changes, or walk through changes
 - Add Explorer files, editor selections, terminal selections, or problems to context
 - Copy link text, links, or file paths from webview context menus
 
-The selection-oriented `varro.chat.explainSelection`, `varro.chat.reviewSelection`, and `varro.chat.improveSelection` handlers are registered for programmatic use but are not contributed to the Command Palette or editor menus.
+The selection-oriented `opencode.chat.explainSelection`, `opencode.chat.reviewSelection`, and `opencode.chat.improveSelection` handlers are registered for programmatic use but are not contributed to the Command Palette or editor menus.
 
 ## Webview Responsibilities
 
@@ -366,9 +366,9 @@ Permission handling is governed by the lifecycle, inheritance, timeout, and visi
 
 - `src/shared/protocol.ts` defines extension-to-webview and webview-to-extension messages.
 - `src/webview/lib/bridge.ts` wraps `postMessage` and API request/response correlation.
-- `src/webview/lib/client.ts` exposes typed helpers for OpenCode endpoints such as `/session`, `/agent`, `/config/providers`, `/provider`, `/provider/auth`, provider OAuth, `/auth/:providerID`, `/question`, `/mcp`, and Varro pseudo-endpoints.
+- `src/webview/lib/client.ts` exposes typed helpers for OpenCode endpoints such as `/session`, `/agent`, `/config/providers`, `/provider`, `/provider/auth`, provider OAuth, `/auth/:providerID`, `/question`, `/mcp`, and the extension pseudo-endpoints.
 
-Provider credentials are submitted from the webview directly through the existing `api/request` proxy to OpenCode. `ProviderConnectionDialog` supports API-key and OAuth methods advertised by OpenCode, while `ProviderDisconnectionDialog` removes saved credentials. Terminal login and logout remain fallback paths. On a successful embedded authentication change, the webview sends `providers/auth-changed`. The host clears cached provider limits and refreshes provider state; OpenCode V2 reloads provider credentials itself. Varro's own configuration changes use deferred instance invalidation when no session is busy.
+Provider credentials are submitted from the webview directly through the existing `api/request` proxy to OpenCode. `ProviderConnectionDialog` supports API-key and OAuth methods advertised by OpenCode, while `ProviderDisconnectionDialog` removes saved credentials. Terminal login and logout remain fallback paths. On a successful embedded authentication change, the webview sends `providers/auth-changed`. The host clears cached provider limits and refreshes provider state; OpenCode V2 reloads provider credentials itself. The extension's own configuration changes use deferred instance invalidation when no session is busy.
 
 ## Context Semantics
 
@@ -408,7 +408,7 @@ Session message history is paged in 200-message windows. Opening a session loads
 
 ## Provider Limits
 
-Varro exposes `/varro/provider-limit` under the `/varro/*` extension-host API namespace.
+The extension exposes `/opencode/provider-limit` under the `/opencode/*` extension-host API namespace.
 
 The service and adapters in `src/extension/provider-limits/` try these sources in order:
 
@@ -422,7 +422,7 @@ Adapters may read OpenCode credentials through the OpenCode API (`GET /api/crede
 
 ## MCP And Plan Flows
 
-Varro can manage MCP connectivity per session.
+The extension can manage MCP connectivity per session.
 
 - The webview loads MCP status from OpenCode on startup.
 - The MCP picker stores the desired MCP set per session.
@@ -453,13 +453,13 @@ The browser preview serves source through Vite, but the built webview has `sourc
 
 ## Connect To OpenCode
 
-Varro never starts OpenCode. In the default `local` mode, start the OpenCode V2 service once:
+The extension never starts OpenCode. In the default `local` mode, start the OpenCode V2 service once:
 
 ```sh
 opencode service start
 ```
 
-Varro reads the service registration and uses its port and password. To connect to another server, start it on a loopback port:
+The extension reads the service registration and uses its port and password. To connect to another server, start it on a loopback port:
 
 ```sh
 opencode serve --port 4096
@@ -467,11 +467,11 @@ opencode serve --port 4096
 
 Then configure these VS Code settings as needed:
 
-- `varro.server.mode` (set `"remote"` for a server that is not the registered local service)
-- `varro.server.port` (the forwarded port of a remote server; leave it empty to use port 4096)
-- `varro.server.command` (the local CLI for version checks and terminal actions)
+- `opencode.server.mode` (set `"remote"` for a server that is not the registered local service)
+- `opencode.server.port` (the forwarded port of a remote server; leave it empty to use port 4096)
+- `opencode.server.command` (the local CLI for version checks and terminal actions)
 
-Varro checks `/api/info` or `/api/status` at `http://127.0.0.1:<port>` to verify the server. Reload the window after you change the mode or the port. See [Windows startup](windows-startup.md) for registration and admission checks.
+The extension checks `/api/info` or `/api/status` at `http://127.0.0.1:<port>` to verify the server. Reload the window after you change the mode or the port. See [Windows startup](windows-startup.md) for registration and admission checks.
 
 ## Project Structure
 
@@ -526,7 +526,7 @@ docs/
 | `npm run test:coverage` | Run tests with coverage output |
 | `npm run test:compatibility` | Test the declared OpenCode compatibility range with Docker |
 | `npm run test:compatibility:adapters` | Install the declared V2 floor and tested CLI versions and run the adapter integration tests against them |
-| `npm run test:compatibility:ui` | Build, start `VARRO_OPENCODE_TEST_BINARY` as an isolated local service (`serve --service`), and run the real-editor V2 chat check in local mode |
+| `npm run test:compatibility:ui` | Build, start `OC_VSCODE_OPENCODE_TEST_BINARY` as an isolated local service (`serve --service`), and run the real-editor V2 chat check in local mode |
 | `npm run compatibility:discover` | Probe selected published OpenCode versions with Docker |
 | `npm run typecheck` | Check all TypeScript source, test, E2E, tooling, and `scripts/**/*.mjs` code |
 | `npm run typecheck:suggestions` | Fail on TypeScript editor suggestion diagnostics that `tsc` does not report |

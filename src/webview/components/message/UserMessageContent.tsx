@@ -1409,7 +1409,7 @@ function SessionReferenceLink(props: { reference: SessionReference }) {
     event.preventDefault();
     event.stopPropagation();
     if (props.reference.external) {
-      void client.varro.session
+      void client.opencode.session
         .openReference(props.reference.id)
         .catch(() => showSessionActionFeedback('Could not open the project window', 'warning'));
       return;

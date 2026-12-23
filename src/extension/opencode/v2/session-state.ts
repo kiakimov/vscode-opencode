@@ -4,27 +4,23 @@ import { randomUUID } from 'node:crypto';
 import { asRecord, type UnknownRecord } from '../../../shared/type-utils';
 import { acquireFileLock } from '../../file-lock';
 import {
-  getLegacyVarroStateDirectory,
-  getVarroStateDirectory,
-  prepareVarroStateDirectory,
-} from '../../varro-state-paths';
+  getOpenCodeStateDirectory,
+  prepareOpenCodeStateDirectory,
+} from '../../opencode-state-paths';
 
-/** Varro metadata and fallback state for servers without native archive support. */
+/** OpenCode metadata and fallback state for servers without native archive support. */
 export class OpenCodeV2SessionState {
   private readonly operations = new Map<string, Promise<unknown>>();
-  private readonly legacyDirectory: string | undefined;
   private prepared: Promise<string> | undefined;
 
   readonly directory: string;
 
   constructor(directory?: string) {
-    this.directory = directory ?? getVarroStateDirectory('opencode-v2');
-    this.legacyDirectory =
-      directory === undefined ? getLegacyVarroStateDirectory('opencode-v2') : undefined;
+    this.directory = directory ?? getOpenCodeStateDirectory('opencode-v2');
   }
 
   private async prepareDirectory(): Promise<string> {
-    this.prepared ??= prepareVarroStateDirectory(this.directory, this.legacyDirectory);
+    this.prepared ??= prepareOpenCodeStateDirectory(this.directory);
     try {
       return await this.prepared;
     } catch (error) {
@@ -40,7 +36,7 @@ export class OpenCodeV2SessionState {
       return asRecord(JSON.parse(await readFile(path, 'utf8'))) ?? {};
     } catch (error) {
       if (asRecord(error)?.code === 'ENOENT') return {};
-      throw new Error('Could not read Varro OpenCode v2 session annotations', { cause: error });
+      throw new Error('Could not read OpenCode v2 session annotations', { cause: error });
     }
   }
 
@@ -116,7 +112,7 @@ export class OpenCodeV2SessionState {
       const release = await acquireFileLock(
         `${this.path(sessionID)}.lock`,
         signal,
-        'Timed out waiting to update Varro session annotations'
+        'Timed out waiting to update OpenCode session annotations'
       );
       try {
         signal?.throwIfAborted();

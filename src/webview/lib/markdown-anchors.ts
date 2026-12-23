@@ -1,10 +1,10 @@
 import { asRecord, getString } from './runtime-values';
 
 /** Holds a validated Markdown anchor ID. Raw `id` and `name` values never reach the DOM. */
-export const MARKDOWN_ANCHOR_ATTRIBUTE = 'data-varro-anchor';
+export const MARKDOWN_ANCHOR_ATTRIBUTE = 'data-opencode-anchor';
 
 /** Bubbles from a clicked fragment link so the transcript can search other messages. */
-export const MARKDOWN_ANCHOR_EVENT = 'varro-markdown-anchor';
+export const MARKDOWN_ANCHOR_EVENT = 'opencode-markdown-anchor';
 
 /** Identifies the anchor that a fragment link requests. */
 export type MarkdownAnchorRequest = { id: string };

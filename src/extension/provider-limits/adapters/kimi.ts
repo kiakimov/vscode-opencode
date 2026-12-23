@@ -11,7 +11,7 @@ import {
   unsupportedProviderStatus,
   providerErrorStatus,
   resolveProviderAuthToken,
-  VARRO_USER_AGENT,
+  OC_VSCODE_USER_AGENT,
 } from '../adapter-utils';
 
 const KIMI_USAGE_ENDPOINT = 'https://api.kimi.com/coding/v1/usages';
@@ -46,7 +46,7 @@ export function createKimiAdapter(): ProviderLimitAdapter {
           headers: {
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
-            'User-Agent': VARRO_USER_AGENT,
+            'User-Agent': OC_VSCODE_USER_AGENT,
           },
           signal: AbortSignal.timeout(10_000),
         });

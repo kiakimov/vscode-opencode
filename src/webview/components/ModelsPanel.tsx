@@ -111,8 +111,8 @@ type ModelRouteTag = {
 const MIN_RELOAD_INDICATOR_MS = 500;
 const CONTEXT_MENU_VIEWPORT_MARGIN = 8;
 const MODEL_CATALOG_RESULT_LIMIT = 50;
-const PROVIDER_DRAG_TYPE = 'application/x-varro-provider';
-const MODEL_DRAG_TYPE = 'application/x-varro-model';
+const PROVIDER_DRAG_TYPE = 'application/x-opencode-provider';
+const MODEL_DRAG_TYPE = 'application/x-opencode-model';
 
 function routableAgentNames() {
   const names = state.allAgents
@@ -219,7 +219,7 @@ export function ModelsPanel() {
 
   async function loadJevStatus() {
     try {
-      updateDecisionStatus(await client.varro.decisionProviders.status());
+      updateDecisionStatus(await client.opencode.decisionProviders.status());
     } catch {
       // Decision providers are optional; without a status the section stays hidden.
     }
@@ -227,7 +227,7 @@ export function ModelsPanel() {
 
   async function connectDecisionModel() {
     try {
-      updateDecisionStatus(await client.varro.decisionProviders.update({ action: 'connect' }));
+      updateDecisionStatus(await client.opencode.decisionProviders.update({ action: 'connect' }));
     } catch {
       // The extension host reports connection failures with a VS Code notification.
     }
@@ -368,7 +368,7 @@ export function ModelsPanel() {
     setCompletionAvailability({});
     setCompletionAvailabilityError('Checking direct completion API support...');
     try {
-      const result = await client.varro.promptCompletionModels();
+      const result = await client.opencode.promptCompletionModels();
       if (requestId !== completionAvailabilityRequestId) return;
       setCompletionAvailability(result);
       setCompletionAvailabilityError(
@@ -389,7 +389,7 @@ export function ModelsPanel() {
     void loadCompletionAvailability();
     const requestId = ++routingRequestId;
     try {
-      const next = normalizeModelRouting(await client.varro.openCodeConfig());
+      const next = normalizeModelRouting(await client.opencode.openCodeConfig());
       if (requestId === routingRequestId) setRouting(next);
     } catch {
       if (requestId === routingRequestId) setRouting(createEmptyRouting());
@@ -415,7 +415,7 @@ export function ModelsPanel() {
     if (updatesOpenCodeConfig && !previousRouting()) setPreviousRouting(routing());
     setIsSaving(true);
     try {
-      const nextRouting = normalizeModelRouting(await client.varro.saveModelRouting(body));
+      const nextRouting = normalizeModelRouting(await client.opencode.saveModelRouting(body));
       routingRequestId += 1;
       setRouting(nextRouting);
       if (updatesOpenCodeConfig && !state.providerRefreshPending) setPreviousRouting(null);
@@ -439,7 +439,7 @@ export function ModelsPanel() {
     const controller = new AbortController();
     completionTestController = controller;
     try {
-      await client.varro.testPromptCompletion(
+      await client.opencode.testPromptCompletion(
         { providerID: menu.providerID, modelID: menu.modelID },
         { signal: controller.signal }
       );
@@ -1124,7 +1124,7 @@ export function ModelsPanel() {
                   (!isModelRoute(routing().followupModel, menu.providerID, menu.modelID) &&
                     state.serverStatus.state !== 'running')
                 }
-                title="Suggest optional next actions using an additional model request. Leave unset to use the session model and reasoning. Disable with varro.followups.enabled."
+                title="Suggest optional next actions using an additional model request. Leave unset to use the session model and reasoning. Disable with opencode.followups.enabled."
                 onClick={() =>
                   void saveRouting({
                     target: 'followups',

@@ -143,7 +143,7 @@ describe('SchedulesPanel', () => {
     panel.open();
     const tab = mocks.panels[0]!;
     expect(mocks.createWebviewPanel).toHaveBeenCalledWith(
-      'varro.schedules',
+      'opencode.schedules',
       'OpenCode Schedules',
       -1,
       expect.objectContaining({ enableScripts: true })

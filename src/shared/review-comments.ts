@@ -2,7 +2,7 @@
 import { MAX_PASTED_TEXT_BYTES, MAX_PASTED_TEXT_TOTAL_BYTES, pastedTextBytes } from './pasted-text';
 import { asRecord, isString } from './type-utils';
 
-/** One review comment that Flat Review attaches to the Varro composer. */
+/** One review comment that Flat Review attaches to the OpenCode composer. */
 export interface ReviewCommentInput {
   /** Stable identifier assigned by Flat Review; unique within one VS Code window. */
   id: string;
@@ -24,7 +24,7 @@ export interface ReviewCommentInput {
   comment: string;
 }
 
-/** Result of `varro.chat.addReviewComments`. */
+/** Result of `opencode.chat.addReviewComments`. */
 export interface AddReviewCommentsResult {
   accepted: string[];
   rejected: Array<{ id: string; reason: string }>;
@@ -38,7 +38,7 @@ export interface ReviewCommentsChange {
 }
 
 /** Public API that `activate()` returns to other extensions; the event is a `vscode.Event`. */
-export interface VarroApi {
+export interface OpenCodeApi {
   readonly apiVersion: 1;
   readonly onDidChangeReviewComments: (
     listener: (change: ReviewCommentsChange) => void,
@@ -64,7 +64,7 @@ export const MAX_REVIEW_COMMENTS_PER_CALL = 100;
 export const MAX_REVIEW_COMMENT_ID_LENGTH = 256;
 const MAX_PATH_LENGTH = 4096;
 const MAX_LINE_RANGES = 100;
-const PATH_PREFIX = 'varro-review-comment:';
+const PATH_PREFIX = 'opencode-review-comment:';
 export const DRAFT_LIMIT_REASON =
   'Text attachments, review comments included, are limited to 256 KB per draft.';
 const HEADER = 'Review comment\n\n';
@@ -101,14 +101,14 @@ export function reviewCommentEntries(files: readonly unknown[]): ReviewCommentDr
   });
 }
 
-/** Validates the untrusted argument of `varro.chat.removeReviewComments`. */
+/** Validates the untrusted argument of `opencode.chat.removeReviewComments`. */
 export function parseReviewCommentIds(ids: unknown): string[] {
   if (!Array.isArray(ids)) return [];
   const valid = ids.filter((id): id is string => isSingleLine(id, MAX_REVIEW_COMMENT_ID_LENGTH));
   return [...new Set(valid)].slice(0, MAX_REVIEW_COMMENTS_PER_CALL);
 }
 
-/** Validates the untrusted argument of `varro.chat.addReviewComments` item by item. */
+/** Validates the untrusted argument of `opencode.chat.addReviewComments` item by item. */
 export function parseReviewCommentInputs(items: unknown): ParsedReviewComments {
   const values: unknown[] = Array.isArray(items) ? items : [items];
   const idOf = (value: unknown) => {

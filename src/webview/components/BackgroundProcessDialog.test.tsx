@@ -109,7 +109,7 @@ describe('BackgroundProcessDialog', () => {
       'Possibly stuck'
     );
     expect(dialog().querySelector('.background-process-stuck')?.textContent).toBe(
-      'Possibly stuck: gofmt waits on stdin. Varro never stops it automatically.'
+      'Possibly stuck: gofmt waits on stdin. The extension never stops it automatically.'
     );
     expect(client.session.stopBackgroundProcess).not.toHaveBeenCalled();
     const wait = dialog().querySelector<HTMLInputElement>('.background-process-controls input')!;

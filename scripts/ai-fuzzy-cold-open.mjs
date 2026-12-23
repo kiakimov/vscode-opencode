@@ -125,7 +125,7 @@ await mkdir(output, { mode: 0o700 });
 const save = (name, value) =>
   writeFile(path.join(output, `${name}.json`), JSON.stringify(value), { mode: 0o600 });
 await save('fixture', capture);
-process.env.VARRO_AI_SIDEBAR_WIDTH = '496';
+process.env.OC_VSCODE_AI_SIDEBAR_WIDTH = '496';
 const trials = [];
 const pages = [];
 let gate;

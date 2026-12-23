@@ -482,7 +482,7 @@ export class PromptCompletionService {
     const completionAPI = completionProtocol(packageName, canonical);
     const protocol = completionAPI?.protocol;
     if (!protocol)
-      return { reason: 'This provider has no supported direct completion API in Varro.' };
+      return { reason: 'This provider has no supported direct completion API in the extension.' };
     // Completion owns one non-streaming HTTP request. A chat WebSocket preference
     // does not disable that API or change the transport of the user's agent runs.
     if (settings.transport && !['http', 'websocket'].includes(getString(settings.transport)))

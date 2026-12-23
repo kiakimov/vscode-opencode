@@ -143,12 +143,14 @@ it('looks up session metadata by exact ID and opens references without trusting 
   const { client } = await loadClient();
   const reference = { id: 'ses_other', title: 'Other', directory: '/other', external: true };
   bridgeMocks.apiCall.mockResolvedValueOnce(reference);
-  await expect(client.varro.session.reference('ses_other')).resolves.toEqual(reference);
-  expect(bridgeMocks.apiCall).toHaveBeenCalledWith('GET', '/varro/session/ses_other/reference');
-  await client.varro.session.openReference('ses_other');
-  expect(bridgeMocks.apiCall).toHaveBeenCalledWith('POST', '/varro/session/ses_other/reference');
+  await expect(client.opencode.session.reference('ses_other')).resolves.toEqual(reference);
+  expect(bridgeMocks.apiCall).toHaveBeenCalledWith('GET', '/opencode/session/ses_other/reference');
+  await client.opencode.session.openReference('ses_other');
+  expect(bridgeMocks.apiCall).toHaveBeenCalledWith('POST', '/opencode/session/ses_other/reference');
   bridgeMocks.apiCall.mockResolvedValueOnce({ ...reference, id: 'ses_wrong' });
-  await expect(client.varro.session.reference('ses_other')).rejects.toThrow('Malformed response');
+  await expect(client.opencode.session.reference('ses_other')).rejects.toThrow(
+    'Malformed response'
+  );
 });
 
 it('reads and validates the session location for the header indicator', async () => {
@@ -156,14 +158,14 @@ it('reads and validates the session location for the header indicator', async ()
   const location = { directory: '/worktrees/feature', isGitWorktree: true };
   bridgeMocks.apiCall.mockResolvedValueOnce(location);
   await expect(
-    client.varro.session.location('session-1', { directory: '/worktrees/feature' })
+    client.opencode.session.location('session-1', { directory: '/worktrees/feature' })
   ).resolves.toEqual(location);
   expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
     'GET',
-    '/varro/session/session-1/location?directory=%2Fworktrees%2Ffeature'
+    '/opencode/session/session-1/location?directory=%2Fworktrees%2Ffeature'
   );
   bridgeMocks.apiCall.mockResolvedValueOnce({ directory: '/repo', isGitWorktree: 'yes' });
-  await expect(client.varro.session.location('session-1')).rejects.toThrow('Malformed response');
+  await expect(client.opencode.session.location('session-1')).rejects.toThrow('Malformed response');
 });
 
 it('sends reviewed patterns and keeps global config routes separate from saved approvals', async () => {
@@ -184,19 +186,19 @@ it('sends reviewed patterns and keeps global config routes separate from saved a
   for (const scope of ['project', 'session', 'global']) {
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      `/varro/permission/${scope}-allow?directory=%2Frepo`,
+      `/opencode/permission/${scope}-allow?directory=%2Frepo`,
       { sessionId: 'session-1', permissionId: 'perm-1', patterns }
     );
   }
-  await client.varro.openCodeGlobalPermissionConfig();
-  await client.varro.saveOpenCodeGlobalPermissionConfig([]);
+  await client.opencode.openCodeGlobalPermissionConfig();
+  await client.opencode.saveOpenCodeGlobalPermissionConfig([]);
   expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
     'GET',
-    '/varro/opencode-config/global-permissions'
+    '/opencode/opencode-config/global-permissions'
   );
   expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
     'POST',
-    '/varro/opencode-config/global-permissions',
+    '/opencode/opencode-config/global-permissions',
     { rules: [] }
   );
 });
@@ -267,16 +269,18 @@ describe('client', () => {
   it('hides moved links through a host-owned endpoint scoped to the list folder', async () => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockResolvedValue(true);
-    expect(await client.varro.session.hideTransfer('moved', { directory: '/old repo' })).toBe(true);
+    expect(await client.opencode.session.hideTransfer('moved', { directory: '/old repo' })).toBe(
+      true
+    );
     expect(bridgeMocks.apiCall).toHaveBeenCalledExactlyOnceWith(
       'POST',
-      '/varro/session-transfer/hide?directory=%2Fold+repo',
+      '/opencode/session-transfer/hide?directory=%2Fold+repo',
       { sessionID: 'moved' }
     );
   });
   it('routes saved-permission edits through the scoped host-owned endpoint', async () => {
     const { client } = await loadClient();
-    await client.varro.updateServerMemoryPermission(
+    await client.opencode.updateServerMemoryPermission(
       'session-1',
       'saved-1',
       {
@@ -287,7 +291,7 @@ describe('client', () => {
     );
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'PATCH',
-      '/varro/permission/server-memory?directory=%2Frepo+one',
+      '/opencode/permission/server-memory?directory=%2Frepo+one',
       {
         sessionId: 'session-1',
         id: 'saved-1',
@@ -524,7 +528,7 @@ describe('client', () => {
   it('forwards health, session, config, agent, and question requests to the api bridge', async () => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockImplementation((_method: string, path: string) => {
-      if (path === '/varro/health') return Promise.resolve({ healthy: true, version: '2.5.1' });
+      if (path === '/opencode/health') return Promise.resolve({ healthy: true, version: '2.5.1' });
       if (path === '/session/status') return Promise.resolve({});
       if (path === '/config/providers') return Promise.resolve({ providers: [], default: {} });
       if (path === '/model/default') return Promise.resolve(null);
@@ -611,11 +615,11 @@ describe('client', () => {
     await client.permission.list();
     await client.question.reply('question-1', [['Yes'], ['No']]);
     await client.question.reject('question-1');
-    await client.varro.resolveWorkspacePath('package.json');
-    await client.varro.pickWorkspaceFile();
+    await client.opencode.resolveWorkspacePath('package.json');
+    await client.opencode.pickWorkspaceFile();
 
     expect(bridgeMocks.apiCall.mock.calls).toEqual([
-      ['GET', '/varro/health'],
+      ['GET', '/opencode/health'],
       ['GET', '/command'],
       ['GET', '/session'],
       ['GET', '/session/session-1'],
@@ -662,12 +666,12 @@ describe('client', () => {
       ['POST', '/permission/perm-1/reply', { reply: 'always' }],
       [
         'POST',
-        '/varro/permission/project-allow?directory=%2Frepo',
+        '/opencode/permission/project-allow?directory=%2Frepo',
         { sessionId: 'session-1', permissionId: 'perm-1' },
       ],
       [
         'POST',
-        '/varro/permission/session-allow?directory=%2Frepo',
+        '/opencode/permission/session-allow?directory=%2Frepo',
         { sessionId: 'session-1', permissionId: 'perm-1' },
       ],
       ['POST', '/session/session-1/revert', { messageID: 'message-1' }],
@@ -712,8 +716,8 @@ describe('client', () => {
       ['GET', '/permission'],
       ['POST', '/question/question-1/reply', { answers: [['Yes'], ['No']] }],
       ['POST', '/question/question-1/reject'],
-      ['GET', '/varro/workspace-path/resolve?path=package.json'],
-      ['GET', '/varro/workspace-file/pick'],
+      ['GET', '/opencode/workspace-path/resolve?path=package.json'],
+      ['GET', '/opencode/workspace-file/pick'],
     ]);
   });
 
@@ -723,7 +727,7 @@ describe('client', () => {
       const { client } = await loadClient();
       bridgeMocks.apiCall.mockResolvedValue(response);
 
-      await expect(client.health()).rejects.toThrow('/varro/health');
+      await expect(client.health()).rejects.toThrow('/opencode/health');
     }
   );
 
@@ -804,7 +808,7 @@ describe('client', () => {
     ]);
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'GET',
-      '/varro/startup-diagnostics',
+      '/opencode/startup-diagnostics',
       undefined,
       { signal, retries: 0 }
     );
@@ -1166,12 +1170,12 @@ describe('client', () => {
     expect(bridgeMocks.apiCall).toHaveBeenNthCalledWith(
       1,
       'GET',
-      '/varro/provider-limit?providerID=openai'
+      '/opencode/provider-limit?providerID=openai'
     );
     expect(bridgeMocks.apiCall).toHaveBeenNthCalledWith(
       2,
       'GET',
-      '/varro/provider-limit?providerID=openai&modelID=gpt-4.1'
+      '/opencode/provider-limit?providerID=openai&modelID=gpt-4.1'
     );
   });
 
@@ -1200,8 +1204,8 @@ describe('client', () => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockResolvedValue('<!doctype html><html></html>');
 
-    await expect(client.varro.recycleBin.list()).resolves.toEqual([]);
-    expect(bridgeMocks.apiCall).toHaveBeenCalledWith('GET', '/varro/session-trash');
+    await expect(client.opencode.recycleBin.list()).resolves.toEqual([]);
+    expect(bridgeMocks.apiCall).toHaveBeenCalledWith('GET', '/opencode/session-trash');
   });
 
   it('dedupes concurrent session status requests', async () => {
@@ -1603,7 +1607,7 @@ describe('client', () => {
       },
     ]);
 
-    const result = await client.varro.recycleBin.list();
+    const result = await client.opencode.recycleBin.list();
 
     expect(result).toHaveLength(1);
     const entry = result[0];
@@ -1633,7 +1637,7 @@ describe('client', () => {
       },
     ]);
 
-    const result = await client.varro.recycleBin.list();
+    const result = await client.opencode.recycleBin.list();
 
     expect(result).toHaveLength(1);
     const entry = result[0];
@@ -1653,7 +1657,7 @@ describe('client', () => {
       null,
     ]);
 
-    const result = await client.varro.recycleBin.list();
+    const result = await client.opencode.recycleBin.list();
     expect(result).toEqual([]);
   });
 
@@ -1683,7 +1687,7 @@ describe('client', () => {
       },
     ]);
 
-    const result = await client.varro.recycleBin.list();
+    const result = await client.opencode.recycleBin.list();
     expect(result).toEqual([]);
   });
 
@@ -1888,7 +1892,7 @@ describe('client', () => {
 
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'GET',
-      '/varro/provider-limit?providerID=openai'
+      '/opencode/provider-limit?providerID=openai'
     );
   });
 
@@ -1896,14 +1900,14 @@ describe('client', () => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockResolvedValue(true);
 
-    await client.varro.recycleBin.restore('root-1');
-    await client.varro.recycleBin.delete('root-2');
-    await client.varro.recycleBin.empty();
+    await client.opencode.recycleBin.restore('root-1');
+    await client.opencode.recycleBin.delete('root-2');
+    await client.opencode.recycleBin.empty();
 
     expect(bridgeMocks.apiCall.mock.calls).toEqual([
-      ['POST', '/varro/session-trash/root-1/restore'],
-      ['DELETE', '/varro/session-trash/root-2/delete'],
-      ['DELETE', '/varro/session-trash'],
+      ['POST', '/opencode/session-trash/root-1/restore'],
+      ['DELETE', '/opencode/session-trash/root-2/delete'],
+      ['DELETE', '/opencode/session-trash'],
     ]);
   });
 
@@ -1911,44 +1915,44 @@ describe('client', () => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockResolvedValue({});
 
-    await client.varro.readWorkspaceFile('src/app.ts');
-    await client.varro.saveModelRouting({
+    await client.opencode.readWorkspaceFile('src/app.ts');
+    await client.opencode.saveModelRouting({
       target: 'small_model',
       providerID: 'openai',
       modelID: 'gpt-4.1',
     });
-    await client.varro.openCodeConfig();
-    await client.varro.judgePermission({
+    await client.opencode.openCodeConfig();
+    await client.opencode.judgePermission({
       permission: { id: 'perm-1', type: 'bash', sessionID: 'session-1' },
       model: { providerID: 'openai', modelID: 'gpt-4.1' },
     });
-    await client.varro.resolveJudgeModel({
+    await client.opencode.resolveJudgeModel({
       providerID: 'openai',
       modelID: 'gpt-4.1',
       variant: 'low',
     });
 
     expect(bridgeMocks.apiCall.mock.calls).toEqual([
-      ['GET', '/varro/workspace-file?path=src%2Fapp.ts'],
+      ['GET', '/opencode/workspace-file?path=src%2Fapp.ts'],
       [
         'POST',
-        '/varro/opencode-config/model-routing',
+        '/opencode/opencode-config/model-routing',
         {
           target: 'small_model',
           providerID: 'openai',
           modelID: 'gpt-4.1',
         },
       ],
-      ['GET', '/varro/opencode-config'],
+      ['GET', '/opencode/opencode-config'],
       [
         'POST',
-        '/varro/permission/judge',
+        '/opencode/permission/judge',
         {
           permission: { id: 'perm-1', type: 'bash', sessionID: 'session-1' },
           model: { providerID: 'openai', modelID: 'gpt-4.1' },
         },
       ],
-      ['GET', '/varro/permission/judge/model?providerID=openai&modelID=gpt-4.1&variant=low'],
+      ['GET', '/opencode/permission/judge/model?providerID=openai&modelID=gpt-4.1&variant=low'],
     ]);
   });
 
@@ -1962,10 +1966,10 @@ describe('client', () => {
       lastAssistantResponse: 'The agent asks which feature to implement',
       variant: 'none',
     };
-    await client.varro.completePrompt(body, { signal, directory: '/fixture' });
+    await client.opencode.completePrompt(body, { signal, directory: '/fixture' });
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/prompt-completion?directory=%2Ffixture',
+      '/opencode/prompt-completion?directory=%2Ffixture',
       body,
       {
         signal,
@@ -1985,11 +1989,11 @@ describe('client', () => {
     };
     bridgeMocks.apiCall.mockResolvedValue({ summary: '', actions: [] });
     expect(
-      await client.varro.followups('session-1', source, { signal, directory: '/fixture' })
+      await client.opencode.followups('session-1', source, { signal, directory: '/fixture' })
     ).toEqual({ summary: '', actions: [] });
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/session/session-1/followups?directory=%2Ffixture',
+      '/opencode/session/session-1/followups?directory=%2Ffixture',
       { ...source, allowGenerate: false, model: undefined },
       {
         signal,
@@ -2008,10 +2012,10 @@ describe('client', () => {
       answer: 'One bug remains.',
     };
     const model = { providerID: 'openai', modelID: 'sol', variant: 'high' };
-    await client.varro.followups('s', source, { signal, model, allowGenerate: true });
+    await client.opencode.followups('s', source, { signal, model, allowGenerate: true });
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/session/s/followups',
+      '/opencode/session/s/followups',
       { ...source, allowGenerate: true, model },
       { signal, timeoutMs: 35_000, retries: 0 }
     );
@@ -2025,10 +2029,10 @@ describe('client', () => {
       userPrompt: 'Review',
       answer: 'One bug remains.',
     };
-    await client.varro.followups('s', source, { signal, cacheOnly: true });
+    await client.opencode.followups('s', source, { signal, cacheOnly: true });
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/session/s/followups',
+      '/opencode/session/s/followups',
       { ...source, cacheOnly: true, allowGenerate: false, model: undefined },
       { signal, timeoutMs: 35_000, retries: 0 }
     );
@@ -2041,10 +2045,10 @@ describe('client', () => {
       userPrompt: 'Review',
       answer: 'One bug remains',
     };
-    await client.varro.dismissFollowups('s', source, '/fixture');
+    await client.opencode.dismissFollowups('s', source, '/fixture');
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/session/s/followups/dismiss?directory=%2Ffixture',
+      '/opencode/session/s/followups/dismiss?directory=%2Ffixture',
       source,
       { retries: 0 }
     );
@@ -2062,10 +2066,10 @@ describe('client', () => {
       prompt: 'Fix the reported bug.',
       sessionId: 'ses_fork-1',
     };
-    await client.varro.linkFollowupSession('s', source, action, '/fixture');
+    await client.opencode.linkFollowupSession('s', source, action, '/fixture');
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/session/s/followups/session?directory=%2Ffixture',
+      '/opencode/session/s/followups/session?directory=%2Ffixture',
       { ...source, action },
       { retries: 0 }
     );
@@ -2074,10 +2078,10 @@ describe('client', () => {
     const { client } = await loadClient();
     const availability = { 'meta/fast': { available: true } };
     bridgeMocks.apiCall.mockResolvedValue(availability);
-    expect(await client.varro.promptCompletionModels()).toEqual(availability);
+    expect(await client.opencode.promptCompletionModels()).toEqual(availability);
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'GET',
-      '/varro/prompt-completion/models',
+      '/opencode/prompt-completion/models',
       undefined,
       { timeoutMs: 10_000, retries: 0 }
     );
@@ -2089,10 +2093,10 @@ describe('client', () => {
     bridgeMocks.apiCall.mockResolvedValue(result);
     const signal = new AbortController().signal;
     const model = { providerID: 'openrouter', modelID: 'openai/gpt-6-luna' };
-    expect(await client.varro.testPromptCompletion(model, { signal })).toEqual(result);
+    expect(await client.opencode.testPromptCompletion(model, { signal })).toEqual(result);
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/prompt-completion/test',
+      '/opencode/prompt-completion/test',
       model,
       { signal, timeoutMs: 10_000, retries: 0 }
     );
@@ -2124,9 +2128,9 @@ describe('client', () => {
     expect(await client.mcp.setDefault('rare', 'project', true)).toEqual(defaults);
     expect(await client.mcp.setDefault('rare', 'project', null)).toEqual(defaults);
     expect(bridgeMocks.apiCall.mock.calls).toEqual([
-      ['GET', '/varro/mcp-defaults'],
-      ['POST', '/varro/mcp-defaults', { name: 'rare', scope: 'project', enabled: true }],
-      ['POST', '/varro/mcp-defaults', { name: 'rare', scope: 'project', enabled: null }],
+      ['GET', '/opencode/mcp-defaults'],
+      ['POST', '/opencode/mcp-defaults', { name: 'rare', scope: 'project', enabled: true }],
+      ['POST', '/opencode/mcp-defaults', { name: 'rare', scope: 'project', enabled: null }],
     ]);
   });
 
@@ -2158,8 +2162,8 @@ describe('client', () => {
     const json = '{"url":"https://example.com/mcp"}';
     expect(await client.mcp.addConfig('project', json, 'docs')).toEqual(defaults);
     expect(bridgeMocks.apiCall.mock.calls).toEqual([
-      ['POST', '/varro/mcp-config/open', { scope: 'global' }],
-      ['POST', '/varro/mcp-config', { scope: 'project', json, name: 'docs' }],
+      ['POST', '/opencode/mcp-config/open', { scope: 'global' }],
+      ['POST', '/opencode/mcp-config', { scope: 'project', json, name: 'docs' }],
     ]);
   });
 
@@ -2171,16 +2175,16 @@ describe('client', () => {
   ])('rejects malformed MCP defaults %#', async (defaults) => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockResolvedValue(defaults);
-    await expect(client.mcp.defaults()).rejects.toThrow('/varro/mcp-defaults');
+    await expect(client.mcp.defaults()).rejects.toThrow('/opencode/mcp-defaults');
   });
 
-  it('forwards varro.session.deleteImmediately call', async () => {
+  it('forwards opencode.session.deleteImmediately call', async () => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockResolvedValue(true);
 
-    await client.varro.session.deleteImmediately('sess-1');
+    await client.opencode.session.deleteImmediately('sess-1');
 
-    expect(bridgeMocks.apiCall).toHaveBeenCalledWith('DELETE', '/varro/session/sess-1/delete');
+    expect(bridgeMocks.apiCall).toHaveBeenCalledWith('DELETE', '/opencode/session/sess-1/delete');
   });
 
   it('requests the aggregate session diff summary through the canonical encoded route', async () => {
@@ -2194,7 +2198,7 @@ describe('client', () => {
       activeStartedAt: null,
     });
 
-    await expect(client.varro.session.diffSummary('session with space')).resolves.toEqual({
+    await expect(client.opencode.session.diffSummary('session with space')).resolves.toEqual({
       files: 2,
       additions: 6,
       deletions: 4,
@@ -2204,7 +2208,7 @@ describe('client', () => {
     });
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'GET',
-      '/varro/session/session%20with%20space/diff-summary'
+      '/opencode/session/session%20with%20space/diff-summary'
     );
   });
 
@@ -2212,12 +2216,12 @@ describe('client', () => {
     const { client } = await loadClient();
     bridgeMocks.apiCall.mockResolvedValue(['session with space']);
 
-    await expect(client.varro.session.setPinned('session with space', true)).resolves.toEqual([
+    await expect(client.opencode.session.setPinned('session with space', true)).resolves.toEqual([
       'session with space',
     ]);
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/session/session%20with%20space/pin',
+      '/opencode/session/session%20with%20space/pin',
       { pinned: true }
     );
   });
@@ -2227,14 +2231,14 @@ describe('client', () => {
     bridgeMocks.apiCall.mockResolvedValue(['target', 'session with space']);
 
     await expect(
-      client.varro.session.reorderPinned('session with space', 'target', {
+      client.opencode.session.reorderPinned('session with space', 'target', {
         directory: '/repo',
         targetDirectory: '/other-repo',
       })
     ).resolves.toEqual(['target', 'session with space']);
     expect(bridgeMocks.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/session/session%20with%20space/reorder-pin?directory=%2Frepo',
+      '/opencode/session/session%20with%20space/reorder-pin?directory=%2Frepo',
       { targetSessionID: 'target', targetDirectory: '/other-repo' }
     );
   });
@@ -2260,7 +2264,7 @@ describe('client', () => {
       },
     ]);
 
-    const result = await client.varro.recycleBin.list();
+    const result = await client.opencode.recycleBin.list();
 
     expect(result).toEqual([]);
   });

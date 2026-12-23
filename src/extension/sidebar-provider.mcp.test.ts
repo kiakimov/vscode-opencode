@@ -9,7 +9,7 @@ import { getOpenCodeConfigPaths } from './open-code-process';
 import type { SessionStateManager } from './session-state-manager';
 
 const vscodeMock = getVscodeMock();
-const endpoint = '/varro/mcp-defaults';
+const endpoint = '/opencode/mcp-defaults';
 
 function mockConfigFiles(files: Map<string, string>) {
   vscodeMock.workspace.fs.readFile.mockImplementation(async (uri: { fsPath: string }) => {
@@ -30,7 +30,7 @@ describe('MCP defaults configuration', () => {
     const { posted } = attachTestView(provider);
     const listener = vscodeMock.workspace.onDidChangeConfiguration.mock.calls.at(-1)?.[0];
     listener?.({
-      affectsConfiguration: (key: string) => key === 'varro.vscodeMcp.enableIntegration',
+      affectsConfiguration: (key: string) => key === 'opencode.vscodeMcp.enableIntegration',
     });
     expect(posted).toContainEqual({
       type: 'server/event',
@@ -586,7 +586,7 @@ describe('MCP configuration import and editor access', () => {
       payload: {
         id: 40,
         method: 'POST',
-        path: open ? '/varro/mcp-config/open' : '/varro/mcp-config',
+        path: open ? '/opencode/mcp-config/open' : '/opencode/mcp-config',
         body,
       },
     });

@@ -21,9 +21,9 @@ test('reconnects from an error state without the command palette', async ({ page
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { serverRestartCount?: number };
+            __openCodeE2E?: { serverRestartCount?: number };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.serverRestartCount || 0;
       })
     )

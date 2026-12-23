@@ -70,19 +70,19 @@ describe('BrowserPersistence', () => {
       },
     };
     window.localStorage.setItem(
-      'varro.lastOpenedView',
+      'opencode.lastOpenedView',
       JSON.stringify({ type: 'session', sessionId: 'sidebar-session' })
     );
     const storage = new BrowserPersistence();
 
-    storage.set('varro.nativeFormDrafts.v1', { version: 1, entries: [] });
-    expect(vscodeState['varro.nativeFormDrafts.v1']).toEqual({ version: 1, entries: [] });
-    expect(window.localStorage.getItem('varro.nativeFormDrafts.v1')).toBeNull();
-    expect(storage.get('varro.lastOpenedView')).toBeUndefined();
-    storage.set('varro.lastOpenedView', { type: 'new-session' });
+    storage.set('opencode.nativeFormDrafts.v1', { version: 1, entries: [] });
+    expect(vscodeState['opencode.nativeFormDrafts.v1']).toEqual({ version: 1, entries: [] });
+    expect(window.localStorage.getItem('opencode.nativeFormDrafts.v1')).toBeNull();
+    expect(storage.get('opencode.lastOpenedView')).toBeUndefined();
+    storage.set('opencode.lastOpenedView', { type: 'new-session' });
 
-    expect(vscodeState['varro.lastOpenedView']).toEqual({ type: 'new-session' });
-    expect(JSON.parse(window.localStorage.getItem('varro.lastOpenedView') || 'null')).toEqual({
+    expect(vscodeState['opencode.lastOpenedView']).toEqual({ type: 'new-session' });
+    expect(JSON.parse(window.localStorage.getItem('opencode.lastOpenedView') || 'null')).toEqual({
       type: 'session',
       sessionId: 'sidebar-session',
     });
@@ -99,26 +99,26 @@ describe('BrowserPersistence', () => {
       setState,
     };
 
-    storage.set('varro.lastOpenedView', { type: 'session', sessionId: 'session-1' });
-    storage.set('varro.lastOpenedView', { type: 'session', sessionId: 'session-2' });
+    storage.set('opencode.lastOpenedView', { type: 'session', sessionId: 'session-1' });
+    storage.set('opencode.lastOpenedView', { type: 'session', sessionId: 'session-2' });
 
     expect(setState).not.toHaveBeenCalled();
     expect(vscodeState).toEqual({});
-    expect(storage.get('varro.lastOpenedView')).toEqual({
+    expect(storage.get('opencode.lastOpenedView')).toEqual({
       type: 'session',
       sessionId: 'session-2',
     });
 
-    storage.remove('varro.lastOpenedView');
+    storage.remove('opencode.lastOpenedView');
 
     expect(setState).not.toHaveBeenCalled();
     expect(vscodeState).toEqual({});
-    expect(storage.get('varro.lastOpenedView')).toBeUndefined();
+    expect(storage.get('opencode.lastOpenedView')).toBeUndefined();
   });
 
   it('cleans a stale shared mirror once without recurring VS Code writes', () => {
     let vscodeState: TestRuntimeRecord = {
-      'varro.selectedAgent': 'stale',
+      'opencode.selectedAgent': 'stale',
     };
     const setState = vi.fn((state: TestRuntimeRecord) => {
       vscodeState = state;
@@ -129,17 +129,17 @@ describe('BrowserPersistence', () => {
     };
     const storage = new BrowserPersistence();
 
-    storage.set('varro.selectedAgent', 'build');
-    storage.set('varro.selectedAgent', 'plan');
+    storage.set('opencode.selectedAgent', 'build');
+    storage.set('opencode.selectedAgent', 'plan');
 
     expect(setState).toHaveBeenCalledOnce();
     expect(vscodeState).toEqual({});
-    expect(storage.get('varro.selectedAgent')).toBe('plan');
+    expect(storage.get('opencode.selectedAgent')).toBe('plan');
   });
 
   it("loads another view's canonical shared write instead of stale private VSCode state", () => {
     let firstViewState: TestRuntimeRecord = {
-      'varro.selectedModel': {
+      'opencode.selectedModel': {
         providerID: 'openai',
         modelID: 'stale-model',
       },
@@ -151,7 +151,7 @@ describe('BrowserPersistence', () => {
         secondViewState = state;
       },
     };
-    new BrowserPersistence().set('varro.selectedModel', {
+    new BrowserPersistence().set('opencode.selectedModel', {
       providerID: 'anthropic',
       modelID: 'canonical-model',
     });
@@ -163,11 +163,11 @@ describe('BrowserPersistence', () => {
       },
     };
 
-    expect(new BrowserPersistence().get('varro.selectedModel')).toEqual({
+    expect(new BrowserPersistence().get('opencode.selectedModel')).toEqual({
       providerID: 'anthropic',
       modelID: 'canonical-model',
     });
-    expect(firstViewState['varro.selectedModel']).toEqual({
+    expect(firstViewState['opencode.selectedModel']).toEqual({
       providerID: 'openai',
       modelID: 'stale-model',
     });
@@ -188,12 +188,12 @@ describe('BrowserPersistence', () => {
         firstViewState = state;
       },
     };
-    new BrowserPersistence().set('varro.lastOpenedView', {
+    new BrowserPersistence().set('opencode.lastOpenedView', {
       type: 'session',
       sessionId: 'session-1',
     });
-    new BrowserPersistence().set('varro.workspacePath', '/repo-a');
-    new BrowserPersistence().set('varro.manualWorkspaceSelection', true);
+    new BrowserPersistence().set('opencode.workspacePath', '/repo-a');
+    new BrowserPersistence().set('opencode.manualWorkspaceSelection', true);
 
     let secondViewState: TestRuntimeRecord = {};
     window.__vscodeWebviewState = {
@@ -202,12 +202,12 @@ describe('BrowserPersistence', () => {
         secondViewState = state;
       },
     };
-    new BrowserPersistence().set('varro.lastOpenedView', {
+    new BrowserPersistence().set('opencode.lastOpenedView', {
       type: 'session',
       sessionId: 'session-2',
     });
-    new BrowserPersistence().set('varro.workspacePath', '/repo-b');
-    new BrowserPersistence().set('varro.manualWorkspaceSelection', false);
+    new BrowserPersistence().set('opencode.workspacePath', '/repo-b');
+    new BrowserPersistence().set('opencode.manualWorkspaceSelection', false);
 
     window.__vscodeWebviewState = {
       getState: () => firstViewState,
@@ -216,14 +216,14 @@ describe('BrowserPersistence', () => {
       },
     };
 
-    expect(new BrowserPersistence().get('varro.lastOpenedView')).toEqual({
+    expect(new BrowserPersistence().get('opencode.lastOpenedView')).toEqual({
       type: 'session',
       sessionId: 'session-1',
     });
-    expect(new BrowserPersistence().get('varro.workspacePath')).toBe('/repo-a');
-    expect(new BrowserPersistence().get('varro.manualWorkspaceSelection')).toBe(true);
-    expect(window.localStorage.getItem('varro.lastOpenedView')).toBeNull();
-    expect(window.localStorage.getItem('varro.workspacePath')).toBeNull();
+    expect(new BrowserPersistence().get('opencode.workspacePath')).toBe('/repo-a');
+    expect(new BrowserPersistence().get('opencode.manualWorkspaceSelection')).toBe(true);
+    expect(window.localStorage.getItem('opencode.lastOpenedView')).toBeNull();
+    expect(window.localStorage.getItem('opencode.workspacePath')).toBeNull();
   });
 
   it('keeps sidebar composer state private across two webview instances', () => {
@@ -235,16 +235,16 @@ describe('BrowserPersistence', () => {
       },
     });
     window.localStorage.setItem(
-      'varro.inputDraftFiles',
+      'opencode.inputDraftFiles',
       JSON.stringify([{ path: '/stale/file.ts', relativePath: 'file.ts', type: 'file' }])
     );
-    window.localStorage.setItem('varro.inputDraft', JSON.stringify('stale draft'));
+    window.localStorage.setItem('opencode.inputDraft', JSON.stringify('stale draft'));
     window.localStorage.setItem(
-      'varro.queuedMessageEdit',
+      'opencode.queuedMessageEdit',
       JSON.stringify({ id: 'stale-message', sessionId: 'stale-session' })
     );
     window.localStorage.setItem(
-      'varro.queuedMessages',
+      'opencode.queuedMessages',
       JSON.stringify([{ id: 'stale-message', sessionId: 'stale-session', text: 'stale queue' }])
     );
     let firstViewState: TestRuntimeRecord = {};
@@ -259,14 +259,14 @@ describe('BrowserPersistence', () => {
     const firstQueue = [{ id: 'message-1', sessionId: 'session-1', text: 'queued message' }];
     const firstStorage = new BrowserPersistence();
 
-    expect(firstStorage.get('varro.inputDraft')).toBeUndefined();
-    expect(firstStorage.get('varro.inputDraftFiles')).toBeUndefined();
-    expect(firstStorage.get('varro.queuedMessageEdit')).toBeUndefined();
-    expect(firstStorage.get('varro.queuedMessages')).toBeUndefined();
-    firstStorage.set('varro.inputDraft', 'first draft');
-    firstStorage.set('varro.inputDraftFiles', firstFiles);
-    firstStorage.set('varro.queuedMessageEdit', firstEdit);
-    firstStorage.set('varro.queuedMessages', firstQueue);
+    expect(firstStorage.get('opencode.inputDraft')).toBeUndefined();
+    expect(firstStorage.get('opencode.inputDraftFiles')).toBeUndefined();
+    expect(firstStorage.get('opencode.queuedMessageEdit')).toBeUndefined();
+    expect(firstStorage.get('opencode.queuedMessages')).toBeUndefined();
+    firstStorage.set('opencode.inputDraft', 'first draft');
+    firstStorage.set('opencode.inputDraftFiles', firstFiles);
+    firstStorage.set('opencode.queuedMessageEdit', firstEdit);
+    firstStorage.set('opencode.queuedMessages', firstQueue);
 
     let secondViewState: TestRuntimeRecord = {};
     window.__vscodeWebviewState = {
@@ -276,10 +276,10 @@ describe('BrowserPersistence', () => {
       },
     };
 
-    expect(new BrowserPersistence().get('varro.inputDraft')).toBeUndefined();
-    expect(new BrowserPersistence().get('varro.inputDraftFiles')).toBeUndefined();
-    expect(new BrowserPersistence().get('varro.queuedMessageEdit')).toBeUndefined();
-    expect(new BrowserPersistence().get('varro.queuedMessages')).toBeUndefined();
+    expect(new BrowserPersistence().get('opencode.inputDraft')).toBeUndefined();
+    expect(new BrowserPersistence().get('opencode.inputDraftFiles')).toBeUndefined();
+    expect(new BrowserPersistence().get('opencode.queuedMessageEdit')).toBeUndefined();
+    expect(new BrowserPersistence().get('opencode.queuedMessages')).toBeUndefined();
 
     window.__vscodeWebviewState = {
       getState: () => firstViewState,
@@ -288,21 +288,23 @@ describe('BrowserPersistence', () => {
       },
     };
 
-    expect(new BrowserPersistence().get('varro.inputDraft')).toBe('first draft');
-    expect(new BrowserPersistence().get('varro.inputDraftFiles')).toEqual(firstFiles);
-    expect(new BrowserPersistence().get('varro.queuedMessageEdit')).toEqual(firstEdit);
-    expect(new BrowserPersistence().get('varro.queuedMessages')).toEqual(firstQueue);
-    expect(JSON.parse(window.localStorage.getItem('varro.inputDraft') || 'null')).toBe(
+    expect(new BrowserPersistence().get('opencode.inputDraft')).toBe('first draft');
+    expect(new BrowserPersistence().get('opencode.inputDraftFiles')).toEqual(firstFiles);
+    expect(new BrowserPersistence().get('opencode.queuedMessageEdit')).toEqual(firstEdit);
+    expect(new BrowserPersistence().get('opencode.queuedMessages')).toEqual(firstQueue);
+    expect(JSON.parse(window.localStorage.getItem('opencode.inputDraft') || 'null')).toBe(
       'stale draft'
     );
-    expect(JSON.parse(window.localStorage.getItem('varro.inputDraftFiles') || 'null')).toEqual([
+    expect(JSON.parse(window.localStorage.getItem('opencode.inputDraftFiles') || 'null')).toEqual([
       { path: '/stale/file.ts', relativePath: 'file.ts', type: 'file' },
     ]);
-    expect(JSON.parse(window.localStorage.getItem('varro.queuedMessageEdit') || 'null')).toEqual({
-      id: 'stale-message',
-      sessionId: 'stale-session',
-    });
-    expect(JSON.parse(window.localStorage.getItem('varro.queuedMessages') || 'null')).toEqual([
+    expect(JSON.parse(window.localStorage.getItem('opencode.queuedMessageEdit') || 'null')).toEqual(
+      {
+        id: 'stale-message',
+        sessionId: 'stale-session',
+      }
+    );
+    expect(JSON.parse(window.localStorage.getItem('opencode.queuedMessages') || 'null')).toEqual([
       { id: 'stale-message', sessionId: 'stale-session', text: 'stale queue' },
     ]);
   });
@@ -325,12 +327,12 @@ describe('BrowserPersistence', () => {
 
     try {
       const storage = new BrowserPersistence();
-      storage.set('varro.lastOpenedView', { type: 'sessions-list' });
+      storage.set('opencode.lastOpenedView', { type: 'sessions-list' });
 
-      expect(storage.get('varro.lastOpenedView')).toEqual({ type: 'sessions-list' });
-      expect(vscodeState['varro.lastOpenedView']).toEqual({ type: 'sessions-list' });
-      expect(vscodeState['__varroLocalStorageFailures']).toEqual({
-        'varro.lastOpenedView': null,
+      expect(storage.get('opencode.lastOpenedView')).toEqual({ type: 'sessions-list' });
+      expect(vscodeState['opencode.lastOpenedView']).toEqual({ type: 'sessions-list' });
+      expect(vscodeState['__openCodeLocalStorageFailures']).toEqual({
+        'opencode.lastOpenedView': null,
       });
     } finally {
       if (descriptor) Object.defineProperty(window, 'localStorage', descriptor);
@@ -346,7 +348,7 @@ describe('BrowserPersistence', () => {
       getState: () => vscodeState,
       setState,
     };
-    const values = new Map([['varro.selectedModel', JSON.stringify({ modelID: 'old' })]]);
+    const values = new Map([['opencode.selectedModel', JSON.stringify({ modelID: 'old' })]]);
     const failingStorage = fixture<Storage>({
       getItem: (key) => values.get(key) ?? null,
       setItem: () => {
@@ -357,14 +359,14 @@ describe('BrowserPersistence', () => {
       },
     });
 
-    new BrowserPersistence(failingStorage).set('varro.selectedModel', { modelID: 'new' });
+    new BrowserPersistence(failingStorage).set('opencode.selectedModel', { modelID: 'new' });
 
-    expect(new BrowserPersistence(failingStorage).get('varro.selectedModel')).toEqual({
+    expect(new BrowserPersistence(failingStorage).get('opencode.selectedModel')).toEqual({
       modelID: 'new',
     });
     expect(setState).toHaveBeenCalledOnce();
-    expect(vscodeState['__varroLocalStorageFailures']).toEqual({
-      'varro.selectedModel': JSON.stringify({ modelID: 'old' }),
+    expect(vscodeState['__openCodeLocalStorageFailures']).toEqual({
+      'opencode.selectedModel': JSON.stringify({ modelID: 'old' }),
     });
   });
 
@@ -379,11 +381,11 @@ describe('BrowserPersistence', () => {
     };
     const storage = new BrowserPersistence();
 
-    storage.set('varro.unsupportedValue', 1n);
+    storage.set('opencode.unsupportedValue', 1n);
 
     expect(setState).toHaveBeenCalledOnce();
-    expect(storage.get('varro.unsupportedValue')).toBe(1n);
-    expect(window.localStorage.getItem('varro.unsupportedValue')).toBeNull();
+    expect(storage.get('opencode.unsupportedValue')).toBe(1n);
+    expect(window.localStorage.getItem('opencode.unsupportedValue')).toBeNull();
   });
 
   it('warns once when storage removal keeps failing', () => {
@@ -399,14 +401,14 @@ describe('BrowserPersistence', () => {
     });
     const storage = new BrowserPersistence(failingStorage);
 
-    storage.remove('varro.lastOpenedView');
-    storage.remove('varro.composerDraft');
+    storage.remove('opencode.lastOpenedView');
+    storage.remove('opencode.composerDraft');
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({
       type: 'log',
       payload: {
-        msg: 'browser-persistence:remove:varro.lastOpenedView',
+        msg: 'browser-persistence:remove:opencode.lastOpenedView',
         error: 'quota exceeded',
         level: 'warn',
       },
@@ -431,15 +433,15 @@ describe('BrowserPersistence', () => {
     };
     const storage = new BrowserPersistence();
 
-    storage.set('varro.lastOpenedView', { type: 'sessions-list' });
-    storage.set('varro.workspacePath', '/repo-a');
-    storage.set('varro.manualWorkspaceSelection', true);
+    storage.set('opencode.lastOpenedView', { type: 'sessions-list' });
+    storage.set('opencode.workspacePath', '/repo-a');
+    storage.set('opencode.manualWorkspaceSelection', true);
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({
       type: 'log',
       payload: {
-        msg: 'browser-persistence:vscode-state-write:varro.lastOpenedView',
+        msg: 'browser-persistence:vscode-state-write:opencode.lastOpenedView',
         error: 'state unavailable',
         level: 'warn',
       },
@@ -464,14 +466,14 @@ describe('BrowserPersistence', () => {
     };
     const storage = new BrowserPersistence();
 
-    storage.remove('varro.lastOpenedView');
-    storage.remove('varro.workspacePath');
+    storage.remove('opencode.lastOpenedView');
+    storage.remove('opencode.workspacePath');
 
     expect(send).toHaveBeenCalledTimes(1);
     expect(send).toHaveBeenCalledWith({
       type: 'log',
       payload: {
-        msg: 'browser-persistence:vscode-state-remove:varro.lastOpenedView',
+        msg: 'browser-persistence:vscode-state-remove:opencode.lastOpenedView',
         error: 'state unavailable',
         level: 'warn',
       },

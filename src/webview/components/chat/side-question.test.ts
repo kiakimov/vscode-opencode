@@ -192,7 +192,7 @@ describe('side-question prompt compatibility and context', () => {
     setState(
       storePath('droppedFiles', [
         {
-          path: 'varro-paste:one',
+          path: 'opencode-paste:one',
           relativePath: 'pasted.txt',
           type: 'file',
           pastedText: 'kept text',
@@ -318,7 +318,7 @@ describe('side-question prompt compatibility and context', () => {
   it('names the largest attachment when several exceed the budget together', () => {
     setUnsavedText('x'.repeat(16 * 1024));
     const files = [30_000, 60_000, 40_000].map((length, index) => ({
-      path: `varro-paste:${index}`,
+      path: `opencode-paste:${index}`,
       relativePath: `pasted-${index}.txt`,
       type: 'file' as const,
       pastedText: 'x'.repeat(length),

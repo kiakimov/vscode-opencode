@@ -13,15 +13,15 @@ test('host abort command stops the active busy session', async ({ page }) => {
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ path: string }> };
+            __openCodeE2E?: { requests: Array<{ path: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (
           value?.requests.filter((request) => {
-            const url = new URL(request.path, 'http://varro.test');
+            const url = new URL(request.path, 'http://opencode.test');
             return (
               url.pathname.endsWith('/abort') &&
-              url.searchParams.get('directory') === '/workspace/varro'
+              url.searchParams.get('directory') === '/workspace/opencode'
             );
           }).length || 0
         );

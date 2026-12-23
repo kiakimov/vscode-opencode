@@ -121,7 +121,7 @@ describe('state helpers', () => {
     const { readStoredDroppedFiles } = await import('./state-stored-values');
     flushSolid();
     const file = {
-      path: 'varro-paste:one',
+      path: 'opencode-paste:one',
       relativePath: 'paste.txt',
       type: 'file',
       pastedText: '雪\r\n  text  ',
@@ -280,11 +280,9 @@ describe('state helpers', () => {
       undefined,
       true,
     ]);
-    expect(JSON.parse(window.localStorage.getItem('varro.queuedMessages') || '[]')).toMatchObject([
-      { id: 'q1', paused: true },
-      { id: 'other' },
-      { id: 'q2', paused: true },
-    ]);
+    expect(
+      JSON.parse(window.localStorage.getItem('opencode.queuedMessages') || '[]')
+    ).toMatchObject([{ id: 'q1', paused: true }, { id: 'other' }, { id: 'q2', paused: true }]);
 
     stateModule.setQueuedMessagePaused('q1', false, true);
     flushSolid();
@@ -344,7 +342,7 @@ describe('state helpers', () => {
 
     expect(stateModule.state.queuedMessages.map((item) => item.id)).toEqual(['q2', 'other', 'q1']);
     expect(
-      JSON.parse(window.localStorage.getItem('varro.queuedMessages') || '[]').map(
+      JSON.parse(window.localStorage.getItem('opencode.queuedMessages') || '[]').map(
         (item: { id: string }) => item.id
       )
     ).toEqual(['q2', 'other']);
@@ -363,7 +361,7 @@ describe('state helpers', () => {
     stateModule.clearQueuedMessagesForSession('session-1');
     flushSolid();
     expect(stateModule.state.queuedMessages.map((item) => item.id)).toEqual(['other']);
-    expect(JSON.parse(window.localStorage.getItem('varro.queuedMessages') || '[]')).toEqual([
+    expect(JSON.parse(window.localStorage.getItem('opencode.queuedMessages') || '[]')).toEqual([
       {
         id: 'other',
         sessionId: 'session-2',
@@ -377,7 +375,7 @@ describe('state helpers', () => {
 
   it('restores the host queue ahead of the legacy browser mirror', async () => {
     window.localStorage.setItem(
-      'varro.queuedMessages',
+      'opencode.queuedMessages',
       JSON.stringify([{ id: 'legacy', sessionId: 'session-1', text: 'legacy' }])
     );
     flushSolid();
@@ -488,7 +486,9 @@ describe('state helpers', () => {
           diagnosticsTotal: 1,
         },
       });
-      expect(JSON.parse(window.localStorage.getItem('varro.queuedMessages') || '[]')).toEqual([]);
+      expect(JSON.parse(window.localStorage.getItem('opencode.queuedMessages') || '[]')).toEqual(
+        []
+      );
     } finally {
       // SAFETY: The fixture provides the unknown fields read by this statement.
       delete (window as { __initialWebviewState?: unknown }).__initialWebviewState;
@@ -517,7 +517,7 @@ describe('state helpers', () => {
       ],
     };
     window.localStorage.setItem(
-      'varro.queuedMessages',
+      'opencode.queuedMessages',
       JSON.stringify([
         {
           id: 'problems',
@@ -542,7 +542,7 @@ describe('state helpers', () => {
       message: `Problem ${index}`,
     }));
     window.localStorage.setItem(
-      'varro.queuedMessages',
+      'opencode.queuedMessages',
       JSON.stringify([
         {
           id: 'all-problems',
@@ -580,7 +580,7 @@ describe('state helpers', () => {
     flushSolid();
 
     expect(stateModule.state.queuedMessages).toEqual([imageMessage]);
-    expect(window.localStorage.getItem('varro.queuedMessages')).not.toContain('base64');
+    expect(window.localStorage.getItem('opencode.queuedMessages')).not.toContain('base64');
 
     expect(
       stateModule.replaceQueuedMessage('image-message', {
@@ -590,18 +590,18 @@ describe('state helpers', () => {
       })
     ).toBe(true);
     flushSolid();
-    expect(JSON.parse(window.localStorage.getItem('varro.queuedMessages') || '[]')).toEqual([
+    expect(JSON.parse(window.localStorage.getItem('opencode.queuedMessages') || '[]')).toEqual([
       { id: 'image-message', sessionId: 'session-1', text: 'inspect image later' },
     ]);
 
     expect(stateModule.replaceQueuedMessage('image-message', imageMessage)).toBe(true);
     flushSolid();
-    expect(JSON.parse(window.localStorage.getItem('varro.queuedMessages') || '[]')).toEqual([]);
+    expect(JSON.parse(window.localStorage.getItem('opencode.queuedMessages') || '[]')).toEqual([]);
   });
 
   it('discards malformed persisted queued messages', async () => {
     window.localStorage.setItem(
-      'varro.queuedMessages',
+      'opencode.queuedMessages',
       JSON.stringify([
         {
           id: 'legacy-image',
@@ -662,7 +662,7 @@ describe('state helpers', () => {
         terminalSelection: null,
       },
     ]);
-    expect(window.localStorage.getItem('varro.queuedMessages')).not.toContain('base64');
+    expect(window.localStorage.getItem('opencode.queuedMessages')).not.toContain('base64');
   });
 
   it('persists active session state and unread markers', async () => {
@@ -673,10 +673,10 @@ describe('state helpers', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_000);
 
     stateModule.persistActiveSessionId('session-1');
-    expect(await storedViewValue(stateModule, 'varro.lastActiveSessionId')).toBe('session-1');
+    expect(await storedViewValue(stateModule, 'opencode.lastActiveSessionId')).toBe('session-1');
 
     stateModule.persistLastOpenedView({ type: 'session', sessionId: 'session-1' });
-    expect(await storedViewValue(stateModule, 'varro.lastOpenedView')).toEqual({
+    expect(await storedViewValue(stateModule, 'opencode.lastOpenedView')).toEqual({
       type: 'session',
       sessionId: 'session-1',
       timestamp: 1_000,
@@ -709,9 +709,9 @@ describe('state helpers', () => {
       { type: 'session-read-state/update', payload: { sessionId: 'session-1', seenAt: 1_500 } },
     ]);
     expect(stateModule.isSessionUnread('session-1', 1_500)).toBe(false);
-    expect(window.localStorage.getItem('varro.lastSeenSessions')).toBe(
+    expect(window.localStorage.getItem('opencode.lastSeenSessions')).toBe(
       JSON.stringify({
-        '__varro.no-workspace__': { 'session-1': 1_500, 'session-2': 1_000 },
+        '__opencode.no-workspace__': { 'session-1': 1_500, 'session-2': 1_000 },
       })
     );
     delete bridgeWindow.__sendToExtension;
@@ -743,7 +743,7 @@ describe('state helpers', () => {
     expect(stateModule.state.skippedPlanSessions).toEqual({ 'session-1': 200 });
     expect(stateModule.isSkippedPlanSession('session-1', 200)).toBe(true);
     expect(stateModule.isSkippedPlanSession('session-1', 201)).toBe(false);
-    expect(window.localStorage.getItem('varro.skippedPlanSessions')).toBe(
+    expect(window.localStorage.getItem('opencode.skippedPlanSessions')).toBe(
       JSON.stringify({ '/repo': { 'session-1': 200 } })
     );
     expect(sent).toContainEqual({
@@ -755,7 +755,7 @@ describe('state helpers', () => {
     flushSolid();
 
     expect(stateModule.state.skippedPlanSessions).toEqual({});
-    expect(window.localStorage.getItem('varro.skippedPlanSessions')).toBe(JSON.stringify({}));
+    expect(window.localStorage.getItem('opencode.skippedPlanSessions')).toBe(JSON.stringify({}));
     expect(sent).toContainEqual({
       type: 'session-plan-state/update',
       payload: { sessionId: 'session-1', skippedAt: null },
@@ -767,7 +767,7 @@ describe('state helpers', () => {
     stateModule.clearSessionSeen('session-1');
     flushSolid();
     expect(stateModule.state.lastSeenSessions).toEqual({ 'session-2': 200 });
-    expect(window.localStorage.getItem('varro.lastSeenSessions')).toBe(JSON.stringify({}));
+    expect(window.localStorage.getItem('opencode.lastSeenSessions')).toBe(JSON.stringify({}));
   });
 
   it('prunes stale skipped session markers on a complete refresh', async () => {
@@ -828,14 +828,16 @@ describe('state helpers', () => {
     stateModule.skipPlanSession('session-b');
     flushSolid();
 
-    expect(JSON.parse(window.localStorage.getItem('varro.lastSeenSessions') || '{}')).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.lastSeenSessions') || '{}')).toEqual({
       '/repo-a': { 'session-a': 1_000 },
       '/repo-b': { 'session-b': 2_000 },
     });
-    expect(JSON.parse(window.localStorage.getItem('varro.skippedPlanSessions') || '{}')).toEqual({
-      '/repo-a': { 'session-a': 200 },
-      '/repo-b': { 'session-b': 400 },
-    });
+    expect(JSON.parse(window.localStorage.getItem('opencode.skippedPlanSessions') || '{}')).toEqual(
+      {
+        '/repo-a': { 'session-a': 200 },
+        '/repo-b': { 'session-b': 400 },
+      }
+    );
 
     stateModule.syncSessionMarkersForWorkspace('/repo-a');
     flushSolid();
@@ -844,9 +846,9 @@ describe('state helpers', () => {
   });
 
   it('migrates legacy flat session marker storage into the current workspace scope', async () => {
-    window.localStorage.setItem('varro.lastSeenSessions', JSON.stringify({ legacy: 123 }));
+    window.localStorage.setItem('opencode.lastSeenSessions', JSON.stringify({ legacy: 123 }));
     flushSolid();
-    window.localStorage.setItem('varro.skippedPlanSessions', JSON.stringify({ legacy: 456 }));
+    window.localStorage.setItem('opencode.skippedPlanSessions', JSON.stringify({ legacy: 456 }));
     flushSolid();
     // SAFETY: The fixture provides the unknown fields read by this statement.
     (window as { __initialWebviewState?: unknown }).__initialWebviewState = {
@@ -862,12 +864,14 @@ describe('state helpers', () => {
 
     expect(stateModule.state.lastSeenSessions).toEqual({ legacy: 123 });
     expect(stateModule.state.skippedPlanSessions).toEqual({ legacy: 456 });
-    expect(JSON.parse(window.localStorage.getItem('varro.lastSeenSessions') || '{}')).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.lastSeenSessions') || '{}')).toEqual({
       '/repo': { legacy: 123 },
     });
-    expect(JSON.parse(window.localStorage.getItem('varro.skippedPlanSessions') || '{}')).toEqual({
-      '/repo': { legacy: 456 },
-    });
+    expect(JSON.parse(window.localStorage.getItem('opencode.skippedPlanSessions') || '{}')).toEqual(
+      {
+        '/repo': { legacy: 456 },
+      }
+    );
   });
 
   it('tracks draft and per-session permission modes by workspace', async () => {
@@ -880,12 +884,14 @@ describe('state helpers', () => {
     stateModule.setPermissionModeForSession(null, 'full');
     flushSolid();
     expect(stateModule.getPermissionModeForSession(null)).toBe('full');
-    expect(window.localStorage.getItem('varro.draftPermissionMode')).toBe(JSON.stringify('full'));
-    expect(JSON.parse(window.localStorage.getItem('varro.projectPermissionModes') || '{}')).toEqual(
-      {
-        '/repo': 'full',
-      }
+    expect(window.localStorage.getItem('opencode.draftPermissionMode')).toBe(
+      JSON.stringify('full')
     );
+    expect(
+      JSON.parse(window.localStorage.getItem('opencode.projectPermissionModes') || '{}')
+    ).toEqual({
+      '/repo': 'full',
+    });
 
     stateModule.setPermissionModeForSession('session-1', 'full');
     flushSolid();
@@ -894,7 +900,7 @@ describe('state helpers', () => {
     stateModule.removePermissionModeForSession('session-1');
     flushSolid();
     expect(stateModule.state.sessionPermissionModes).toEqual({});
-    expect(window.localStorage.getItem('varro.sessionPermissionModes')).toBe(JSON.stringify({}));
+    expect(window.localStorage.getItem('opencode.sessionPermissionModes')).toBe(JSON.stringify({}));
 
     stateModule.syncDraftPermissionForWorkspace('/other');
     flushSolid();
@@ -905,7 +911,7 @@ describe('state helpers', () => {
     stateModule.resetDraftPermissionMode();
     flushSolid();
     expect(stateModule.draftPermissionMode()).toBe('full');
-    expect(window.localStorage.getItem('varro.draftPermissionMode')).toBeNull();
+    expect(window.localStorage.getItem('opencode.draftPermissionMode')).toBeNull();
   });
 
   it('uses configured default permission mode only without a persisted selection', async () => {
@@ -921,7 +927,7 @@ describe('state helpers', () => {
     stateModule.setPermissionModeForSession(null, 'default');
     flushSolid();
     expect(stateModule.draftPermissionMode()).toBe('default');
-    expect(window.localStorage.getItem('varro.draftPermissionMode')).toBe(
+    expect(window.localStorage.getItem('opencode.draftPermissionMode')).toBe(
       JSON.stringify('default')
     );
 
@@ -1119,7 +1125,7 @@ describe('state helpers', () => {
     flushSolid();
     expect(stateModule.getCurrentDocumentEnabled()).toBe(false);
     expect(
-      JSON.parse(window.localStorage.getItem('varro.projectCurrentDocumentEnabled') || '{}')
+      JSON.parse(window.localStorage.getItem('opencode.projectCurrentDocumentEnabled') || '{}')
     ).toEqual({ '/repo': false });
 
     stateModule.rememberCurrentDocumentNavigation('/repo/a.ts', '/repo/b.ts');
@@ -1294,7 +1300,7 @@ describe('state helpers', () => {
     stateModule.clearContextFiles();
     flushSolid();
     expect(stateModule.state.droppedFiles).toEqual([]);
-    expect(window.localStorage.getItem('varro.inputDraftFiles')).toBeNull();
+    expect(window.localStorage.getItem('opencode.inputDraftFiles')).toBeNull();
 
     stateModule.setInputText('See [img-2.png] later');
     flushSolid();
@@ -1437,13 +1443,13 @@ describe('state helpers', () => {
     flushSolid();
 
     expect(stateModule.getPersistedSelectedModel()).toEqual(repoAModel);
-    expect(JSON.parse(window.localStorage.getItem('varro.selectedModel:/repo-a')!)).toEqual(
+    expect(JSON.parse(window.localStorage.getItem('opencode.selectedModel:/repo-a')!)).toEqual(
       repoAModel
     );
-    expect(JSON.parse(window.localStorage.getItem('varro.selectedModel:/repo-b')!)).toEqual(
+    expect(JSON.parse(window.localStorage.getItem('opencode.selectedModel:/repo-b')!)).toEqual(
       repoBModel
     );
-    expect(window.localStorage.getItem('varro.selectedModel')).toBeNull();
+    expect(window.localStorage.getItem('opencode.selectedModel')).toBeNull();
     expect(stateModule.getModelPreferencesSnapshot().lastSelectedModel).toEqual(repoBModel);
   });
 
@@ -1532,26 +1538,35 @@ describe('state helpers', () => {
   });
 
   it('normalizes persisted routing state while preserving valid entries', async () => {
-    window.localStorage.setItem('varro.hiddenProviders', JSON.stringify(['openai', 42, '', null]));
-    flushSolid();
-    window.localStorage.setItem('varro.hiddenModels', JSON.stringify(['openai:gpt-4o', false, '']));
-    flushSolid();
-    window.localStorage.setItem('varro.pinnedModels', JSON.stringify(['openai:gpt-5', false, '']));
-    flushSolid();
-    window.localStorage.setItem('varro.selectedAgent', JSON.stringify({ name: 'build' }));
+    window.localStorage.setItem(
+      'opencode.hiddenProviders',
+      JSON.stringify(['openai', 42, '', null])
+    );
     flushSolid();
     window.localStorage.setItem(
-      'varro.selectedModel',
+      'opencode.hiddenModels',
+      JSON.stringify(['openai:gpt-4o', false, ''])
+    );
+    flushSolid();
+    window.localStorage.setItem(
+      'opencode.pinnedModels',
+      JSON.stringify(['openai:gpt-5', false, ''])
+    );
+    flushSolid();
+    window.localStorage.setItem('opencode.selectedAgent', JSON.stringify({ name: 'build' }));
+    flushSolid();
+    window.localStorage.setItem(
+      'opencode.selectedModel',
       JSON.stringify({ providerID: 'openai', modelID: 'gpt-5', variant: 42 })
     );
     flushSolid();
     window.localStorage.setItem(
-      'varro.sessionSelectedAgents',
+      'opencode.sessionSelectedAgents',
       JSON.stringify({ 'session-1': 'build', 'session-2': 42, '': 'plan' })
     );
     flushSolid();
     window.localStorage.setItem(
-      'varro.sessionSelectedModels',
+      'opencode.sessionSelectedModels',
       JSON.stringify({
         'session-1': { providerID: 'openai', modelID: 'gpt-4o', variant: 'high' },
         'session-2': { providerID: 'openai' },
@@ -1559,17 +1574,17 @@ describe('state helpers', () => {
     );
     flushSolid();
     window.localStorage.setItem(
-      'varro.modelVariantSelections',
+      'opencode.modelVariantSelections',
       JSON.stringify({ 'openai:gpt-5': 'medium', 'openai:gpt-5.5': null, invalid: false })
     );
     flushSolid();
     window.localStorage.setItem(
-      'varro.sessionSelectedMcps',
+      'opencode.sessionSelectedMcps',
       JSON.stringify({ 'session-1': ['docs', 42, '', 'browser-bridge'], 'session-2': 'docs' })
     );
     flushSolid();
     window.localStorage.setItem(
-      'varro.sessionPermissionModes',
+      'opencode.sessionPermissionModes',
       JSON.stringify({ 'session-1': 'full', 'session-2': 'invalid' })
     );
     flushSolid();
@@ -1604,15 +1619,15 @@ describe('state helpers', () => {
 
   it('rejects malformed routing values from VS Code webview state', async () => {
     const persisted = {
-      'varro.hiddenProviders': { openai: true },
-      'varro.hiddenModels': ['openai:gpt-4o', null],
-      'varro.pinnedModels': ['openai:gpt-5', null],
-      'varro.selectedAgent': ['build'],
-      'varro.selectedModel': 'openai/gpt-5',
-      'varro.sessionSelectedAgents': ['build'],
-      'varro.sessionSelectedModels': null,
-      'varro.modelVariantSelections': 42,
-      'varro.sessionSelectedMcps': { 'session-1': null },
+      'opencode.hiddenProviders': { openai: true },
+      'opencode.hiddenModels': ['openai:gpt-4o', null],
+      'opencode.pinnedModels': ['openai:gpt-5', null],
+      'opencode.selectedAgent': ['build'],
+      'opencode.selectedModel': 'openai/gpt-5',
+      'opencode.sessionSelectedAgents': ['build'],
+      'opencode.sessionSelectedModels': null,
+      'opencode.modelVariantSelections': 42,
+      'opencode.sessionSelectedMcps': { 'session-1': null },
     };
     // SAFETY: The fixture provides the unknown fields read by this statement.
     (window as { __vscodeWebviewState?: unknown }).__vscodeWebviewState = {
@@ -1854,10 +1869,10 @@ describe('state helpers', () => {
       modelID: 'gpt-5',
     });
     expect(stateModule.getStoredVariantForModel('openai', 'gpt-5')).toBeNull();
-    expect(JSON.parse(window.localStorage.getItem('varro.modelVariantSelections')!)).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.modelVariantSelections')!)).toEqual({
       'openai:gpt-5': null,
     });
-    expect(JSON.parse(window.localStorage.getItem('varro.sessionSelectedModels')!)).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.sessionSelectedModels')!)).toEqual({
       'session-1': { providerID: 'openai', modelID: 'gpt-5' },
     });
   });
@@ -1954,7 +1969,7 @@ describe('state helpers', () => {
   });
 
   it('hydrates a session agent catalog with one persisted full-map write', async () => {
-    window.localStorage.removeItem('varro.sessionSelectedAgents');
+    window.localStorage.removeItem('opencode.sessionSelectedAgents');
     flushSolid();
     const stateModule = await loadState();
     const setItem = vi.spyOn(Storage.prototype, 'setItem');
@@ -1967,7 +1982,7 @@ describe('state helpers', () => {
     flushSolid();
 
     expect(
-      setItem.mock.calls.filter(([key]) => key === 'varro.sessionSelectedAgents')
+      setItem.mock.calls.filter(([key]) => key === 'opencode.sessionSelectedAgents')
     ).toHaveLength(1);
     expect(stateModule.state.sessionSelectedAgents).toEqual({
       'session-1': 'build',
@@ -1997,7 +2012,7 @@ describe('state helpers', () => {
 
     expect(stateModule.state.selectedAgent).toBe('build');
     expect(stateModule.getSelectedAgentForSession('session-1')).toBe('build');
-    expect(JSON.parse(window.localStorage.getItem('varro.sessionSelectedAgents')!)).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.sessionSelectedAgents')!)).toEqual({
       'session-1': 'build',
     });
   });
@@ -2207,7 +2222,7 @@ describe('state helpers', () => {
     stateModule.setModelPinned('openai', 'gpt-4.1', true);
     flushSolid();
     expect(stateModule.isModelPinned('openai', 'gpt-4.1')).toBe(true);
-    expect(JSON.parse(window.localStorage.getItem('varro.pinnedModels')!)).toEqual([
+    expect(JSON.parse(window.localStorage.getItem('opencode.pinnedModels')!)).toEqual([
       'openai:gpt-4.1',
     ]);
     stateModule.setModelPinned('openai', 'gpt-4.1', false);
@@ -2453,7 +2468,7 @@ describe('state helpers', () => {
     expect(Object.keys(stateModule.getVisibleProviders([openRouter])[0]?.models ?? {})).toEqual([
       'model-42',
     ]);
-    expect(JSON.parse(window.localStorage.getItem('varro.addedModels')!)).toEqual([
+    expect(JSON.parse(window.localStorage.getItem('opencode.addedModels')!)).toEqual([
       'openrouter:model-42',
     ]);
 
@@ -3206,7 +3221,7 @@ describe('state helpers', () => {
     expect(stateModule.messageListScrollTargetMessageId()).toBeNull();
     expect(stateModule.showThinking()).toBe(false);
     expect(stateModule.nextPastedImageIndex()).toBe(1);
-    expect(window.localStorage.getItem('varro.showThinking')).toBe(JSON.stringify(false));
+    expect(window.localStorage.getItem('opencode.showThinking')).toBe(JSON.stringify(false));
   });
 
   it('updates incremental message entries when only metadata changes', async () => {

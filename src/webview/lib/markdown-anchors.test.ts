@@ -37,7 +37,7 @@ describe('markdown anchors', () => {
     const root = document.createElement('div');
     root.innerHTML = [
       '<div class="rendered-markdown"><h2>Problem</h2><h2>Problem</h2></div>',
-      '<div class="rendered-markdown"><h2>Problem</h2><a data-varro-anchor="problem"></a></div>',
+      '<div class="rendered-markdown"><h2>Problem</h2><a data-opencode-anchor="problem"></a></div>',
     ].join('');
     const [first, second, third] = root.querySelectorAll('h2');
 

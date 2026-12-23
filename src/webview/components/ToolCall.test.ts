@@ -303,8 +303,11 @@ describe('formatToolTitle', () => {
 
   it('uses the description as the task title', () => {
     expect(
-      formatToolTitle('task', completedState({ description: 'Trace Varro diff logic' }, 'Working'))
-    ).toBe('Trace Varro diff logic');
+      formatToolTitle(
+        'task',
+        completedState({ description: 'Trace OpenCode diff logic' }, 'Working')
+      )
+    ).toBe('Trace OpenCode diff logic');
   });
 
   it('uses the URL as the webfetch title', () => {
@@ -2929,8 +2932,8 @@ describe('ToolCall', () => {
     const part = toolPart(
       'task',
       runningState(
-        { description: 'Research Varro SDK usage', prompt: 'Do something' },
-        'Research Varro SDK usage'
+        { description: 'Research OpenCode SDK usage', prompt: 'Do something' },
+        'Research OpenCode SDK usage'
       )
     );
     const otherTask: ToolPart = {
@@ -2946,7 +2949,7 @@ describe('ToolCall', () => {
       storePath('sessions', [
         session('child-1', {
           parentID: 'session-1',
-          title: 'Research Varro SDK usage (@explore subagent)',
+          title: 'Research OpenCode SDK usage (@explore subagent)',
           tokens: { input: 321, output: 45, reasoning: 0, cache: { read: 0, write: 0 } },
           time: { created: 11, updated: 12 },
         }),

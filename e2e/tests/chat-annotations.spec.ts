@@ -122,15 +122,15 @@ test('annotates selected chat text, preserves the draft, and sends the passage a
       page.evaluate(() => {
         // SAFETY: The isolated E2E harness records synthetic backend requests for assertions.
         const harness = window as Window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             requests: Array<{
               path: string;
               body?: { parts?: Array<{ type: string; url?: string }> };
             }>;
           };
         };
-        const request = harness.__varroE2E?.requests.findLast((entry) =>
-          new URL(entry.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+        const request = harness.__openCodeE2E?.requests.findLast((entry) =>
+          new URL(entry.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
         );
         const file = request?.body?.parts?.find((part) => part.type === 'file');
         return file?.url ? decodeURIComponent(file.url.split(',').slice(1).join(',')) : '';
@@ -282,8 +282,8 @@ test('shows bracketed comment text in the queue and restores the annotation chip
   await page.evaluate((filename) => {
     // SAFETY: These synthetic server events belong only to the isolated browser harness.
     const harness = (
-      window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-    ).__varroE2E;
+      window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+    ).__openCodeE2E;
     if (!harness) throw new Error('Missing E2E harness');
     const info: UserMessage = {
       id: 'pending-annotation-e2e',
@@ -318,7 +318,7 @@ test('shows bracketed comment text in the queue and restores the annotation chip
           type: 'file',
           mime: 'text/plain',
           filename,
-          url: 'varro-content:/part/pending-file',
+          url: 'opencode-content:/part/pending-file',
           annotation: {
             selectedText: 'Original passage',
             note: 'Test',
@@ -349,12 +349,12 @@ for (const theme of ['dark', 'light']) {
     const note = dialog.getByRole('textbox', { name: 'Annotation', exact: true });
     const save = dialog.getByRole('button', { name: 'Save', exact: true });
     await expect(note).toBeFocused();
-    expect(await page.evaluate(() => CSS.highlights.has('varro-chat-annotation-selection'))).toBe(
+    expect(await page.evaluate(() => CSS.highlights.has('opencode-chat-annotation-selection'))).toBe(
       true
     );
     const highlightBackground = await passage.evaluate(
       (element) =>
-        getComputedStyle(element, '::highlight(varro-chat-annotation-selection)').backgroundColor
+        getComputedStyle(element, '::highlight(opencode-chat-annotation-selection)').backgroundColor
     );
     expect(highlightBackground).not.toBe('');
     expect(highlightBackground).not.toBe('rgba(0, 0, 0, 0)');
@@ -403,7 +403,7 @@ for (const theme of ['dark', 'light']) {
     });
     await note.press('Escape');
     await expect(dialog).toHaveCount(0);
-    expect(await page.evaluate(() => CSS.highlights.has('varro-chat-annotation-selection'))).toBe(
+    expect(await page.evaluate(() => CSS.highlights.has('opencode-chat-annotation-selection'))).toBe(
       false
     );
     await expect(page.locator('style[data-chat-annotation-highlight]')).toHaveCount(0);

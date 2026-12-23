@@ -531,7 +531,7 @@ describe('UserMessageContent', () => {
           mime: 'text/plain',
           filename: file.relativePath,
           url: deferred
-            ? 'varro-content:/session/session-1/message/message-1/part/annotation-1'
+            ? 'opencode-content:/session/session-1/message/message-1/part/annotation-1'
             : pastedTextDataUrl(file.pastedText!),
           annotation: deferred
             ? { selectedText: 'Selected passage', note: 'Please check this assumption' }
@@ -1627,8 +1627,8 @@ describe('UserMessageContent', () => {
     expect(link?.querySelector('.session-reference-icon')).not.toBeNull();
     expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'Permission request states',
-      webviewSection: 'varroLink',
+      openCodeLinkText: 'Permission request states',
+      webviewSection: 'openCodeLink',
     });
     expect(container?.textContent).toContain('session:ses_missing456');
 
@@ -1713,12 +1713,12 @@ describe('UserMessageContent', () => {
 
     function installSessionLookups() {
       const lookup = vi
-        .spyOn(client.varro.session, 'reference')
+        .spyOn(client.opencode.session, 'reference')
         .mockImplementation(async (id: string) => {
           if (id === external.id) return external;
           throw new Error(`Unknown session ${id}`);
         });
-      const open = vi.spyOn(client.varro.session, 'openReference').mockResolvedValue();
+      const open = vi.spyOn(client.opencode.session, 'openReference').mockResolvedValue();
       const warn = vi.spyOn(feedback, 'showSessionActionFeedback').mockImplementation(() => {});
       // A unique server URL gives each test a fresh lookup cache scope.
       lookupScope += 1;
@@ -1768,7 +1768,7 @@ describe('UserMessageContent', () => {
         expect(link.getAttribute('title')).toBe('Open project folder /projects/other');
         expect(link.querySelector('.session-reference-folder')?.textContent).toBe(' · other');
         expect(JSON.parse(link.getAttribute('data-vscode-context') ?? '{}')).toMatchObject({
-          varroLinkText: 'Review release · other',
+          openCodeLinkText: 'Review release · other',
         });
         expect(container?.querySelector('.user-message-text')?.textContent).toBe(
           'Check Review release · other too'
@@ -1914,9 +1914,9 @@ describe('UserMessageContent', () => {
       expect(link?.getAttribute('href')).toBe(url);
       expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
         preventDefaultContextMenuItems: true,
-        varroLinkText: url,
-        webviewSection: 'varroExternalLink',
-        varroLinkUrl: url,
+        openCodeLinkText: url,
+        webviewSection: 'openCodeExternalLink',
+        openCodeLinkUrl: url,
       });
       expect(link?.getAttribute('data-external')).toBe('true');
       expect(link?.firstElementChild?.classList).toContain('link-leading-content');
@@ -1950,9 +1950,9 @@ describe('UserMessageContent', () => {
       expect(link?.textContent).toBe('Project folder');
       expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toEqual({
         preventDefaultContextMenuItems: true,
-        varroLinkText: 'Project folder',
-        webviewSection: 'varroFileLink',
-        varroFilePath: '/repo/src',
+        openCodeLinkText: 'Project folder',
+        webviewSection: 'openCodeFileLink',
+        openCodeFilePath: '/repo/src',
       });
     }
   );
@@ -2027,12 +2027,12 @@ describe('UserMessageContent', () => {
     const image = imageFilePart('image-1', '1786723794731-image-1');
     image.source = {
       text: {
-        value: '{file:/tmp/varro-drops/drop-1/1786723794731-image-1}',
+        value: '{file:/tmp/opencode-drops/drop-1/1786723794731-image-1}',
         start: 102,
         end: 162,
       },
       type: 'file',
-      path: '/tmp/varro-drops/drop-1/1786723794731-image-1',
+      path: '/tmp/opencode-drops/drop-1/1786723794731-image-1',
     };
 
     renderUserContent([
@@ -2040,8 +2040,8 @@ describe('UserMessageContent', () => {
       agentPart('agent-1', 'vision'),
       textPart(
         'text-2',
-        '[Image for @vision: /tmp/varro-drops/drop-1/1786723794731-image-1]\n' +
-          `${instruction} {file:/tmp/varro-drops/drop-1/1786723794731-image-1} in its task prompt.`
+        '[Image for @vision: /tmp/opencode-drops/drop-1/1786723794731-image-1]\n' +
+          `${instruction} {file:/tmp/opencode-drops/drop-1/1786723794731-image-1} in its task prompt.`
       ),
       image,
     ]);
@@ -2081,7 +2081,7 @@ describe('UserMessageContent', () => {
     'hides vision routing joined to the original prompt with %j',
     (separator) => {
       const prompt = "What's on the image?";
-      const imagePath = '/var/folders/90/varro-drops/drop-1/Image_1';
+      const imagePath = '/var/folders/90/opencode-drops/drop-1/Image_1';
       const context = `[Image for @vision: ${imagePath}]\nCall the vision subagent to inspect this image before responding. Include {file:${imagePath}} in its task prompt.`;
       const image = imageFilePart('image-1', 'Image 1');
       const parts = [textPart('joined', `${prompt}${separator}${context}`), image];
@@ -2101,8 +2101,8 @@ describe('UserMessageContent', () => {
   );
 
   it('hides multiple joined legacy and current vision blocks without dropping surrounding prose', () => {
-    const firstPath = 'C:/Temp/varro-drops/Image 1.png';
-    const secondPath = '/var/folders/90/varro-drops/Image 2.png';
+    const firstPath = 'C:/Temp/opencode-drops/Image 1.png';
+    const secondPath = '/var/folders/90/opencode-drops/Image 2.png';
     const text = [
       'Compare the images.',
       `[Image for @vision: ${firstPath}]`,

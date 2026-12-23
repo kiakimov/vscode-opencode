@@ -112,7 +112,7 @@ export function createComposerCommands(deps: CommandsOptions) {
         setShowMcpPicker(true);
       },
       onOpenSettings: () =>
-        postMessage({ type: 'vscode/open-settings', payload: { query: 'Varro >' } }),
+        postMessage({ type: 'vscode/open-settings', payload: { query: 'OpenCode >' } }),
       onExportSession: () => {
         const sessionId = composerSessionId();
         if (!sessionId) return;

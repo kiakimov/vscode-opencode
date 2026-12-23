@@ -186,14 +186,14 @@ export async function openComposerBlocks(page: Page, options: ComposerBlockFixtu
     ({ capture: playback, processes: fixtureProcesses, overrides: stateOverrides }) => {
       // SAFETY: The isolated harness reads these fixtures before it mounts the webview.
       const host = window as Window & {
-        varroPlaybackCapture?: unknown;
-        varroBackgroundProcessFixture?: unknown;
-        varroInitialStateOverrides?: unknown;
+        openCodePlaybackCapture?: unknown;
+        openCodeBackgroundProcessFixture?: unknown;
+        openCodeInitialStateOverrides?: unknown;
       };
-      host.varroPlaybackCapture = playback;
-      host.varroInitialStateOverrides = stateOverrides;
+      host.openCodePlaybackCapture = playback;
+      host.openCodeInitialStateOverrides = stateOverrides;
       if (fixtureProcesses.length > 0) {
-        host.varroBackgroundProcessFixture = {
+        host.openCodeBackgroundProcessFixture = {
           sessionID: playback.session.id,
           processes: fixtureProcesses,
           output: {},
@@ -218,11 +218,11 @@ export async function addPendingSteer(page: Page, id: string, text: string) {
   await page.evaluate(({ info, parts }) => {
     // SAFETY: The isolated playback harness exposes the synthetic session's event stream.
     const host = window as Window & {
-      __varroE2E?: { replayServerEvent(event: ServerEvent): void };
+      __openCodeE2E?: { replayServerEvent(event: ServerEvent): void };
     };
-    host.__varroE2E!.replayServerEvent({ type: 'message.updated', properties: { info } });
+    host.__openCodeE2E!.replayServerEvent({ type: 'message.updated', properties: { info } });
     for (const part of parts) {
-      host.__varroE2E!.replayServerEvent({ type: 'message.part.updated', properties: { part } });
+      host.__openCodeE2E!.replayServerEvent({ type: 'message.part.updated', properties: { part } });
     }
   }, message);
 }

@@ -58,7 +58,7 @@ describe('native V2 side questions', () => {
         '/api/session/ses_side/generate',
         {
           prompt: expect.stringMatching(
-            /^VARRO_TRACE_V1 \{"purpose":"side-question","sessionID":"ses_side","rootSessionID":"ses_side"\}\nThe user is asking/
+            /^OC_VSCODE_TRACE_V1 \{"purpose":"side-question","sessionID":"ses_side","rootSessionID":"ses_side"\}\nThe user is asking/
           ),
         },
         expect.any(Object)

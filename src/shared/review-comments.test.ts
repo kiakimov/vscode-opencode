@@ -125,11 +125,11 @@ describe('review comments', () => {
   it('keeps the comment ID in the attachment path', () => {
     const path = reviewCommentPath('comment-1');
     expect(reviewCommentIdFromPath(path)).toBe('comment-1');
-    expect(reviewCommentIdFromPath('varro-paste:comment-1')).toBeNull();
+    expect(reviewCommentIdFromPath('opencode-paste:comment-1')).toBeNull();
     expect(
       reviewCommentEntries([
         { path, relativePath: 'review-comment-1a2b3c4d.txt' },
-        { path: 'varro-paste:x', relativePath: 'pasted-text-1a2b3c4d.txt' },
+        { path: 'opencode-paste:x', relativePath: 'pasted-text-1a2b3c4d.txt' },
         { path, relativePath: 'renamed.txt' },
       ])
     ).toEqual([{ id: 'comment-1', name: 'review-comment-1a2b3c4d.txt' }]);
@@ -141,7 +141,7 @@ describe('review comments', () => {
     expect(new Set(paths).size).toBe(ids.length);
     expect(paths.every((path) => !/[\\/]/.test(path))).toBe(true);
     expect(paths.map(reviewCommentIdFromPath)).toEqual(ids);
-    expect(reviewCommentIdFromPath('varro-review-comment:%E0%A4%A')).toBeNull();
+    expect(reviewCommentIdFromPath('opencode-review-comment:%E0%A4%A')).toBeNull();
   });
 
   it('caps the text one call adds at the draft limit', () => {

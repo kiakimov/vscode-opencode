@@ -41,12 +41,12 @@ export class MacOSNotificationHelper {
       .update(await readFile(archive))
       .digest('hex');
     if (asRecord(manifest)?.sha256 !== checksum) {
-      throw new Error('Varro notification helper checksum mismatch. Reinstall the extension.');
+      throw new Error('OpenCode notification helper checksum mismatch. Reinstall the extension.');
     }
     const cache = join(this.storageDirectory, 'notifications');
     const destination = join(cache, checksum);
-    const app = join(destination, 'Varro.app');
-    const executable = join(app, 'Contents', 'MacOS', 'varro-notifier');
+    const app = join(destination, 'OpenCode.app');
+    const executable = join(app, 'Contents', 'MacOS', 'opencode-notifier');
     await mkdir(cache, { recursive: true });
     try {
       await access(executable);
@@ -59,7 +59,7 @@ export class MacOSNotificationHelper {
           '--verify',
           '--deep',
           '--strict',
-          join(staging, 'Varro.app'),
+          join(staging, 'OpenCode.app'),
         ]);
         try {
           await rename(staging, destination);

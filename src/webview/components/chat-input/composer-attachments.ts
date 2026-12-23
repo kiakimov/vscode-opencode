@@ -884,7 +884,7 @@ export function createComposerAttachments(options: AttachmentsOptions) {
   }
 
   async function readContextLines(file: DroppedFile) {
-    const content = await client.varro.readWorkspaceFile(file.path);
+    const content = await client.opencode.readWorkspaceFile(file.path);
     if (content === null) return null;
     const lines = content.split(/\r?\n/);
     return (file.lineRanges ?? [])

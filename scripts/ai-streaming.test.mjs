@@ -279,9 +279,9 @@ test('route evidence reads the current folder sidebar route instead of a stale s
     },
     __vscodeWebviewState: {
       getState: () => ({
-        'varro.lastOpenedView': { type: 'session', sessionId: 'stale' },
-        [`varro.lastOpenedView:${workspace}`]: expected,
-        'varro.lastOpenedView:/other': { type: 'session', sessionId: 'other', directory: '/other' },
+        'opencode.lastOpenedView': { type: 'session', sessionId: 'stale' },
+        [`opencode.lastOpenedView:${workspace}`]: expected,
+        'opencode.lastOpenedView:/other': { type: 'session', sessionId: 'other', directory: '/other' },
       }),
     },
     localStorage: { getItem: () => null },
@@ -336,8 +336,8 @@ test('route evidence selects the normalized workspace key independently of sessi
         },
         __vscodeWebviewState: {
           getState: () => ({
-            [`varro.lastOpenedView:${key}`]: expected,
-            'varro.lastOpenedView:/other': {
+            [`opencode.lastOpenedView:${key}`]: expected,
+            'opencode.lastOpenedView:/other': {
               type: 'session',
               sessionId: 'stale',
               directory: workspace,
@@ -765,15 +765,15 @@ test('read-only observer arms, bounds samples, records gaps/duplicates/longtasks
     /already installed/
   );
   tick(0);
-  context.varroAiStreamingObserver.start();
-  assert.throws(() => context.varroAiStreamingObserver.start(), /already running/);
+  context.openCodeAiStreamingObserver.start();
+  assert.throws(() => context.openCodeAiStreamingObserver.start(), /already running/);
   tick(10);
   tick(110);
   callback({ getEntries: () => [{ startTime: 12, duration: 80 }] });
   context.document.hidden = true;
   for (let i = 0; i < 2_100; i++) tick(120 + i * 16);
   clock = 40_000;
-  const result = context.varroAiStreamingObserver.stop();
+  const result = context.openCodeAiStreamingObserver.stop();
   assert.equal(result.frames, 2_102);
   assert.equal(result.maxGapMs, 100);
   assert.equal(result.gapsOver50Ms, 1);
@@ -782,7 +782,7 @@ test('read-only observer arms, bounds samples, records gaps/duplicates/longtasks
   assert.ok(result.droppedSamples > 0);
   assert.equal(result.hiddenFrames, 2_100);
   assert.equal(result.status, 'NEEDS_AI_REVIEW');
-  assert.equal(context.varroAiStreamingObserver, undefined);
+  assert.equal(context.openCodeAiStreamingObserver, undefined);
   assert.ok(cancelled && disconnected);
 });
 
@@ -824,7 +824,7 @@ test('observer attributes a frame gap and records a hidden interval rAF cannot s
   // Armed but not started: no diagnostic timer or listeners add overhead yet.
   assert.equal(beat, undefined);
   assert.equal(listeners.document.size + listeners.window.size, 0);
-  context.varroAiStreamingObserver.start();
+  context.openCodeAiStreamingObserver.start();
   clock = 8;
   tick(8);
 
@@ -862,7 +862,7 @@ test('observer attributes a frame gap and records a hidden interval rAF cannot s
   clock = 2_008;
   tick(2008);
 
-  const result = context.varroAiStreamingObserver.stop();
+  const result = context.openCodeAiStreamingObserver.stop();
   assert.equal(result.hiddenFrames, 0);
   assert.deepEqual(JSON.parse(JSON.stringify(result.gaps)), [
     { at: 1008, duration: 1000, heartbeats: 19, messages: 2, maxHeartbeatSpacingMs: 50 },
@@ -901,14 +901,14 @@ test('observer records a view that is already hidden when observation starts', (
     cancelAnimationFrame() {},
   });
   vm.runInContext(`(${installObserver.toString()})()`, context);
-  context.varroAiStreamingObserver.start();
+  context.openCodeAiStreamingObserver.start();
 
   context.document.hidden = false;
   context.document.visibilityState = 'visible';
   visibilityListener({ type: 'visibilitychange' });
   tick(1_000);
 
-  const result = context.varroAiStreamingObserver.stop();
+  const result = context.openCodeAiStreamingObserver.stop();
   assert.equal(result.hiddenFrames, 0);
   assert.deepEqual(JSON.parse(JSON.stringify(result.lifecycle)), [
     { at: 5, type: 'observer-start', visibility: 'hidden', focused: false },
@@ -924,7 +924,7 @@ test('observer reports unavailable longtask instrumentation instead of a pass', 
     cancelAnimationFrame() {},
   });
   vm.runInContext(`(${installObserver.toString()})()`, context);
-  const result = context.varroAiStreamingObserver.stop();
+  const result = context.openCodeAiStreamingObserver.stop();
   assert.equal(result.longtasksSupported, false);
   assert.equal(result.status, 'NEEDS_AI_REVIEW');
 });

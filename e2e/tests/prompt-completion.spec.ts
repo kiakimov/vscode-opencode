@@ -15,7 +15,7 @@ async function enableCompletion(page: Page, failFirst = false) {
     harness.__sendToExtension = (message) => {
       if (
         message.type === 'api/request' &&
-        new URL(message.payload.path, 'http://localhost').pathname === '/varro/prompt-completion'
+        new URL(message.payload.path, 'http://localhost').pathname === '/opencode/prompt-completion'
       ) {
         requests += 1;
         document.documentElement.dataset.completionRequests = String(requests);

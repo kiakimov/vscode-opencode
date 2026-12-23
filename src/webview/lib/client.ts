@@ -68,9 +68,9 @@ import type {
   Todo,
 } from '../types';
 import {
-  buildVarroSessionEndpoint,
+  buildOpenCodeSessionEndpoint,
   isSessionHistoryScope,
-  VARRO_API_ENDPOINTS,
+  OC_VSCODE_API_ENDPOINTS,
 } from '../../shared/protocol';
 import { parseHealthResponse, type HealthResponse } from '../../shared/health';
 import { normalizeRecycleBinEntries } from '../../shared/recycle-bin';
@@ -306,7 +306,7 @@ export const client = {
     ): Promise<Session> {
       return apiCall<Session>(
         'POST',
-        buildVarroSessionEndpoint(id, 'activate'),
+        buildOpenCodeSessionEndpoint(id, 'activate'),
         { directory },
         { signal: options?.signal }
       );
@@ -495,7 +495,7 @@ export const client = {
       if (options?.patterns) body.patterns = options.patterns;
       await apiCall(
         'POST',
-        withDirectory(VARRO_API_ENDPOINTS.permissionProjectAllow, options?.directory),
+        withDirectory(OC_VSCODE_API_ENDPOINTS.permissionProjectAllow, options?.directory),
         body
       );
     },
@@ -511,7 +511,7 @@ export const client = {
       if (options?.patterns) body.patterns = options.patterns;
       await apiCall(
         'POST',
-        withDirectory(VARRO_API_ENDPOINTS.permissionSessionAllow, options?.directory),
+        withDirectory(OC_VSCODE_API_ENDPOINTS.permissionSessionAllow, options?.directory),
         body
       );
     },
@@ -522,7 +522,7 @@ export const client = {
     ): Promise<void> {
       await apiCall(
         'POST',
-        withDirectory(VARRO_API_ENDPOINTS.permissionGlobalAllow, options.directory),
+        withDirectory(OC_VSCODE_API_ENDPOINTS.permissionGlobalAllow, options.directory),
         { sessionId, permissionId, patterns: options.patterns }
       );
     },
@@ -534,7 +534,7 @@ export const client = {
       return apiCall(
         'GET',
         withDirectory(
-          `${VARRO_API_ENDPOINTS.permissionSessionRules}?${params.toString()}`,
+          `${OC_VSCODE_API_ENDPOINTS.permissionSessionRules}?${params.toString()}`,
           options?.directory
         )
       );
@@ -546,7 +546,7 @@ export const client = {
     ): Promise<PermissionRule[]> {
       return apiCall(
         'POST',
-        withDirectory(VARRO_API_ENDPOINTS.permissionSessionRules, options?.directory),
+        withDirectory(OC_VSCODE_API_ENDPOINTS.permissionSessionRules, options?.directory),
         { sessionId, rules }
       );
     },
@@ -607,7 +607,7 @@ export const client = {
 
   config: {
     async startupDiagnostics(signal: AbortSignal): Promise<StartupAddonFailure[]> {
-      const path = VARRO_API_ENDPOINTS.startupDiagnostics;
+      const path = OC_VSCODE_API_ENDPOINTS.startupDiagnostics;
       const entries = requireArray<unknown>(
         await apiCall('GET', path, undefined, { signal, retries: 0 }),
         path
@@ -625,7 +625,7 @@ export const client = {
     },
     modelPricing(providerID: string, modelID: string): Promise<ModelPricing | null> {
       const params = new URLSearchParams({ providerID, modelID });
-      return apiCall('GET', `${VARRO_API_ENDPOINTS.modelPricing}?${params}`, undefined, {
+      return apiCall('GET', `${OC_VSCODE_API_ENDPOINTS.modelPricing}?${params}`, undefined, {
         retries: 0,
       });
     },
@@ -659,7 +659,7 @@ export const client = {
     async providerLimit(providerID: string, modelID?: string | null): Promise<ProviderLimitStatus> {
       const params = new URLSearchParams({ providerID });
       if (modelID) params.set('modelID', modelID);
-      return apiCall('GET', `${VARRO_API_ENDPOINTS.providerLimit}?${params.toString()}`);
+      return apiCall('GET', `${OC_VSCODE_API_ENDPOINTS.providerLimit}?${params.toString()}`);
     },
     async providerAuth(): Promise<ProviderAuthMethodsByProvider> {
       const path = '/provider/auth';
@@ -747,7 +747,7 @@ export const client = {
       return apiCall('DELETE', `/auth/${encodeURIComponent(providerID)}`);
     },
     async disableProvider(providerID: string): Promise<boolean> {
-      return apiCall('POST', VARRO_API_ENDPOINTS.openCodeConfigDisableProvider, { providerID });
+      return apiCall('POST', OC_VSCODE_API_ENDPOINTS.openCodeConfigDisableProvider, { providerID });
     },
     async workspaceStatus(): Promise<WorkspaceStatusEntry[]> {
       const path = '/experimental/workspace/status';
@@ -755,11 +755,11 @@ export const client = {
     },
   },
 
-  varro: {
+  opencode: {
     sessionHistoryScope: {
       async get(directory: string): Promise<{ scope: SessionHistoryScope; git: boolean }> {
         const params = new URLSearchParams({ directory });
-        const path = `${VARRO_API_ENDPOINTS.sessionHistoryScope}?${params.toString()}`;
+        const path = `${OC_VSCODE_API_ENDPOINTS.sessionHistoryScope}?${params.toString()}`;
         const value = asRecord(await apiCall('GET', path));
         if (!isSessionHistoryScope(value?.scope) || !isBoolean(value.git)) {
           throw new Error(`Malformed response from ${path}`);
@@ -771,7 +771,7 @@ export const client = {
         scope: SessionHistoryScope
       ): Promise<{ scope: SessionHistoryScope; git: boolean }> {
         const params = new URLSearchParams({ directory });
-        const path = `${VARRO_API_ENDPOINTS.sessionHistoryScope}?${params.toString()}`;
+        const path = `${OC_VSCODE_API_ENDPOINTS.sessionHistoryScope}?${params.toString()}`;
         const value = asRecord(await apiCall('POST', path, { scope }));
         if (!isSessionHistoryScope(value?.scope) || !isBoolean(value.git)) {
           throw new Error(`Malformed response from ${path}`);
@@ -781,7 +781,7 @@ export const client = {
     },
     session: {
       async reference(sessionID: string): Promise<SessionLookup> {
-        const path = buildVarroSessionEndpoint(sessionID, 'reference');
+        const path = buildOpenCodeSessionEndpoint(sessionID, 'reference');
         const value = asRecord(await apiCall('GET', path));
         if (
           value?.id !== sessionID ||
@@ -799,14 +799,14 @@ export const client = {
         };
       },
       async openReference(sessionID: string): Promise<void> {
-        await apiCall('POST', buildVarroSessionEndpoint(sessionID, 'reference'));
+        await apiCall('POST', buildOpenCodeSessionEndpoint(sessionID, 'reference'));
       },
       async location(
         sessionID: string,
         options?: { directory?: string }
       ): Promise<SessionLocation> {
         const path = withDirectory(
-          buildVarroSessionEndpoint(sessionID, 'location'),
+          buildOpenCodeSessionEndpoint(sessionID, 'location'),
           options?.directory
         );
         const value = asRecord(await apiCall('GET', path));
@@ -826,7 +826,7 @@ export const client = {
       async hideTransfer(sessionID: string, options?: { directory?: string }): Promise<boolean> {
         return apiCall(
           'POST',
-          withDirectory(VARRO_API_ENDPOINTS.sessionTransferHide, options?.directory),
+          withDirectory(OC_VSCODE_API_ENDPOINTS.sessionTransferHide, options?.directory),
           {
             sessionID,
           }
@@ -838,7 +838,7 @@ export const client = {
       ): Promise<boolean> {
         return apiCall(
           'DELETE',
-          withDirectory(buildVarroSessionEndpoint(sessionID, 'delete'), options?.directory)
+          withDirectory(buildOpenCodeSessionEndpoint(sessionID, 'delete'), options?.directory)
         );
       },
       async diffSummary(
@@ -846,7 +846,7 @@ export const client = {
         revision?: number,
         options?: { directory?: string }
       ): Promise<SessionDiffSummary> {
-        const path = buildVarroSessionEndpoint(sessionID, 'diff-summary');
+        const path = buildOpenCodeSessionEndpoint(sessionID, 'diff-summary');
         const revisionPath = revision === undefined ? path : `${path}?revision=${revision}`;
         return apiCall('GET', withDirectory(revisionPath, options?.directory));
       },
@@ -856,7 +856,10 @@ export const client = {
       ): Promise<SessionFollowupUsage> {
         return apiCall(
           'GET',
-          withDirectory(buildVarroSessionEndpoint(sessionID, 'followup-usage'), options?.directory),
+          withDirectory(
+            buildOpenCodeSessionEndpoint(sessionID, 'followup-usage'),
+            options?.directory
+          ),
           undefined,
           { signal: options?.signal }
         );
@@ -867,7 +870,7 @@ export const client = {
       ): Promise<SessionStepFiles> {
         return apiCall(
           'GET',
-          withDirectory(buildVarroSessionEndpoint(sessionID, 'step-files'), options?.directory),
+          withDirectory(buildOpenCodeSessionEndpoint(sessionID, 'step-files'), options?.directory),
           undefined,
           { signal: options?.signal }
         );
@@ -879,7 +882,7 @@ export const client = {
       ): Promise<string[]> {
         return apiCall(
           'POST',
-          withDirectory(buildVarroSessionEndpoint(sessionID, 'pin'), options?.directory),
+          withDirectory(buildOpenCodeSessionEndpoint(sessionID, 'pin'), options?.directory),
           { pinned }
         );
       },
@@ -890,7 +893,7 @@ export const client = {
       ): Promise<string[]> {
         return apiCall(
           'POST',
-          withDirectory(buildVarroSessionEndpoint(sessionID, 'todo'), options?.directory),
+          withDirectory(buildOpenCodeSessionEndpoint(sessionID, 'todo'), options?.directory),
           { todo }
         );
       },
@@ -901,7 +904,7 @@ export const client = {
       ): Promise<string[]> {
         return apiCall(
           'POST',
-          withDirectory(buildVarroSessionEndpoint(sessionID, 'working'), directory),
+          withDirectory(buildOpenCodeSessionEndpoint(sessionID, 'working'), directory),
           { active }
         );
       },
@@ -913,7 +916,7 @@ export const client = {
         return apiCall(
           'POST',
           withDirectory(
-            buildVarroSessionEndpoint(sourceSessionID, 'reorder-pin'),
+            buildOpenCodeSessionEndpoint(sourceSessionID, 'reorder-pin'),
             options?.directory
           ),
           { targetSessionID, targetDirectory: options?.targetDirectory }
@@ -926,7 +929,7 @@ export const client = {
         return apiCall(
           'POST',
           withDirectory(
-            buildVarroSessionEndpoint(sessionID, 'rename-if-untitled'),
+            buildOpenCodeSessionEndpoint(sessionID, 'rename-if-untitled'),
             options?.directory
           )
         );
@@ -948,7 +951,7 @@ export const client = {
         return apiCall(
           'POST',
           withDirectory(
-            buildVarroSessionEndpoint(sessionID, 'permission-mode'),
+            buildOpenCodeSessionEndpoint(sessionID, 'permission-mode'),
             options?.directory
           ),
           body
@@ -956,19 +959,19 @@ export const client = {
       },
     },
     async openPlan(content: string): Promise<{ path: string }> {
-      return apiCall('POST', VARRO_API_ENDPOINTS.planOpen, { content });
+      return apiCall('POST', OC_VSCODE_API_ENDPOINTS.planOpen, { content });
     },
     async pickWorkspaceFile(): Promise<WorkspaceFilePick | null> {
-      return apiCall('GET', VARRO_API_ENDPOINTS.workspaceFilePick);
+      return apiCall('GET', OC_VSCODE_API_ENDPOINTS.workspaceFilePick);
     },
     async workspaceProblems(options?: {
       signal?: AbortSignal;
     }): Promise<WorkspaceProblemsSnapshot> {
-      return apiCall('GET', VARRO_API_ENDPOINTS.workspaceProblems, undefined, options);
+      return apiCall('GET', OC_VSCODE_API_ENDPOINTS.workspaceProblems, undefined, options);
     },
     async readWorkspaceFile(path: string): Promise<string | null> {
       const params = new URLSearchParams({ path });
-      return apiCall('GET', `${VARRO_API_ENDPOINTS.workspaceFile}?${params.toString()}`);
+      return apiCall('GET', `${OC_VSCODE_API_ENDPOINTS.workspaceFile}?${params.toString()}`);
     },
     async resolveWorkspacePath(path: string): Promise<{
       path: string;
@@ -976,7 +979,7 @@ export const client = {
       type: 'file' | 'directory';
     } | null> {
       const params = new URLSearchParams({ path });
-      return apiCall('GET', `${VARRO_API_ENDPOINTS.workspacePathResolve}?${params.toString()}`);
+      return apiCall('GET', `${OC_VSCODE_API_ENDPOINTS.workspacePathResolve}?${params.toString()}`);
     },
     async matchCopiedSelection(
       text: string,
@@ -986,10 +989,10 @@ export const client = {
       | { type: 'terminal'; selection: { text: string; terminalName: string } }
       | null
     > {
-      return apiCall('POST', VARRO_API_ENDPOINTS.copiedSelectionMatch, { text, plainTextOnly });
+      return apiCall('POST', OC_VSCODE_API_ENDPOINTS.copiedSelectionMatch, { text, plainTextOnly });
     },
     async openCodeConfig(): Promise<OpenCodeModelRouting> {
-      return apiCall('GET', VARRO_API_ENDPOINTS.openCodeConfig);
+      return apiCall('GET', OC_VSCODE_API_ENDPOINTS.openCodeConfig);
     },
     async followups(
       sessionId: string,
@@ -1021,7 +1024,7 @@ export const client = {
       return apiCall(
         'POST',
         withDirectory(
-          `${VARRO_API_ENDPOINTS.session}/${encodeURIComponent(sessionId)}/followups`,
+          `${OC_VSCODE_API_ENDPOINTS.session}/${encodeURIComponent(sessionId)}/followups`,
           options.directory
         ),
         body,
@@ -1036,7 +1039,7 @@ export const client = {
       return apiCall(
         'POST',
         withDirectory(
-          `${VARRO_API_ENDPOINTS.session}/${encodeURIComponent(sessionId)}/followups/dismiss`,
+          `${OC_VSCODE_API_ENDPOINTS.session}/${encodeURIComponent(sessionId)}/followups/dismiss`,
           directory
         ),
         source,
@@ -1052,7 +1055,7 @@ export const client = {
       return apiCall(
         'POST',
         withDirectory(
-          `${VARRO_API_ENDPOINTS.session}/${encodeURIComponent(sessionId)}/followups/session`,
+          `${OC_VSCODE_API_ENDPOINTS.session}/${encodeURIComponent(sessionId)}/followups/session`,
           directory
         ),
         { ...source, action },
@@ -1060,7 +1063,7 @@ export const client = {
       );
     },
     async promptCompletionModels(): Promise<PromptCompletionAvailability> {
-      return apiCall('GET', VARRO_API_ENDPOINTS.promptCompletionModels, undefined, {
+      return apiCall('GET', OC_VSCODE_API_ENDPOINTS.promptCompletionModels, undefined, {
         timeoutMs: 10_000,
         retries: 0,
       });
@@ -1071,7 +1074,7 @@ export const client = {
     ): Promise<{ suffix: string }> {
       return apiCall(
         'POST',
-        withDirectory(VARRO_API_ENDPOINTS.promptCompletion, options.directory),
+        withDirectory(OC_VSCODE_API_ENDPOINTS.promptCompletion, options.directory),
         body,
         { signal: options.signal, timeoutMs: 10_000, retries: 0 }
       );
@@ -1080,25 +1083,25 @@ export const client = {
       model: { providerID: string; modelID: string },
       options: { signal: AbortSignal }
     ): Promise<PromptCompletionTestResult> {
-      return apiCall('POST', VARRO_API_ENDPOINTS.promptCompletionTest, model, {
+      return apiCall('POST', OC_VSCODE_API_ENDPOINTS.promptCompletionTest, model, {
         signal: options.signal,
         timeoutMs: 10_000,
         retries: 0,
       });
     },
     async openCodePermissionConfig(): Promise<OpenCodePermissionConfig> {
-      return apiCall('GET', VARRO_API_ENDPOINTS.openCodeConfigPermissions);
+      return apiCall('GET', OC_VSCODE_API_ENDPOINTS.openCodeConfigPermissions);
     },
     async openCodeGlobalPermissionConfig(): Promise<OpenCodeGlobalPermissionConfig> {
-      return apiCall('GET', VARRO_API_ENDPOINTS.openCodeGlobalPermissions);
+      return apiCall('GET', OC_VSCODE_API_ENDPOINTS.openCodeGlobalPermissions);
     },
     async saveOpenCodeGlobalPermissionConfig(
       rules: PermissionRule[]
     ): Promise<OpenCodeGlobalPermissionConfig> {
-      return apiCall('POST', VARRO_API_ENDPOINTS.openCodeGlobalPermissions, { rules });
+      return apiCall('POST', OC_VSCODE_API_ENDPOINTS.openCodeGlobalPermissions, { rules });
     },
     async saveOpenCodePermissionConfig(rules: PermissionRule[]): Promise<OpenCodePermissionConfig> {
-      return apiCall('POST', VARRO_API_ENDPOINTS.openCodeConfigPermissions, { rules });
+      return apiCall('POST', OC_VSCODE_API_ENDPOINTS.openCodeConfigPermissions, { rules });
     },
     async serverMemoryPermissions(
       sessionId: string | null,
@@ -1109,7 +1112,10 @@ export const client = {
       const query = params.size > 0 ? `?${params.toString()}` : '';
       return apiCall(
         'GET',
-        withDirectory(`${VARRO_API_ENDPOINTS.permissionServerMemory}${query}`, options?.directory)
+        withDirectory(
+          `${OC_VSCODE_API_ENDPOINTS.permissionServerMemory}${query}`,
+          options?.directory
+        )
       );
     },
     async removeServerMemoryPermission(
@@ -1119,7 +1125,7 @@ export const client = {
     ): Promise<OpenCodeServerMemoryPermissions> {
       return apiCall(
         'DELETE',
-        withDirectory(VARRO_API_ENDPOINTS.permissionServerMemory, options?.directory),
+        withDirectory(OC_VSCODE_API_ENDPOINTS.permissionServerMemory, options?.directory),
         sessionId ? { sessionId, id } : { id }
       );
     },
@@ -1131,7 +1137,7 @@ export const client = {
     ): Promise<OpenCodeServerMemoryPermissions> {
       return apiCall(
         'PATCH',
-        withDirectory(VARRO_API_ENDPOINTS.permissionServerMemory, options?.directory),
+        withDirectory(OC_VSCODE_API_ENDPOINTS.permissionServerMemory, options?.directory),
         { sessionId, id, ...rule }
       );
     },
@@ -1149,25 +1155,25 @@ export const client = {
       agentName?: string;
       unset?: boolean;
     }): Promise<OpenCodeModelRouting> {
-      return apiCall('POST', VARRO_API_ENDPOINTS.openCodeConfigModelRouting, body);
+      return apiCall('POST', OC_VSCODE_API_ENDPOINTS.openCodeConfigModelRouting, body);
     },
     async judgePermission(
       body: AutoApproveJudgeRequest,
       options?: { permissionAutomationLease?: number }
     ): Promise<AutoApproveJudgeResponse> {
       return options?.permissionAutomationLease === undefined
-        ? apiCall('POST', VARRO_API_ENDPOINTS.permissionJudge, body)
-        : apiCall('POST', VARRO_API_ENDPOINTS.permissionJudge, body, {
+        ? apiCall('POST', OC_VSCODE_API_ENDPOINTS.permissionJudge, body)
+        : apiCall('POST', OC_VSCODE_API_ENDPOINTS.permissionJudge, body, {
             permissionAutomationLease: options.permissionAutomationLease,
           });
     },
     decisionProviders: {
       async status(): Promise<DecisionProviderStatus> {
-        return apiCall('GET', VARRO_API_ENDPOINTS.decisionProviders);
+        return apiCall('GET', OC_VSCODE_API_ENDPOINTS.decisionProviders);
       },
       async update(request: DecisionProviderRequest): Promise<DecisionProviderStatus> {
         // Connecting waits on a VS Code input box, so allow the user time to paste a key.
-        return apiCall('POST', VARRO_API_ENDPOINTS.decisionProviders, request, {
+        return apiCall('POST', OC_VSCODE_API_ENDPOINTS.decisionProviders, request, {
           timeoutMs: 315_000,
           retries: 0,
         });
@@ -1181,26 +1187,28 @@ export const client = {
         if (model.variant) params.set('variant', model.variant);
       }
       const query = params.size > 0 ? `?${params.toString()}` : '';
-      return apiCall('GET', `${VARRO_API_ENDPOINTS.permissionJudgeModel}${query}`);
+      return apiCall('GET', `${OC_VSCODE_API_ENDPOINTS.permissionJudgeModel}${query}`);
     },
     recycleBin: {
       async list(): Promise<RecycleBinEntry[]> {
-        return normalizeRecycleBinEntries(await apiCall('GET', VARRO_API_ENDPOINTS.sessionTrash));
+        return normalizeRecycleBinEntries(
+          await apiCall('GET', OC_VSCODE_API_ENDPOINTS.sessionTrash)
+        );
       },
       async restore(rootID: string): Promise<boolean> {
         return apiCall(
           'POST',
-          `${VARRO_API_ENDPOINTS.sessionTrash}/${encodeURIComponent(rootID)}/restore`
+          `${OC_VSCODE_API_ENDPOINTS.sessionTrash}/${encodeURIComponent(rootID)}/restore`
         );
       },
       async delete(rootID: string): Promise<boolean> {
         return apiCall(
           'DELETE',
-          `${VARRO_API_ENDPOINTS.sessionTrash}/${encodeURIComponent(rootID)}/delete`
+          `${OC_VSCODE_API_ENDPOINTS.sessionTrash}/${encodeURIComponent(rootID)}/delete`
         );
       },
       async empty(): Promise<boolean> {
-        return apiCall('DELETE', VARRO_API_ENDPOINTS.sessionTrash);
+        return apiCall('DELETE', OC_VSCODE_API_ENDPOINTS.sessionTrash);
       },
     },
   },
@@ -1213,15 +1221,15 @@ export const client = {
       );
     },
     async openConfig(scope: McpConfigScope): Promise<void> {
-      await apiCall('POST', VARRO_API_ENDPOINTS.mcpConfigOpen, { scope });
+      await apiCall('POST', OC_VSCODE_API_ENDPOINTS.mcpConfigOpen, { scope });
     },
     async addConfig(scope: McpConfigScope, json: string, name?: string): Promise<McpDefaults> {
       return parseMcpDefaults(
-        await apiCall('POST', VARRO_API_ENDPOINTS.mcpConfig, { scope, json, name })
+        await apiCall('POST', OC_VSCODE_API_ENDPOINTS.mcpConfig, { scope, json, name })
       );
     },
     async defaults(): Promise<McpDefaults> {
-      return parseMcpDefaults(await apiCall('GET', VARRO_API_ENDPOINTS.mcpDefaults));
+      return parseMcpDefaults(await apiCall('GET', OC_VSCODE_API_ENDPOINTS.mcpDefaults));
     },
     async setDefault(
       name: string,
@@ -1229,7 +1237,7 @@ export const client = {
       enabled: boolean | null
     ): Promise<McpDefaults> {
       return parseMcpDefaults(
-        await apiCall('POST', VARRO_API_ENDPOINTS.mcpDefaults, { name, scope, enabled })
+        await apiCall('POST', OC_VSCODE_API_ENDPOINTS.mcpDefaults, { name, scope, enabled })
       );
     },
     async status(): Promise<Record<string, McpStatus>> {
@@ -1360,7 +1368,7 @@ async function readPendingSnapshot<T>(
 
 function withDirectory(path: string, directory: string | undefined): string {
   if (!directory) return path;
-  const url = new URL(path, 'http://varro.local');
+  const url = new URL(path, 'http://opencode.local');
   url.searchParams.set('directory', directory);
   return `${url.pathname}${url.search}`;
 }
@@ -1450,7 +1458,7 @@ function parseSkillSummary(value: unknown): SkillSummary[] {
 
 /* oxlint-disable anti-slop/no-unknown-parameters -- Validate the untrusted MCP defaults REST response at the client boundary. */
 function parseMcpDefaults(value: unknown): McpDefaults {
-  const path = VARRO_API_ENDPOINTS.mcpDefaults;
+  const path = OC_VSCODE_API_ENDPOINTS.mcpDefaults;
   const record = requireRecord(value, path);
   const parseDefaults = (candidate: unknown): Record<string, boolean> => {
     const entries = Object.entries(requireRecord(candidate, path));

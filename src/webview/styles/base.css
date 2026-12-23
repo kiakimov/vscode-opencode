@@ -213,7 +213,7 @@
     'Segoe UI',
     sans-serif
   );
-  --font-chat: var(--varro-chat-font-family, var(--font-sans));
+  --font-chat: var(--opencode-chat-font-family, var(--font-sans));
   --animate-fade-in: fade-in 0.12s ease-out;
   --animate-pulse-soft: pulse-soft 1.5s ease-in-out infinite;
   --animate-status-pulse: status-pulse 2s infinite;
@@ -390,18 +390,18 @@ body,
   background: var(--color-vscode-sidebar);
 }
 
-html.varro-editor-surface {
+html.opencode-editor-surface {
   --color-vscode-sidebar: var(--vscode-editor-background, #1e1e1e);
   --color-vscode-list-bg: var(--vscode-editor-background, #1e1e1e);
 }
 
-html.varro-editor-surface,
-html.varro-editor-surface body,
-html.varro-editor-surface #root {
+html.opencode-editor-surface,
+html.opencode-editor-surface body,
+html.opencode-editor-surface #root {
   background: var(--vscode-editor-background, #1e1e1e);
 }
 
-html.varro-editor-surface.varro-editor-layout-pending #root {
+html.opencode-editor-surface.opencode-editor-layout-pending #root {
   visibility: hidden;
 }
 
@@ -578,7 +578,7 @@ body.vscode-light {
   --color-vscode-fg-soft: color-mix(in srgb, var(--color-vscode-fg) 93%, transparent);
 }
 
-body.vscode-dark.varro-flat-dark {
+body.vscode-dark.opencode-flat-dark {
   --color-vscode-input-surface: color-mix(
     in srgb,
     var(--color-vscode-fg) 10%,

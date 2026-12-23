@@ -11,10 +11,10 @@ export type ToolKind =
   | 'tools';
 
 /**
- * Varro's own name for the files that OpenCode recorded as changed during a step that ran a shell
+ * The extension's own name for the files that OpenCode recorded as changed during a step that ran a shell
  * command. No tool call has this name: the host adds one such part to the step.
  */
-export const STEP_FILES_TOOL = 'varro_step_files';
+export const STEP_FILES_TOOL = 'opencode_step_files';
 
 const TERMINAL_TOOL_NAMES = new Set(['bash', 'shell', 'terminal', 'exec', 'command']);
 const SEARCH_TOOL_NAMES = new Set(['grep', 'glob', 'codesearch', 'websearch', 'search']);

@@ -17,7 +17,7 @@ type ServerEventProperties = {
 };
 
 type SessionReturnWindow = typeof window & {
-  __varroE2E: {
+  __openCodeE2E: {
     getSessionMessages: (sessionId: string) => Array<{ info: Message }>;
     updateMessageInfo: (info: Message) => void;
     updateMessagePart: (part: ToolPart) => void;
@@ -51,12 +51,12 @@ async function streamCompletedPatch(page: Page, busy: boolean) {
     ({ sessionID, messageId, busy: sessionBusy }) => {
       // SAFETY: The cold-large-history harness installs these test hooks before the page settles.
       const host = window as SessionReturnWindow;
-      const source = host.__varroE2E.getSessionMessages(sessionID).at(-1)!.info;
+      const source = host.__openCodeE2E.getSessionMessages(sessionID).at(-1)!.info;
       const event = (type: string, properties: ServerEventProperties) =>
         window.postMessage({ type: 'server/event', payload: { type, properties } }, '*');
       if (sessionBusy) {
         const status: SessionStatus = { type: 'busy' };
-        host.__varroE2E.updateSessionStatus(sessionID, status);
+        host.__openCodeE2E.updateSessionStatus(sessionID, status);
         event('session.status', { sessionID, status });
       }
       const file = 'packages/util/src/binary.test.ts';
@@ -75,7 +75,7 @@ async function streamCompletedPatch(page: Page, busy: boolean) {
         ...added,
       ].join('\n');
       const info: Message = { ...source, id: messageId, time: { created: Date.now() } };
-      host.__varroE2E.updateMessageInfo(info);
+      host.__openCodeE2E.updateMessageInfo(info);
       event('message.updated', { info });
       const part: ToolPart = {
         id: `${messageId}-patch`,
@@ -99,7 +99,7 @@ async function streamCompletedPatch(page: Page, busy: boolean) {
           time: { start: 1, end: 2 },
         },
       };
-      host.__varroE2E.updateMessagePart(part);
+      host.__openCodeE2E.updateMessagePart(part);
       event('message.part.updated', { part });
     },
     { sessionID: SESSION_ID, messageId: EDIT_MESSAGE_ID, busy }

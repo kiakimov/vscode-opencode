@@ -129,7 +129,7 @@ export function ConnectionSetup(props: {
             </button>
             <p class="border-t border-vscode-border-soft pt-4 text-vscode-muted">
               OpenCode sends your messages and shared code to the model provider. You can switch
-              models later in Varro.
+              models later in the extension.
             </p>
             <SetupLink
               url="https://opencode.ai/docs/console/models/#free-models"

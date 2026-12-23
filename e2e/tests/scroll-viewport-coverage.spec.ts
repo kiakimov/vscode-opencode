@@ -106,9 +106,9 @@ test.describe('viewport content coverage', () => {
     const streamTimer = await page.evaluate(() => {
       const harness = (
         window as Window & {
-          __varroE2E?: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E?: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       if (!harness) throw new Error('Streaming harness is missing');
       const part: TextPart = {
         id: 'str03-stream',
@@ -457,10 +457,10 @@ test.describe('viewport content coverage', () => {
     const expectedIds = await page.evaluate(() =>
       (
         window as Window & {
-          __varroE2E?: { getSessionMessages(id: string): Array<{ info: { id: string } }> };
+          __openCodeE2E?: { getSessionMessages(id: string): Array<{ info: { id: string } }> };
         }
       )
-        .__varroE2E!.getSessionMessages('session-heterogeneous-large-transcript')
+        .__openCodeE2E!.getSessionMessages('session-heterogeneous-large-transcript')
         .map(({ info }) => info.id)
     );
     const exact = new Map<string, number>();
@@ -533,14 +533,14 @@ test.describe('viewport content coverage', () => {
     const samples = await page.evaluate(async ({ anchorId, sourceId }) => {
       const sessionId = 'session-large-transcript';
       const harness = window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages?: (id: string) => Array<{
             parts: Array<Record<string, unknown>>;
           }>;
           updateMessagePart?: (part: Record<string, unknown>) => void;
         };
       };
-      const sourceMessage = harness.__varroE2E
+      const sourceMessage = harness.__openCodeE2E
         ?.getSessionMessages?.(sessionId)
         .find((message) => message.parts.some((part) => part.messageID === sourceId));
       const textPart = sourceMessage?.parts.find((part) => part.type === 'text');
@@ -551,7 +551,7 @@ test.describe('viewport content coverage', () => {
         ...textPart,
         text: ['```mermaid', 'flowchart TD', ...edges, '```'].join('\n'),
       };
-      harness.__varroE2E?.updateMessagePart?.(updatedPart);
+      harness.__openCodeE2E?.updateMessagePart?.(updatedPart);
       window.postMessage(
         {
           type: 'server/event',

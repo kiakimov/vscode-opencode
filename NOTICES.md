@@ -2,7 +2,7 @@
 
 ## KaTeX
 
-Varro bundles [KaTeX](https://katex.org/) and its fonts for offline math rendering under the MIT License.
+The extension bundles [KaTeX](https://katex.org/) and its fonts for offline math rendering under the MIT License.
 
 Copyright (c) 2013-2020 Khan Academy and other contributors
 
@@ -29,29 +29,29 @@ SOFTWARE.
 The notification sound is an edited excerpt of [Water Bubble #2](https://bigsoundbank.com/water-bubble-2-s0183.html)
 by Joseph SARDIN, BigSoundBank.com, dedicated to the public domain under
 [CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/).
-The original records water bubbles made with a straw in a tub. Varro uses seconds 12.55-12.96,
+The original records water bubbles made with a straw in a tub. The extension uses seconds 12.55-12.96,
 resampled to 48 kHz mono PCM, with short fades and peak normalization.
-The recording retains its CC0 dedication rather than Varro's MIT license.
+The recording retains its CC0 dedication rather than the extension's MIT license.
 Source and license details: https://bigsoundbank.com/licenses.html.
 
 ## ImageMagick WASM
 
-Varro uses [magick-wasm](https://github.com/dlemstra/magick-wasm), Copyright Dirk Lemstra,
+The extension uses [magick-wasm](https://github.com/dlemstra/magick-wasm), Copyright Dirk Lemstra,
 under Apache-2.0, and ImageMagick, Copyright ImageMagick Studio LLC, under the ImageMagick License.
 The thumbnail worker's JavaScript wrapper is bundled and minified; the upstream WASM binary is unmodified.
 The VSIX includes the wrapper license in `dist/extension/thumbnail-LICENSE.txt` and the complete upstream
 ImageMagick and delegate license notices in `dist/extension/thumbnail-NOTICE.txt`, including applicable
-LGPL and GPL license texts. These third-party components retain their own licenses, rather than Varro's MIT license.
+LGPL and GPL license texts. These third-party components retain their own licenses, rather than the extension's MIT license.
 Source locations, build instructions and library replacement instructions are in
-[Thumbnail distribution](https://github.com/koltyakov/varro/blob/main/docs/thumbnail-distribution.md).
+[Thumbnail distribution](https://github.com/kiakimov/vscode-opencode/blob/main/docs/thumbnail-distribution.md).
 
 ## Material Design Icons
 
-Varro includes the [account-cog icon from Material Design Icons](https://github.com/Templarian/MaterialDesign/blob/master/svg/account-cog.svg), distributed by Pictogrammers under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). The bundled SVG separates the account and cog into paths with different colors.
+The extension includes the [account-cog icon from Material Design Icons](https://github.com/Templarian/MaterialDesign/blob/master/svg/account-cog.svg), distributed by Pictogrammers under the [Apache License 2.0](https://www.apache.org/licenses/LICENSE-2.0). The bundled SVG separates the account and cog into paths with different colors.
 
 ## Material Icon Theme
 
-Varro includes icons from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), licensed under the MIT License.
+The extension includes icons from [Material Icon Theme](https://github.com/material-extensions/vscode-material-icon-theme), licensed under the MIT License.
 
 Copyright (c) 2025 Material Extensions
 
@@ -63,7 +63,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 ## Iconoir
 
-Varro includes icons from [Iconoir](https://iconoir.com), licensed under the MIT License.
+The extension includes icons from [Iconoir](https://iconoir.com), licensed under the MIT License.
 
 Copyright (c) 2021 Luca Burgio
 

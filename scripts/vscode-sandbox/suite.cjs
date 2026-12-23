@@ -28,7 +28,7 @@ const EXPECTATIONS = {
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
   ],
-  // The local service stops once; Varro reattaches when it is registered again.
+  // The local service stops once; the extension reattaches when it is registered again.
   'local-service-restart': [
     '  - **Version:** `2.1.15`',
     '  - **Connection:** Local OpenCode service',
@@ -47,13 +47,13 @@ const EXPECTATIONS = {
   ],
   'healthy-first-run': [
     '- **Version:** `2.1.15`',
-    '- **Install method:** a path configured in varro.server.command',
+    '- **Install method:** a path configured in opencode.server.command',
     '  - **Connection:** Local OpenCode service',
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
   ],
   'v2-first-run': [
-    `- **Version:** \`${process.env.VARRO_SANDBOX_V2_VERSION}\``,
+    `- **Version:** \`${process.env.OC_VSCODE_SANDBOX_V2_VERSION}\``,
     '  - **Connection:** Local OpenCode service',
     '  - **Status:** `running, event stream healthy`',
     '  - **Health:** healthy',
@@ -68,8 +68,8 @@ async function readAboutDocument() {
   const document = vscode.workspace.textDocuments
     .filter(
       (candidate) =>
-        candidate.uri.scheme === 'varro-tool-output' &&
-        candidate.uri.path.endsWith('/Varro About.md')
+        candidate.uri.scheme === 'opencode-tool-output' &&
+        candidate.uri.path.endsWith('/OpenCode About.md')
     )
     .at(-1);
   if (!document) return '';
@@ -80,7 +80,7 @@ async function waitForExpectedAboutText(expected, timeoutMs = DEFAULT_WAIT_TIMEO
   const deadline = Date.now() + timeoutMs;
   let lastText = '';
   while (Date.now() < deadline) {
-    await vscode.commands.executeCommand('varro.about');
+    await vscode.commands.executeCommand('opencode.about');
     lastText = await readAboutDocument();
     if (expected.every((text) => lastText.includes(text))) return lastText;
     await delay(250);
@@ -95,7 +95,7 @@ async function waitForLaunchCount(expected, timeoutMs = DEFAULT_WAIT_TIMEOUT_MS)
   let launches = [];
   while (Date.now() < deadline) {
     try {
-      launches = readFileSync(process.env.VARRO_SANDBOX_LAUNCH_FILE, 'utf8')
+      launches = readFileSync(process.env.OC_VSCODE_SANDBOX_LAUNCH_FILE, 'utf8')
         .trim()
         .split(/\r?\n/)
         .filter(Boolean);
@@ -109,7 +109,7 @@ async function waitForLaunchCount(expected, timeoutMs = DEFAULT_WAIT_TIMEOUT_MS)
 }
 
 async function run() {
-  const scenario = process.env.VARRO_SANDBOX_SCENARIO;
+  const scenario = process.env.OC_VSCODE_SANDBOX_SCENARIO;
   assert.ok(
     scenario && Object.hasOwn(EXPECTATIONS, scenario),
     `Unknown sandbox scenario: ${scenario}`
@@ -125,8 +125,8 @@ async function run() {
     '  - **Health:**'
   );
 
-  const extension = vscode.extensions.getExtension('koltyakov.varro');
-  assert.ok(extension, 'Varro extension was not loaded in the Extension Development Host');
+  const extension = vscode.extensions.getExtension('kiakimov.opencode');
+  assert.ok(extension, 'OpenCode extension was not loaded in the Extension Development Host');
   if (scenario === 'empty-window-local-service-missing') {
     assert.equal(vscode.workspace.workspaceFolders, undefined, 'Sandbox must have no folder open');
   }
@@ -137,7 +137,7 @@ async function run() {
       new Promise((_, reject) => {
         activationTimer = setTimeout(
           () =>
-            reject(new Error('Varro activation did not finish before first-run view resolution')),
+            reject(new Error('OpenCode activation did not finish before first-run view resolution')),
           DEFAULT_WAIT_TIMEOUT_MS
         );
       }),
@@ -147,11 +147,11 @@ async function run() {
   }
 
   const commands = await vscode.commands.getCommands(true);
-  assert.ok(commands.includes('varro.about'), 'Varro commands were not registered');
+  assert.ok(commands.includes('opencode.about'), 'OpenCode commands were not registered');
   if (scenario === 'single-chat-tab') {
     const { chromium } = require('playwright');
     const browser = await chromium.connectOverCDP(
-      `http://127.0.0.1:${process.env.VARRO_SANDBOX_INSPECT_PORT}`
+      `http://127.0.0.1:${process.env.OC_VSCODE_SANDBOX_INSPECT_PORT}`
     );
     const page = browser
       .contexts()[0]
@@ -166,8 +166,8 @@ async function run() {
     await vscode.window.showTextDocument(document, { preview: false });
     const group = () => vscode.window.tabGroups.activeTabGroup;
     const file = group().activeTab;
-    await vscode.commands.executeCommand('varro.chat.enableSingleChatTab');
-    await vscode.commands.executeCommand('varro.chat.newEditor');
+    await vscode.commands.executeCommand('opencode.chat.enableSingleChatTab');
+    await vscode.commands.executeCommand('opencode.chat.newEditor');
     const deadline = Date.now() + DEFAULT_WAIT_TIMEOUT_MS;
     while (!group().tabs[0]?.isPinned && Date.now() < deadline) {
       await delay(100);
@@ -189,7 +189,7 @@ async function run() {
       assert.ok(frame, 'The chat iframe did not render the connection status screen');
       const server = require('node:http').createServer((_request, response) => {
         response.setHeader('Content-Type', 'text/html');
-        response.end('<title>Varro link target</title>');
+        response.end('<title>OpenCode link target</title>');
       });
       await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
       try {
@@ -202,7 +202,7 @@ async function run() {
           `http://127.0.0.1:${server.address().port}/`
         );
         await page.waitForFunction(
-          () => window.document.title.includes('Varro link target'),
+          () => window.document.title.includes('OpenCode link target'),
           undefined,
           {
             timeout: 10000,
@@ -238,7 +238,7 @@ async function run() {
     } finally {
       await browser.close();
     }
-    await vscode.commands.executeCommand('varro.chat.newEditor');
+    await vscode.commands.executeCommand('opencode.chat.newEditor');
     assert.equal(group().activeTab, chat);
     assert.equal(group().tabs.length, 2);
     assert.equal(group().tabs[1], file);
@@ -246,7 +246,7 @@ async function run() {
     await vscode.window.tabGroups.close(chat);
     assert.equal(group().activeTab, file);
     await vscode.window.tabGroups.close(file);
-    await vscode.commands.executeCommand('varro.chat.newEditor');
+    await vscode.commands.executeCommand('opencode.chat.newEditor');
     const lastTabDeadline = Date.now() + DEFAULT_WAIT_TIMEOUT_MS;
     while (!group().activeTab?.isPinned && Date.now() < lastTabDeadline) await delay(100);
     const last = group().activeTab;
@@ -267,11 +267,11 @@ async function run() {
   assert.match(about, /- \*\*VS Code:\*\* `\d+\.\d+\.\d+`/);
   assert.match(about, /- \*\*Platform:\*\* `(darwin|linux|win32) /);
   if (scenario === 'file-link-open') {
-    const root = process.env.VARRO_SANDBOX_FILE_LINK_ROOT;
-    const target = process.env.VARRO_SANDBOX_FILE_LINK_TARGET;
+    const root = process.env.OC_VSCODE_SANDBOX_FILE_LINK_ROOT;
+    const target = process.env.OC_VSCODE_SANDBOX_FILE_LINK_TARGET;
     assert.ok(root && target, 'File-link sandbox paths were not provided');
     await vscode.commands.executeCommand(
-      'varro.test.openPath',
+      'opencode.test.openPath',
       `${root}/MarkdownRenderer.tsx`,
       1447
     );
@@ -283,7 +283,7 @@ async function run() {
     );
     assert.equal(editor?.selection.active.line, 1446, 'The requested line was not selected');
     const missingResult = await vscode.commands.executeCommand(
-      'varro.test.openPath',
+      'opencode.test.openPath',
       `${root}/DefinitelyMissing.ts`,
       12
     );

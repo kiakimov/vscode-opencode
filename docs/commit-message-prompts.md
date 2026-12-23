@@ -1,7 +1,7 @@
 # Custom commit-message prompts
 
-Set `varro.commitMessage.rules` in VS Code settings to define your own commit-message
-style. These instructions supplement Varro's built-in prompt rather than replace it.
+Set `opencode.commitMessage.rules` in VS Code settings to define your own commit-message
+style. These instructions supplement the extension's built-in prompt rather than replace it.
 
 Use User settings for a personal default, or Workspace or Folder settings for a
 repository-specific style. Repository settings take precedence over the user default.
@@ -11,7 +11,7 @@ For example, add this to your settings JSON:
 
 ```json
 {
-  "varro.commitMessage.rules": "Use an imperative, sentence-case subject without a prefix or final period. Omit the body unless needed."
+  "opencode.commitMessage.rules": "Use an imperative, sentence-case subject without a prefix or final period. Omit the body unless needed."
 }
 ```
 
@@ -67,7 +67,7 @@ Specify format, capitalization, language, scope, or when to include a body.
 Keep instructions short and avoid conflicting choices.
 
 Custom rules override inferred style, but cannot allow invented claims, tool use,
-or automatic commits. The subject limit remains 72 characters. Varro handles the
+or automatic commits. The subject limit remains 72 characters. The extension handles the
 JSON response format; you do not need to request it in your rules.
 
 See [Generate commit messages](usage.md#generate-commit-messages) for the workflow.

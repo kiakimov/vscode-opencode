@@ -96,8 +96,8 @@ for (const width of [315, 486]) {
     const result = await list.evaluate(async (element, info) => {
       // SAFETY: The session-playback fixture installs this transport in its isolated webview.
       const { replayServerEvent } = (
-        window as typeof window & { __varroE2E: { replayServerEvent(event: ServerEvent): void } }
-      ).__varroE2E;
+        window as typeof window & { __openCodeE2E: { replayServerEvent(event: ServerEvent): void } }
+      ).__openCodeE2E;
       const nextFrame = () =>
         new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       const promptTop = () =>

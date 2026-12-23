@@ -2,7 +2,7 @@
 
 Text-based title fallback and commit-message generation first check the connected v2 server's
 OpenAPI document for `/api/experimental/generate/text`, then
-`/api/experimental/generate`. When available, Varro sends one prompt with the
+`/api/experimental/generate`. When available, the extension sends one prompt with the
 selected provider, model, and variant, and validates the returned JSON before
 applying it. This operation does not create a session. The same
 `tryGenerateOneShot()` helper also serves follow-up suggestions, change
@@ -10,13 +10,13 @@ walkthroughs, and background-process classification; those callers have no
 helper-session fallback.
 
 When the opening prompt includes images and the title is a placeholder or a
-generic phrase like `Empty message`, `Check this`, or `Screenshot review`, Varro
+generic phrase like `Empty message`, `Check this`, or `Screenshot review`, the extension
 asks the chat model to consider the images together with the caption in one request.
-For a generic title, Varro checks only once and only if it saw the chat created
-without a title. An explicit rename in Varro cancels that check.
+For a generic title, the extension checks only once and only if it saw the chat created
+without a title. An explicit rename in the extension cancels that check.
 V2 uses `/api/session/{sessionID}/generate` because stateless text generation cannot
 see attachments. This reads the session context and counts toward session usage
-without adding a message. This respects `varro.chat.fallbackTitle`.
+without adding a message. This respects `opencode.chat.fallbackTitle`.
 
 For title fallback and commit messages, the existing helper-session path remains
 available when the operation is absent or the V2 base runner rejects
@@ -27,9 +27,9 @@ rejection for a configured custom provider, including one in global configuratio
 The fallback made exactly one provider request and cleaned up its helper session.
 
 OpenCode v2.4 and later can reject a follow-up request while the base model
-catalog is still loading. On either exact model lookup error above, Varro waits
+catalog is still loading. On either exact model lookup error above, the extension waits
 up to five seconds for that model in the base catalog. If the server, model,
-and source turn are still current, Varro resubmits the same request once under
+and source turn are still current, the extension resubmits the same request once under
 the original cache claim and deadline. Only one request reaches the provider.
 
 Provider errors, authentication failures, timeouts, malformed responses, and
@@ -44,5 +44,5 @@ Run the focused contract checks with:
 
 ```sh
 npm run test -- src/extension/one-shot-generation.test.ts src/extension/followup-service.test.ts src/extension/session-title-fallback.test.ts src/extension/commit-message-service.test.ts src/extension/opencode/v2/adapter.test.ts
-VARRO_OPENCODE_TEST_BINARY=/path/to/opencode npm run test -- src/extension/opencode-v2.integration.test.ts
+OC_VSCODE_OPENCODE_TEST_BINARY=/path/to/opencode npm run test -- src/extension/opencode-v2.integration.test.ts
 ```

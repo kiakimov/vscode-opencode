@@ -28,7 +28,7 @@ async function delayPromptRequest(page: Page, delayMs: number) {
       if (
         request.type === 'api/request' &&
         request.payload?.path &&
-        new URL(request.payload.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+        new URL(request.payload.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
       ) {
         await new Promise((resolve) => setTimeout(resolve, delay));
       }
@@ -55,12 +55,12 @@ test('creates a session and sends a prompt through the mocked bridge', async ({ 
       page.evaluate(() => {
         const value = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ path: string }> };
+            __openCodeE2E?: { requests: Array<{ path: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (
           value?.requests.filter((request) =>
-            new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+            new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
           ).length || 0
         );
       })
@@ -94,16 +94,16 @@ test('preserves multiline native text insertion through send', async ({ page }) 
       .poll(() =>
         page.evaluate(() => {
           const harness = window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               requests: Array<{
                 path: string;
                 body?: { parts?: Array<{ type: string; text?: string }> };
               }>;
             };
           };
-          return harness.__varroE2E?.requests
+          return harness.__openCodeE2E?.requests
             .findLast((request) =>
-              new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+              new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
             )
             ?.body?.parts?.find((part) => part.type === 'text')?.text;
         })
@@ -242,7 +242,7 @@ test('keeps the caret after text typed before a pasted URL that wraps', async ({
   await page.goto('/e2e/harness/index.html?scenario=blank');
   await waitForHarnessStartup(page);
   const composer = page.locator('.rich-composer').first();
-  const href = 'https://github.com/koltyakov/varro/discussions/42';
+  const href = 'https://github.com/kiakimov/vscode-opencode/discussions/42';
   await composer.click();
   await composer.evaluate((editor, text) => {
     const clipboardData = new DataTransfer();
@@ -373,7 +373,7 @@ for (const platform of [
       await page.goto('/e2e/harness/index.html?scenario=blank');
 
       const composer = page.locator('.rich-composer').first();
-      const href = 'https://github.com/koltyakov/varro/issues/36';
+      const href = 'https://github.com/kiakimov/vscode-opencode/issues/36';
       for (const prefix of ['', 'Previous line\n']) {
         await composer.fill('');
         await composer.evaluate((editor, text) => {
@@ -425,7 +425,7 @@ for (const platform of [
       await page.goto('/e2e/harness/index.html?scenario=blank');
 
       const composer = page.locator('.rich-composer').first();
-      const href = `https://github.com/koltyakov/varro/issues/36?details=${'abcdefghij'.repeat(12)}`;
+      const href = `https://github.com/kiakimov/vscode-opencode/issues/36?details=${'abcdefghij'.repeat(12)}`;
       await composer.fill(href);
       const url = composer.locator('.composer-external-link');
       await expect(url).toHaveText(href);
@@ -466,7 +466,7 @@ for (const platform of [
     }) => {
       await page.goto('/e2e/harness/index.html?scenario=blank');
       const composer = page.locator('.rich-composer').first();
-      await composer.fill('https://github.com/koltyakov/varro/issues/36');
+      await composer.fill('https://github.com/kiakimov/vscode-opencode/issues/36');
       await expect(composer.locator('.composer-external-link')).toHaveCount(1);
 
       const otherPlatform =
@@ -619,7 +619,7 @@ test('turns a terminal paste into a chip without painting the raw output first',
       const request = message as { type?: string; payload?: { id: number; path: string } };
       if (
         request.type === 'api/request' &&
-        request.payload?.path === '/varro/copied-selection/match'
+        request.payload?.path === '/opencode/copied-selection/match'
       ) {
         requestId = request.payload.id;
         return;

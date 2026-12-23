@@ -16,8 +16,8 @@ The released source at `8d8a7bc844` has a 30-minute WebSocket no-data default:
   and [`model-request.ts`](https://github.com/anomalyco/opencode/blob/8d8a7bc844/packages/core/src/session/model-request.ts)
   pass `providers.<id>.settings.chunkTimeout` to that transport.
 
-Earlier Varro releases injected a five-minute OpenAI `chunkTimeout` into OpenCode V2
-servers that Varro started. Since 2.0.0, Varro never starts OpenCode and does not inject
+Earlier OpenCode releases injected a five-minute OpenAI `chunkTimeout` into OpenCode V2
+servers that the extension started. Since 2.0.0, the extension never starts OpenCode and does not inject
 runtime configuration. To bound one silent WebSocket exchange, set the timeout in your
 OpenCode configuration, for example:
 

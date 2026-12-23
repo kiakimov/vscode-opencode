@@ -106,7 +106,7 @@ describe('PromptCacheObserver', () => {
     });
   });
 
-  it("learns nothing while OpenCode's own warming sends keep-alives Varro cannot see", async () => {
+  it("learns nothing while OpenCode's own warming sends keep-alives the extension cannot see", async () => {
     const harness = createHarness({ readOpenCodeWarming: async () => true });
     harness.observer.sync();
     await vi.advanceTimersByTimeAsync(0);

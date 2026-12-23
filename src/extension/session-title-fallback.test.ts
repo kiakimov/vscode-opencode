@@ -222,7 +222,7 @@ describe('SessionTitleFallback', () => {
           native ? '/api/experimental/generate' : '/session/hidden-1/message',
           expect.objectContaining({
             [native ? 'prompt' : 'system']: expect.stringMatching(
-              /^VARRO_TRACE_V1 \{"purpose":"session-title","sessionID":"session-1","rootSessionID":"session-1"/
+              /^OC_VSCODE_TRACE_V1 \{"purpose":"session-title","sessionID":"session-1","rootSessionID":"session-1"/
             ),
           }),
           expect.any(Object)
@@ -285,7 +285,7 @@ describe('SessionTitleFallback', () => {
   it('renames placeholder sessions from a hidden generated title', async () => {
     const request = serveTitleFlow('Fix the failing build command', {
       'POST /session': (body) => {
-        expect(body).toMatchObject({ title: 'Varro session title fallback: session-1' });
+        expect(body).toMatchObject({ title: 'OpenCode session title fallback: session-1' });
         return { id: 'hidden-1' };
       },
       'GET /config': () => ({ small_model: 'openai/gpt-4o-mini' }),
@@ -555,7 +555,7 @@ describe('SessionTitleFallback', () => {
       await vi.advanceTimersByTimeAsync(30_000);
       await expect(timedOut).resolves.toBeNull();
       expect(hiddenSessions.forgetPendingTitle).toHaveBeenCalledWith(
-        'Varro session title fallback: session-1'
+        'OpenCode session title fallback: session-1'
       );
 
       hiddenSession.resolve({ id: 'hidden-late' });

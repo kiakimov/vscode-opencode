@@ -9,7 +9,7 @@ type HarnessView =
   | { surface: 'editor'; route: { type: 'new-session' } | { type: 'session'; sessionId: string } };
 
 type HarnessViewWindow = Window & {
-  __varroE2E?: {
+  __openCodeE2E?: {
     getComposerState?: () => { activeSessionId: string | null };
     getView?: () => HarnessView;
   };
@@ -18,7 +18,7 @@ type HarnessViewWindow = Window & {
 /** Reads the session that the editor chat shows and the view the harness emulates. */
 function readEditorChat(page: Page) {
   return getE2EState(page, () => {
-    const harness = (window as HarnessViewWindow).__varroE2E;
+    const harness = (window as HarnessViewWindow).__openCodeE2E;
     return {
       activeSessionId: harness?.getComposerState?.().activeSessionId ?? null,
       view: harness?.getView?.(),
@@ -114,14 +114,14 @@ test('host new-session command opens a draft chat and creates the session on fir
     getE2EState(page, () => {
       const value = (
         window as Window & {
-          __varroE2E?: { requests: Array<{ method: string; path: string }> };
+          __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       return (
         value?.requests.filter(
           (request) =>
             request.method === 'POST' &&
-            new URL(request.path, 'http://varro.test').pathname === '/session'
+            new URL(request.path, 'http://opencode.test').pathname === '/session'
         ).length || 0
       );
     });
@@ -174,12 +174,12 @@ test('filters sessions through the session search input', async ({ page }) => {
       getE2EState(page, () => {
         const requests = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ method: string; path: string }> };
+            __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
           }
-        ).__varroE2E?.requests;
+        ).__openCodeE2E?.requests;
         return requests?.some((request) => {
           if (request.method !== 'GET') return false;
-          const url = new URL(request.path, 'http://varro.test');
+          const url = new URL(request.path, 'http://opencode.test');
           return (
             url.pathname === '/session' &&
             url.searchParams.get('search') === 'beta' &&

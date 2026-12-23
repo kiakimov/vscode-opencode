@@ -120,9 +120,9 @@ for (const settleMs of [0, 600]) {
             // SAFETY: This page owns the E2E event transport.
             const harness = (
               window as typeof window & {
-                __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+                __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
               }
-            ).__varroE2E;
+            ).__openCodeE2E;
             for (const event of batch) harness.replayServerEvent(event);
           }, events);
         await deliver([
@@ -191,9 +191,9 @@ for (const settleMs of [0, 600]) {
             // SAFETY: This page owns the E2E event transport and transcript DOM.
             const harness = (
               window as typeof window & {
-                __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+                __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
               }
-            ).__varroE2E;
+            ).__openCodeE2E;
             const list = document.querySelector<HTMLElement>('.interactive-list')!;
             const paragraphs = [...list.querySelectorAll<HTMLElement>('.rendered-markdown p')];
             const marker = paragraphs.findLast((p) => {

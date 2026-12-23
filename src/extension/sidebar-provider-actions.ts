@@ -341,12 +341,12 @@ export function createSidebarProviderActions(
     showOutput: () => logger.show(),
     openSchedules: async () => {
       // The chat's folder becomes the tab's Current project.
-      await vscode.commands.executeCommand('varro.schedules.open', {
+      await vscode.commands.executeCommand('opencode.schedules.open', {
         directory: deps.getWorkspaceDirectory(),
       });
     },
     restartServer: async () => {
-      await vscode.commands.executeCommand('varro.server.restart');
+      await vscode.commands.executeCommand('opencode.server.restart');
     },
     handleDroppedPaths: (paths) => deps.handleDroppedPaths(paths),
     handleDroppedContent: (files, directory) =>
@@ -462,7 +462,7 @@ export function createSidebarProviderActions(
         deps.postConfigState();
       } catch (error) {
         void vscode.window.showErrorMessage(
-          `Varro could not change session grouping: ${error instanceof Error ? error.message : String(error)}`
+          `The extension could not change session grouping: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     },

@@ -14,7 +14,7 @@ import {
 } from '../shared/prompt-cache-lifetime';
 import { asRecord, isNumber } from '../shared/type-utils';
 
-const LEARNED_KEY = 'varro.promptCache.learned';
+const LEARNED_KEY = 'opencode.promptCache.learned';
 const MAX_MODELS = 100;
 const MAX_SESSIONS = 500;
 

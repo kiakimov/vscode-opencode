@@ -72,7 +72,7 @@ describe('LocalMarkdownImage', () => {
     );
     expect(bridge.apiCall).toHaveBeenCalledExactlyOnceWith(
       'POST',
-      '/varro/local-image',
+      '/opencode/local-image',
       { path: 'chart.png', directory: '/workspace', sessionID: 'session-1' },
       { signal: expect.any(AbortSignal), retries: 0, timeoutMs: 20_000 }
     );

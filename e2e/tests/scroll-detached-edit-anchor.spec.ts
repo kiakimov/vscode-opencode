@@ -118,8 +118,8 @@ for (const { status, wheel } of [
     const frames = await marker.evaluate(async (paragraph, next) => {
       // SAFETY: Only the isolated session-playback page provides this event transport.
       const harness = (
-        window as typeof window & { __varroE2E: { replayServerEvent(event: ServerEvent): void } }
-      ).__varroE2E;
+        window as typeof window & { __openCodeE2E: { replayServerEvent(event: ServerEvent): void } }
+      ).__openCodeE2E;
       const scroller = paragraph.closest<HTMLElement>('.interactive-list')!;
       const sample = () => ({
         top: paragraph.getBoundingClientRect().top - scroller.getBoundingClientRect().top,

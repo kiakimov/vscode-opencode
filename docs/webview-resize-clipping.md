@@ -23,7 +23,7 @@ Do not mark native clipping fully resolved.
 
 The [retained upstream source patch](patches/chromium-oopif-resize.patch) includes
 Chromium's regression test and applies cleanly to the exact installed Chromium source
-tag. It belongs in an Electron/Chromium source build, not in Varro or an installed
+tag. It belongs in an Electron/Chromium source build, not in the extension or an installed
 VS Code JavaScript bundle. No extension API can update that native compositor code.
 An Electron backport or a VS Code runtime upgrade is the feasible upstream repair.
 The disposable runtime replacement was a diagnostic build, not a supported editor
@@ -39,7 +39,7 @@ resize delay restored. See
 `artifacts/ai-streaming/image-prompt-native-20261028/host-ledger.md` for the comparisons,
 remaining cropped frames, isolation, patch checks, and cleanup records.
 
-### December 14 retest for Varro 1.0.0
+### December 14 retest for the extension 1.0.0
 
 Each machine reproduced the crop in the chat and in plain HTML in the same isolated
 VS Code sidebar. All three editors reported Chromium `150.0.7871.250`. The counts
@@ -66,7 +66,7 @@ Its root and list tracked `innerWidth` in all 1,564 samples and the prompt's
 right inset stayed at 14 px. The painted prompt top stayed at y=128.
 
 This isolates the clipping to the host rendering path and matches the stale
-compositor viewport described above. No supported Varro-side correction was
+compositor viewport described above. No supported OpenCode-side correction was
 found. It briefly hides text during widening and clears after the drag. The
 strict AI-02 no-clipping check still fails. Retest **both** surfaces when a
 supported VS Code build includes the Chromium repair. Keep the chat width
@@ -85,7 +85,7 @@ measured the new width when the cropped images were captured. With the app body
 replaced, the plain header painted exactly 360 or 486 px from the **new** left
 edge, and all four right-aligned color cards disappeared for one captured frame.
 The next paint restored the full header and all four cards. This matches the known
-host defect; it does not require a Varro root-width delay or a message-list bug.
+host defect; it does not require an OpenCode root-width delay or a message-list bug.
 
 For this signature, use the upstream report [crbug.com/519655838](https://crbug.com/519655838)
 and test a **supported VS Code distribution** once it ships the compositor repair
@@ -99,7 +99,7 @@ verified by this retest. Native frames, geometry and version details are in
 ## Earlier application fixes and investigations
 
 Reproduced in VS Code 1.139.1 arm64 on macOS 15.7.7, at a 1440 x 900 workbench size
-and scale 1. The defect also occurs with plain HTML replacing the entire Varro
+and scale 1. The defect also occurs with plain HTML replacing the entire OpenCode
 body. No message rows, virtualization, Solid rendering, or scroll measurement is
 needed. This originally isolated the observed horizontal clipping to the host webview
 path. The host investigation above identifies a matching Chromium defect and its repair.
@@ -160,13 +160,13 @@ capped or squeezed samples across five cycles, with a maximum frame gap of 21.3m
 mounted message rows.
 Evidence, including 274 compositor frames, is under `artifacts/fullscreen-resize-20261004/fixed/`.
 The host can still paint one stale clipped frame during the transition, as shown in `frame-001.png`.
-This change removes Varro's extra delay and intermediate squeezed layout; it does not fix that host
+This change removes the extension's extra delay and intermediate squeezed layout; it does not fix that host
 paint defect. The unit test "does not introduce a pixel width cap across %s layout breakpoints" in
 `src/webview/index.test.tsx` and the browser test "switches full-screen layouts without a capped or
 squeezed transcript frame" in `e2e/tests/layout.spec.ts` cover both breakpoint transitions and restore.
 
 The October 2 sidebar-switch reproduction found a separate host path: returning
-from Chat to Varro emits a 300 x 150 resize followed by the real viewport resize,
+from Chat to the extension emits a 300 x 150 resize followed by the real viewport resize,
 without any `visibilitychange` event. Chromium uses 300 x 150 for an unsized iframe.
 Previously this replaced the width cap with 300 px and kept the restored sidebar
 narrow for four painted frames. The fix at the time ignored that temporary cap and

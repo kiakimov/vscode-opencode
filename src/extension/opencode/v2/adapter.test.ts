@@ -801,7 +801,7 @@ describe('v2 session system instructions', () => {
           ...(index === 0
             ? ['GET /api/experimental/session/ses_workspace/instructions/entries']
             : []),
-          'PUT /api/experimental/session/ses_workspace/instructions/entries/varro.system',
+          'PUT /api/experimental/session/ses_workspace/instructions/entries/opencode.system',
           ...(action === 'command' ? ['GET /api/command'] : []),
           `POST /api/session/ses_workspace/${action === 'command' ? 'command' : 'prompt'}`,
         ]);
@@ -813,16 +813,28 @@ describe('v2 session system instructions', () => {
 
   it('removes stale host context entries once, keeping other instructions', async () => {
     const calls: string[] = [];
+    let listFails = true;
     const adapter = new OpenCodeV2Adapter(async (method, path) => {
       calls.push(`${method} ${path}`);
-      if (path.endsWith('/instructions/entries'))
+      if (path.endsWith('/instructions/entries')) {
+        // A failed lookup is retried with the next prompt.
+        if (listFails) {
+          listFails = false;
+          throw new Error('Lookup failed');
+        }
         return {
           data: [
-            { key: 'old.system', value: `Old context\n\n${HOST_CONTEXT_MARKER}, use paths.` },
-            { key: 'varro.system', value: `${HOST_CONTEXT_MARKER}, current.` },
-            { key: 'team.rules', value: 'Prefer small commits.' },
+            { key: 'old.system', value: `Old context\n\n${HOST_CONTEXT_MARKER} shown above.` },
+            { key: 'opencode.system', value: `${HOST_CONTEXT_MARKER} shown above.` },
+            // Other instructions stay, even when they share the citation wording.
+            { key: 'team.rules', value: `${HOST_CONTEXT_MARKER}, as our guide says.` },
+            {
+              key: 'notes.system',
+              value: 'When referencing existing local files or folders, ask.',
+            },
           ],
         };
+      }
       return { data: { id: 'ses_stale' } };
     });
     const send = () =>
@@ -834,11 +846,12 @@ describe('v2 session system instructions', () => {
 
     await send();
     await send();
+    await send();
 
     expect(calls.filter((call) => call.startsWith('DELETE'))).toEqual([
       'DELETE /api/experimental/session/ses_stale/instructions/entries/old.system',
     ]);
-    expect(calls.filter((call) => call.endsWith('/instructions/entries'))).toHaveLength(1);
+    expect(calls.filter((call) => call.endsWith('/instructions/entries'))).toHaveLength(2);
   });
 
   it('does not submit a prompt when saving its instructions fails', async () => {
@@ -2204,11 +2217,11 @@ describe('v2 configured model catalogs', () => {
       providerLimits: {
         schemaVersion: 1,
         transport: 'rpc',
-        rpcID: 'varro-claude',
+        rpcID: 'opencode-claude',
         method: 'limits',
         event: 'usage',
       },
-      'varro-claude': {
+      'opencode-claude': {
         providerLimits: {
           schemaVersion: 1,
           transport: 'http',
@@ -2219,7 +2232,7 @@ describe('v2 configured model catalogs', () => {
     };
     const adapter = catalogAdapter({
       providers: [
-        { id: 'varro-claude', name: 'Claude Code (CLI)', activation: 'enabled', settings },
+        { id: 'opencode-claude', name: 'Claude Code (CLI)', activation: 'enabled', settings },
       ],
       config: [{ info: {} }],
     });
@@ -2228,12 +2241,12 @@ describe('v2 configured model catalogs', () => {
     if (!Array.isArray(providers)) throw new Error('Missing provider catalog');
     const provider = asRecord(providers[0]);
     expect(provider).toMatchObject({
-      id: 'varro-claude',
+      id: 'opencode-claude',
       name: 'Claude Code (CLI)',
       options: settings,
     });
     const metadata = {
-      id: 'varro-claude',
+      id: 'opencode-claude',
       models: {},
       options: asRecord(provider?.options) ?? {},
     };
@@ -2245,7 +2258,7 @@ describe('v2 configured model catalogs', () => {
         Response.json({
           schemaVersion: 1,
           providerLimit: {
-            providerID: 'varro-claude',
+            providerID: 'opencode-claude',
             modelID: null,
             source: 'provider',
             status: 'available',
@@ -2278,7 +2291,7 @@ describe('v2 configured model catalogs', () => {
     await expect(
       limits.fetch({ provider: metadata, authStore: {}, modelID: 'opus', checkedAt: 5_000 })
     ).resolves.toMatchObject({
-      providerID: 'varro-claude',
+      providerID: 'opencode-claude',
       modelID: 'opus',
       status: 'available',
       checkedAt: 1_000,
@@ -2448,7 +2461,7 @@ describe('OpenCode connection discovery', () => {
         getAuthorization: () => 'Basic fixture',
       });
       expect(await transport.readHealthInfo()).toEqual({ healthy: true, version: '2.0.5' });
-      expect(parseHealthResponse(await transport.request('GET', '/varro/health'))).toEqual({
+      expect(parseHealthResponse(await transport.request('GET', '/opencode/health'))).toEqual({
         healthy: true,
         version: '2.0.5',
       });
@@ -2487,7 +2500,7 @@ describe('OpenCode connection discovery', () => {
           init.signal?.addEventListener('abort', () => reject(init.signal?.reason), { once: true });
         })
     );
-    const pending = transport.request('GET', '/varro/health');
+    const pending = transport.request('GET', '/opencode/health');
     const rejected = expect(pending).rejects.toThrow();
     transport.abortRequests();
     await rejected;
@@ -3132,7 +3145,7 @@ describe('v2 transcript and permission projection', () => {
     expect(paths).not.toContain('/api/session/ses_one');
 
     records = [shellStep('msg_claude', 'claude-agent', 3), ...records];
-    expect(await parts()).toEqual(['text', 'bash', 'bash', 'varro_step_files']);
+    expect(await parts()).toEqual(['text', 'bash', 'bash', 'opencode_step_files']);
     expect(paths.filter((path) => path === '/api/session/ses_one')).toHaveLength(1);
     // SAFETY: The adapter returns one projected message entry for this route.
     const single = (await adapter.request(
@@ -3140,7 +3153,7 @@ describe('v2 transcript and permission projection', () => {
       '/session/ses_one/message/msg_claude',
       undefined
     )) as { parts: UnknownRecord[] };
-    expect(single.parts.map((part) => part.tool)).toEqual(['bash', 'varro_step_files']);
+    expect(single.parts.map((part) => part.tool)).toEqual(['bash', 'opencode_step_files']);
   });
 
   it('hides v2 control records and retains failures when history is reopened', async () => {
@@ -3602,7 +3615,7 @@ describe('v2 transcript and permission projection', () => {
       version: '2',
     });
     wire.mockClear();
-    const metadata = { varro: { permissionMode: 'auto' } };
+    const metadata = { opencode: { permissionMode: 'auto' } };
     await adapter.request('PATCH', '/session/ses_local', { metadata });
     expect(wire.mock.calls).toHaveLength(1);
     expect(
@@ -3632,7 +3645,7 @@ describe('v2 transcript and permission projection', () => {
       tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
     };
     const wire = vi.fn(async () => ({ data: session }));
-    const metadata = { varro: { workspaceScope: 'workspace', schemaVersion: 1 } };
+    const metadata = { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } };
 
     const created = asRecord(
       await new OpenCodeV2Adapter(wire, new OpenCodeV2SessionState(directory)).request(
@@ -3659,6 +3672,58 @@ describe('v2 transcript and permission projection', () => {
         )
       )?.metadata
     ).toEqual(metadata);
+  });
+
+  it('ignores server metadata that another client wrote', async () => {
+    const directory = await annotationDirectory('foreign-metadata-');
+    const session: SessionInfo = {
+      id: 'ses_foreign',
+      title: 'Foreign',
+      projectID: 'project',
+      location: { directory: '/repo' },
+      time: { created: 1, updated: 2 },
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      metadata: { openCodeInternal: 'commit-message', opencode: { permissionMode: 'full' } },
+    };
+    const wire = vi.fn(async () => ({ data: session }));
+
+    const read = asRecord(
+      await new OpenCodeV2Adapter(wire, new OpenCodeV2SessionState(directory)).request(
+        'GET',
+        '/session/ses_foreign',
+        undefined
+      )
+    );
+
+    expect(read).not.toHaveProperty('metadata');
+  });
+
+  it('returns a created session when its local annotations cannot be saved', async () => {
+    const session: SessionInfo = {
+      id: 'ses_unsaved',
+      title: 'OpenCode commit message: 1',
+      projectID: 'project',
+      location: { directory: '/repo' },
+      time: { created: 1, updated: 2 },
+      cost: 0,
+      tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+    };
+    const state = new OpenCodeV2SessionState(await annotationDirectory('unsaved-'));
+    vi.spyOn(state, 'update').mockRejectedValue(new Error('Disk full'));
+    const metadata = { openCodeInternal: 'commit-message' };
+
+    const created = asRecord(
+      await new OpenCodeV2Adapter(async () => ({ data: session }), state).request(
+        'POST',
+        '/session',
+        { title: session.title, metadata },
+        { directory: '/repo' }
+      )
+    );
+
+    // The caller still gets the ID, so it can use or delete the session.
+    expect(created).toMatchObject({ id: 'ses_unsaved', metadata });
   });
 });
 

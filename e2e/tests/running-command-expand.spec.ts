@@ -19,9 +19,9 @@ function replayRunningTool(
     // SAFETY: The isolated E2E page installs the typed fixture event transport.
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent(event: ServerEvent): void };
+        __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     harness.replayServerEvent({
       type: 'session.status',
       properties: { sessionID: 'session-large-transcript', status: { type: 'busy' } },
@@ -251,7 +251,7 @@ test('keeps expanded Code Mode details painted across deferred progress refreshe
   await expect.poll(() => getListDistanceFromBottom(page)).toBeLessThanOrEqual(1);
   const top = await item.evaluate((element) => element.getBoundingClientRect().top);
   // A history projection and a live update can use different paths for the same part.
-  await update(7, `${path}?directory=%2Fworkspace%2Fvarro`);
+  await update(7, `${path}?directory=%2Fworkspace%2Fopencode`);
   await waitForAnimationFrames(page, 5);
   expect(await calls.count()).toBeGreaterThanOrEqual(5);
   expect(await item.evaluate((element) => element.getBoundingClientRect().top)).toBeLessThanOrEqual(

@@ -720,14 +720,14 @@ describe('projected tool execution', () => {
     const image = {
       id: 'call-1:file:0',
       type: 'file',
-      url: 'varro-content:/session/s/message/m/part/call-1%3Afile%3A0',
+      url: 'opencode-content:/session/s/message/m/part/call-1%3Afile%3A0',
       mime: 'image/png',
       filename: '/tmp/a.png',
     };
     emit(harness, 'session.next.tool.success', {
       name: 'read',
       content: [{ type: 'text', text: 'Image read successfully' }],
-      attachments: [image, { type: 'file', url: 'varro-content:/x' }, 'bad'],
+      attachments: [image, { type: 'file', url: 'opencode-content:/x' }, 'bad'],
       timestamp: 1200,
     });
 

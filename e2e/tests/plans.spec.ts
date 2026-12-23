@@ -94,9 +94,9 @@ test('planning mode ends up with a plan using realistic provider models', async 
         () =>
           (
             window as Window & {
-              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+              __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
             }
-          ).__varroE2E?.getComposerState?.().activeSessionId
+          ).__openCodeE2E?.getComposerState?.().activeSessionId
       )
     )
     .toBe('session-plan-ready');
@@ -133,9 +133,9 @@ test('planning mode ends up with a plan using realistic provider models', async 
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { planOpenRequests: string[] };
+            __openCodeE2E?: { planOpenRequests: string[] };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.planOpenRequests[0] || null;
       })
     )
@@ -160,12 +160,12 @@ test('implementing a plan sends the build prompt', async ({ page }) => {
   const promptBody = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ path: string; body?: unknown }> };
+        __openCodeE2E?: { requests: Array<{ path: string; body?: unknown }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return value?.requests
       .filter((request) =>
-        new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+        new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
       )
       .at(-1)?.body as { agent?: string } | undefined;
   });
@@ -255,8 +255,8 @@ test('skipped plan actions appear on hover and keyboard focus without moving the
   await expect
     .poll(() =>
       getE2EState(page, () => {
-        const value = (window as Window & { __varroE2E?: { planOpenRequests: string[] } })
-          .__varroE2E;
+        const value = (window as Window & { __openCodeE2E?: { planOpenRequests: string[] } })
+          .__openCodeE2E;
         return value?.planOpenRequests.length ?? 0;
       })
     )

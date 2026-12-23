@@ -91,8 +91,8 @@ function lastPermissionAutomationLease(posted: unknown[]) {
 
 async function createProjectAttentionHarness() {
   const values = new Map<string, unknown>([
-    ['varro.sessionHistoryScopes', { 'project:project-1': 'project' }],
-    ['varro.sessionHistoryScopeProjects', { [PROJECT_ROOT]: 'project:project-1' }],
+    ['opencode.sessionHistoryScopes', { 'project:project-1': 'project' }],
+    ['opencode.sessionHistoryScopeProjects', { [PROJECT_ROOT]: 'project:project-1' }],
   ]);
   const workspaceState = {
     get: vi.fn((key: string, fallback?: unknown) => values.get(key) ?? fallback),
@@ -435,7 +435,7 @@ describe('SidebarProvider permission replay', () => {
       });
       // The visible sidebar suppresses the status item itself, so check the computed attention.
       const attention = provider as unknown as { getCurrentStatusBarState(): { text?: string } };
-      expect(attention.getCurrentStatusBarState().text).toBe('$(bell-dot) Varro: 1 waiting');
+      expect(attention.getCurrentStatusBarState().text).toBe('$(bell-dot) OpenCode: 1 waiting');
 
       server.request.mockClear();
       await provider.handleMessage({
@@ -789,7 +789,7 @@ describe('SidebarProvider permission replay', () => {
       children: {
         'judge-session': {
           parentID: 'moved-session',
-          metadata: { varroInternal: 'permission-judge' },
+          metadata: { openCodeInternal: 'permission-judge' },
         },
       },
     });
@@ -1117,7 +1117,7 @@ describe('SidebarProvider permission replay', () => {
     const createStatusBarItem = getVscodeMock().window.createStatusBarItem;
     const statusBarItem = createStatusBarItem.mock.results.at(-1)?.value;
     const openCodeItemIndex = createStatusBarItem.mock.calls.findIndex(
-      ([id]) => id === 'varro.opencode-version'
+      ([id]) => id === 'opencode.opencode-version'
     );
     const openCodeStatusBarItem = createStatusBarItem.mock.results[openCodeItemIndex]?.value;
     if (!statusBarItem) throw new Error('Expected status bar item to exist');
@@ -1171,7 +1171,7 @@ describe('SidebarProvider permission replay', () => {
     providerState.sessionState.revealPermission('perm-local');
 
     expect(statusBarItem.show).toHaveBeenCalled();
-    expect(statusBarItem.text).toBe('$(bell-dot) Varro: 1 waiting');
+    expect(statusBarItem.text).toBe('$(bell-dot) OpenCode: 1 waiting');
     expect(statusBarItem.tooltip).toContain('Current repo: Run Bash command');
     expect(provider.getStatusBarClickAction()).toBe('attention');
   });
@@ -1299,7 +1299,7 @@ describe('SidebarProvider permission replay', () => {
       payload: {
         id: 203,
         method: 'POST',
-        path: '/varro/permission/session-allow?directory=%2Frepo',
+        path: '/opencode/permission/session-allow?directory=%2Frepo',
         body: { sessionId: 'session-1', permissionId: 'permission-1' },
       },
     });
@@ -1323,8 +1323,8 @@ describe('SidebarProvider permission replay', () => {
 
   it('accepts a project-catalog permission reply through the catalog root workspace', async () => {
     const values = new Map<string, unknown>([
-      ['varro.sessionHistoryScopes', { 'project:project-1': 'project' }],
-      ['varro.sessionHistoryScopeProjects', { '/repo': 'project:project-1' }],
+      ['opencode.sessionHistoryScopes', { 'project:project-1': 'project' }],
+      ['opencode.sessionHistoryScopeProjects', { '/repo': 'project:project-1' }],
     ]);
     const workspaceState = {
       get: vi.fn((key: string, fallback?: unknown) => values.get(key) ?? fallback),
@@ -1467,7 +1467,7 @@ describe('SidebarProvider permission replay', () => {
       payload: {
         id: 201,
         method: 'POST',
-        path: '/varro/permission/judge',
+        path: '/opencode/permission/judge',
         body: {
           permission: { id: 'permission-b', sessionID: 'session-b', type: 'bash' },
         },
@@ -1509,10 +1509,10 @@ describe('SidebarProvider permission replay', () => {
       })),
     });
     await createSidebarProviderInstance({ server });
-    const item = getStatusBarItem('varro.opencode-version');
+    const item = getStatusBarItem('opencode.opencode-version');
     const address = 'Server address: http://127.0.0.1:4097\nServer IP: 127.0.0.1';
     expect(item.tooltip).toBe(
-      `${address}\nOpenCode Server: unknown\nServer port: 4097\n\nVarro extension: 0.26.4`
+      `${address}\nOpenCode Server: unknown\nServer port: 4097\n\nOpenCode extension: 0.26.4`
     );
 
     const statusHandler = getServerListener(server, 'status');
@@ -1520,7 +1520,7 @@ describe('SidebarProvider permission replay', () => {
 
     await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${version}`));
     expect(item.tooltip).toBe(
-      `${address}\nOpenCode Server: ${version}\nServer port: 4097\n\nVarro extension: 0.26.4`
+      `${address}\nOpenCode Server: ${version}\nServer port: 4097\n\nOpenCode extension: 0.26.4`
     );
   });
 
@@ -1542,7 +1542,7 @@ describe('SidebarProvider permission replay', () => {
       });
       await createSidebarProviderInstance({ server });
       const statusHandler = getServerListener(server, 'status');
-      const item = getStatusBarItem('varro.opencode-version');
+      const item = getStatusBarItem('opencode.opencode-version');
       statusHandler?.({ state: 'running', url: server.url });
       await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${version}`));
       expect(item.tooltip).toContain(`OpenCode Server: ${version}\nServer port: ${testCase.port}`);
@@ -1567,10 +1567,10 @@ describe('SidebarProvider permission replay', () => {
     const statusHandler = getServerListener(server, 'status');
     statusHandler?.({ state: 'running', url: 'http://127.0.0.1:4096' });
 
-    const item = getStatusBarItem('varro.opencode-version');
+    const item = getStatusBarItem('opencode.opencode-version');
     await waitFor(() => expect(item.text).toBe('$(robot) OpenCode 2.0.6*'));
     expect(item.tooltip).toBe(
-      `OpenCode CLI: ${readMaximumTestedOpenCodeVersion()}\nOpenCode Server: 2.0.6\nServer port: 4096\n\nCLI updated to OpenCode ${readMaximumTestedOpenCodeVersion()}; restart the OpenCode server 2.0.6 to use it.\n\nVarro extension: 0.26.4\nVerified w/ OpenCode ${readMaximumTestedOpenCodeVersion()}`
+      `OpenCode CLI: ${readMaximumTestedOpenCodeVersion()}\nOpenCode Server: 2.0.6\nServer port: 4096\n\nCLI updated to OpenCode ${readMaximumTestedOpenCodeVersion()}; restart the OpenCode server 2.0.6 to use it.\n\nOpenCode extension: 0.26.4\nVerified w/ OpenCode ${readMaximumTestedOpenCodeVersion()}`
     );
   });
 
@@ -1598,7 +1598,7 @@ describe('SidebarProvider permission replay', () => {
       const server = createServer({ readServerInfo });
       await createSidebarProviderInstance({ server });
       const statusHandler = getServerListener(server, 'status');
-      const item = getStatusBarItem('varro.opencode-version');
+      const item = getStatusBarItem('opencode.opencode-version');
 
       statusHandler?.({ state: 'running', url: 'http://127.0.0.1:4096' });
       await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${previousVersion}*`));
@@ -1632,7 +1632,7 @@ describe('SidebarProvider permission replay', () => {
     const server = createServer({ readServerInfo });
     await createSidebarProviderInstance({ server });
     const statusHandler = getServerListener(server, 'status');
-    const item = getStatusBarItem('varro.opencode-version');
+    const item = getStatusBarItem('opencode.opencode-version');
     expect(item.text).toBe('$(robot) OpenCode');
     statusHandler?.({ state: 'running', url: 'http://127.0.0.1:4096' });
     statusHandler?.({ state: 'stopped' });
@@ -1664,10 +1664,10 @@ describe('SidebarProvider permission replay', () => {
     const statusHandler = getServerListener(server, 'status');
     statusHandler?.({ state: 'running', url: 'http://127.0.0.1:4096' });
 
-    const item = getStatusBarItem('varro.opencode-version');
+    const item = getStatusBarItem('opencode.opencode-version');
     await waitFor(() => expect(item.text).toBe(`$(robot) OpenCode ${installedVersion}*`));
     expect(item.tooltip).toBe(
-      `OpenCode CLI: ${installedVersion}\nOpenCode Server: ${installedVersion}\nServer port: 4096\n\nNew CLI version: OpenCode ${maximumTestedVersion} is not installed yet.\n\nVarro extension: 0.26.4`
+      `OpenCode CLI: ${installedVersion}\nOpenCode Server: ${installedVersion}\nServer port: 4096\n\nNew CLI version: OpenCode ${maximumTestedVersion} is not installed yet.\n\nOpenCode extension: 0.26.4`
     );
   });
 
@@ -1731,7 +1731,7 @@ describe('SidebarProvider permission replay', () => {
 
     expect(provider.getStatusBarClickAction()).toBe('attention');
     const statusItem = getVscodeMock().window.createStatusBarItem.mock.results.find(
-      (result) => result.value.name === 'Varro Attention'
+      (result) => result.value.name === 'OpenCode Attention'
     )?.value;
     expect(statusItem?.tooltip).toContain('Failed work: Error');
   });

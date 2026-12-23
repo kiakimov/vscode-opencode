@@ -422,10 +422,10 @@ test('shipped AI07 controller installs telemetry before prompting and records ex
   );
   assert.match(
     controller,
-    /activityObservation = await cdp\.evaluateObservation\(\s*observationOwner,\s*'Finish frame observation',\s*'globalThis\.varroAiStreamingObserver\.stop\(\)'/
+    /activityObservation = await cdp\.evaluateObservation\(\s*observationOwner,\s*'Finish frame observation',\s*'globalThis\.openCodeAiStreamingObserver\.stop\(\)'/
   );
   assert.doesNotMatch(
     controller,
-    /cdp\.evaluate\(['"`]globalThis\.varroAiStreamingObserver\.(?:start|stop)\(/
+    /cdp\.evaluate\(['"`]globalThis\.openCodeAiStreamingObserver\.(?:start|stop)\(/
   );
 });

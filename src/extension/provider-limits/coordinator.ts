@@ -6,11 +6,7 @@ import { join } from 'path';
 import type { ProviderLimitStatus, ProviderLimitWindow } from '../../shared/protocol';
 import { asRecord } from '../../shared/type-utils';
 import { ProviderQuotaIdentityChanged } from './types';
-import {
-  getLegacyVarroStateDirectory,
-  getVarroStateDirectory,
-  prepareVarroStateDirectory,
-} from '../varro-state-paths';
+import { getOpenCodeStateDirectory, prepareOpenCodeStateDirectory } from '../opencode-state-paths';
 
 const STALE_MS = 15 * 60_000;
 const MAX_BACKOFF_MS = 60 * 60_000;
@@ -85,22 +81,17 @@ export class ProviderQuotaCoordinator {
   private reconciling = false;
 
   private readonly root: string;
-  private readonly legacyDirectory: string | undefined;
   private prepared: Promise<string> | undefined;
 
   constructor(root?: string) {
-    this.root = root ?? getVarroStateDirectory('provider-quota-v2');
-    this.legacyDirectory =
-      root === undefined ? getLegacyVarroStateDirectory('provider-quota-v2') : undefined;
+    this.root = root ?? getOpenCodeStateDirectory('provider-quota-v2');
   }
 
   private prepare(): Promise<string> {
-    this.prepared ??= prepareVarroStateDirectory(this.root, this.legacyDirectory).catch(
-      (error: unknown) => {
-        this.prepared = undefined;
-        throw error;
-      }
-    );
+    this.prepared ??= prepareOpenCodeStateDirectory(this.root).catch((error: unknown) => {
+      this.prepared = undefined;
+      throw error;
+    });
     return this.prepared;
   }
 

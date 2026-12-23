@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { chromium, expect } from '@playwright/test';
 import { DatabaseSync } from 'node:sqlite';
-import { isolateVarroTestState } from '../varro-test-state.mjs';
+import { isolateOpenCodeTestState } from '../opencode-test-state.mjs';
 import {
   executeVscodeCommand,
   reserveLoopbackPort,
@@ -16,10 +16,10 @@ import {
 } from '../vscode-launch-process.mjs';
 
 const project = resolve(import.meta.dirname, '../..');
-const binary = process.env.VARRO_OPENCODE_TEST_BINARY;
-if (!binary) throw new Error('Set VARRO_OPENCODE_TEST_BINARY to the released CLI being tested');
+const binary = process.env.OC_VSCODE_OPENCODE_TEST_BINARY;
+if (!binary) throw new Error('Set OC_VSCODE_OPENCODE_TEST_BINARY to the released CLI being tested');
 const executable =
-  process.env.VARRO_VSCODE_EXECUTABLE || '/Applications/Visual Studio Code.app/Contents/MacOS/Code';
+  process.env.OC_VSCODE_VSCODE_EXECUTABLE || '/Applications/Visual Studio Code.app/Contents/MacOS/Code';
 const parent = join(project, 'artifacts/ai-test-data');
 await mkdir(parent, { recursive: true });
 const root = await mkdtemp(join(parent, 'v2-ui-'));
@@ -138,12 +138,12 @@ await writeFile(
     },
   })
 );
-// Varro reads its executable path from user settings only, so the isolated profile carries it.
+// the extension reads its executable path from user settings only, so the isolated profile carries it.
 await writeFile(
   join(profile, 'user', 'User', 'settings.json'),
   JSON.stringify({
-    'varro.server.command': resolve(binary),
-    'varro.server.mode': 'local',
+    'opencode.server.command': resolve(binary),
+    'opencode.server.mode': 'local',
     'security.workspace.trust.enabled': false,
     'workbench.startupEditor': 'none',
     'telemetry.telemetryLevel': 'off',
@@ -159,10 +159,10 @@ const env = {
   XDG_CACHE_HOME: join(root, 'cache'),
   OPENCODE_DB: database,
   OPENCODE_TEST_HOME: join(root, 'home'),
-  VARRO_TEST_SERVER_URL: serverUrl,
+  OC_VSCODE_TEST_SERVER_URL: serverUrl,
 };
-await isolateVarroTestState(env, profile);
-// Varro attaches to the local OpenCode service; the fixture runs it like `opencode service start`.
+await isolateOpenCodeTestState(env, profile);
+// the extension attaches to the local OpenCode service; the fixture runs it like `opencode service start`.
 const servicePassword = randomBytes(24).toString('hex');
 const registrationPath = join(env.XDG_STATE_HOME, 'opencode', 'service.json');
 await mkdir(join(env.XDG_CONFIG_HOME, 'opencode'), { recursive: true });
@@ -255,14 +255,14 @@ const findVisibleFrame = async (locate, description) => {
     }
     await delay(200);
   }
-  throw new Error(`The isolated Varro ${description} did not appear`);
+  throw new Error(`The isolated the extension ${description} did not appear`);
 };
 // Chats open in editor tabs; the sidebar only shows the session list.
 const findFrame = () =>
   findVisibleFrame((candidate) => candidate.locator('.model-picker-btn'), 'editor chat');
 let listFrame;
 const showSessionList = async () => {
-  await executeVscodeCommand(debugPort, 'Varro: Search Sessions');
+  await executeVscodeCommand(debugPort, 'OpenCode: Search Sessions');
   listFrame = await findVisibleFrame(
     (candidate) => candidate.getByLabel('Search sessions', { exact: true }),
     'session list'
@@ -318,7 +318,7 @@ try {
   assert.ok(browser, `Could not connect to the isolated editor: ${codeLog}`);
   for (let attempt = 0; ; attempt++) {
     try {
-      await executeVscodeCommand(debugPort, 'Varro: Focus Chat');
+      await executeVscodeCommand(debugPort, 'OpenCode: Focus Chat');
       break;
     } catch (error) {
       if (attempt >= 100) throw error;
@@ -518,7 +518,7 @@ try {
   });
   await expect(frame.locator('.chat-turn-user')).toHaveCount(4);
   await frame.page().screenshot({ path: join(root, 'reloaded.png') });
-  // Reloading the editor reattaches to the same service; Varro never restarts it.
+  // Reloading the editor reattaches to the same service; the extension never restarts it.
   const renewed = await readRegistration();
   assert.equal(renewed.pid, lease.pid);
   const renewedOwner = spawnSync('lsof', ['-t', '-a', '-p', String(renewed.pid), database], {
@@ -579,7 +579,7 @@ try {
   outcome = { passed: true };
 } catch (error) {
   outcome = { passed: false, error: error.stack };
-  // The VS Code profile is removed below, so keep its logs, including the Varro output, as evidence.
+  // The VS Code profile is removed below, so keep its logs, including the OpenCode output, as evidence.
   await cp(join(profile, 'user', 'logs'), join(root, 'vscode-logs'), { recursive: true }).catch(
     () => {}
   );

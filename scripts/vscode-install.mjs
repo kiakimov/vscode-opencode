@@ -6,9 +6,15 @@ import { spawn } from 'cross-spawn';
 const scriptPath = fileURLToPath(import.meta.url);
 const defaultProjectRoot = resolve(dirname(scriptPath), '..');
 
+/** Only this package's own builds, `<name>-<version>.vsix`, not other packages sharing the prefix. */
 export function selectStaleVsixFiles(entries, packageName) {
   const prefix = `${packageName}-`;
-  return entries.filter((entry) => entry.startsWith(prefix) && entry.endsWith('.vsix'));
+  return entries.filter(
+    (entry) =>
+      entry.startsWith(prefix) &&
+      entry.endsWith('.vsix') &&
+      /^\d+\.\d+\.\d+(?:-[\w.]+)?$/.test(entry.slice(prefix.length, -'.vsix'.length))
+  );
 }
 
 export function parseInstallArgs(args) {
@@ -46,7 +52,7 @@ export function createVscodeInstallPlan(options) {
   );
   const targets = options.targets?.length
     ? options.targets
-    : [options.env.VARRO_VSCODE_CLI?.trim() || 'code'];
+    : [options.env.OC_VSCODE_VSCODE_CLI?.trim() || 'code'];
   const commands = targets.map((target) =>
     options.platform === 'win32' && !/[/\\.]/.test(target) ? `${target}.cmd` : target
   );

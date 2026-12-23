@@ -64,7 +64,7 @@ it('projects live file and tool attachments without changing streaming content',
     handlers.event?.({});
     const payload = JSON.stringify(post.mock.calls.at(-1));
     expect(payload).toContain(
-      'varro-content:/session/session-1/message/message-1/part/image-1?directory=%2Fworkspace'
+      'opencode-content:/session/session-1/message/message-1/part/image-1?directory=%2Fworkspace'
     );
     expect(payload).not.toContain('original-image-bytes');
     if (part.type === 'tool') expect(payload).toContain('keep full streaming output');
@@ -227,13 +227,13 @@ describe('ServerEventBridge', () => {
       const index = mocks.createStatusBarItem.mock.calls.findLastIndex(([item]) => item === id);
       return mocks.createStatusBarItem.mock.results[index]!.value;
     };
-    expect(mocks.createStatusBarItem).toHaveBeenCalledWith('varro.session-status', 1, 1000);
-    expect(mocks.createStatusBarItem).toHaveBeenCalledWith('varro.opencode-version', 2, 1000);
-    expect(bridge.getStatusBarItem()).toBe(created('varro.session-status'));
-    expect(bridge.getOpenCodeStatusBarItem()).toBe(created('varro.opencode-version'));
+    expect(mocks.createStatusBarItem).toHaveBeenCalledWith('opencode.session-status', 1, 1000);
+    expect(mocks.createStatusBarItem).toHaveBeenCalledWith('opencode.opencode-version', 2, 1000);
+    expect(bridge.getStatusBarItem()).toBe(created('opencode.session-status'));
+    expect(bridge.getOpenCodeStatusBarItem()).toBe(created('opencode.opencode-version'));
     expect(bridge.getStatusBarItem()).toMatchObject({
-      name: 'Varro Attention',
-      command: 'varro.chat.statusBarClick',
+      name: 'OpenCode Attention',
+      command: 'opencode.chat.statusBarClick',
     });
     expect(bridge.getOpenCodeStatusBarItem()).toMatchObject({
       name: 'OpenCode Version',
@@ -1099,11 +1099,11 @@ describe('ServerEventBridge', () => {
 
   it('accepts UNC session metadata with equivalent casing and separators', () => {
     const { bridge, handlers, post, sessionState } = createMocks({
-      workspacePath: '\\\\BuildServer\\Projects\\Varro',
+      workspacePath: '\\\\BuildServer\\Projects\\OpenCode',
     });
     const parsed = {
       type: 'session.updated' as const,
-      properties: { info: { id: 'unc-session', directory: '//buildserver/PROJECTS/varro/' } },
+      properties: { info: { id: 'unc-session', directory: '//buildserver/PROJECTS/opencode/' } },
     };
     mocks.parseServerEvent.mockReturnValue(parsed);
     mocks.getSessionIdsForEvent.mockReturnValue(['unc-session']);

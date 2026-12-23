@@ -1,7 +1,7 @@
 # Session transfers
 
 An OpenCode session can move to another directory without changing its session or message IDs.
-Varro handles `session.next.moved`, including the native v2 `session.moved` projection, before normal
+The extension handles `session.next.moved`, including the native v2 `session.moved` projection, before normal
 workspace event filtering. Otherwise a move outside the selected folder would disappear without an
 explanation.
 
@@ -72,7 +72,7 @@ explanation.
   leaving tracked changes unstaged and new files untracked. It must not change the target's branch,
   HEAD, or index, integrate commits, or overwrite existing changes. Source-only snapshot commits may
   retain a recovery copy before verified cleanup; target commits are forbidden.
-- Varro saves a bounded, server-scoped link in the originating workspace's local state. The session
+- The extension saves a bounded, server-scoped link in the originating workspace's local state. The session
   remains in that project's list after selection changes and editor reloads, with a destination label
   using the same layout as workspace labels. This does not move or copy the OpenCode session.
 - Retained links without a verified execution grant admit only session-scoped history, attachment,

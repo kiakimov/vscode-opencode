@@ -81,8 +81,8 @@ for (const measured of [false, true]) {
       ({ info }) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         harness.replayServerEvent({
           type: 'session.status',
           properties: { sessionID: info.sessionID, status: { type: 'busy' } },
@@ -129,8 +129,8 @@ for (const measured of [false, true]) {
       async ({ part, info }) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         const list = document.querySelector<HTMLElement>('.interactive-list')!;
         const marker = [...list.querySelectorAll('.rendered-markdown p')].at(-1)!;
         const sample = () => ({
@@ -178,8 +178,8 @@ for (const measured of [false, true]) {
     const completionSamples = await page.evaluate(async (part) => {
       // SAFETY: Only the isolated harness receives these synthetic tool events.
       const harness = (
-        window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-      ).__varroE2E!;
+        window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+      ).__openCodeE2E!;
       const list = document.querySelector<HTMLElement>('.interactive-list')!;
       const marker = [...list.querySelectorAll('.rendered-markdown p')].at(-1)!;
       const sample = () => ({
@@ -343,8 +343,8 @@ for (const editCase of ABSORBED_EDIT_CASES) {
       page.evaluate((serverEvents) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         for (const event of serverEvents) harness.replayServerEvent(event);
       }, events);
 
@@ -401,8 +401,8 @@ for (const editCase of ABSORBED_EDIT_CASES) {
       async ({ parts, rowId }) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         const card = document.querySelector<HTMLElement>(
           `[data-msg-id="${rowId}"] [data-assistant-render-key="file-edit-stack:absorbed-edit-a"] .file-change-card`
         )!;
@@ -539,8 +539,8 @@ for (const nextPath of ['src/app.ts', 'src/other.ts']) {
       page.evaluate((serverEvents) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         for (const event of serverEvents) harness.replayServerEvent(event);
       }, events);
 
@@ -566,8 +566,8 @@ for (const nextPath of ['src/app.ts', 'src/other.ts']) {
       async ({ part, rowId }) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         const rowElement = document.querySelector<HTMLElement>(`[data-msg-id="${rowId}"]`)!;
         const sample = () => ({
           height: rowElement.getBoundingClientRect().height,
@@ -728,8 +728,8 @@ for (const nextPath of ['src/app.ts', 'src/other.ts']) {
       page.evaluate((serverEvents) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         for (const event of serverEvents) harness.replayServerEvent(event);
       }, events);
 
@@ -772,8 +772,8 @@ for (const nextPath of ['src/app.ts', 'src/other.ts']) {
       async ({ steps, firstId, nextId, callId }) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         const card = document.querySelector<HTMLElement>(
           `[data-msg-id="${firstId}"] .file-change-card`
         )!;
@@ -884,12 +884,12 @@ test('keeps Thinking aligned as an inline edit appears in a measured transcript'
     // SAFETY: The isolated E2E page installs these fixture-only methods.
     const harness = (
       window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages(sessionID: string): MessageEntry[];
           replayServerEvent(event: ServerEvent): void;
         };
       }
-    ).__varroE2E!;
+    ).__openCodeE2E!;
     const sessionID = 'session-large-transcript';
     const info = harness.getSessionMessages(sessionID).at(-1)!.info;
     if (info.role !== 'assistant') throw new Error('Missing assistant fixture');
@@ -909,8 +909,8 @@ test('keeps Thinking aligned as an inline edit appears in a measured transcript'
   const samples = await page.evaluate(async () => {
     // SAFETY: The isolated E2E page installs this fixture-only method.
     const harness = (
-      window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-    ).__varroE2E!;
+      window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+    ).__openCodeE2E!;
     const sessionID = 'session-large-transcript';
     harness.replayServerEvent({
       type: 'message.part.updated',

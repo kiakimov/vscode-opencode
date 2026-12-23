@@ -12,7 +12,7 @@ import { getWorkspaceFolderLabel } from '../../../shared/workspace-folders';
 import { formatSkillReference } from '../../lib/skill-reference';
 import { getWorkspaceRelativePath } from '../../lib/path-display';
 import { problemIdentity, uniqueProblems } from '../../lib/editor-problems';
-import { isVarroVisionAgent } from '../../../shared/vision-agent';
+import { isOpenCodeVisionAgent } from '../../../shared/vision-agent';
 import { SESSION_ID_RE } from '../../lib/session-reference';
 
 export const SKILLS_COMMAND_NAME = 'skills';
@@ -402,7 +402,7 @@ export function createMentionCompletionSource({
   const exactFilePaths = new Set<string>();
 
   const agentEntries = agents
-    .filter((agent) => !isVarroVisionAgent(agent))
+    .filter((agent) => !isOpenCodeVisionAgent(agent))
     .map((agent) => {
       const normalizedName = agent.name.toLowerCase();
       exactAgentNames.add(normalizedName);

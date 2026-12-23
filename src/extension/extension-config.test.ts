@@ -62,9 +62,9 @@ describe('readExtensionConfigState', () => {
   });
 
   it('attaches to the local service by default and ignores repository settings', () => {
-    mocks.workspaceValues.set('varro.server.mode', 'managed');
-    mocks.workspaceValues.set('varro.server.autoStart', true);
-    expect(readServerMode(mocks.getConfiguration('varro'))).toBe('local');
+    mocks.workspaceValues.set('opencode.server.mode', 'managed');
+    mocks.workspaceValues.set('opencode.server.autoStart', true);
+    expect(readServerMode(mocks.getConfiguration('opencode'))).toBe('local');
   });
 
   it.each([
@@ -73,31 +73,31 @@ describe('readExtensionConfigState', () => {
   ] as const)(
     'maps legacy autoStart=%s to a mode until the user selects one',
     (autoStart, mode) => {
-      const config = mocks.getConfiguration('varro');
-      mocks.values.set('varro.server.autoStart', autoStart);
+      const config = mocks.getConfiguration('opencode');
+      mocks.values.set('opencode.server.autoStart', autoStart);
       expect(readServerMode(config)).toBe(mode);
-      mocks.values.set('varro.server.mode', 'remote');
+      mocks.values.set('opencode.server.mode', 'remote');
       expect(readServerMode(config)).toBe('remote');
-      mocks.values.set('varro.server.mode', 'local');
+      mocks.values.set('opencode.server.mode', 'local');
       expect(readServerMode(config)).toBe('local');
     }
   );
 
   it('moves the removed managed mode to the local service', () => {
-    mocks.values.set('varro.server.mode', 'managed');
-    mocks.values.set('varro.server.autoStart', false);
-    expect(readServerMode(mocks.getConfiguration('varro'))).toBe('local');
+    mocks.values.set('opencode.server.mode', 'managed');
+    mocks.values.set('opencode.server.autoStart', false);
+    expect(readServerMode(mocks.getConfiguration('opencode'))).toBe('local');
   });
 
   it('defaults to Plain even when old user and workspace grouping settings exist', () => {
-    mocks.values.set('varro.chat.sessionGrouping', 'day');
-    mocks.workspaceValues.set('varro.chat.sessionGrouping', 'ticket');
+    mocks.values.set('opencode.chat.sessionGrouping', 'day');
+    mocks.workspaceValues.set('opencode.chat.sessionGrouping', 'ticket');
     expect(readExtensionConfigState().sessionList?.grouping).toBe('none');
   });
 
   it('reads the archive period and ignores the removed session default action', () => {
-    mocks.values.set('varro.chat.sessionArchiveAfterDays', 7);
-    mocks.values.set('varro.chat.sessionDefaultAction', 'sidebar');
+    mocks.values.set('opencode.chat.sessionArchiveAfterDays', 7);
+    mocks.values.set('opencode.chat.sessionDefaultAction', 'sidebar');
 
     const sessionList = readExtensionConfigState().sessionList;
     expect(sessionList?.archiveAfterDays).toBe(7);
@@ -136,60 +136,60 @@ describe('readExtensionConfigState', () => {
   });
 
   it('reads the group-active-edits setting', () => {
-    mocks.values.set('varro.chat.groupActiveEdits', true);
+    mocks.values.set('opencode.chat.groupActiveEdits', true);
     expect(readExtensionConfigState().groupActiveEdits).toBe(true);
   });
 
   it('reads the expand-thinking setting', () => {
-    mocks.values.set('varro.chat.expandThinking', true);
+    mocks.values.set('opencode.chat.expandThinking', true);
     expect(readExtensionConfigState().expandThinking).toBe(true);
-    mocks.values.set('varro.chat.autoExpandThinking', false);
+    mocks.values.set('opencode.chat.autoExpandThinking', false);
     expect(readExtensionConfigState().expandThinking).toBe(true);
   });
 
   it('reads the auto-approve dots setting', () => {
-    mocks.values.set('varro.permissions.showAutoApproveDots', true);
+    mocks.values.set('opencode.permissions.showAutoApproveDots', true);
     expect(readExtensionConfigState().showAutoApproveDots).toBe(true);
   });
 
   it('reads the busy send mode and falls back to queue for unknown values', () => {
-    mocks.values.set('varro.chat.busySendMode', 'steer');
+    mocks.values.set('opencode.chat.busySendMode', 'steer');
     expect(readExtensionConfigState().busySendMode).toBe('steer');
-    mocks.values.set('varro.chat.busySendMode', 'interrupt');
+    mocks.values.set('opencode.chat.busySendMode', 'interrupt');
     expect(readExtensionConfigState().busySendMode).toBe('queue');
   });
 
   it('no longer reads the removed empty-state histogram setting', () => {
-    mocks.values.set('varro.chat.showEmptyStateHistogram', true);
+    mocks.values.set('opencode.chat.showEmptyStateHistogram', true);
 
     expect(readExtensionConfigState()).not.toHaveProperty('showEmptyStateHistogram');
   });
 
   it('defaults follow-ups to enabled and respects a user-level opt-out', () => {
     expect(readExtensionConfigState().followupsEnabled).toBe(true);
-    mocks.values.set('varro.followups.enabled', false);
+    mocks.values.set('opencode.followups.enabled', false);
     expect(readExtensionConfigState().followupsEnabled).toBe(false);
-    mocks.values.set('varro.followups.enabled', true);
+    mocks.values.set('opencode.followups.enabled', true);
     expect(readExtensionConfigState().followupsEnabled).toBe(true);
   });
 
   it('no longer reads the removed follow-up keys', () => {
-    mocks.values.set('varro.chat.followupsEnabled', false);
-    mocks.values.set('varro.chat.followupModel', 'openai/legacy');
+    mocks.values.set('opencode.chat.followupsEnabled', false);
+    mocks.values.set('opencode.chat.followupModel', 'openai/legacy');
     expect(readFollowupsEnabled()).toBe(true);
     expect(readFollowupModel()).toBe('');
   });
 
   it('ignores repository follow-up settings', () => {
-    mocks.workspaceValues.set('varro.followups.enabled', false);
-    mocks.folderValues.set('varro.followups.enabled', false);
+    mocks.workspaceValues.set('opencode.followups.enabled', false);
+    mocks.folderValues.set('opencode.followups.enabled', false);
     expect(readFollowupsEnabled()).toBe(true);
-    mocks.values.set('varro.followups.enabled', false);
-    mocks.workspaceValues.set('varro.followups.enabled', true);
+    mocks.values.set('opencode.followups.enabled', false);
+    mocks.workspaceValues.set('opencode.followups.enabled', true);
     expect(readFollowupsEnabled()).toBe(false);
 
-    mocks.workspaceValues.set('varro.followups.model', 'openai/from-repository');
-    mocks.folderValues.set('varro.followups.model', 'openai/from-folder');
+    mocks.workspaceValues.set('opencode.followups.model', 'openai/from-repository');
+    mocks.folderValues.set('opencode.followups.model', 'openai/from-folder');
     expect(readFollowupModel()).toBe('');
   });
 
@@ -203,7 +203,7 @@ describe('readExtensionConfigState', () => {
 
   it('reads follow-up model overrides only from user settings', () => {
     expect(readExtensionConfigState().followupModel).toBe('');
-    mocks.values.set('varro.followups.model', ' openai/fast ');
+    mocks.values.set('opencode.followups.model', ' openai/fast ');
     expect(readExtensionConfigState().followupModel).toBe('openai/fast');
     mocks.getConfiguration.mockReturnValueOnce({
       get: vi.fn(() => 'openai/from-repository'),
@@ -215,21 +215,21 @@ describe('readExtensionConfigState', () => {
   it('defaults prompt tracing to disabled and requires an explicit user opt-in', () => {
     expect(readPromptTrace()).toBe(false);
     for (const value of [false, 'true', 1, null]) {
-      mocks.values.set('varro.promptTracing.enabled', value);
+      mocks.values.set('opencode.promptTracing.enabled', value);
       expect(readPromptTrace()).toBe(false);
     }
-    mocks.values.set('varro.promptTracing.enabled', true);
+    mocks.values.set('opencode.promptTracing.enabled', true);
     expect(readPromptTrace()).toBe(true);
   });
 
   it('no longer reads the removed prompt tracing key', () => {
-    mocks.values.set('varro.chat.promptTrace', true);
+    mocks.values.set('opencode.chat.promptTrace', true);
     expect(readPromptTrace()).toBe(false);
   });
 
   it('does not let workspace or folder settings enable prompt tracing', () => {
-    mocks.workspaceValues.set('varro.promptTracing.enabled', true);
-    mocks.folderValues.set('varro.promptTracing.enabled', true);
+    mocks.workspaceValues.set('opencode.promptTracing.enabled', true);
+    mocks.folderValues.set('opencode.promptTracing.enabled', true);
     expect(readPromptTrace()).toBe(false);
   });
 
@@ -243,13 +243,13 @@ describe('readExtensionConfigState', () => {
 
   it('reads permission guidance only from user settings and falls back to the default', () => {
     expect(readPermissionGuidance()).toEqual({ mode: 'default' });
-    mocks.values.set('varro.permissions.onReject', 'off');
+    mocks.values.set('opencode.permissions.onReject', 'off');
     expect(readPermissionGuidance()).toEqual({ mode: 'off' });
-    mocks.values.set('varro.permissions.onReject', 'custom');
+    mocks.values.set('opencode.permissions.onReject', 'custom');
     expect(readPermissionGuidance()).toEqual({ mode: 'default' });
-    mocks.values.set('varro.permissions.onRejectCustom', '  Ask first.  ');
+    mocks.values.set('opencode.permissions.onRejectCustom', '  Ask first.  ');
     expect(readPermissionGuidance()).toEqual({ mode: 'custom', text: 'Ask first.' });
-    mocks.values.set('varro.permissions.onReject', 'unexpected');
+    mocks.values.set('opencode.permissions.onReject', 'unexpected');
     expect(readPermissionGuidance()).toEqual({ mode: 'default' });
     mocks.getConfiguration.mockReturnValueOnce({
       get: vi.fn(() => 'off'),
@@ -259,32 +259,32 @@ describe('readExtensionConfigState', () => {
   });
 
   it('no longer reads the removed permission guidance keys', () => {
-    mocks.values.set('varro.chat.permissionGuidance', 'custom');
-    mocks.values.set('varro.chat.permissionGuidanceText', 'Legacy policy.');
+    mocks.values.set('opencode.chat.permissionGuidance', 'custom');
+    mocks.values.set('opencode.chat.permissionGuidanceText', 'Legacy policy.');
     expect(readPermissionGuidance()).toEqual({ mode: 'default' });
-    mocks.values.set('varro.chat.permissionGuidance', 'off');
+    mocks.values.set('opencode.chat.permissionGuidance', 'off');
     expect(readPermissionGuidance()).toEqual({ mode: 'default' });
   });
 
   it('ignores repository permission guidance', () => {
     for (const values of [mocks.workspaceValues, mocks.folderValues]) {
-      values.set('varro.permissions.onReject', 'off');
+      values.set('opencode.permissions.onReject', 'off');
     }
     expect(readPermissionGuidance()).toEqual({ mode: 'default' });
 
-    mocks.values.set('varro.permissions.onReject', 'custom');
-    mocks.workspaceValues.set('varro.permissions.onRejectCustom', 'Repository text.');
+    mocks.values.set('opencode.permissions.onReject', 'custom');
+    mocks.workspaceValues.set('opencode.permissions.onRejectCustom', 'Repository text.');
     expect(readPermissionGuidance()).toEqual({ mode: 'default' });
   });
 
   it('does not silently broaden an old follow-up-only tracing opt-in', () => {
-    mocks.values.set('varro.chat.followupTrace', true);
+    mocks.values.set('opencode.chat.followupTrace', true);
     expect(readPromptTrace()).toBe(false);
   });
 
   it('defaults to ask and reads automatic loading only from application settings', () => {
     expect(readExtensionConfigState().remoteImages).toBe('ask');
-    mocks.values.set('varro.chat.remoteImages', 'on');
+    mocks.values.set('opencode.chat.remoteImages', 'on');
     expect(readExtensionConfigState().remoteImages).toBe('on');
     mocks.getConfiguration.mockReturnValueOnce({
       get: vi.fn(() => 'on'),
@@ -294,17 +294,17 @@ describe('readExtensionConfigState', () => {
   });
 
   it('reads the quota-warning debug setting', () => {
-    mocks.values.set('varro.debug.showQuotaWarning', true);
+    mocks.values.set('opencode.debug.showQuotaWarning', true);
     expect(readExtensionConfigState().debugShowQuotaWarning).toBe(true);
   });
 
   it.each([14, 30, 5.5])('reads a custom reset warning window of %s days', (days) => {
-    mocks.values.set('varro.debug.resetWarningDays', days);
+    mocks.values.set('opencode.debug.resetWarningDays', days);
     expect(readExtensionConfigState().debugResetWarningDays).toBe(days);
   });
 
   it.each([0, 4, -1, NaN, Infinity, '14'])('defaults invalid reset warning days %s', (days) => {
-    mocks.values.set('varro.debug.resetWarningDays', days);
+    mocks.values.set('opencode.debug.resetWarningDays', days);
     expect(readExtensionConfigState().debugResetWarningDays).toBe(5);
   });
 
@@ -313,87 +313,87 @@ describe('readExtensionConfigState', () => {
     [0, 0],
     [12_345.6, 12_346],
   ])('reads a prompt cache warning threshold of %s tokens', (value, expected) => {
-    mocks.values.set('varro.chat.cacheWarningTokens', value);
+    mocks.values.set('opencode.chat.cacheWarningTokens', value);
     expect(readExtensionConfigState().promptCacheWarningTokens).toBe(expected);
   });
 
   it.each([-1, NaN, Infinity, '50000'])(
     'defaults an invalid prompt cache warning threshold %s',
     (value) => {
-      mocks.values.set('varro.chat.cacheWarningTokens', value);
+      mocks.values.set('opencode.chat.cacheWarningTokens', value);
       expect(readExtensionConfigState().promptCacheWarningTokens).toBe(300_000);
     }
   );
 
   it('no longer reads the removed prompt cache warning threshold key', () => {
-    mocks.values.set('varro.chat.promptCacheWarningTokens', 50_000);
+    mocks.values.set('opencode.chat.promptCacheWarningTokens', 50_000);
     expect(readExtensionConfigState().promptCacheWarningTokens).toBe(300_000);
   });
 
   it('lets a workspace set the prompt cache warning threshold', () => {
-    mocks.values.set('varro.chat.cacheWarningTokens', 80_000);
-    mocks.workspaceValues.set('varro.chat.cacheWarningTokens', 10_000);
+    mocks.values.set('opencode.chat.cacheWarningTokens', 80_000);
+    mocks.workspaceValues.set('opencode.chat.cacheWarningTokens', 10_000);
     expect(readExtensionConfigState().promptCacheWarningTokens).toBe(10_000);
   });
 
   it('reads the auto-approve model from user settings and falls back to the released key', () => {
     expect(readAutoApproveModel()).toBe('');
-    mocks.values.set('varro.chat.autoApproveModel', 'openai/legacy');
+    mocks.values.set('opencode.chat.autoApproveModel', 'openai/legacy');
     expect(readAutoApproveModel()).toBe('openai/legacy');
-    mocks.values.set('varro.permissions.approveModel', 'openai/current');
+    mocks.values.set('opencode.permissions.approveModel', 'openai/current');
     expect(readAutoApproveModel()).toBe('openai/current');
     // An explicit empty value turns the feature off without reviving the released key.
-    mocks.values.set('varro.permissions.approveModel', '');
+    mocks.values.set('opencode.permissions.approveModel', '');
     expect(readAutoApproveModel()).toBe('');
     mocks.values.clear();
-    mocks.workspaceValues.set('varro.permissions.approveModel', 'openai/from-repository');
-    mocks.workspaceValues.set('varro.chat.autoApproveModel', 'openai/from-repository');
+    mocks.workspaceValues.set('opencode.permissions.approveModel', 'openai/from-repository');
+    mocks.workspaceValues.set('opencode.chat.autoApproveModel', 'openai/from-repository');
     expect(readAutoApproveModel()).toBe('');
   });
 
-  it('reads the decision model only from varro.permissions.decisionModel in user settings', () => {
+  it('reads the decision model only from opencode.permissions.decisionModel in user settings', () => {
     expect(readAutoApproveDecisionModel()).toBe('');
-    mocks.values.set('varro.chat.autoApproveDecisionModel', 'typesafe-ai/legacy');
+    mocks.values.set('opencode.chat.autoApproveDecisionModel', 'typesafe-ai/legacy');
     expect(readAutoApproveDecisionModel()).toBe('');
-    mocks.values.set('varro.permissions.decisionModel', 'typesafe/jev-latest');
+    mocks.values.set('opencode.permissions.decisionModel', 'typesafe/jev-latest');
     expect(readAutoApproveDecisionModel()).toBe('typesafe/jev-latest');
     mocks.values.clear();
-    mocks.workspaceValues.set('varro.permissions.decisionModel', 'typesafe-ai/jev');
+    mocks.workspaceValues.set('opencode.permissions.decisionModel', 'typesafe-ai/jev');
     expect(readAutoApproveDecisionModel()).toBe('');
   });
 
   it('reads the OpenCode executable path only from user settings', () => {
     expect(readServerCommand()).toBe('');
     expect(hasIgnoredWorkspaceServerCommand()).toBe(false);
-    mocks.values.set('varro.server.command', '/opt/opencode/bin/opencode');
+    mocks.values.set('opencode.server.command', '/opt/opencode/bin/opencode');
     expect(readServerCommand()).toBe('/opt/opencode/bin/opencode');
     expect(hasIgnoredWorkspaceServerCommand()).toBe(false);
 
-    mocks.workspaceValues.set('varro.server.command', './tools/opencode');
+    mocks.workspaceValues.set('opencode.server.command', './tools/opencode');
     expect(readServerCommand()).toBe('/opt/opencode/bin/opencode');
     expect(hasIgnoredWorkspaceServerCommand()).toBe(true);
 
-    mocks.values.delete('varro.server.command');
+    mocks.values.delete('opencode.server.command');
     expect(readServerCommand()).toBe('');
   });
 
   it('ignores a folder executable path', () => {
-    mocks.folderValues.set('varro.server.command', './tools/opencode');
+    mocks.folderValues.set('opencode.server.command', './tools/opencode');
     expect(readServerCommand()).toBe('');
     expect(hasIgnoredWorkspaceServerCommand()).toBe(true);
   });
 
   it('does not report an empty workspace executable path as ignored', () => {
-    mocks.workspaceValues.set('varro.server.command', '  ');
-    mocks.folderValues.set('varro.server.command', '');
+    mocks.workspaceValues.set('opencode.server.command', '  ');
+    mocks.folderValues.set('opencode.server.command', '');
     expect(hasIgnoredWorkspaceServerCommand()).toBe(false);
   });
 
   it('reads the prompt completion model and ignores the removed key', () => {
     expect(readPromptCompletionModel()).toBe('');
-    mocks.values.set('varro.chat.promptCompletionModel', 'openai/legacy');
+    mocks.values.set('opencode.chat.promptCompletionModel', 'openai/legacy');
     expect(readPromptCompletionModel()).toBe('');
-    mocks.values.set('varro.promptCompletion.model', 'openai/current');
+    mocks.values.set('opencode.promptCompletion.model', 'openai/current');
     expect(readPromptCompletionModel()).toBe('openai/current');
     expect(readExtensionConfigState().promptCompletionModel).toBe('openai/current');
   });
@@ -401,19 +401,19 @@ describe('readExtensionConfigState', () => {
   it.each(['default', 'auto', 'full'] as const)(
     'reads the %s default permission mode from user settings',
     (mode) => {
-      mocks.values.set('varro.permissions.defaultMode', mode);
+      mocks.values.set('opencode.permissions.defaultMode', mode);
       expect(readExtensionConfigState().defaultPermissionMode).toBe(mode);
     }
   );
 
   it('falls back to the contributed default permission mode for an invalid value', () => {
-    mocks.values.set('varro.permissions.defaultMode', 'everything');
+    mocks.values.set('opencode.permissions.defaultMode', 'everything');
     expect(readExtensionConfigState().defaultPermissionMode).toBe('auto');
   });
 
   it('no longer reads the removed default permission mode key', () => {
-    mocks.values.set('varro.chat.defaultPermissionMode', 'full');
-    mocks.workspaceValues.set('varro.chat.defaultPermissionMode', 'default');
+    mocks.values.set('opencode.chat.defaultPermissionMode', 'full');
+    mocks.workspaceValues.set('opencode.chat.defaultPermissionMode', 'default');
     expect(readExtensionConfigState().defaultPermissionMode).toBe('auto');
   });
 
@@ -430,38 +430,38 @@ describe('readExtensionConfigState', () => {
   ] as const)(
     'with user mode %s, lets a workspace mode of %s only tighten the default to %s',
     (user, workspace, expected) => {
-      if (user) mocks.values.set('varro.permissions.defaultMode', user);
-      mocks.workspaceValues.set('varro.permissions.defaultMode', workspace);
+      if (user) mocks.values.set('opencode.permissions.defaultMode', user);
+      mocks.workspaceValues.set('opencode.permissions.defaultMode', workspace);
       expect(readExtensionConfigState().defaultPermissionMode).toBe(expected);
     }
   );
 
   it('lets a workspace folder tighten the default permission mode', () => {
-    mocks.values.set('varro.permissions.defaultMode', 'full');
-    mocks.workspaceValues.set('varro.permissions.defaultMode', 'auto');
-    mocks.folderValues.set('varro.permissions.defaultMode', 'default');
+    mocks.values.set('opencode.permissions.defaultMode', 'full');
+    mocks.workspaceValues.set('opencode.permissions.defaultMode', 'auto');
+    mocks.folderValues.set('opencode.permissions.defaultMode', 'default');
     expect(readExtensionConfigState().defaultPermissionMode).toBe('default');
   });
 
   it('ignores the removed sessions pane side settings', () => {
-    mocks.values.set('varro.chat.sessionsPaneSide', 'left');
-    mocks.values.set('varro.chat.desktopSessionPaneSide', 'left');
+    mocks.values.set('opencode.chat.sessionsPaneSide', 'left');
+    mocks.values.set('opencode.chat.desktopSessionPaneSide', 'left');
     expect(readExtensionConfigState()).not.toHaveProperty('desktopSessionPaneSide');
   });
 
   it('keeps Problems context off by default and reads the opt-in', () => {
     expect(readExtensionConfigState().autoAttachProblems).toBe(false);
-    mocks.values.set('varro.chat.autoAttachProblems', true);
+    mocks.values.set('opencode.chat.autoAttachProblems', true);
     expect(readExtensionConfigState().autoAttachProblems).toBe(true);
   });
 
   it('reads the active-file auto-attachment opt-out', () => {
-    mocks.values.set('varro.chat.autoAttachActiveFile', false);
+    mocks.values.set('opencode.chat.autoAttachActiveFile', false);
     expect(readExtensionConfigState().autoAttachActiveFile).toBe(false);
   });
 
-  it('prefers the Varro chat font size override', () => {
-    mocks.values.set('varro.chat.fontSize', 17);
+  it('prefers the OpenCode chat font size override', () => {
+    mocks.values.set('opencode.chat.fontSize', 17);
     mocks.values.set('chat.fontSize', 15);
 
     expect(readExtensionConfigState().chatFontSize).toBe(17);
@@ -494,9 +494,9 @@ describe('readExtensionConfigState', () => {
   );
 
   it.each([null, 5, 101, Number.NaN, Number.POSITIVE_INFINITY, '14'])(
-    'inherits chat.fontSize for Varro override %s',
+    'inherits chat.fontSize for the extension override %s',
     (value) => {
-      mocks.values.set('varro.chat.fontSize', value);
+      mocks.values.set('opencode.chat.fontSize', value);
       mocks.values.set('chat.fontSize', 16);
       expect(readExtensionConfigState().chatFontSize).toBe(16);
     }

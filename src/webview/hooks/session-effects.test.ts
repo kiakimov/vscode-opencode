@@ -875,7 +875,7 @@ describe('session effect helpers', () => {
 
   it('retargets provider-limit polling after a model switch', async () => {
     const [selection, setSelection] = createSignal({
-      providerID: 'varro-claude',
+      providerID: 'opencode-claude',
       modelID: 'sonnet',
     });
     const loadProviderLimit = vi.fn(async () => null);
@@ -886,11 +886,11 @@ describe('session effect helpers', () => {
 
     try {
       await Promise.resolve();
-      expect(loadProviderLimit).toHaveBeenLastCalledWith('varro-claude', 'sonnet');
+      expect(loadProviderLimit).toHaveBeenLastCalledWith('opencode-claude', 'sonnet');
 
-      setSelection({ providerID: 'varro-claude', modelID: 'opus' });
+      setSelection({ providerID: 'opencode-claude', modelID: 'opus' });
       await Promise.resolve();
-      expect(loadProviderLimit).toHaveBeenLastCalledWith('varro-claude', 'opus');
+      expect(loadProviderLimit).toHaveBeenLastCalledWith('opencode-claude', 'opus');
       expect(loadProviderLimit).toHaveBeenCalledTimes(2);
     } finally {
       dispose();

@@ -63,9 +63,9 @@ test('shows a background process card until the resumed response finishes', asyn
       // SAFETY: The controlled playback page exposes the mock event transport.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent(event: ServerEvent): void };
+          __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       for (const event of batch) harness.replayServerEvent(event);
     }, events);
   const backgroundWork = new OpenCodeV2BackgroundWork();

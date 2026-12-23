@@ -34,7 +34,7 @@ vi.mock('../lib/client', () => ({
       getPermissionRulesForSession: mocks.loadSessionRules,
       savePermissionRulesForSession: mocks.saveSessionRules,
     },
-    varro: {
+    opencode: {
       openCodePermissionConfig: mocks.load,
       saveOpenCodePermissionConfig: mocks.save,
       serverMemoryPermissions: mocks.loadServerMemory,

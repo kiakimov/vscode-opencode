@@ -560,7 +560,7 @@ function GlobalPermissionRules(props: { onSaved: () => void }) {
     setLoading(true);
     setError(undefined);
     try {
-      const next = await client.varro.openCodeGlobalPermissionConfig();
+      const next = await client.opencode.openCodeGlobalPermissionConfig();
       setConfig(next);
       setRules(next.rules.map((rule) => ({ ...rule })));
     } catch (cause) {
@@ -582,7 +582,7 @@ function GlobalPermissionRules(props: { onSaved: () => void }) {
     setSaving(true);
     setError(undefined);
     try {
-      const next = await client.varro.saveOpenCodeGlobalPermissionConfig(normalized);
+      const next = await client.opencode.saveOpenCodeGlobalPermissionConfig(normalized);
       setConfig(next);
       setRules(next.rules.map((rule) => ({ ...rule })));
       props.onSaved();
@@ -753,7 +753,7 @@ export function PermissionSettingsPanel() {
     setLoading(true);
     setError(null);
     try {
-      const next = await client.varro.openCodePermissionConfig();
+      const next = await client.opencode.openCodePermissionConfig();
       setConfig(next);
       setRules(next.projectRules.map((rule) => ({ ...rule })));
     } catch (cause) {
@@ -776,7 +776,7 @@ export function PermissionSettingsPanel() {
     setSaving(true);
     setError(null);
     try {
-      const next = await client.varro.saveOpenCodePermissionConfig(normalized);
+      const next = await client.opencode.saveOpenCodePermissionConfig(normalized);
       setConfig(next);
       setRules(next.projectRules.map((rule) => ({ ...rule })));
     } catch (cause) {
@@ -831,7 +831,7 @@ export function PermissionSettingsPanel() {
     setServerMemoryError(null);
     setConfirmingServerRule(null);
     try {
-      const next = await client.varro.serverMemoryPermissions(session?.id ?? null, {
+      const next = await client.opencode.serverMemoryPermissions(session?.id ?? null, {
         directory: session?.directory,
       });
       if (generation === serverMemoryLoadGeneration) {
@@ -905,7 +905,7 @@ export function PermissionSettingsPanel() {
     setRemovingServerRule(id);
     setServerMemoryError(null);
     try {
-      const next = await client.varro.removeServerMemoryPermission(sessionId, id, {
+      const next = await client.opencode.removeServerMemoryPermission(sessionId, id, {
         directory: session?.directory,
       });
       if (shouldApply()) {
@@ -937,7 +937,7 @@ export function PermissionSettingsPanel() {
     setSavingServerRule(true);
     setServerMemoryError(null);
     try {
-      const next = await client.varro.updateServerMemoryPermission(
+      const next = await client.opencode.updateServerMemoryPermission(
         session?.id ?? null,
         draft.id,
         {
@@ -1190,7 +1190,7 @@ export function PermissionSettingsPanel() {
                             <div class="permission-memory-untracked">
                               <h3>Other saved approvals</h3>
                               <p>
-                                Origin unknown. Not tracked by this Varro workspace; these may
+                                Origin unknown. Not tracked by this OpenCode workspace; these may
                                 include internal or other-client approvals. Review before removing.
                               </p>
                             </div>
@@ -1448,7 +1448,7 @@ export function PermissionSettingsPanel() {
           <Show when={serverConnection()} keyed>
             <GlobalPermissionRules
               onSaved={() => {
-                void client.varro
+                void client.opencode
                   .openCodePermissionConfig()
                   .then(setConfig)
                   .catch((cause: unknown) => {
@@ -1482,7 +1482,7 @@ export function PermissionSettingsPanel() {
               <div class="permission-config-heading">
                 <div>
                   <h2>Effective Default rules</h2>
-                  <p>OpenCode's merged policy plus Varro's shared direct allowances.</p>
+                  <p>OpenCode's merged policy plus the extension's shared direct allowances.</p>
                 </div>
                 <span class="permission-config-level">Effective</span>
               </div>

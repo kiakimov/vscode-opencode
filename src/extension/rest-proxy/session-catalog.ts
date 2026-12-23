@@ -2507,7 +2507,7 @@ export class SessionCatalog {
       throw new Error('Malformed session fork response');
     }
     const metadata = asRecord(session.metadata) ?? {};
-    const existingVarro = asRecord(metadata.varro) ?? {};
+    const existingOpenCode = asRecord(metadata.opencode) ?? {};
     const scopeMetadata = createSessionWorkspaceMetadata(scope);
     const updated = await this.scope.request(
       'PATCH',
@@ -2515,7 +2515,7 @@ export class SessionCatalog {
       {
         metadata: {
           ...metadata,
-          varro: { ...existingVarro, ...scopeMetadata.varro },
+          opencode: { ...existingOpenCode, ...scopeMetadata.opencode },
         },
       }
     );
@@ -2525,7 +2525,7 @@ export class SessionCatalog {
         ...session,
         metadata: {
           ...metadata,
-          varro: { ...existingVarro, ...scopeMetadata.varro },
+          opencode: { ...existingOpenCode, ...scopeMetadata.opencode },
         },
       },
       scope

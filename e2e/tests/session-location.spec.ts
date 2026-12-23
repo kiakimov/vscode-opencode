@@ -13,17 +13,17 @@ test('keeps the same chat and draft through a worktree round trip', async ({ pag
   expect(firstMessageId).toBeTruthy();
   const composer = page.locator('[contenteditable="true"][role="textbox"]');
   await composer.fill('Keep my unsent draft');
-  for (const directory of ['/worktrees/feature', '/workspace/varro']) {
+  for (const directory of ['/worktrees/feature', '/workspace/opencode']) {
     await page.evaluate((target) => {
       // SAFETY: Only the isolated harness exposes this fixture mutation and request log.
       const harness = (
         window as typeof window & {
-          __varroE2E: {
+          __openCodeE2E: {
             updateSessionLocation(sessionId: string, directory: string): void;
             requests: unknown[];
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       harness.requests.length = 0;
       harness.updateSessionLocation('session-restored', target);
     }, directory);
@@ -34,9 +34,9 @@ test('keeps the same chat and draft through a worktree round trip', async ({ pag
           // SAFETY: The harness records every request made by this webview.
           const { requests } = (
             window as typeof window & {
-              __varroE2E: { requests: Array<{ method: string; path: string }> };
+              __openCodeE2E: { requests: Array<{ method: string; path: string }> };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           return requests
             .filter(
               (request) =>
@@ -82,8 +82,8 @@ for (const [width, isGitWorktree] of [
             properties: {
               info: {
                 id: 'session-restored',
-                projectID: 'project-varro',
-                directory: '/workspace/varro',
+                projectID: 'project-opencode',
+                directory: '/workspace/opencode',
                 title: 'Fix top three reliability issues',
                 version: '1',
                 isGitWorktree: worktree,
@@ -116,7 +116,7 @@ for (const [width, isGitWorktree] of [
     await expect(menu).toHaveCount(0);
     if (!isGitWorktree) return;
 
-    await expect(row.locator('.session-item-folder')).toHaveText(/^varro$/i);
+    await expect(row.locator('.session-item-folder')).toHaveText(/^opencode$/i);
     const gitIcon = row.locator('.session-item-folder [aria-label="Git worktree"]');
     await expect(gitIcon).toBeVisible();
     const gitMask = await gitIcon.evaluate((element) =>

@@ -3,8 +3,8 @@ import type { QueuedMessageSnapshot } from '../shared/protocol';
 import { isString } from '../shared/type-utils';
 import { sanitizeQueuedMessages } from './webview-host/queued-message-validation';
 
-const QUEUED_MESSAGES_KEY = 'varro.queuedMessages';
-const QUEUED_MESSAGE_REMOVALS_KEY = 'varro.queuedMessageRemovals';
+const QUEUED_MESSAGES_KEY = 'opencode.queuedMessages';
+const QUEUED_MESSAGE_REMOVALS_KEY = 'opencode.queuedMessageRemovals';
 const COMPLETION_PERSIST_ATTEMPTS = 3;
 const MAX_COMPLETED_DISPATCHES = 512;
 

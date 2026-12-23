@@ -1012,7 +1012,7 @@ export function ChatInput(
       if (e.defaultPrevented) return;
       // Mark this drag, not the composer: cancelled/outgoing drags can miss
       // dragend. Run after source handlers, which may clear the native payload.
-      e.dataTransfer?.setData('application/x-varro-chat-origin', 'true');
+      e.dataTransfer?.setData('application/x-opencode-chat-origin', 'true');
     };
 
     const beginDropTarget = (e: DragEvent) => {
@@ -1515,7 +1515,7 @@ export function ChatInput(
 
   const activePermissionMode = createMemo(() => getPermissionModeForSession(composerSessionId()));
   const [resolvedAutoApproveJudgeModel, setResolvedAutoApproveJudgeModel] =
-    createSignal<Awaited<ReturnType<typeof client.varro.resolveJudgeModel>>>(null);
+    createSignal<Awaited<ReturnType<typeof client.opencode.resolveJudgeModel>>>(null);
   const autoPermissionActivity = createMemo(() => {
     if (!state.showAutoApproveDots || activePermissionMode() !== 'auto') return undefined;
     const sessionId = composerSessionId();
@@ -1557,7 +1557,7 @@ export function ChatInput(
     (route) => {
       if (!route) return;
       const requestId = ++judgeModelRequestId;
-      void client.varro
+      void client.opencode
         .resolveJudgeModel(route.fallback)
         .then((model) => {
           if (requestId === judgeModelRequestId) setResolvedAutoApproveJudgeModel(model);

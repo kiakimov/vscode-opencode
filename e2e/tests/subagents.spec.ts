@@ -12,9 +12,9 @@ function activeSessionId(page: Page) {
     () =>
       (
         window as Window & {
-          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+          __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
         }
-      ).__varroE2E?.getComposerState?.().activeSessionId ?? null
+      ).__openCodeE2E?.getComposerState?.().activeSessionId ?? null
   );
 }
 
@@ -28,12 +28,12 @@ test('keeps a parent turn pending and shows the waiting block only for off-scree
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: {
+        __openCodeE2E: {
           getSessionMessages(id: string): MessageEntry[];
           replayServerEvent(event: ServerEvent): void;
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     const assistant = harness
       .getSessionMessages('session-parent')
       .find((entry) => entry.info.role === 'assistant');
@@ -91,9 +91,9 @@ test('keeps a parent turn pending and shows the waiting block only for off-scree
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent(event: ServerEvent): void };
+        __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     harness.replayServerEvent({
       type: 'session.status',
       properties: { sessionID: 'session-child-a', status: { type: 'idle' } },
@@ -137,9 +137,9 @@ test('does not show parent or sibling work inside a completed child', async ({ p
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent(event: ServerEvent): void };
+        __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     for (const id of ['session-parent', 'session-child-b']) {
       harness.replayServerEvent({
         type: 'session.status',
@@ -159,9 +159,9 @@ test('does not show parent or sibling work inside a completed child', async ({ p
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent(event: ServerEvent): void };
+        __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     harness.replayServerEvent({
       type: 'session.status',
       properties: { sessionID: 'session-child-a', status: { type: 'idle' } },
@@ -180,12 +180,12 @@ test('keeps a completed background launch running until its child is idle', asyn
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: {
+        __openCodeE2E: {
           getSessionMessages(id: string): MessageEntry[];
           replayServerEvent(event: ServerEvent): void;
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     const tool = harness
       .getSessionMessages('session-parent')
       .flatMap((message) => message.parts)
@@ -233,9 +233,9 @@ test('keeps a completed background launch running until its child is idle', asyn
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent(event: ServerEvent): void };
+        __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     harness.replayServerEvent({
       type: 'session.status',
       properties: {
@@ -255,9 +255,9 @@ test('keeps a completed background launch running until its child is idle', asyn
   await page.evaluate(() => {
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent(event: ServerEvent): void };
+        __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     harness.replayServerEvent({
       type: 'session.status',
       properties: { sessionID: 'session-child-a', status: { type: 'idle' } },
@@ -357,12 +357,12 @@ for (const status of ['completed', 'error'] as const) {
     await page.evaluate((terminal) => {
       const harness = (
         window as typeof window & {
-          __varroE2E: {
+          __openCodeE2E: {
             getSessionMessages(id: string): MessageEntry[];
             replayServerEvent(event: ServerEvent): void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const tool = harness
         .getSessionMessages('session-parent')
         .flatMap((message) => message.parts)
@@ -505,7 +505,7 @@ test('inherits auto mode for a child permission and replies once without a promp
       getE2EState(page, () => {
         const state = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{
                 sessionId: string;
                 permissionId: string;
@@ -514,11 +514,11 @@ test('inherits auto mode for a child permission and replies once without a promp
               requests: Array<{ method: string; path: string }>;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return {
           response: state?.permissionResponses[0] || null,
           judged: state?.requests.some(
-            (request) => request.method === 'POST' && request.path === '/varro/permission/judge'
+            (request) => request.method === 'POST' && request.path === '/opencode/permission/judge'
           ),
         };
       })
@@ -554,7 +554,7 @@ test('shows the child permission in the parent when the inherited auto judge ask
       getE2EState(page, () => {
         const state = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{
                 sessionId: string;
                 permissionId: string;
@@ -562,7 +562,7 @@ test('shows the child permission in the parent when the inherited auto judge ask
               }>;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return state?.permissionResponses[0] || null;
       })
     )

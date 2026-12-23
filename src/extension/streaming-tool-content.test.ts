@@ -112,7 +112,7 @@ describe('streaming tool content', () => {
         sessionID: 's1',
         messageID: 'm1',
         type: 'file',
-        url: 'varro-content:/session/s1/message/m1/part/c1%3Afile%3A0?directory=%2Fworkspace',
+        url: 'opencode-content:/session/s1/message/m1/part/c1%3Afile%3A0?directory=%2Fworkspace',
         mime: 'image/png',
         filename: '/tmp/a.png',
       },

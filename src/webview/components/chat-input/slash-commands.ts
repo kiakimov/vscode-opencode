@@ -156,7 +156,7 @@ export function getSlashCommands(props: {
     {
       name: 'settings',
       aliases: [],
-      description: 'Open VS Code settings for Varro',
+      description: 'Open VS Code settings for the extension',
       action: () => props.onOpenSettings(),
     },
     {

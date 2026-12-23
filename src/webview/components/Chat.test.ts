@@ -84,7 +84,7 @@ const hostWindow = window as typeof window & {
 };
 
 type TestWebviewState = {
-  'varro.lastOpenedView'?: { type: string; sessionId?: string; timestamp?: number };
+  'opencode.lastOpenedView'?: { type: string; sessionId?: string; timestamp?: number };
 };
 
 function preventKeyboardDefault(event: KeyboardEvent) {
@@ -1230,7 +1230,7 @@ describe('header status badges', () => {
     applyState(storePath('activeSessionId', 'moved'));
     applyState(storePath('sessionStatus', { moved: { type: 'busy' }, local: { type: 'idle' } }));
     openSessionPicker();
-    vi.spyOn(client.varro.session, 'hideTransfer').mockResolvedValue(true);
+    vi.spyOn(client.opencode.session, 'hideTransfer').mockResolvedValue(true);
     let finishReload!: () => void;
     vi.spyOn(openCodeModule, 'reloadSessions').mockReturnValue(
       new Promise<void>((resolve) => {
@@ -1884,13 +1884,13 @@ describe('header status badges', () => {
     vi.spyOn(client.skill, 'list').mockResolvedValue([
       { id: 'review', name: 'review', description: 'Review code' },
     ]);
-    vi.spyOn(client.varro, 'openCodePermissionConfig').mockResolvedValue({
+    vi.spyOn(client.opencode, 'openCodePermissionConfig').mockResolvedValue({
       targetPath: '/workspace/opencode.json',
       projectRules: [],
       inheritedSources: [],
       effectiveRules: [],
     });
-    vi.spyOn(client.varro, 'openCodeGlobalPermissionConfig').mockResolvedValue({
+    vi.spyOn(client.opencode, 'openCodeGlobalPermissionConfig').mockResolvedValue({
       targetPath: '/home/.config/opencode/opencode.json',
       rules: [],
       supportsPatterns: false,
@@ -2368,10 +2368,10 @@ describe('header status badges', () => {
     expect(selectSession).toHaveBeenCalledOnce();
     expect(selectSession).toHaveBeenCalledWith('session-1');
     expect(state.activeSessionId).toBe('session-1');
-    expect(persisted.flatMap((entry) => entry['varro.lastOpenedView'] ?? [])).not.toContainEqual(
+    expect(persisted.flatMap((entry) => entry['opencode.lastOpenedView'] ?? [])).not.toContainEqual(
       expect.objectContaining({ type: 'new-session' })
     );
-    expect(persisted.at(-1)?.['varro.lastOpenedView']).toMatchObject({
+    expect(persisted.at(-1)?.['opencode.lastOpenedView']).toMatchObject({
       type: 'session',
       sessionId: 'session-1',
     });
@@ -2409,7 +2409,7 @@ describe('header status badges', () => {
 
   it('preserves the saved editor route during directory activation and publishes the fallback if it fails', async () => {
     const savedRoute = { type: 'session', sessionId: 'to-restore' };
-    let webviewState: TestWebviewState = { 'varro.lastOpenedView': savedRoute };
+    let webviewState: TestWebviewState = { 'opencode.lastOpenedView': savedRoute };
     hostWindow.__vscodeWebviewState = {
       getState: () => webviewState,
       setState: (next) => {
@@ -2434,13 +2434,13 @@ describe('header status badges', () => {
     expect(select).toHaveBeenCalledExactlyOnceWith('to-restore', {
       directory: '/another-workspace',
     });
-    expect(webviewState['varro.lastOpenedView']).toEqual(savedRoute);
+    expect(webviewState['opencode.lastOpenedView']).toEqual(savedRoute);
 
     // Failed activation settles selectSession without changing the active ID.
     finishActivation();
     await activation;
     flushSolid();
-    expect(webviewState['varro.lastOpenedView']).toMatchObject({ type: 'new-session' });
+    expect(webviewState['opencode.lastOpenedView']).toMatchObject({ type: 'new-session' });
   });
 
   it('persists the confirmed editor session route for panel serialization', () => {
@@ -2465,7 +2465,7 @@ describe('header status badges', () => {
 
     renderChat();
 
-    expect(webviewState['varro.lastOpenedView']).toMatchObject({
+    expect(webviewState['opencode.lastOpenedView']).toMatchObject({
       type: 'session',
       sessionId: 'session-1',
     });

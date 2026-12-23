@@ -16,7 +16,7 @@ import { CdpController } from './ai-fuzzy-live.mjs';
 import { cleanupOwnedHost } from './ai-streaming.mjs';
 import { reloadVscodeWindow, reserveLoopbackPort } from './vscode-launch-process.mjs';
 
-const binary = process.env.VARRO_OPENCODE_TEST_BINARY;
+const binary = process.env.OC_VSCODE_OPENCODE_TEST_BINARY;
 
 test(
   'restart continuity against an isolated native V2 service',
@@ -310,7 +310,7 @@ test(
           location: { directory: workspace },
           model: { providerID: 'fixture', id: 'fixture' },
           permissions,
-          metadata: { varro: { permissionMode: 'default' } },
+          metadata: { opencode: { permissionMode: 'default' } },
         })
       ).data;
     const send = async (id, text) =>
@@ -411,16 +411,16 @@ test(
       }
     });
     await start();
-    if (process.env.VARRO_AI_TEST_EDITOR === '1') {
+    if (process.env.OC_VSCODE_AI_TEST_EDITOR === '1') {
       const { stdout } = await promisify(execFile)(
         process.execPath,
         ['scripts/launch-ai-vscode.mjs'],
         {
           env: {
             ...process.env,
-            VARRO_AI_SERVER_URL: url,
-            VARRO_AI_WORKSPACE: workspace,
-            VARRO_AI_DATA_DIR: path.join(root, 'data/opencode'),
+            OC_VSCODE_AI_SERVER_URL: url,
+            OC_VSCODE_AI_WORKSPACE: workspace,
+            OC_VSCODE_AI_DATA_DIR: path.join(root, 'data/opencode'),
           },
           timeout: 60_000,
         }
@@ -507,7 +507,7 @@ test(
         assert.equal(
           state.canonical.filter((m) => m.type === 'user').length,
           1,
-          'No Varro continuation user'
+          'No OpenCode continuation user'
         );
         assert.equal(
           state.canonical.filter((m) => m.type === 'synthetic' && m.metadata?.notice === 'restart')

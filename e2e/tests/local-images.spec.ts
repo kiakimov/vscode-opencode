@@ -9,12 +9,12 @@ async function installImage(page: Page, source: string) {
     // SAFETY: Only the isolated E2E fixture exposes this playback transport.
     const harness = (
       window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages(id: string): MessageEntry[];
           replayServerEvent(event: ServerEvent): void;
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     if (!harness) throw new Error('Image fixture transport unavailable');
     const message = harness
       .getSessionMessages('session-large-transcript')
@@ -51,12 +51,12 @@ async function requestBodies(page: Page) {
     () =>
       (
         window as Window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             requests: Array<{ path: string; body: { original?: boolean; directory?: string } }>;
           };
         }
-      ).__varroE2E?.requests
-        .filter((request) => request.path === '/varro/local-image')
+      ).__openCodeE2E?.requests
+        .filter((request) => request.path === '/opencode/local-image')
         .map((request) => request.body) ?? []
   );
 }

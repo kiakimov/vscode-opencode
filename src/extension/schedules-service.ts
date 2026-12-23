@@ -27,7 +27,7 @@ export type ScheduleAction =
 
 export type ScheduleStatus = 'active' | 'paused' | 'done';
 
-/** The fields Varro shows from an OpenCode V2 `AutomationInfo`. */
+/** The fields the extension shows from an OpenCode V2 `AutomationInfo`. */
 export type ScheduleInfo = {
   id: string;
   name: string;

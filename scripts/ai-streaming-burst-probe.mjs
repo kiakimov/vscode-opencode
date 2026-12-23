@@ -1,6 +1,6 @@
 // Read-only frame observation, shared by live/editor replay and synthetic diagnostics.
 export function installBurstProbe() {
-  if (globalThis.varroBurstProbe) throw new Error('Burst probe already installed');
+  if (globalThis.openCodeBurstProbe) throw new Error('Burst probe already installed');
   const frames = [];
   const commits = [];
   const events = [];
@@ -110,7 +110,7 @@ export function installBurstProbe() {
     }
     raf = requestAnimationFrame(sample);
   };
-  globalThis.varroBurstProbe = {
+  globalThis.openCodeBurstProbe = {
     start() {
       startedAt = performance.now();
       running = true;
@@ -123,7 +123,7 @@ export function installBurstProbe() {
       cancelAnimationFrame(raf);
       window.removeEventListener('message', onMessage);
       taskObserver?.disconnect();
-      delete globalThis.varroBurstProbe;
+      delete globalThis.openCodeBurstProbe;
       return {
         startedAt,
         stoppedAt: performance.now(),

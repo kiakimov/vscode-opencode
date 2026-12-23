@@ -73,12 +73,12 @@ for (const virtual of [false, true]) {
             // SAFETY: This is the isolated harness's generated session and event transport.
             const harness = (
               window as typeof window & {
-                __varroE2E: {
+                __openCodeE2E: {
                   getSessionMessages(id: string): MessageEntry[];
                   replayServerEvent(event: ServerEvent): void;
                 };
               }
-            ).__varroE2E;
+            ).__openCodeE2E;
             const messages = harness.getSessionMessages(sessionID);
             for (const message of messages) {
               for (const part of message.parts) {

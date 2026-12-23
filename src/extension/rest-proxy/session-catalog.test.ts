@@ -435,10 +435,10 @@ describe('RestProxy session-catalog', () => {
   });
 
   it('filters UNC sessions using case-insensitive Windows identity', async () => {
-    const sessions = [{ id: 'same', directory: '//buildserver/PROJECTS/varro/' }];
+    const sessions = [{ id: 'same', directory: '//buildserver/PROJECTS/opencode/' }];
     const { proxy, callbacks } = createProxy({
       contextProvider: callbackPart('contextProvider', {
-        context: workspaceContext({ workspacePath: '\\\\BuildServer\\Projects\\Varro' }),
+        context: workspaceContext({ workspacePath: '\\\\BuildServer\\Projects\\OpenCode' }),
       }),
       server: callbackPart('server', { request: vi.fn(() => Promise.resolve(sessions)) }),
     });
@@ -447,7 +447,7 @@ describe('RestProxy session-catalog', () => {
 
     expectApiResponse(callbacks, {
       id: 117,
-      data: [{ id: 'same', directory: '//buildserver/PROJECTS/varro/' }],
+      data: [{ id: 'same', directory: '//buildserver/PROJECTS/opencode/' }],
     });
   });
 
@@ -506,7 +506,7 @@ describe('RestProxy session-catalog', () => {
             {
               id: 'workspace-session',
               directory: '/repo-a',
-              metadata: { varro: { workspaceScope: 'workspace', schemaVersion: 1 } },
+              metadata: { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } },
             },
           ];
         }
@@ -713,7 +713,7 @@ describe('RestProxy session-catalog', () => {
             {
               id: 'parent-session',
               directory: '/repo-a',
-              metadata: { varro: { workspaceScope: 'workspace', schemaVersion: 1 } },
+              metadata: { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } },
             },
             {
               id: 'child-session',
@@ -739,7 +739,7 @@ describe('RestProxy session-catalog', () => {
   );
 
   it('keeps workspace-scoped permission snapshots visible outside a dedicated folder', async () => {
-    const metadata = { varro: { workspaceScope: 'workspace', schemaVersion: 1 } };
+    const metadata = { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } };
     const permission = { id: 'permission-workspace', sessionID: 'session-workspace' };
     const serverRequest = vi.fn((_method: string, path: string) =>
       Promise.resolve(path === '/permission' ? [permission] : undefined)
@@ -764,7 +764,7 @@ describe('RestProxy session-catalog', () => {
     const { proxy } = createProxy(callbacks);
 
     await proxy.handleRequest(
-      makePayload(220, 'POST', '/varro/session/session-workspace/activate', {
+      makePayload(220, 'POST', '/opencode/session/session-workspace/activate', {
         directory: '/workspaces',
       })
     );
@@ -1112,7 +1112,7 @@ describe('RestProxy session-catalog', () => {
     const { proxy } = createProxy(callbacks);
 
     await proxy.handleRequest(
-      makePayload(2247, 'POST', '/varro/session-history-scope?directory=%2Frepo', {
+      makePayload(2247, 'POST', '/opencode/session-history-scope?directory=%2Frepo', {
         scope: 'project',
       })
     );
@@ -1131,10 +1131,10 @@ describe('RestProxy session-catalog', () => {
     const { proxy } = createProxy(callbacks);
 
     const first = proxy.handleRequest(
-      makePayload(22471, 'GET', '/varro/session-history-scope?directory=%2Frepo')
+      makePayload(22471, 'GET', '/opencode/session-history-scope?directory=%2Frepo')
     );
     const second = proxy.handleRequest(
-      makePayload(22472, 'GET', '/varro/session-history-scope?directory=%2Frepo%2F')
+      makePayload(22472, 'GET', '/opencode/session-history-scope?directory=%2Frepo%2F')
     );
     await settle(() => expect(serverRequest).toHaveBeenCalledOnce());
     currentProject.resolve({ id: 'project-1', worktree: '/repo', vcs: 'git' });
@@ -1142,7 +1142,7 @@ describe('RestProxy session-catalog', () => {
 
     proxy.invalidateSessionCatalog();
     await proxy.handleRequest(
-      makePayload(22473, 'GET', '/varro/session-history-scope?directory=%2Frepo')
+      makePayload(22473, 'GET', '/opencode/session-history-scope?directory=%2Frepo')
     );
 
     expect(serverRequest).toHaveBeenCalledTimes(2);
@@ -1506,7 +1506,7 @@ describe('RestProxy session-catalog', () => {
     await proxy.handleRequest(makePayload(2242, 'GET', '/session'));
     await proxy.handleRequest(makePayload(2244, 'GET', '/session/status'));
     await proxy.handleRequest(
-      makePayload(2243, 'POST', '/varro/session/project-session/activate', {
+      makePayload(2243, 'POST', '/opencode/session/project-session/activate', {
         directory: '/repo/packages/other',
       })
     );
@@ -1538,12 +1538,12 @@ describe('RestProxy session-catalog', () => {
     catalog = [{ id: 'current', projectID: 'project-1', directory: '/worktrees/current' }];
     await proxy.refreshSessionCatalogEventAuthorization(['current']);
     await proxy.handleRequest(
-      makePayload(22432, 'POST', '/varro/session/stale/activate', {
+      makePayload(22432, 'POST', '/opencode/session/stale/activate', {
         directory: '/worktrees/stale',
       })
     );
     await proxy.handleRequest(
-      makePayload(22433, 'POST', '/varro/session/current/activate', {
+      makePayload(22433, 'POST', '/opencode/session/current/activate', {
         directory: '/worktrees/current',
       })
     );
@@ -1610,7 +1610,7 @@ describe('RestProxy session-catalog', () => {
       proxy.refreshSessionCatalogEventAuthorization(['moved-session'], '/repo/packages/new')
     ).resolves.toBe(true);
     await proxy.handleRequest(
-      makePayload(22438, 'POST', '/varro/session/moved-session/activate', {
+      makePayload(22438, 'POST', '/opencode/session/moved-session/activate', {
         directory: '/repo/packages/new',
       })
     );
@@ -1639,7 +1639,7 @@ describe('RestProxy session-catalog', () => {
       proxy.refreshSessionCatalogEventAuthorization(['moved-session'], '/outside')
     ).resolves.toBe(false);
     await proxy.handleRequest(
-      makePayload(22440, 'POST', '/varro/session/moved-session/activate', {
+      makePayload(22440, 'POST', '/opencode/session/moved-session/activate', {
         directory: '/outside',
       })
     );
@@ -1675,12 +1675,12 @@ describe('RestProxy session-catalog', () => {
     projectID = 'project-2';
     await proxy.loadPermissionModeRecoveryCatalog();
     await proxy.handleRequest(
-      makePayload(22435, 'POST', '/varro/session/old-project-session/activate', {
+      makePayload(22435, 'POST', '/opencode/session/old-project-session/activate', {
         directory: '/worktrees/old',
       })
     );
     await proxy.handleRequest(
-      makePayload(22436, 'POST', '/varro/session/new-project-session/activate', {
+      makePayload(22436, 'POST', '/opencode/session/new-project-session/activate', {
         directory: '/worktrees/new',
       })
     );

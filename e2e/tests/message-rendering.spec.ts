@@ -12,9 +12,9 @@ async function expectActiveSession(page: Page, sessionId: string) {
         () =>
           (
             window as Window & {
-              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+              __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
             }
-          ).__varroE2E?.getComposerState?.().activeSessionId
+          ).__openCodeE2E?.getComposerState?.().activeSessionId
       )
     )
     .toBe(sessionId);
@@ -349,13 +349,13 @@ test('routes safe external markdown links through the extension bridge', async (
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { externalUrls?: string[] };
+            __openCodeE2E?: { externalUrls?: string[] };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.externalUrls || [];
       })
     )
-    .toEqual(['https://example.com/varro/releases']);
+    .toEqual(['https://example.com/opencode/releases']);
 });
 
 test('renders real-session explicit and inferred file links', async ({ page }) => {
@@ -384,13 +384,13 @@ test('renders real-session explicit and inferred file links', async ({ page }) =
 
   const readme = page.getByRole('link', { name: 'README.md' });
   const license = page.getByRole('link', { name: 'LICENSE' });
-  await expect(readme).toHaveAttribute('href', '/workspace/varro/README.md');
+  await expect(readme).toHaveAttribute('href', '/workspace/opencode/README.md');
   await expect(readme).not.toHaveAttribute('title');
   await readme.focus();
   const tooltip = page.getByRole('tooltip');
   await expect(tooltip).toBeVisible();
-  await expect(tooltip).toHaveText('/workspace/varro/README.md');
-  await expect(readme).toHaveAccessibleDescription('/workspace/varro/README.md');
+  await expect(tooltip).toHaveText('/workspace/opencode/README.md');
+  await expect(readme).toHaveAccessibleDescription('/workspace/opencode/README.md');
   await expect
     .poll(() => readme.evaluate((element) => getComputedStyle(element).outlineStyle))
     .toBe('none');
@@ -433,9 +433,9 @@ test('renders real-session explicit and inferred file links', async ({ page }) =
   const openCountAfterFailure = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { openTargets?: Array<{ path: string }> };
+        __openCodeE2E?: { openTargets?: Array<{ path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return value?.openTargets?.length ?? 0;
   });
   await missingCode.click();
@@ -444,9 +444,9 @@ test('renders real-session explicit and inferred file links', async ({ page }) =
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { openTargets?: Array<{ path: string }> };
+            __openCodeE2E?: { openTargets?: Array<{ path: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.openTargets?.length ?? 0;
       })
     )
@@ -459,15 +459,15 @@ test('renders real-session explicit and inferred file links', async ({ page }) =
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { openTargets?: Array<{ path: string; kind?: string; line?: number }> };
+            __openCodeE2E?: { openTargets?: Array<{ path: string; kind?: string; line?: number }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.openTargets || [];
       })
     )
     .toEqual([
       {
-        path: '/workspace/varro/src/webview/components/MarkdownRenderer.tsx',
+        path: '/workspace/opencode/src/webview/components/MarkdownRenderer.tsx',
         kind: 'file',
         line: 1447,
       },
@@ -479,19 +479,19 @@ test('renders real-session explicit and inferred file links', async ({ page }) =
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { openTargets?: Array<{ path: string; kind?: string; line?: number }> };
+            __openCodeE2E?: { openTargets?: Array<{ path: string; kind?: string; line?: number }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.openTargets || [];
       })
     )
     .toEqual([
       {
-        path: '/workspace/varro/src/webview/components/MarkdownRenderer.tsx',
+        path: '/workspace/opencode/src/webview/components/MarkdownRenderer.tsx',
         kind: 'file',
         line: 1447,
       },
-      { path: '/workspace/varro/README.md', kind: 'file' },
+      { path: '/workspace/opencode/README.md', kind: 'file' },
     ]);
 });
 
@@ -523,20 +523,20 @@ test('delayed symbol resolution preserves code geometry and opens only verified 
     page.getByRole('link', { name: 'transporter / franka / clip', exact: true })
   ).toHaveCount(0);
   await link.focus();
-  await expect(page.getByRole('tooltip')).toHaveText('/workspace/varro/src/loss.py:12');
+  await expect(page.getByRole('tooltip')).toHaveText('/workspace/opencode/src/loss.py:12');
   await link.press('Enter');
   await expect
     .poll(() =>
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { openTargets?: Array<{ path: string; line?: number; kind?: string }> };
+            __openCodeE2E?: { openTargets?: Array<{ path: string; line?: number; kind?: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.openTargets ?? [];
       })
     )
-    .toEqual([{ path: '/workspace/varro/src/loss.py', line: 12, kind: 'file' }]);
+    .toEqual([{ path: '/workspace/opencode/src/loss.py', line: 12, kind: 'file' }]);
 });
 
 test('delayed citation validation preserves wrapping and row height', async ({ page }) => {

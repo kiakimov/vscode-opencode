@@ -122,8 +122,8 @@ async function replay(page: Page, events: ServerEvent[]) {
   await page.evaluate((serverEvents) => {
     // SAFETY: The isolated E2E page installs this fixture-only transport.
     const harness = (
-      window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-    ).__varroE2E!;
+      window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+    ).__openCodeE2E!;
     for (const event of serverEvents) harness.replayServerEvent(event);
   }, events);
 }

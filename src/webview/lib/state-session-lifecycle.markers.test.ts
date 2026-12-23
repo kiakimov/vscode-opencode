@@ -28,7 +28,7 @@ describe('catalog marker restoration', () => {
       'interruptedSessionResponses',
     ] as const) {
       expect(state.state[field].chat).toBe(200);
-      expect(JSON.parse(localStorage.getItem(`varro.${field}`)!)).toEqual({
+      expect(JSON.parse(localStorage.getItem(`opencode.${field}`)!)).toEqual({
         '/repo': { chat: 200 },
       });
     }
@@ -49,7 +49,7 @@ describe('catalog marker restoration', () => {
     flushSolid();
     for (const field of ['lastSeenSessions', 'skippedPlanSessions'] as const) {
       expect(state.state[field]).toEqual({});
-      expect(JSON.parse(localStorage.getItem(`varro.${field}`)!)).toEqual({});
+      expect(JSON.parse(localStorage.getItem(`opencode.${field}`)!)).toEqual({});
     }
     expect(post.mock.calls).toEqual([
       [{ type: 'session-read-state/update', payload: { sessionId: 'chat', seenAt: 200 } }],
@@ -109,7 +109,7 @@ describe('catalog marker restoration', () => {
     flushSolid();
     const post = vi.spyOn(bridge, 'postMessage');
     window.localStorage.setItem(
-      'varro.lastSeenSessions',
+      'opencode.lastSeenSessions',
       JSON.stringify({ '/repo': { chat: 200 } })
     );
     flushSolid();
@@ -147,7 +147,7 @@ describe('catalog marker restoration', () => {
       workspace.syncSessionMarkersForWorkspace('/repo', ['/repo', '/second']);
       flushSolid();
       expect(workspace.state.lastSeenSessions.chat).toBe(200);
-      expect(JSON.parse(window.localStorage.getItem('varro.lastSeenSessions')!)).toEqual({
+      expect(JSON.parse(window.localStorage.getItem('opencode.lastSeenSessions')!)).toEqual({
         '/repo': { chat: 200 },
       });
     } finally {
@@ -159,7 +159,7 @@ describe('catalog marker restoration', () => {
   it('keeps newer local reads when the shared snapshot is older', async () => {
     Object.assign(window, { __initialWebviewState: { sessionReadState: { chat: 100 } } });
     window.localStorage.setItem(
-      'varro.lastSeenSessions',
+      'opencode.lastSeenSessions',
       JSON.stringify({ '/repo': { chat: 200 } })
     );
     flushSolid();
@@ -205,9 +205,9 @@ describe('catalog marker restoration', () => {
     expect(state.markSessionSeen('active', 200)).toBe(true);
     flushSolid();
 
-    expect(reads.mock.calls.filter(([key]) => key === 'varro.lastSeenSessions')).toHaveLength(1);
+    expect(reads.mock.calls.filter(([key]) => key === 'opencode.lastSeenSessions')).toHaveLength(1);
     expect(unrelatedReads).toBe(0);
-    expect(JSON.parse(window.localStorage.getItem('varro.lastSeenSessions')!)).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.lastSeenSessions')!)).toEqual({
       '/repo': { active: 200 },
     });
     reads.mockClear();
@@ -285,7 +285,7 @@ describe('catalog marker restoration', () => {
     flushSolid();
     state.clearSessionSeen('first');
     flushSolid();
-    expect(JSON.parse(window.localStorage.getItem('varro.lastSeenSessions')!)).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.lastSeenSessions')!)).toEqual({
       '/repo': { second: 100 },
     });
     state.markSessionResponseCompleted('first', 0);
@@ -298,16 +298,16 @@ describe('catalog marker restoration', () => {
     expect(state.state.skippedPlanSessions).toEqual({ first: 100, second: 0 });
     state.clearSkippedPlanSession('first');
     flushSolid();
-    expect(JSON.parse(window.localStorage.getItem('varro.skippedPlanSessions')!)).toEqual({
+    expect(JSON.parse(window.localStorage.getItem('opencode.skippedPlanSessions')!)).toEqual({
       '/repo': { second: 0 },
     });
   });
 
   it('preserves unloaded markers and storage until an authoritative complete catalog arrives', async () => {
     const keys = [
-      'varro.skippedPlanSessions',
-      'varro.completedSessionResponses',
-      'varro.interruptedSessionResponses',
+      'opencode.skippedPlanSessions',
+      'opencode.completedSessionResponses',
+      'opencode.interruptedSessionResponses',
     ];
     for (const key of keys) {
       window.localStorage.setItem(key, JSON.stringify({ '/repo': { older: 100, deleted: 100 } }));
@@ -344,7 +344,7 @@ describe('catalog marker restoration', () => {
   });
 
   it('prunes a just-restored catalog without losing markers in another open folder', async () => {
-    const key = 'varro.completedSessionResponses';
+    const key = 'opencode.completedSessionResponses';
     localStorage.setItem(
       key,
       JSON.stringify({
@@ -397,7 +397,7 @@ describe('catalog marker restoration', () => {
 
   it('hydrates only catalog sessions from legacy exact-directory records after reload', async () => {
     window.localStorage.setItem(
-      'varro.lastSeenSessions',
+      'opencode.lastSeenSessions',
       JSON.stringify({
         '/repo/nested': { nested: 200, excluded: 999 },
         '/repo/nested-git': { git: 200 },
@@ -408,7 +408,7 @@ describe('catalog marker restoration', () => {
     );
     flushSolid();
     window.localStorage.setItem(
-      'varro.completedSessionResponses',
+      'opencode.completedSessionResponses',
       JSON.stringify({
         '/repo/nested': { nested: 100 },
         '/repo/nested-git': { git: 300 },
@@ -418,7 +418,7 @@ describe('catalog marker restoration', () => {
     );
     flushSolid();
     window.localStorage.setItem(
-      'varro.skippedPlanSessions',
+      'opencode.skippedPlanSessions',
       JSON.stringify({
         '/repo/nested': { nested: 100, excluded: 999 },
         '/closed': { closed: 999 },
@@ -457,7 +457,7 @@ describe('catalog marker restoration', () => {
 
   it('restores nested markers if the workspace notification follows the catalog in one turn', async () => {
     localStorage.setItem(
-      'varro.lastSeenSessions',
+      'opencode.lastSeenSessions',
       JSON.stringify({ '/repo/nested': { chat: 200 } })
     );
     const state = await import('./state');

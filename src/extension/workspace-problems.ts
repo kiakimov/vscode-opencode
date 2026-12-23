@@ -11,7 +11,9 @@ export function getWorkspaceProblems(workspacePath: string | undefined): Workspa
     )
   )
     throw new Error('Select an open workspace before attaching problems');
-  if (!vscode.workspace.getConfiguration('varro').get<boolean>('chat.autoAttachProblems', false)) {
+  if (
+    !vscode.workspace.getConfiguration('opencode').get<boolean>('chat.autoAttachProblems', false)
+  ) {
     throw new Error('Problems context is disabled in settings');
   }
   const diagnostics = vscode.languages

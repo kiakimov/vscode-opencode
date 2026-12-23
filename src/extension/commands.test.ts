@@ -128,7 +128,7 @@ const MAXIMUM_TESTED_OPENCODE_VERSION = readMaximumTestedOpenCodeVersion();
 function register(
   workspacePath: string | null = '/repo',
   server: unknown = {},
-  viewContainerCommand: string | (() => Promise<unknown>) = 'workbench.view.extension.varro'
+  viewContainerCommand: string | (() => Promise<unknown>) = 'workbench.view.extension.opencode'
 ) {
   registeredCommands.clear();
   const sidebar = {
@@ -174,7 +174,7 @@ function register(
         language: 'markdown',
         content,
       });
-      return { value: `varro-tool-output:/${title}.md` };
+      return { value: `opencode-tool-output:/${title}.md` };
     }),
   };
   const contextProvider = {
@@ -223,7 +223,7 @@ describe('review comment commands', () => {
 
   it('attaches valid comments, rejects invalid ones, and never sends a prompt', async () => {
     const { sidebar } = register();
-    const add = registeredCommands.get('varro.chat.addReviewComments')!;
+    const add = registeredCommands.get('opencode.chat.addReviewComments')!;
 
     await expect(
       add([comment, { ...comment, id: 'bad', lineRanges: [{ startLine: 0, endLine: 1 }] }])
@@ -244,7 +244,7 @@ describe('review comment commands', () => {
     sidebar.addReviewComments.mockResolvedValueOnce([{ id: 'comment-2', reason: 'Too large' }]);
 
     await expect(
-      registeredCommands.get('varro.chat.addReviewComments')!([
+      registeredCommands.get('opencode.chat.addReviewComments')!([
         comment,
         { ...comment, id: 'comment-2' },
       ])
@@ -254,33 +254,33 @@ describe('review comment commands', () => {
     });
   });
 
-  it('shows the Varro view without taking the focus from the reviewed editor', async () => {
+  it('shows the OpenCode view without taking the focus from the reviewed editor', async () => {
     const revealSidebar = vi.fn(async (_options?: { preserveFocus?: boolean }) => {});
     register('/repo', {}, revealSidebar);
 
-    await registeredCommands.get('varro.chat.addReviewComments')!([comment]);
+    await registeredCommands.get('opencode.chat.addReviewComments')!([comment]);
     expect(revealSidebar).toHaveBeenCalledExactlyOnceWith({ preserveFocus: true });
 
     // Commands that take you to the session list still move the focus there.
-    await registeredCommands.get('varro.chat.searchSessions')!();
+    await registeredCommands.get('opencode.chat.searchSessions')!();
     expect(revealSidebar).toHaveBeenLastCalledWith();
   });
 
-  it('rejects every comment when Varro cannot hold the draft', async () => {
+  it('rejects every comment when the extension cannot hold the draft', async () => {
     const { sidebar } = register();
-    sidebar.addReviewComments.mockRejectedValueOnce(new Error('Varro is shutting down.'));
+    sidebar.addReviewComments.mockRejectedValueOnce(new Error('The extension is shutting down.'));
 
     await expect(
-      registeredCommands.get('varro.chat.addReviewComments')!([comment])
+      registeredCommands.get('opencode.chat.addReviewComments')!([comment])
     ).resolves.toEqual({
       accepted: [],
-      rejected: [{ id: 'comment-1', reason: 'Varro is shutting down.' }],
+      rejected: [{ id: 'comment-1', reason: 'The extension is shutting down.' }],
     });
   });
 
   it('removes comments by id and ignores malformed ids', async () => {
     const { sidebar } = register();
-    const remove = registeredCommands.get('varro.chat.removeReviewComments')!;
+    const remove = registeredCommands.get('opencode.chat.removeReviewComments')!;
 
     await remove(['comment-1', 42, '', 'comment-1']);
     await remove('comment-1');
@@ -289,10 +289,10 @@ describe('review comment commands', () => {
   });
 });
 
-describe('varro.chat.openSession', () => {
+describe('opencode.chat.openSession', () => {
   it('accepts an optional directory and propagates navigation errors to the caller', async () => {
     const { sidebar } = register();
-    const open = registeredCommands.get('varro.chat.openSession')!;
+    const open = registeredCommands.get('opencode.chat.openSession')!;
     await open({ sessionId: 'ses_1' });
     expect(sidebar.openSession).toHaveBeenCalledWith('ses_1', undefined);
     sidebar.openSession.mockRejectedValueOnce(new Error('Workspace is closed'));
@@ -312,8 +312,8 @@ describe('varro.chat.openSession', () => {
     { sessionId: 'ses_1', directory: 'relative' },
   ])('rejects invalid arguments %j before navigation', async (args) => {
     const { sidebar } = register();
-    await expect(registeredCommands.get('varro.chat.openSession')!(args)).rejects.toThrow(
-      'varro.chat.openSession'
+    await expect(registeredCommands.get('opencode.chat.openSession')!(args)).rejects.toThrow(
+      'opencode.chat.openSession'
     );
     expect(sidebar.openSession).not.toHaveBeenCalled();
   });
@@ -321,8 +321,8 @@ describe('varro.chat.openSession', () => {
 
 describe('Explorer folder app commands', () => {
   it.each([
-    ['varro.explorer.openInIntelliJ', 'idea'],
-    ['varro.explorer.openInSublimeMerge', 'smerge'],
+    ['opencode.explorer.openInIntelliJ', 'idea'],
+    ['opencode.explorer.openInSublimeMerge', 'smerge'],
   ])('%s opens the selected local folder in %s', (command, app) => {
     register();
     openInExternalAppMock.mockClear();
@@ -343,11 +343,11 @@ describe('Explorer folder app commands', () => {
     openInExternalAppMock.mockClear();
     vscodeMock.window.showErrorMessage.mockClear();
 
-    registeredCommands.get('varro.explorer.openInIntelliJ')!(uri);
+    registeredCommands.get('opencode.explorer.openInIntelliJ')!(uri);
 
     expect(openInExternalAppMock).not.toHaveBeenCalled();
     expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledWith(
-      'Varro: Right-click a local folder in Explorer.'
+      'OpenCode: Right-click a local folder in Explorer.'
     );
   });
 });
@@ -396,7 +396,7 @@ describe('Problems Add to Context action', () => {
     );
     expect(actions).toHaveLength(1);
     const action = actions![0] as VSCode.CodeAction;
-    expect(action.title).toBe('Varro: Add to Context');
+    expect(action.title).toBe('OpenCode: Add to Context');
     expect(action.kind).toBe(vscodeMock.CodeActionKind.QuickFix);
     diagnostic.message = 'Changed after the action was created';
     await registeredCommands.get(action.command!.command)!(...action.command!.arguments!);
@@ -418,7 +418,7 @@ describe('Problems Add to Context action', () => {
 
   it('rejects malformed diagnostic command arguments', async () => {
     const { sidebar } = register();
-    await registeredCommands.get('varro.chat.addProblemsToContext')!({ diagnostics: [{}] });
+    await registeredCommands.get('opencode.chat.addProblemsToContext')!({ diagnostics: [{}] });
     expect(sidebar.postProblems).not.toHaveBeenCalled();
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
       'No valid problem details were provided'
@@ -459,7 +459,7 @@ describe('About command', () => {
     const { sidebar } = register('/repo', {
       readServerInfo: vi.fn(async () => ({ ...runningServerInfo(), mode })),
     });
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
     const { panel } = aboutPanel();
     expect(renderedAbout(panel).querySelector('[data-about-field="connection"]')?.textContent).toBe(
       label
@@ -471,13 +471,13 @@ describe('About command', () => {
 
   it('ignores removed database and outdated-server page actions', async () => {
     register('/repo', { readServerInfo: vi.fn(async () => runningServerInfo()) });
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
     const { receive } = aboutPanel();
     vscodeMock.commands.executeCommand.mockClear();
     await receive({ action: 'compactDatabase' });
     await receive({ action: 'stopOutdatedServer', key: 'service-id' });
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalled();
-    expect(registeredCommands.has('varro.database.compact')).toBe(false);
+    expect(registeredCommands.has('opencode.database.compact')).toBe(false);
   });
 
   it('renders the page synchronously before server reads or report creation finish', async () => {
@@ -490,7 +490,7 @@ describe('About command', () => {
         })
     );
     const { sidebar } = register('/repo', { readServerInfo });
-    const opening = runCommand('varro.about');
+    const opening = runCommand('opencode.about');
     try {
       expect(vscodeMock.window.createWebviewPanel).toHaveBeenCalledOnce();
       const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)!.value;
@@ -526,7 +526,7 @@ describe('About command', () => {
     };
     const readServerInfo = vi.fn().mockResolvedValue(info);
     const { sidebar } = register('/repo', { readServerInfo });
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
     const { panel, receive } = aboutPanel();
     const html = panel.webview.html;
     const installedOn = new Date(2026, 8, 30, 12, 34, 56).toLocaleString(undefined, {
@@ -544,7 +544,7 @@ describe('About command', () => {
     expect(root.querySelector('[data-about-field="serverProcessId"]')?.textContent).toBe('1234');
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
       expect.stringContaining('  - **PID:** `1234`'),
-      'Varro About',
+      'OpenCode About',
       false
     );
     expect(root.querySelector('[data-about-field="serverStartedOn"]')?.textContent).not.toBe(
@@ -552,7 +552,7 @@ describe('About command', () => {
     );
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
       expect.stringContaining(`  - **Installed on:** ${installedOn} (CLI file creation date)`),
-      'Varro About',
+      'OpenCode About',
       false
     );
     readServerInfo.mockResolvedValue({
@@ -607,7 +607,7 @@ describe('About command', () => {
       register('/repo', {
         readServerInfo: vi.fn().mockResolvedValue({ ...runningServerInfo(), cliInstalledAt }),
       });
-      await runCommand('varro.about');
+      await runCommand('opencode.about');
       const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)!.value;
       const root = renderedAbout(panel);
       expect(root.querySelector('[data-about-field="installedOn"]')?.textContent).toBe('Unknown');
@@ -618,7 +618,7 @@ describe('About command', () => {
     const info = runningServerInfo();
     const readServerInfo = vi.fn().mockResolvedValue(info);
     register('/repo', { readServerInfo });
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)!.value;
     panel.webview.postMessage.mockClear();
     const receive = panel.webview.onDidReceiveMessage.mock.calls[0]![0];
@@ -651,14 +651,14 @@ describe('About command', () => {
     const info = runningServerInfo();
     const readServerInfo = vi.fn().mockResolvedValue(info);
     register('/repo', { readServerInfo });
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)!.value;
     panel.webview.postMessage.mockClear();
     const receive = panel.webview.onDidReceiveMessage.mock.calls[0]![0];
     readServerInfo.mockRejectedValueOnce(new Error('server unreachable'));
     await receive({ action: 'refresh' });
     expect(loggerMock.warn).toHaveBeenLastCalledWith(
-      'Failed to refresh Varro about: server unreachable'
+      'Failed to refresh OpenCode about: server unreachable'
     );
     expect(vscodeMock.window.showErrorMessage).not.toHaveBeenCalled();
     expect(panel.webview.postMessage).not.toHaveBeenCalled();
@@ -682,7 +682,7 @@ describe('About command', () => {
         activeAgentError: 'api_key=secret-credential',
       }),
     });
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
     const { panel, receive } = aboutPanel();
     const root = document.createElement('div');
     root.innerHTML = panel.webview.html;
@@ -701,7 +701,7 @@ describe('About command', () => {
     expect(vscodeMock.env.clipboard.writeText).toHaveBeenLastCalledWith(
       expect.stringContaining('/Users/alex/opencode')
     );
-    const destination = { fsPath: '/tmp/varro-diagnostics.md' };
+    const destination = { fsPath: '/tmp/opencode-diagnostics.md' };
     vscodeMock.window.showSaveDialog.mockResolvedValueOnce(destination);
     await receive({ action: 'saveDiagnostics' });
     expect(vscodeMock.workspace.fs.writeFile).toHaveBeenLastCalledWith(
@@ -731,19 +731,19 @@ describe('About command', () => {
       }),
     });
 
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
 
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
       expect.stringContaining('  - **Active sessions:** `1`'),
-      'Varro About',
+      'OpenCode About',
       false
     );
     const aboutMarkdown = sidebar.openMarkdownDocument.mock.calls[0]?.[0] ?? '';
-    expect(aboutMarkdown).toMatch(/^# Varro\n/);
-    expect(aboutMarkdown).not.toContain('# Varro About');
+    expect(aboutMarkdown).toMatch(/^# OpenCode\n/);
+    expect(aboutMarkdown).not.toContain('# OpenCode About');
     expect(aboutMarkdown).toContain('> An OpenCode agent workbench built for Visual Studio Code.');
     expect(aboutMarkdown).toContain(
-      '| Varro | OpenCode CLI | Server |\n| :--- | :--- | :--- |\n| `unknown` | `2.0.14` | **Healthy** |'
+      '| Extension | OpenCode CLI | Server |\n| :--- | :--- | :--- |\n| `unknown` | `2.0.14` | **Healthy** |'
     );
     expect(aboutMarkdown).not.toMatch(
       /SDK version|Minimum supported version|Maximum tested version|CLI command/
@@ -758,26 +758,13 @@ describe('About command', () => {
     expect(aboutMarkdown).not.toContain('## Diagnostics');
     expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
       expect.stringContaining('[GitHub](https://github.com/kiakimov/vscode-opencode)'),
-      'Varro About',
+      'OpenCode About',
       false
     );
-    expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
-      expect.stringContaining(
-        '[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=koltyakov.varro)'
-      ),
-      'Varro About',
-      false
-    );
-    expect(sidebar.openMarkdownDocument).toHaveBeenCalledWith(
-      expect.stringContaining(
-        '[Open VSX Registry](https://open-vsx.org/extension/koltyakov/varro)'
-      ),
-      'Varro About',
-      false
-    );
+    expect(aboutMarkdown).not.toMatch(/Marketplace|Open VSX/);
     expect(vscodeMock.window.createWebviewPanel).toHaveBeenCalledWith(
-      'varro.about',
-      'About Varro',
+      'opencode.about',
+      'About OpenCode',
       vscodeMock.ViewColumn.Active,
       {
         enableScripts: true,
@@ -785,7 +772,7 @@ describe('About command', () => {
       }
     );
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)?.value;
-    expect(panel?.webview.html).toContain('<h1>Varro</h1>');
+    expect(panel?.webview.html).toContain('<h1>OpenCode</h1>');
     expect(panel?.webview.html).toContain('src="webview:/extension/assets/icon.png"');
     expect(
       renderedAbout(panel!).querySelector('[data-about-field="statusLabel"]')?.textContent
@@ -807,7 +794,7 @@ describe('About command', () => {
       })
     );
     const updateInstruction =
-      'Restart the OpenCode server after the update, then reconnect Varro. To update now, run:';
+      'Restart the OpenCode server after the update, then reconnect the extension. To update now, run:';
     expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(
       expect.objectContaining({
         content: expect.stringContaining(
@@ -828,20 +815,20 @@ describe('About command', () => {
       readServerInfo: vi.fn().mockResolvedValue({ ...localServerInfo(), mode: 'remote' }),
     });
 
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
 
     const aboutMarkdown = sidebar.openMarkdownDocument.mock.calls[0]?.[0] ?? '';
     expect(aboutMarkdown).toContain(
-      `**OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available.**\n\nRestart the OpenCode server after the update, then reconnect Varro. To update now, run:`
+      `**OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available.**\n\nRestart the OpenCode server after the update, then reconnect the extension. To update now, run:`
     );
-    expect(aboutMarkdown).not.toContain('Varro installs it automatically');
+    expect(aboutMarkdown).not.toContain('The extension installs it automatically');
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)?.value;
     expect(renderedAbout(panel!).documentElement.outerHTML).toContain(
-      `OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available. Restart the OpenCode server after the update, then reconnect Varro. To update now, run: bun add -g --trust @opencode/cli@latest`
+      `OpenCode ${MAXIMUM_TESTED_OPENCODE_VERSION} is available. Restart the OpenCode server after the update, then reconnect the extension. To update now, run: bun add -g --trust @opencode/cli@latest`
     );
   });
 
-  it('does not claim that Varro restarts the server on a newer installed CLI', async () => {
+  it('does not claim that the extension restarts the server on a newer installed CLI', async () => {
     const { sidebar } = register('/repo', {
       readServerInfo: vi.fn().mockResolvedValue({
         ...localServerInfo(),
@@ -853,10 +840,10 @@ describe('About command', () => {
       }),
     });
 
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
 
     const aboutMarkdown = sidebar.openMarkdownDocument.mock.calls[0]?.[0] ?? '';
-    expect(aboutMarkdown).not.toContain('Varro restarts the server');
+    expect(aboutMarkdown).not.toContain('The extension restarts the server');
     const panel = vscodeMock.window.createWebviewPanel.mock.results.at(-1)?.value;
     expect(renderedAbout(panel!).documentElement.outerHTML).not.toContain(
       'OpenCode update installed'
@@ -873,7 +860,7 @@ describe('About command', () => {
       }),
     });
 
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
 
     expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -957,7 +944,7 @@ describe('OpenCode.json command', () => {
     vscodeMock.workspace.fs.stat.mockResolvedValue({ type: 1 });
     register(null);
 
-    await runCommand('varro.chat.openOpenCodeConfig');
+    await runCommand('opencode.chat.openOpenCodeConfig');
 
     expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith(uri);
     expect(vscodeMock.window.showTextDocument).toHaveBeenCalledWith({ uri }, { preview: false });
@@ -969,7 +956,7 @@ describe('OpenCode.json command', () => {
     vscodeMock.workspace.fs.stat.mockRejectedValue({ code: 'FileNotFound' });
     register();
 
-    await runCommand('varro.chat.openOpenCodeConfig');
+    await runCommand('opencode.chat.openOpenCodeConfig');
 
     expect(vscodeMock.workspace.fs.createDirectory).toHaveBeenCalledWith(
       fileUri('/config/opencode')
@@ -984,7 +971,7 @@ describe('OpenCode.json command', () => {
   it('directs attach-only users to the server host', async () => {
     register('/repo', { isAttachOnly: true });
 
-    await runCommand('varro.chat.openOpenCodeConfig');
+    await runCommand('opencode.chat.openOpenCodeConfig');
 
     expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining('server host')
@@ -997,7 +984,7 @@ describe('OpenCode.json command', () => {
 describe('AGENTS.md commands', () => {
   it('explains external global configuration without touching local files', async () => {
     register('/repo', { isAttachOnly: true });
-    await expect(runCommand('varro.agents.openGlobal')).resolves.toBeUndefined();
+    await expect(runCommand('opencode.agents.openGlobal')).resolves.toBeUndefined();
     expect(vscodeMock.window.showInformationMessage).toHaveBeenCalledWith(
       expect.stringContaining('attach-only mode')
     );
@@ -1015,7 +1002,7 @@ describe('AGENTS.md commands', () => {
     vscodeMock.workspace.fs.stat.mockRejectedValueOnce({ code: 'FileNotFound' });
     register();
 
-    await runCommand('varro.agents.openGlobal');
+    await runCommand('opencode.agents.openGlobal');
 
     expect(vscodeMock.workspace.fs.createDirectory).toHaveBeenCalledWith({
       fsPath: '/config/opencode',
@@ -1035,7 +1022,7 @@ describe('AGENTS.md commands', () => {
   it('opens an existing project AGENTS.md without overwriting it and prefills /init', async () => {
     const { sidebar } = register('/repo');
 
-    await runCommand('varro.agents.initializeProject');
+    await runCommand('opencode.agents.initializeProject');
 
     expect(vscodeMock.workspace.fs.writeFile).not.toHaveBeenCalled();
     expect(vscodeMock.workspace.openTextDocument).toHaveBeenCalledWith({
@@ -1043,7 +1030,7 @@ describe('AGENTS.md commands', () => {
     });
     expect(sidebar.openNewChat).toHaveBeenCalledExactlyOnceWith('/init');
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
@@ -1051,7 +1038,7 @@ describe('AGENTS.md commands', () => {
     vscodeMock.workspace.fs.stat.mockRejectedValueOnce({ code: 'FileNotFound' });
     register('/repo');
 
-    await runCommand('varro.agents.initializeProject');
+    await runCommand('opencode.agents.initializeProject');
 
     const [, content] = vscodeMock.workspace.fs.writeFile.mock.calls[0] ?? [];
     expect(content).toBeInstanceOf(Uint8Array);
@@ -1061,21 +1048,21 @@ describe('AGENTS.md commands', () => {
   it('requires an open project before initializing project AGENTS.md', async () => {
     const { sidebar } = register(null);
 
-    await runCommand('varro.agents.initializeProject');
+    await runCommand('opencode.agents.initializeProject');
 
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
-      'Varro: Open a project before initializing AGENTS.md.'
+      'OpenCode: Open a project before initializing AGENTS.md.'
     );
     expect(vscodeMock.workspace.fs.createDirectory).not.toHaveBeenCalled();
     expect(sidebar.post).not.toHaveBeenCalled();
   });
 
   it('does not initialize project AGENTS.md in the no-project scratch folder', async () => {
-    const { contextProvider, sidebar } = register('/varro/scratch');
+    const { contextProvider, sidebar } = register('/opencode/scratch');
     contextProvider.context.workspaceFolders = [];
-    await runCommand('varro.agents.initializeProject');
+    await runCommand('opencode.agents.initializeProject');
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
-      'Varro: Open a project before initializing AGENTS.md.'
+      'OpenCode: Open a project before initializing AGENTS.md.'
     );
     expect(vscodeMock.workspace.openTextDocument).not.toHaveBeenCalled();
     expect(sidebar.openNewChat).not.toHaveBeenCalled();
@@ -1088,19 +1075,19 @@ describe('terminal selection command', () => {
   });
 
   it.each([
-    ['no-terminal', 'Varro: Open and focus a terminal first.'],
-    ['empty-selection', 'Varro: Select text in the terminal first.'],
+    ['no-terminal', 'OpenCode: Open and focus a terminal first.'],
+    ['empty-selection', 'OpenCode: Select text in the terminal first.'],
   ] as const)('clears the webview after a %s recapture', async (reason, warning) => {
     const { contextProvider, sidebar } = register();
     contextProvider.terminalSelection = { text: 'stale output', terminalName: 'Terminal 1' };
     contextProvider.captureTerminalSelection.mockResolvedValue({ ok: false, reason });
 
-    await runCommand('varro.chat.addTerminalSelectionToContext');
+    await runCommand('opencode.chat.addTerminalSelectionToContext');
 
     expect(sidebar.postTerminalSelection).toHaveBeenCalledWith(null);
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(warning);
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
@@ -1109,12 +1096,12 @@ describe('terminal selection command', () => {
     contextProvider.terminalSelection = { text: 'stale output', terminalName: 'Terminal 1' };
     contextProvider.captureTerminalSelection.mockRejectedValue(new Error('copy failed'));
 
-    await runCommand('varro.chat.addTerminalSelectionToContext');
+    await runCommand('opencode.chat.addTerminalSelectionToContext');
 
     expect(sidebar.postTerminalSelection).toHaveBeenCalledWith(null);
     expect(vscodeMock.window.showWarningMessage).not.toHaveBeenCalled();
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
@@ -1128,7 +1115,7 @@ describe('terminal selection command', () => {
       terminalName: 'Terminal 1',
     });
 
-    await runCommand('varro.chat.addTerminalSelectionToContext');
+    await runCommand('opencode.chat.addTerminalSelectionToContext');
 
     expect(sidebar.postTerminalSelection).toHaveBeenCalledWith(
       { text: 'npm test', terminalName: 'Terminal 1' },
@@ -1150,19 +1137,19 @@ describe('terminal selection command', () => {
       return { viewId: 'editor-new', revealed: true };
     });
 
-    await runCommand('varro.chat.addTerminalSelectionToContext');
+    await runCommand('opencode.chat.addTerminalSelectionToContext');
 
     expect(sidebar.postTerminalSelection).toHaveBeenCalledWith(captured, 'editor-new');
     expect(sidebar.revealContextTarget).not.toHaveBeenCalled();
   });
 });
 
-describe('varro.chat.addToContext', () => {
+describe('opencode.chat.addToContext', () => {
   const FILE = 1;
   const DIRECTORY = 2;
 
   async function addToContext(...args: unknown[]) {
-    const handler = registeredCommands.get('varro.chat.addToContext');
+    const handler = registeredCommands.get('opencode.chat.addToContext');
     expect(handler).toBeTypeOf('function');
     await handler?.(...args);
   }
@@ -1188,7 +1175,7 @@ describe('varro.chat.addToContext', () => {
       'sidebar'
     );
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
@@ -1205,7 +1192,7 @@ describe('varro.chat.addToContext', () => {
     );
     expect(sidebar.revealContextTarget).toHaveBeenCalledWith('editor-1', expect.any(Function));
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
@@ -1358,31 +1345,31 @@ describe('sidebar navigation commands', () => {
   it('leaves the generated view-focus command registered by VS Code untouched', () => {
     register();
 
-    expect(registeredCommands.has('varro.chat.focus')).toBe(false);
-    expect(registeredCommands.has('varro.chat.focusInput')).toBe(true);
+    expect(registeredCommands.has('opencode.chat.focus')).toBe(false);
+    expect(registeredCommands.has('opencode.chat.focusInput')).toBe(true);
   });
 
   it('focuses the chat composer without revealing the session list', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.focusInput');
+    await runCommand('opencode.chat.focusInput');
 
     expect(sidebar.focusChat).toHaveBeenCalledOnce();
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
   it('reveals the primary container for every session list path in fork hosts', async () => {
-    const primaryContainer = 'workbench.view.extension.varro-primary';
+    const primaryContainer = 'workbench.view.extension.opencode-primary';
     register('/repo', {}, primaryContainer);
 
-    for (const command of ['varro.chat.statusBarClick', 'varro.chat.searchSessions']) {
+    for (const command of ['opencode.chat.statusBarClick', 'opencode.chat.searchSessions']) {
       await runCommand(command);
     }
 
     const revealCalls = vscodeMock.commands.executeCommand.mock.calls.filter(([command]) =>
-      String(command).startsWith('workbench.view.extension.varro')
+      String(command).startsWith('workbench.view.extension.opencode')
     );
     expect(revealCalls).toHaveLength(2);
     expect(revealCalls.every(([command]) => command === primaryContainer)).toBe(true);
@@ -1392,13 +1379,13 @@ describe('sidebar navigation commands', () => {
     const { sidebar } = register();
 
     for (const command of [
-      'varro.chat.focusInput',
-      'varro.chat.newSession',
-      'varro.chat.abort',
-      'varro.chat.previousSession',
-      'varro.chat.nextSession',
-      'varro.chat.navigateBack',
-      'varro.chat.navigateForward',
+      'opencode.chat.focusInput',
+      'opencode.chat.newSession',
+      'opencode.chat.abort',
+      'opencode.chat.previousSession',
+      'opencode.chat.nextSession',
+      'opencode.chat.navigateBack',
+      'opencode.chat.navigateForward',
     ]) {
       await runCommand(command);
     }
@@ -1410,24 +1397,24 @@ describe('sidebar navigation commands', () => {
     expect(sidebar.navigateHistory).toHaveBeenCalledTimes(2);
     expect(
       vscodeMock.commands.executeCommand.mock.calls.filter(([command]) =>
-        String(command).startsWith('workbench.view.extension.varro')
+        String(command).startsWith('workbench.view.extension.opencode')
       )
     ).toEqual([]);
   });
 
   it('reveals the primary container for project and context paths in fork hosts', async () => {
-    const primaryContainer = 'workbench.view.extension.varro-primary';
+    const primaryContainer = 'workbench.view.extension.opencode-primary';
     const { contextProvider } = register('/repo', {}, primaryContainer);
     contextProvider.terminalSelection = { text: 'selected output', terminalName: 'Terminal 1' };
     contextProvider.captureTerminalSelection.mockResolvedValue({ ok: true });
     vscodeMock.window.activeTextEditor = editorWithSelection('/repo/a.ts', 0, 1) as never;
 
-    await runCommand('varro.chat.addTerminalSelectionToContext');
-    await runCommand('varro.chat.addSelectionToContext');
-    await runCommand('varro.chat.addToContext', fileUri('/repo/a.ts'));
+    await runCommand('opencode.chat.addTerminalSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addToContext', fileUri('/repo/a.ts'));
 
     const revealCalls = vscodeMock.commands.executeCommand.mock.calls.filter(([command]) =>
-      String(command).startsWith('workbench.view.extension.varro')
+      String(command).startsWith('workbench.view.extension.opencode')
     );
     expect(revealCalls).toHaveLength(3);
     expect(revealCalls.every(([command]) => command === primaryContainer)).toBe(true);
@@ -1437,7 +1424,7 @@ describe('sidebar navigation commands', () => {
     const { sidebar } = register();
     sidebar.focusChat.mockRejectedValueOnce(new Error('no editor column'));
 
-    await expect(runCommand('varro.chat.focusInput')).resolves.toBeUndefined();
+    await expect(runCommand('opencode.chat.focusInput')).resolves.toBeUndefined();
 
     expect(vscodeMock.window.showErrorMessage).not.toHaveBeenCalled();
   });
@@ -1446,7 +1433,7 @@ describe('sidebar navigation commands', () => {
     const { sidebar } = register();
     sidebar.getStatusBarClickAction.mockReturnValue('attention');
 
-    await runCommand('varro.chat.statusBarClick');
+    await runCommand('opencode.chat.statusBarClick');
 
     expect(sidebar.openAttentionSessions).toHaveBeenCalledOnce();
     expect(sidebar.focusChat).not.toHaveBeenCalled();
@@ -1456,7 +1443,7 @@ describe('sidebar navigation commands', () => {
     const { sidebar } = register();
     sidebar.getStatusBarClickAction.mockReturnValue('sibling');
 
-    await runCommand('varro.chat.statusBarClick');
+    await runCommand('opencode.chat.statusBarClick');
 
     expect(sidebar.openSiblingWorkspaceSessions).toHaveBeenCalledOnce();
     expect(sidebar.focusChat).not.toHaveBeenCalled();
@@ -1465,10 +1452,10 @@ describe('sidebar navigation commands', () => {
   it('only reveals the session list from the status bar when nothing needs attention', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.statusBarClick');
+    await runCommand('opencode.chat.statusBarClick');
 
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
     expect(sidebar.openAttentionSessions).not.toHaveBeenCalled();
     expect(sidebar.openSiblingWorkspaceSessions).not.toHaveBeenCalled();
@@ -1478,29 +1465,29 @@ describe('sidebar navigation commands', () => {
   it('reveals the view before opening session search', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.searchSessions');
+    await runCommand('opencode.chat.searchSessions');
 
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
     expect(sidebar.searchSessions).toHaveBeenCalledOnce();
   });
 
-  it('opens the same Varro settings search as the settings slash command', async () => {
+  it('opens the same OpenCode settings search as the settings slash command', async () => {
     register();
 
-    await runCommand('varro.chat.openSettings');
+    await runCommand('opencode.chat.openSettings');
 
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
       'workbench.action.openSettings',
-      'Varro >'
+      'OpenCode >'
     );
   });
 
   it('shows inline file changes in the user setting by default', async () => {
     register();
 
-    await runCommand('varro.chat.showFileDiffs');
+    await runCommand('opencode.chat.showFileDiffs');
 
     expect(configUpdateMock).toHaveBeenCalledWith('chat.showFileDiffs', true, 1);
   });
@@ -1509,7 +1496,7 @@ describe('sidebar navigation commands', () => {
     configInspectMock.mockReturnValue({ workspaceValue: true });
     register();
 
-    await runCommand('varro.chat.hideFileDiffs');
+    await runCommand('opencode.chat.hideFileDiffs');
 
     expect(configUpdateMock).toHaveBeenCalledWith('chat.showFileDiffs', false, 2);
   });
@@ -1517,8 +1504,8 @@ describe('sidebar navigation commands', () => {
   it('switches the single chat tab mode of this window only', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.enableSingleChatTab');
-    await runCommand('varro.chat.disableSingleChatTab');
+    await runCommand('opencode.chat.enableSingleChatTab');
+    await runCommand('opencode.chat.disableSingleChatTab');
 
     expect(sidebar.setSingleChatTab.mock.calls).toEqual([[true], [false]]);
     expect(configUpdateMock).not.toHaveBeenCalled();
@@ -1527,42 +1514,42 @@ describe('sidebar navigation commands', () => {
   it('opens skill settings in the revealed view', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.openSkillSettings');
+    await runCommand('opencode.chat.openSkillSettings');
 
     expect(sidebar.openSkillSettings).toHaveBeenCalledOnce();
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
   it('opens MCP settings in the revealed view', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.openMcpSettings');
+    await runCommand('opencode.chat.openMcpSettings');
 
     expect(sidebar.openMcpSettings).toHaveBeenCalledOnce();
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
   it('opens plugin settings in the revealed view', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.openPluginSettings');
+    await runCommand('opencode.chat.openPluginSettings');
 
     expect(sidebar.openPluginSettings).toHaveBeenCalledOnce();
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
   it('does not register removed database maintenance and usage export commands', () => {
     register();
     for (const command of [
-      'varro.chat.deleteOldSessions',
-      'varro.chat.exportUsageCsv',
-      'varro.database.compact',
+      'opencode.chat.deleteOldSessions',
+      'opencode.chat.exportUsageCsv',
+      'opencode.database.compact',
     ])
       expect(registeredCommands.has(command)).toBe(false);
   });
@@ -1570,17 +1557,17 @@ describe('sidebar navigation commands', () => {
   it('opens the OpenCode version history', async () => {
     register();
 
-    await runCommand('varro.openOpenCodeChangelog');
+    await runCommand('opencode.openOpenCodeChangelog');
 
     expect(vscodeMock.env.openExternal).toHaveBeenCalledWith({
       value: 'https://opencode.ai/changelog',
     });
   });
 
-  it('opens the Varro GitHub repository', async () => {
+  it('opens the OpenCode GitHub repository', async () => {
     register();
 
-    await runCommand('varro.openGitHub');
+    await runCommand('opencode.openGitHub');
 
     expect(vscodeMock.Uri.parse).toHaveBeenCalledWith(
       'https://github.com/kiakimov/vscode-opencode'
@@ -1595,9 +1582,9 @@ describe('sidebar navigation commands', () => {
     async (url) => {
       register();
 
-      await runCommand('varro.chat.copyLink', {
-        webviewSection: 'varroExternalLink',
-        varroLinkUrl: url,
+      await runCommand('opencode.chat.copyLink', {
+        webviewSection: 'openCodeExternalLink',
+        openCodeLinkUrl: url,
       });
 
       expect(vscodeMock.env.clipboard.writeText).toHaveBeenCalledWith(url);
@@ -1612,7 +1599,7 @@ describe('sidebar navigation commands', () => {
     'https://example.com/docs?q=one&next=two#section',
   ])('copies the whole link text %s independently of the selected word', async (text) => {
     register();
-    await runCommand('varro.chat.copyLinkText', { varroLinkText: text });
+    await runCommand('opencode.chat.copyLinkText', { openCodeLinkText: text });
     expect(vscodeMock.env.clipboard.writeText).toHaveBeenCalledExactlyOnceWith(text);
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalled();
     expect(vscodeMock.env.openExternal).not.toHaveBeenCalled();
@@ -1621,49 +1608,52 @@ describe('sidebar navigation commands', () => {
   it('copies the whole quote text from a blockquote context', async () => {
     register();
     const text = 'A few additions.\n\n- Is CORS set up?';
-    await runCommand('varro.chat.copyQuote', { varroQuoteText: text });
+    await runCommand('opencode.chat.copyQuote', { openCodeQuoteText: text });
     expect(vscodeMock.env.clipboard.writeText).toHaveBeenCalledExactlyOnceWith(text);
   });
 
-  it.each([undefined, null, {}, { varroQuoteText: 42 }, { varroQuoteText: '' }])(
+  it.each([undefined, null, {}, { openCodeQuoteText: 42 }, { openCodeQuoteText: '' }])(
     'rejects malformed copy-quote context %j',
     async (context) => {
       register();
-      await expect(runCommand('varro.chat.copyQuote', context)).rejects.toThrow(
+      await expect(runCommand('opencode.chat.copyQuote', context)).rejects.toThrow(
         'No valid quote text was provided'
       );
       expect(vscodeMock.env.clipboard.writeText).not.toHaveBeenCalled();
     }
   );
 
-  it.each([undefined, null, {}, { varroLinkText: 42 }, { varroLinkText: '' }])(
+  it.each([undefined, null, {}, { openCodeLinkText: 42 }, { openCodeLinkText: '' }])(
     'rejects malformed copy-text context %j',
     async (context) => {
       register();
-      await expect(runCommand('varro.chat.copyLinkText', context)).rejects.toThrow(
+      await expect(runCommand('opencode.chat.copyLinkText', context)).rejects.toThrow(
         'No valid link text was provided'
       );
       expect(vscodeMock.env.clipboard.writeText).not.toHaveBeenCalled();
     }
   );
 
-  it.each([undefined, null, {}, { varroLinkUrl: 42 }, { varroLinkUrl: 'javascript:alert(1)' }])(
-    'rejects malformed copy-link context %j',
-    async (context) => {
-      register();
+  it.each([
+    undefined,
+    null,
+    {},
+    { openCodeLinkUrl: 42 },
+    { openCodeLinkUrl: 'javascript:alert(1)' },
+  ])('rejects malformed copy-link context %j', async (context) => {
+    register();
 
-      await expect(runCommand('varro.chat.copyLink', context)).rejects.toThrow(
-        'No valid external link was provided'
-      );
-      expect(vscodeMock.env.clipboard.writeText).not.toHaveBeenCalled();
-    }
-  );
+    await expect(runCommand('opencode.chat.copyLink', context)).rejects.toThrow(
+      'No valid external link was provided'
+    );
+    expect(vscodeMock.env.clipboard.writeText).not.toHaveBeenCalled();
+  });
 
   it('does not open session search when the view cannot be revealed', async () => {
     const { sidebar } = register();
     vscodeMock.commands.executeCommand.mockRejectedValueOnce(new Error('no such view'));
 
-    await runCommand('varro.chat.searchSessions');
+    await runCommand('opencode.chat.searchSessions');
 
     expect(sidebar.searchSessions).not.toHaveBeenCalled();
   });
@@ -1676,9 +1666,9 @@ describe('sidebar navigation commands', () => {
   ])('copies the full context-menu file path %s without opening it', async (path) => {
     register();
 
-    await runCommand('varro.chat.copyPath', {
-      webviewSection: 'varroFileLink',
-      varroFilePath: path,
+    await runCommand('opencode.chat.copyPath', {
+      webviewSection: 'openCodeFileLink',
+      openCodeFilePath: path,
     });
 
     expect(vscodeMock.env.clipboard.writeText).toHaveBeenCalledExactlyOnceWith(path);
@@ -1690,13 +1680,13 @@ describe('sidebar navigation commands', () => {
     undefined,
     null,
     {},
-    { varroFilePath: 42 },
-    { varroFilePath: '' },
-    { varroFilePath: ' ' },
+    { openCodeFilePath: 42 },
+    { openCodeFilePath: '' },
+    { openCodeFilePath: ' ' },
   ])('rejects malformed copy-path context %j', async (fileContext) => {
     register();
 
-    await expect(runCommand('varro.chat.copyPath', fileContext)).rejects.toThrow(
+    await expect(runCommand('opencode.chat.copyPath', fileContext)).rejects.toThrow(
       'No valid file path was provided'
     );
     expect(vscodeMock.env.clipboard.writeText).not.toHaveBeenCalled();
@@ -1705,8 +1695,8 @@ describe('sidebar navigation commands', () => {
   it('opens a new editor chat for new-session and aborts the command target chat', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.newSession');
-    await runCommand('varro.chat.abort');
+    await runCommand('opencode.chat.newSession');
+    await runCommand('opencode.chat.abort');
 
     expect(sidebar.openNewEditor).toHaveBeenCalledExactlyOnceWith();
     expect(sidebar.abortChat).toHaveBeenCalledOnce();
@@ -1715,7 +1705,7 @@ describe('sidebar navigation commands', () => {
   it('opens a new editor chat from the editor-title action', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.newEditor');
+    await runCommand('opencode.chat.newEditor');
 
     expect(sidebar.openNewEditor).toHaveBeenCalledOnce();
   });
@@ -1723,22 +1713,22 @@ describe('sidebar navigation commands', () => {
   it('opens a new terminal from the editor-title action', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.newTerminalEditor');
+    await runCommand('opencode.chat.newTerminalEditor');
 
     expect(sidebar.openNewTerminalEditor).toHaveBeenCalledOnce();
   });
 
   it('opens a compact chat window from the command palette', async () => {
     const { sidebar } = register();
-    await runCommand('varro.chat.newWindow');
+    await runCommand('opencode.chat.newWindow');
     expect(sidebar.openNewWindow).toHaveBeenCalledOnce();
   });
 
   it('switches sessions in both directions', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.previousSession');
-    await runCommand('varro.chat.nextSession');
+    await runCommand('opencode.chat.previousSession');
+    await runCommand('opencode.chat.nextSession');
 
     expect(sidebar.switchSession).toHaveBeenNthCalledWith(1, 'previous');
     expect(sidebar.switchSession).toHaveBeenNthCalledWith(2, 'next');
@@ -1747,8 +1737,8 @@ describe('sidebar navigation commands', () => {
   it('navigates session history in both directions', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.navigateBack');
-    await runCommand('varro.chat.navigateForward');
+    await runCommand('opencode.chat.navigateBack');
+    await runCommand('opencode.chat.navigateForward');
 
     expect(sidebar.navigateHistory).toHaveBeenNthCalledWith(1, 'back');
     expect(sidebar.navigateHistory).toHaveBeenNthCalledWith(2, 'forward');
@@ -1757,7 +1747,7 @@ describe('sidebar navigation commands', () => {
   it('opens the source control view', async () => {
     register();
 
-    await runCommand('varro.openSourceControl');
+    await runCommand('opencode.openSourceControl');
 
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith('workbench.view.scm');
   });
@@ -1766,7 +1756,7 @@ describe('sidebar navigation commands', () => {
     const { sidebar } = register();
     const sourceControl = { id: 'git', rootUri: fileUri('/repo') };
 
-    await runCommand('varro.generateCommitMessage', sourceControl);
+    await runCommand('opencode.generateCommitMessage', sourceControl);
 
     expect(sidebar.generateCommitMessage).toHaveBeenCalledWith(sourceControl);
   });
@@ -1774,21 +1764,21 @@ describe('sidebar navigation commands', () => {
   it('forwards the selected source control to commit-message cancellation', async () => {
     const { sidebar } = register();
     const sourceControl = { id: 'git', rootUri: fileUri('/repo') };
-    await runCommand('varro.cancelCommitMessage', sourceControl);
+    await runCommand('opencode.cancelCommitMessage', sourceControl);
     expect(sidebar.cancelCommitMessage).toHaveBeenCalledWith(sourceControl);
   });
 
   it.each([
     [
-      'varro.chat.explainSelection',
+      'opencode.chat.explainSelection',
       'Explain the selected code clearly, including its purpose, control flow, important assumptions, and any non-obvious behavior.',
     ],
     [
-      'varro.chat.reviewSelection',
+      'opencode.chat.reviewSelection',
       'Review the selected code for correctness, regressions, security, maintainability, and missing tests. Lead with concrete findings ordered by severity.',
     ],
     [
-      'varro.chat.improveSelection',
+      'opencode.chat.improveSelection',
       'Improve the selected code. Preserve its intended behavior unless a change is needed to fix a concrete problem, and verify the result.',
     ],
   ])('starts a focused session for %s', async (command, prompt) => {
@@ -1809,7 +1799,7 @@ describe('sidebar navigation commands', () => {
     ]);
     expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
@@ -1817,10 +1807,10 @@ describe('sidebar navigation commands', () => {
     const { sidebar } = register();
     vscodeMock.window.activeTextEditor = undefined;
 
-    await runCommand('varro.chat.explainSelection');
+    await runCommand('opencode.chat.explainSelection');
 
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
-      'Varro: Select text in a saved workspace file first.'
+      'OpenCode: Select text in a saved workspace file first.'
     );
     expect(sidebar.openNewChat).not.toHaveBeenCalled();
   });
@@ -1844,7 +1834,7 @@ describe('context reveal completion', () => {
           })
       );
       const { contextProvider } = register('/repo', {}, revealSidebar);
-      let command = 'varro.chat.addTerminalSelectionToContext';
+      let command = 'opencode.chat.addTerminalSelectionToContext';
       let args: unknown[] = [];
       if (source === 'terminal') {
         contextProvider.terminalSelection = {
@@ -1853,10 +1843,10 @@ describe('context reveal completion', () => {
         };
         contextProvider.captureTerminalSelection.mockResolvedValue({ ok: true });
       } else if (source === 'selection') {
-        command = 'varro.chat.addSelectionToContext';
+        command = 'opencode.chat.addSelectionToContext';
         vscodeMock.window.activeTextEditor = editorWithSelection('/repo/a.ts', 0, 1) as never;
       } else {
-        command = 'varro.chat.addToContext';
+        command = 'opencode.chat.addToContext';
         args = [fileUri('/repo/a.ts')];
       }
       let settled = false;
@@ -1874,7 +1864,7 @@ describe('context reveal completion', () => {
   );
 });
 
-describe('varro.server.restart', () => {
+describe('opencode.server.restart', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -1885,7 +1875,7 @@ describe('varro.server.restart', () => {
       status: { state: 'running' },
     });
 
-    await runCommand('varro.server.restart');
+    await runCommand('opencode.server.restart');
 
     expect(sidebar.post).toHaveBeenCalledWith({ type: 'providers/refresh' });
   });
@@ -1894,7 +1884,7 @@ describe('varro.server.restart', () => {
     const restart = vi.fn().mockResolvedValue('http://127.0.0.1:4096');
     register('/repo', { restart, status: { state: 'running' } });
 
-    await runCommand('varro.server.restart', { force: true });
+    await runCommand('opencode.server.restart', { force: true });
 
     expect(restart).toHaveBeenCalledExactlyOnceWith();
   });
@@ -1905,7 +1895,7 @@ describe('varro.server.restart', () => {
       status: { state: 'running' },
     });
 
-    await runCommand('varro.server.restart');
+    await runCommand('opencode.server.restart');
 
     expect(errorHubMock.report).toHaveBeenCalledWith({
       code: 'server-start',
@@ -1921,7 +1911,7 @@ describe('varro.server.restart', () => {
       status: { state: 'error' },
     });
 
-    await runCommand('varro.server.restart');
+    await runCommand('opencode.server.restart');
 
     expect(errorHubMock.report).toHaveBeenCalledExactlyOnceWith({
       code: 'server-start',
@@ -1934,18 +1924,18 @@ describe('varro.server.restart', () => {
   });
 });
 
-describe('varro.showOutput', () => {
+describe('opencode.showOutput', () => {
   it('shows the extension output channel', async () => {
     vi.clearAllMocks();
     register();
 
-    await runCommand('varro.showOutput');
+    await runCommand('opencode.showOutput');
 
     expect(loggerMock.show).toHaveBeenCalledOnce();
   });
 });
 
-describe('varro.about', () => {
+describe('opencode.about', () => {
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -1955,10 +1945,10 @@ describe('varro.about', () => {
       readServerInfo: vi.fn().mockRejectedValue(new Error('server unreachable')),
     });
 
-    await runCommand('varro.about');
+    await runCommand('opencode.about');
 
     expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledWith(
-      'Failed to open Varro about: server unreachable'
+      'Failed to open OpenCode about: server unreachable'
     );
     expect(vscodeMock.window.showTextDocument).not.toHaveBeenCalled();
   });
@@ -1983,7 +1973,7 @@ function editorWithSelection(
   };
 }
 
-describe('varro.chat.addSelectionToContext', () => {
+describe('opencode.chat.addSelectionToContext', () => {
   const FILE = 1;
   const DIRECTORY = 2;
 
@@ -2003,7 +1993,7 @@ describe('varro.chat.addSelectionToContext', () => {
       selection: { ...editor.selection, end: { line: 4, character } },
     } as never;
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
       [
@@ -2019,7 +2009,7 @@ describe('varro.chat.addSelectionToContext', () => {
     const { sidebar } = register();
     vscodeMock.window.activeTextEditor = editorWithSelection('/repo/a.ts', 11, 19) as never;
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
       [
@@ -2033,14 +2023,14 @@ describe('varro.chat.addSelectionToContext', () => {
       'sidebar'
     );
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledWith(
-      'workbench.view.extension.varro'
+      'workbench.view.extension.opencode'
     );
   });
 
   it('does nothing without an active editor', async () => {
     const { sidebar } = register();
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
     expect(vscodeMock.commands.executeCommand).not.toHaveBeenCalled();
@@ -2052,7 +2042,7 @@ describe('varro.chat.addSelectionToContext', () => {
       isEmpty: true,
     }) as never;
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
   });
@@ -2063,7 +2053,7 @@ describe('varro.chat.addSelectionToContext', () => {
       isUntitled: true,
     }) as never;
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
   });
@@ -2074,7 +2064,7 @@ describe('varro.chat.addSelectionToContext', () => {
       scheme: 'untitled',
     }) as never;
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
   });
@@ -2084,7 +2074,7 @@ describe('varro.chat.addSelectionToContext', () => {
     vscodeMock.window.activeTextEditor = editorWithSelection('/repo/src', 0, 2) as never;
     vscodeMock.workspace.fs.stat.mockResolvedValue({ type: DIRECTORY });
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
   });
@@ -2094,7 +2084,7 @@ describe('varro.chat.addSelectionToContext', () => {
     vscodeMock.window.activeTextEditor = editorWithSelection('/repo/a.ts', 0, 2) as never;
     vscodeMock.workspace.fs.stat.mockRejectedValue(new Error('ENOENT'));
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).not.toHaveBeenCalled();
   });
@@ -2105,7 +2095,7 @@ describe('varro.chat.addSelectionToContext', () => {
     vscodeMock.workspace.workspaceFolders = [{ name: 'repo' }, { name: 'other' }];
     vscodeMock.workspace.getWorkspaceFolder.mockReturnValue({ name: 'repo' } as never);
 
-    await runCommand('varro.chat.addSelectionToContext');
+    await runCommand('opencode.chat.addSelectionToContext');
 
     expect(sidebar.postDroppedFiles).toHaveBeenCalledWith(
       [expect.objectContaining({ relativePath: 'repo/a.ts' })],

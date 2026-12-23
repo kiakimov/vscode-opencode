@@ -1,7 +1,7 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- Persisted todo values are checked before restoring manager state. */
 import type { Persistence } from '../shared/persistence';
 
-const TODO_SESSIONS_KEY = 'varro.todoSessions';
+const TODO_SESSIONS_KEY = 'opencode.todoSessions';
 
 /**
  * Sessions the user marked to come back to. Each marker remembers when it was

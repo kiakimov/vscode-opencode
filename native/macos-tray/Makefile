@@ -1,8 +1,8 @@
 SHELL := /bin/bash
-APP := build/Varro.app
+APP := build/OpenCodeTray.app
 CONTENTS := $(APP)/Contents
 INSTALL_DIR ?= $(HOME)/Applications
-DATA_DIR := $(HOME)/Library/Application Support/Varro/tray
+DATA_DIR := $(HOME)/Library/Application Support/OpenCode for VS Code/tray
 ARCH ?= $(shell uname -m)
 SWIFTC := xcrun swiftc
 FLAGS := -swift-version 5 -warnings-as-errors -target $(ARCH)-apple-macosx13.0 -module-cache-path build/module-cache
@@ -13,25 +13,25 @@ SOURCES := $(wildcard Sources/*.swift)
 build: build/.built
 
 build/.built: $(SOURCES) Resources/Info.plist ../../assets/icon.png Makefile
-	mkdir -p "$(CONTENTS)/MacOS" "$(CONTENTS)/Resources" build/Varro.iconset
-	$(SWIFTC) $(FLAGS) -O -framework Cocoa -framework SwiftUI -framework ServiceManagement $(SOURCES) -o "$(CONTENTS)/MacOS/varro-tray"
+	mkdir -p "$(CONTENTS)/MacOS" "$(CONTENTS)/Resources" build/OpenCode.iconset
+	$(SWIFTC) $(FLAGS) -O -framework Cocoa -framework SwiftUI -framework ServiceManagement $(SOURCES) -o "$(CONTENTS)/MacOS/opencode-tray"
 	cp Resources/Info.plist "$(CONTENTS)/Info.plist"
-	rm -f "$(CONTENTS)/Resources/VarroTemplate.png"
+	rm -f "$(CONTENTS)/Resources/OpenCodeTemplate.png"
 	@for size in 16 32 128 256 512; do \
-		sips -z $$size $$size ../../assets/icon.png --out "build/Varro.iconset/icon_$${size}x$${size}.png" >/dev/null; \
+		sips -z $$size $$size ../../assets/icon.png --out "build/OpenCode.iconset/icon_$${size}x$${size}.png" >/dev/null; \
 		double=$$((size * 2)); \
-		sips -z $$double $$double ../../assets/icon.png --out "build/Varro.iconset/icon_$${size}x$${size}@2x.png" >/dev/null; \
+		sips -z $$double $$double ../../assets/icon.png --out "build/OpenCode.iconset/icon_$${size}x$${size}@2x.png" >/dev/null; \
 	done
-	iconutil -c icns build/Varro.iconset -o "$(CONTENTS)/Resources/Varro.icns"
+	iconutil -c icns build/OpenCode.iconset -o "$(CONTENTS)/Resources/OpenCode.icns"
 	codesign --force --sign - --timestamp=none "$(APP)"
 	codesign --verify --deep --strict "$(APP)"
 	touch "$@"
 
 install: build
-	@test ! -e "$(INSTALL_DIR)/Varro.app" || test "$$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$(INSTALL_DIR)/Varro.app/Contents/Info.plist")" = com.koltyakov.varro.tray
+	@test ! -e "$(INSTALL_DIR)/OpenCodeTray.app" || test "$$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$(INSTALL_DIR)/OpenCodeTray.app/Contents/Info.plist")" = com.kiakimov.opencode.tray
 	mkdir -p "$(INSTALL_DIR)"
-	ditto "$(APP)" "$(INSTALL_DIR)/Varro.app"
-	@echo "Installed $(INSTALL_DIR)/Varro.app. Quit a running copy before reopening."
+	ditto "$(APP)" "$(INSTALL_DIR)/OpenCodeTray.app"
+	@echo "Installed $(INSTALL_DIR)/OpenCodeTray.app. Quit a running copy before reopening."
 
 run: build
 	open "$(APP)"
@@ -55,6 +55,6 @@ clean:
 	rm -rf build
 
 uninstall:
-	@test ! -e "$(INSTALL_DIR)/Varro.app" || test "$$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$(INSTALL_DIR)/Varro.app/Contents/Info.plist")" = com.koltyakov.varro.tray
-	rm -rf "$(INSTALL_DIR)/Varro.app"
+	@test ! -e "$(INSTALL_DIR)/OpenCodeTray.app" || test "$$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$(INSTALL_DIR)/OpenCodeTray.app/Contents/Info.plist")" = com.kiakimov.opencode.tray
+	rm -rf "$(INSTALL_DIR)/OpenCodeTray.app"
 	rm -rf "$(DATA_DIR)"

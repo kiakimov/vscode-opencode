@@ -15,7 +15,7 @@ Supported identities:
   ChatGPT token-sharing OAuth is not Codex OAuth. Its grants cannot read these
   endpoints. Preserve the credential's method ID and skip polling and coordination
   for token sharing. Numeric limits and reset credits require a Codex login,
-  shown as "ChatGPT via Codex" in Varro. Never substitute an inactive Codex
+  shown as "ChatGPT via Codex" in the extension. Never substitute an inactive Codex
   credential or a local Codex account
   for the selected token-sharing connection.
   Token sharing returns an explicit Codex-login notice with a hashed saved-credential
@@ -59,7 +59,7 @@ files. Remote extension hosts coordinate on their own
 machine, not the VS Code UI machine. The authorized workspace directory scopes
 metadata, console fallback and auth updates; the default call uses the server default.
 
-`~/.varro-provider-quota-v2` and credential-digest subdirectories require owner-only
+The `provider-quota-v2/` directory under the [local state root](../../../docs/usage.md#local-state-files) and its credential-digest subdirectories require owner-only
 0700 permissions. Snapshots are bounded, validated regular 0600 files, published by
 exclusive temporary files and atomic rename.
 

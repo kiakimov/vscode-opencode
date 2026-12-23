@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderMetadata } from '../types';
 import { createZaiAdapter } from './zai';
-import { VARRO_USER_AGENT } from '../adapter-utils';
+import { OC_VSCODE_USER_AGENT } from '../adapter-utils';
 
 const adapter = createZaiAdapter();
 
@@ -80,7 +80,7 @@ describe('createZaiAdapter', () => {
       expect(init?.headers).toMatchObject({
         Accept: 'application/json',
         Authorization: 'zai_test_key_12345',
-        'User-Agent': VARRO_USER_AGENT,
+        'User-Agent': OC_VSCODE_USER_AGENT,
       });
 
       if (String(input).includes('/customer-package-reset/list')) {

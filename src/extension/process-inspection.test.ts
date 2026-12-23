@@ -64,7 +64,7 @@ function mockCommands(
       else if (script.includes('GetOwnerSid'))
         output = denied
           ? ''
-          : `VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-${foreign ? 2 : 1}\nVARRO_HOST_SID=S-1-5-21-1`;
+          : `OC_VSCODE_BIRTH=123\nOC_VSCODE_LISTENER_SID=S-1-5-21-${foreign ? 2 : 1}\nOC_VSCODE_HOST_SID=S-1-5-21-1`;
       else if (script.includes('CreationDate') || args.includes('lstart=')) output = '123';
       else if (args.includes('uid=')) output = denied ? '' : String(hostUid + (foreign ? 1 : 0));
       else output = ambiguous ? `${listenerPid}\n${listenerPid + 1}` : String(listenerPid);
@@ -346,7 +346,7 @@ describe('Linux listener fallback completeness', () => {
         return child;
       });
       try {
-        const inspection = findListeningPids(4096, `/missing-varro-proc-fixture-${process.pid}`);
+        const inspection = findListeningPids(4096, `/missing-opencode-proc-fixture-${process.pid}`);
         const rejected = expect(inspection).rejects.toThrow('Linux socket tables are unavailable');
         await vi.advanceTimersByTimeAsync(2_000);
         await rejected;
@@ -492,14 +492,18 @@ describe('Windows listener and process inspection', () => {
       expect(children.map((child) => child.command)).toEqual(['netstat.exe', 'powershell.exe']);
       children[1]!.stdout.emit(
         'data',
-        Buffer.from('VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1')
+        Buffer.from(
+          'OC_VSCODE_BIRTH=123\nOC_VSCODE_LISTENER_SID=S-1-5-21-1\nOC_VSCODE_HOST_SID=S-1-5-21-1'
+        )
       );
       await vi.advanceTimersByTimeAsync(10_000);
       expect(children).toHaveLength(3);
       expect(children[1]!.kill).toHaveBeenCalled();
       children[2]!.stdout.emit(
         'data',
-        Buffer.from('VARRO_BIRTH=654\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1')
+        Buffer.from(
+          'OC_VSCODE_BIRTH=654\nOC_VSCODE_LISTENER_SID=S-1-5-21-1\nOC_VSCODE_HOST_SID=S-1-5-21-1'
+        )
       );
       children[2]!.emit('close', 0);
       await expect(inspection).resolves.toMatchObject({
@@ -520,7 +524,8 @@ describe('Windows listener and process inspection', () => {
       return ++attempts === 1
         ? { stdout: '', code: 1 }
         : {
-            stdout: 'VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1',
+            stdout:
+              'OC_VSCODE_BIRTH=123\nOC_VSCODE_LISTENER_SID=S-1-5-21-1\nOC_VSCODE_HOST_SID=S-1-5-21-1',
             code: 0,
           };
     });
@@ -544,7 +549,8 @@ describe('Windows listener and process inspection', () => {
         return { stdout: `TCP 127.0.0.1:4096 0.0.0.0:0 LISTENING ${listenerPid}`, code: 0 };
       return ++attempts === 1
         ? {
-            stdout: 'VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1',
+            stdout:
+              'OC_VSCODE_BIRTH=123\nOC_VSCODE_LISTENER_SID=S-1-5-21-1\nOC_VSCODE_HOST_SID=S-1-5-21-1',
             code: 0,
           }
         : { stdout: '', code: 1 };
@@ -555,13 +561,15 @@ describe('Windows listener and process inspection', () => {
 
   it.each([
     {
-      stdout: 'VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1',
+      stdout:
+        'OC_VSCODE_BIRTH=123\nOC_VSCODE_LISTENER_SID=S-1-5-21-1\nOC_VSCODE_HOST_SID=S-1-5-21-1',
       code: 1,
     },
-    { stdout: 'VARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1', code: 0 },
-    { stdout: 'VARRO_BIRTH=123456', code: 0 },
+    { stdout: 'OC_VSCODE_LISTENER_SID=S-1-5-21-1\nOC_VSCODE_HOST_SID=S-1-5-21-1', code: 0 },
+    { stdout: 'OC_VSCODE_BIRTH=123456', code: 0 },
     {
-      stdout: 'VARRO_BIRTH=invalid\nVARRO_LISTENER_SID=S-1-5-21-1\nVARRO_HOST_SID=S-1-5-21-1',
+      stdout:
+        'OC_VSCODE_BIRTH=invalid\nOC_VSCODE_LISTENER_SID=S-1-5-21-1\nOC_VSCODE_HOST_SID=S-1-5-21-1',
       code: 0,
     },
   ])('does not accept a failed or incomplete account inspection: %j', async (result) => {
@@ -574,8 +582,8 @@ describe('Windows listener and process inspection', () => {
   });
 
   it.each([
-    'VARRO_BIRTH=123\nVARRO_LISTENER_SID=S-1-5-21-1',
-    'VARRO_BIRTH=123\nVARRO_LISTENER_SID=invalid\nVARRO_HOST_SID=S-1-5-21-1',
+    'OC_VSCODE_BIRTH=123\nOC_VSCODE_LISTENER_SID=S-1-5-21-1',
+    'OC_VSCODE_BIRTH=123\nOC_VSCODE_LISTENER_SID=invalid\nOC_VSCODE_HOST_SID=S-1-5-21-1',
   ])('preserves unknown account ownership for incomplete or invalid SID output', async (stdout) => {
     commandOutput((command) => ({
       stdout:

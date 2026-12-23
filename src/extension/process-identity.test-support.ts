@@ -5,7 +5,7 @@ import { findListeningPids, runProcess } from './process-inspection';
 
 /**
  * Process identity reads for test fixtures that stop the processes they launched. Production
- * Varro never stops OpenCode, so these helpers live with the fixtures that need them.
+ * the extension never stops OpenCode, so these helpers live with the fixtures that need them.
  */
 
 const WINDOWS_INSPECTION_TIMEOUT_MS = 10_000;
@@ -30,8 +30,8 @@ export async function readWindowsProcessIdentity(
     '$birth = $p.CreationDate.ToUniversalTime().Ticks',
     `$verified = Get-CimInstance Win32_Process -Filter "ProcessId = ${pid}"`,
     'if (-not $verified -or $verified.CreationDate.ToUniversalTime().Ticks -ne $birth) { exit 0 }',
-    '[Console]::Out.WriteLine("VARRO_EXECUTABLE=" + $p.ExecutablePath)',
-    '[Console]::Out.WriteLine("VARRO_BIRTH=" + $birth)',
+    '[Console]::Out.WriteLine("OC_VSCODE_EXECUTABLE=" + $p.ExecutablePath)',
+    '[Console]::Out.WriteLine("OC_VSCODE_BIRTH=" + $birth)',
   ].join('; ');
   const result = await runProcess(
     'powershell.exe',
@@ -39,9 +39,9 @@ export async function readWindowsProcessIdentity(
     WINDOWS_INSPECTION_TIMEOUT_MS
   );
   const values = readKeyValues(result.code === 0 ? result.stdout : '');
-  const birth = values.get('VARRO_BIRTH') ?? '';
+  const birth = values.get('OC_VSCODE_BIRTH') ?? '';
   return {
-    executable: values.get('VARRO_EXECUTABLE') ?? '',
+    executable: values.get('OC_VSCODE_EXECUTABLE') ?? '',
     birthIdentity: /^\d+$/.test(birth) ? `win32:${birth}` : '',
   };
 }
@@ -67,9 +67,9 @@ export async function inspectWindowsListenerUnder(
     '  $currentPid = [int]$current.ParentProcessId',
     '}',
     'if ($owned -and $listener -and $listener.ExecutablePath -and $listener.CreationDate) {',
-    '  [Console]::Out.WriteLine("VARRO_PID=" + $listener.ProcessId)',
-    '  [Console]::Out.WriteLine("VARRO_EXECUTABLE=" + $listener.ExecutablePath)',
-    '  [Console]::Out.WriteLine("VARRO_BIRTH=" + $listener.CreationDate.ToUniversalTime().Ticks)',
+    '  [Console]::Out.WriteLine("OC_VSCODE_PID=" + $listener.ProcessId)',
+    '  [Console]::Out.WriteLine("OC_VSCODE_EXECUTABLE=" + $listener.ExecutablePath)',
+    '  [Console]::Out.WriteLine("OC_VSCODE_BIRTH=" + $listener.CreationDate.ToUniversalTime().Ticks)',
     '}',
   ].join('; ');
   const result = await runProcess(
@@ -79,9 +79,9 @@ export async function inspectWindowsListenerUnder(
   );
   if (result.code !== 0) return null;
   const values = readKeyValues(result.stdout);
-  const pid = Number.parseInt(values.get('VARRO_PID') ?? '', 10);
-  const executable = values.get('VARRO_EXECUTABLE') ?? '';
-  const birth = values.get('VARRO_BIRTH') ?? '';
+  const pid = Number.parseInt(values.get('OC_VSCODE_PID') ?? '', 10);
+  const executable = values.get('OC_VSCODE_EXECUTABLE') ?? '';
+  const birth = values.get('OC_VSCODE_BIRTH') ?? '';
   if (!Number.isSafeInteger(pid) || pid <= 0 || !executable || !/^\d+$/.test(birth)) return null;
   return { pid, executable, birthIdentity: `win32:${birth}` };
 }

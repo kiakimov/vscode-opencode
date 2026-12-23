@@ -113,7 +113,7 @@ describe('SessionStateManager notifications', () => {
     );
     await manager.flush();
     const writes = workspaceState.set.mock.calls.filter(
-      ([key]) => key === 'varro.acknowledgedCompletions'
+      ([key]) => key === 'opencode.acknowledgedCompletions'
     );
     expect(writes).toHaveLength(1);
     expect(onStatusChange).not.toHaveBeenCalled();
@@ -238,7 +238,7 @@ describe('SessionStateManager notifications', () => {
 
     expect(manager.pendingForUser.size).toBe(1);
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
-      'Varro needs permission approval.',
+      'The extension needs permission approval.',
       'Open Chat'
     );
   });
@@ -252,7 +252,7 @@ describe('SessionStateManager notifications', () => {
     await Promise.resolve();
 
     expect(vscodeMock.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
-      'varro.chat.openSession',
+      'opencode.chat.openSession',
       { sessionId: 'session-1' }
     );
     manager.dispose();
@@ -272,7 +272,7 @@ describe('SessionStateManager notifications', () => {
     manager.revealPermission('perm-1');
 
     expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
-      'Varro needs permission approval.',
+      'The extension needs permission approval.',
       'Open Chat'
     );
 
@@ -336,7 +336,7 @@ describe('SessionStateManager notifications', () => {
       await vi.advanceTimersByTimeAsync(1);
       expect(manager.pendingForUser.size).toBe(1);
       expect(vscodeMock.window.showWarningMessage).toHaveBeenCalledWith(
-        'Varro needs permission approval.',
+        'The extension needs permission approval.',
         'Open Chat'
       );
     } finally {
@@ -1079,7 +1079,7 @@ describe('SessionStateManager notifications', () => {
       manager.setSessionUnreadState('session-1', kind, true, '/repo', 100);
       manager.setSessionUnreadState('session-1', kind, false, '/repo', 200);
       await manager.flush();
-      expect(values.get('varro.acknowledgedCompletions')).toEqual({
+      expect(values.get('opencode.acknowledgedCompletions')).toEqual({
         'session-1': { [kind]: 200 },
       });
 
@@ -1098,7 +1098,7 @@ describe('SessionStateManager notifications', () => {
 
   it('merges legacy plan acknowledgements into ordinary completions on restart', () => {
     const { workspaceState } = memoryWorkspaceState({
-      'varro.acknowledgedCompletions': {
+      'opencode.acknowledgedCompletions': {
         'session-1': { completed: 150, 'plan-ready': 600 },
         'session-2': { 'plan-ready': 500 },
       },
@@ -1118,7 +1118,7 @@ describe('SessionStateManager notifications', () => {
     const workspaceState = {
       get: vi.fn((key: string) => values.get(key)),
       set: vi.fn((key: string, value: unknown) => {
-        if (key === 'varro.acknowledgedCompletions' && attempts++ === 0) {
+        if (key === 'opencode.acknowledgedCompletions' && attempts++ === 0) {
           return Promise.reject(new Error('write failed'));
         }
         values.set(key, value);
@@ -1133,14 +1133,14 @@ describe('SessionStateManager notifications', () => {
     manager.setSessionUnreadState('session-1', 'completed', false, '/repo', 200);
     await manager.flush();
 
-    expect(values.get('varro.acknowledgedCompletions')).toEqual({
+    expect(values.get('opencode.acknowledgedCompletions')).toEqual({
       'session-1': { completed: 200 },
     });
   });
 
   it('does not trust the kind of legacy mixed acknowledgement markers', () => {
     const workspaceState = fixedWorkspaceState({
-      'varro.acknowledgedCompletions': { 'ordinary-1': 500, 'plan-1': 500 },
+      'opencode.acknowledgedCompletions': { 'ordinary-1': 500, 'plan-1': 500 },
     });
     const manager = createQuietManager(workspaceState);
 
@@ -1212,7 +1212,7 @@ describe('SessionStateManager notifications', () => {
 
     expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledTimes(1);
     expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledWith(
-      'Varro hit an error for "Build release": Command failed',
+      'The extension hit an error for "Build release": Command failed',
       'Open Chat'
     );
   });
@@ -1250,7 +1250,7 @@ describe('SessionStateManager notifications', () => {
 
     expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledTimes(1);
     expect(vscodeMock.window.showErrorMessage).toHaveBeenCalledWith(
-      'Varro hit an error for "Build release": Command failed',
+      'The extension hit an error for "Build release": Command failed',
       'Open Chat'
     );
   });
@@ -1318,10 +1318,10 @@ describe('SessionStateManager notifications', () => {
 
     const interruptedUpdate = [...workspaceState.set.mock.calls]
       .toReversed()
-      .find((call) => call[0] === 'varro.interruptedSessions') as [string, unknown] | undefined;
+      .find((call) => call[0] === 'opencode.interruptedSessions') as [string, unknown] | undefined;
     const blockingUpdate = [...workspaceState.set.mock.calls]
       .toReversed()
-      .find((call) => call[0] === 'varro.blockingRequests') as [string, unknown] | undefined;
+      .find((call) => call[0] === 'opencode.blockingRequests') as [string, unknown] | undefined;
 
     const interruptedSnapshots = (interruptedUpdate?.[1] ?? []) as Array<{ title?: string }>;
     const blockingSnapshots = (blockingUpdate?.[1] ?? []) as Array<{
@@ -1374,7 +1374,7 @@ describe('SessionStateManager notifications', () => {
     };
     emit(manager, 'question.asked', props);
     await manager.persist();
-    expect(persisted.get('varro.blockingRequests')).toMatchObject([{ id: props.id, props }]);
+    expect(persisted.get('opencode.blockingRequests')).toMatchObject([{ id: props.id, props }]);
     const recovered = createQuietManager(workspaceState);
     await recovered.consumeRecoverySnapshot();
     const post = vi.fn();
@@ -1409,7 +1409,7 @@ describe('SessionStateManager notifications', () => {
     });
     await manager.persist();
 
-    const snapshots = persisted.get('varro.blockingRequests') as Array<{
+    const snapshots = persisted.get('opencode.blockingRequests') as Array<{
       id: string;
       eventType?: string;
       props: Record<string, unknown>;
@@ -1456,7 +1456,7 @@ describe('SessionStateManager notifications', () => {
     const workspaceState: WorkspaceStateMock = {
       get: vi.fn(() => undefined),
       set: vi.fn((key: string, value: unknown) => {
-        if (key !== 'varro.interruptedSessions') return Promise.resolve();
+        if (key !== 'opencode.interruptedSessions') return Promise.resolve();
         interruptedSnapshots.push(value);
         if (interruptedSnapshots.length > 1) return Promise.resolve();
         return new Promise<void>((resolve) => {
@@ -1484,7 +1484,7 @@ describe('SessionStateManager notifications', () => {
     const workspaceState: WorkspaceStateMock = {
       get: vi.fn(() => undefined),
       set: vi.fn((key: string, value: unknown) => {
-        if (key !== 'varro.interruptedSessions') return Promise.resolve();
+        if (key !== 'opencode.interruptedSessions') return Promise.resolve();
         interruptedSnapshots.push(value);
         if (firstInterruptedWrite) {
           firstInterruptedWrite = false;
@@ -1520,9 +1520,9 @@ describe('SessionStateManager notifications', () => {
     const writesFor = (key: string) =>
       workspaceState.set.mock.calls.filter((call) => call[0] === key).length;
     // Twenty status changes alternate the interrupted snapshot; the other keys never change.
-    expect(writesFor('varro.interruptedSessions')).toBe(20);
-    expect(writesFor('varro.blockingRequests')).toBe(1);
-    expect(writesFor('varro.acknowledgedCompletions')).toBe(1);
+    expect(writesFor('opencode.interruptedSessions')).toBe(20);
+    expect(writesFor('opencode.blockingRequests')).toBe(1);
+    expect(writesFor('opencode.acknowledgedCompletions')).toBe(1);
     expect(workspaceState.set).toHaveBeenCalledTimes(22);
   });
 
@@ -1531,7 +1531,7 @@ describe('SessionStateManager notifications', () => {
     const { workspaceState, values } = memoryWorkspaceState();
     const write = workspaceState.set.getMockImplementation();
     workspaceState.set.mockImplementation((key: string, value: unknown) => {
-      if (key === 'varro.blockingRequests' && failBlockingWrite) {
+      if (key === 'opencode.blockingRequests' && failBlockingWrite) {
         failBlockingWrite = false;
         return Promise.reject(new Error('write failed'));
       }
@@ -1540,13 +1540,13 @@ describe('SessionStateManager notifications', () => {
     const manager = createQuietManager(workspaceState);
 
     await manager.persist();
-    expect(values.has('varro.blockingRequests')).toBe(false);
+    expect(values.has('opencode.blockingRequests')).toBe(false);
     await manager.persist();
-    expect(values.get('varro.blockingRequests')).toEqual([]);
+    expect(values.get('opencode.blockingRequests')).toEqual([]);
     await manager.persist();
 
     const blockingWrites = workspaceState.set.mock.calls.filter(
-      (call) => call[0] === 'varro.blockingRequests'
+      (call) => call[0] === 'opencode.blockingRequests'
     );
     expect(blockingWrites).toHaveLength(2);
   });
@@ -1557,10 +1557,10 @@ describe('SessionStateManager notifications', () => {
 
     await manager.persist();
     await manager.consumeRecoverySnapshot();
-    expect(values.has('varro.blockingRequests')).toBe(false);
+    expect(values.has('opencode.blockingRequests')).toBe(false);
     await manager.persist();
 
-    expect(values.get('varro.blockingRequests')).toEqual([]);
+    expect(values.get('opencode.blockingRequests')).toEqual([]);
   });
 
   it('serializes interrupted-session acknowledgement between overlapping writes', async () => {
@@ -1570,11 +1570,11 @@ describe('SessionStateManager notifications', () => {
     let interruptedWriteCount = 0;
     const workspaceState: WorkspaceStateMock = {
       get: vi.fn((key: string) => {
-        if (key === 'varro.interruptedSessions') events.push('get');
+        if (key === 'opencode.interruptedSessions') events.push('get');
         return storage.get(key);
       }),
       set: vi.fn((key: string, value: unknown) => {
-        if (key !== 'varro.interruptedSessions') {
+        if (key !== 'opencode.interruptedSessions') {
           storage.set(key, value);
           return Promise.resolve();
         }
@@ -1594,7 +1594,7 @@ describe('SessionStateManager notifications', () => {
         });
       }),
       remove: vi.fn((key: string) => {
-        if (key === 'varro.interruptedSessions') events.push('remove');
+        if (key === 'opencode.interruptedSessions') events.push('remove');
         storage.delete(key);
         return Promise.resolve();
       }),
@@ -1623,7 +1623,7 @@ describe('SessionStateManager notifications', () => {
       'set-3-start',
       'set-3-finish',
     ]);
-    expect(storage.get('varro.interruptedSessions')).toEqual([]);
+    expect(storage.get('opencode.interruptedSessions')).toEqual([]);
   });
 
   it('serializes blocking recovery and preserves a newer reply', async () => {
@@ -1633,11 +1633,11 @@ describe('SessionStateManager notifications', () => {
     let blockingWriteCount = 0;
     const workspaceState: WorkspaceStateMock = {
       get: vi.fn((key: string) => {
-        if (key === 'varro.blockingRequests') events.push('get');
+        if (key === 'opencode.blockingRequests') events.push('get');
         return storage.get(key);
       }),
       set: vi.fn((key: string, value: unknown) => {
-        if (key !== 'varro.blockingRequests') {
+        if (key !== 'opencode.blockingRequests') {
           storage.set(key, value);
           return Promise.resolve();
         }
@@ -1657,7 +1657,7 @@ describe('SessionStateManager notifications', () => {
         });
       }),
       remove: vi.fn((key: string) => {
-        if (key === 'varro.blockingRequests') events.push('remove');
+        if (key === 'opencode.blockingRequests') events.push('remove');
         storage.delete(key);
         return Promise.resolve();
       }),
@@ -1686,12 +1686,12 @@ describe('SessionStateManager notifications', () => {
       'set-2-start',
       'set-2-finish',
     ]);
-    expect(storage.get('varro.blockingRequests')).toEqual([]);
+    expect(storage.get('opencode.blockingRequests')).toEqual([]);
   });
 
   it('claims persisted interrupted sessions and filters invalid snapshots', async () => {
     const workspaceState = fixedWorkspaceState({
-      'varro.interruptedSessions': [
+      'opencode.interruptedSessions': [
         { id: 'session-1', title: 'Session 1' },
         { id: 'child-1', title: 'Analyze opencode capabilities (@explore subagent)' },
         { id: '   ' },
@@ -1705,21 +1705,21 @@ describe('SessionStateManager notifications', () => {
     await expect(manager.consumeRecoverySnapshot()).resolves.toMatchObject({
       interruptedSessions: [{ id: 'session-1', title: 'Session 1' }, { id: 'session-2' }],
     });
-    expect(workspaceState.remove).not.toHaveBeenCalledWith('varro.interruptedSessions');
+    expect(workspaceState.remove).not.toHaveBeenCalledWith('opencode.interruptedSessions');
     await manager.acknowledgeInterruptedSessions(['session-1', 'session-2']);
-    expect(workspaceState.set).toHaveBeenCalledWith('varro.interruptedSessions', []);
+    expect(workspaceState.set).toHaveBeenCalledWith('opencode.interruptedSessions', []);
   });
 
   it('keeps an acknowledged recovery durable while the session is still busy', async () => {
     const stored = [{ id: 'session-1', title: 'Session 1' }];
-    const workspaceState = fixedWorkspaceState({ 'varro.interruptedSessions': stored });
+    const workspaceState = fixedWorkspaceState({ 'opencode.interruptedSessions': stored });
     const manager = createQuietManager(workspaceState);
     await manager.consumeRecoverySnapshot();
     markBusy(manager, 'session-1');
 
     await manager.acknowledgeInterruptedSessions(['session-1']);
 
-    expect(workspaceState.set).toHaveBeenLastCalledWith('varro.interruptedSessions', [
+    expect(workspaceState.set).toHaveBeenLastCalledWith('opencode.interruptedSessions', [
       { id: 'session-1', title: undefined },
     ]);
     expect(manager.claimInterruptedSessions()).toEqual([]);
@@ -1727,7 +1727,7 @@ describe('SessionStateManager notifications', () => {
 
   it('consumes persisted blocking requests and filters invalid snapshots', async () => {
     const workspaceState = fixedWorkspaceState({
-      'varro.blockingRequests': [
+      'opencode.blockingRequests': [
         {
           id: 'perm-1',
           sessionID: 'session-1',
@@ -1786,14 +1786,14 @@ describe('SessionStateManager notifications', () => {
         },
       ],
     });
-    expect(workspaceState.remove).toHaveBeenCalledWith('varro.blockingRequests');
+    expect(workspaceState.remove).toHaveBeenCalledWith('opencode.blockingRequests');
   });
 
   it('treats recovery cleanup as best-effort and safely retries stale blocking data', async () => {
     const storage = new Map<string, unknown>([
-      ['varro.interruptedSessions', [{ id: 'session-1', title: 'Interrupted' }]],
+      ['opencode.interruptedSessions', [{ id: 'session-1', title: 'Interrupted' }]],
       [
-        'varro.blockingRequests',
+        'opencode.blockingRequests',
         [
           {
             id: 'permission-1',
@@ -1812,7 +1812,7 @@ describe('SessionStateManager notifications', () => {
         return Promise.resolve();
       }),
       remove: vi.fn((key: string) => {
-        if (key === 'varro.blockingRequests') {
+        if (key === 'opencode.blockingRequests') {
           blockingRemoveAttempts += 1;
           if (blockingRemoveAttempts === 1) return Promise.reject(new Error('cleanup failed'));
         }
@@ -1840,7 +1840,7 @@ describe('SessionStateManager notifications', () => {
 
   it('replays interrupted sessions until they are acknowledged', async () => {
     const storage = new Map<string, unknown>([
-      ['varro.interruptedSessions', [{ id: 'session-1', title: 'Interrupted' }]],
+      ['opencode.interruptedSessions', [{ id: 'session-1', title: 'Interrupted' }]],
     ]);
     let interruptedRemoveAttempts = 0;
     const workspaceState: WorkspaceStateMock = {
@@ -1850,7 +1850,7 @@ describe('SessionStateManager notifications', () => {
         return Promise.resolve();
       }),
       remove: vi.fn((key: string) => {
-        if (key === 'varro.interruptedSessions') {
+        if (key === 'opencode.interruptedSessions') {
           interruptedRemoveAttempts += 1;
           if (interruptedRemoveAttempts === 1) {
             return Promise.reject(new Error('interrupted cleanup failed'));
@@ -1871,7 +1871,7 @@ describe('SessionStateManager notifications', () => {
 
     expect(interruptedRemoveAttempts).toBe(0);
     await manager.acknowledgeInterruptedSessions(['session-1']);
-    expect(storage.get('varro.interruptedSessions')).toEqual([]);
+    expect(storage.get('opencode.interruptedSessions')).toEqual([]);
     await expect(manager.consumeRecoverySnapshot()).resolves.toMatchObject({
       interruptedSessions: [],
     });
@@ -1879,7 +1879,7 @@ describe('SessionStateManager notifications', () => {
 
   it('keeps interrupted sessions claimable when acknowledgement persistence fails', async () => {
     const stored = [{ id: 'session-1', title: 'Interrupted' }];
-    const workspaceState = fixedWorkspaceState({ 'varro.interruptedSessions': stored });
+    const workspaceState = fixedWorkspaceState({ 'opencode.interruptedSessions': stored });
     workspaceState.set.mockRejectedValue(new Error('write failed'));
     const manager = createQuietManager(workspaceState);
 
@@ -2031,7 +2031,7 @@ describe('SessionStateManager notifications', () => {
       info: {
         id: 'workspace-session',
         directory: '/repo-a',
-        metadata: { varro: { workspaceScope: 'workspace', schemaVersion: 1 } },
+        metadata: { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } },
       },
     });
     for (const [id, sessionID] of [
@@ -2200,7 +2200,7 @@ describe('SessionStateManager notifications', () => {
   it('preserves permission and question events that arrive during recovery', async () => {
     let releaseBlockingRemove: (() => void) | undefined;
     const workspaceState = fixedWorkspaceState({
-      'varro.blockingRequests': [
+      'opencode.blockingRequests': [
         {
           id: 'permission-1',
           sessionID: 'session-1',
@@ -2210,7 +2210,7 @@ describe('SessionStateManager notifications', () => {
       ],
     });
     workspaceState.remove.mockImplementation((key: string) => {
-      if (key !== 'varro.blockingRequests') return Promise.resolve();
+      if (key !== 'opencode.blockingRequests') return Promise.resolve();
       return new Promise<void>((resolve) => {
         releaseBlockingRemove = resolve;
       });
@@ -2233,7 +2233,7 @@ describe('SessionStateManager notifications', () => {
 
   it('applies recovered workspace scope when the same live request arrives before recovery', async () => {
     const workspaceState = fixedWorkspaceState({
-      'varro.blockingRequests': [
+      'opencode.blockingRequests': [
         {
           id: 'permission-1',
           sessionID: 'session-1',
@@ -2261,7 +2261,7 @@ describe('SessionStateManager notifications', () => {
   it('does not resurrect a persisted request replied to during recovery', async () => {
     let releaseBlockingRemove: (() => void) | undefined;
     const workspaceState = fixedWorkspaceState({
-      'varro.blockingRequests': [
+      'opencode.blockingRequests': [
         {
           id: 'permission-1',
           sessionID: 'session-1',
@@ -2271,7 +2271,7 @@ describe('SessionStateManager notifications', () => {
       ],
     });
     workspaceState.remove.mockImplementation((key: string) => {
-      if (key !== 'varro.blockingRequests') return Promise.resolve();
+      if (key !== 'opencode.blockingRequests') return Promise.resolve();
       return new Promise<void>((resolve) => {
         releaseBlockingRemove = resolve;
       });
@@ -2289,7 +2289,7 @@ describe('SessionStateManager notifications', () => {
 
   it('skips recovered requests for a session deleted before merge and prunes the tombstone', async () => {
     const workspaceState = fixedWorkspaceState({
-      'varro.blockingRequests': [
+      'opencode.blockingRequests': [
         {
           id: 'permission-deleted',
           sessionID: 'session-deleted',
@@ -2570,11 +2570,13 @@ describe('SessionStateManager notifications', () => {
     emit(manager, 'session.updated', {
       info: {
         id: 'session-unc',
-        directory: '\\\\BuildServer\\Projects\\Varro',
+        directory: '\\\\BuildServer\\Projects\\OpenCode',
       },
     });
 
-    expect(manager.isSessionInWorkspace('session-unc', '//buildserver/PROJECTS/varro/')).toBe(true);
+    expect(manager.isSessionInWorkspace('session-unc', '//buildserver/PROJECTS/opencode/')).toBe(
+      true
+    );
   });
 
   it('treats nested session directories as out of workspace', () => {
@@ -2591,7 +2593,7 @@ describe('SessionStateManager notifications', () => {
   it('treats restored blocking requests without a directory as out of workspace', async () => {
     const manager = createQuietManager(
       fixedWorkspaceState({
-        'varro.blockingRequests': [
+        'opencode.blockingRequests': [
           {
             id: 'perm-1',
             sessionID: 'session-1',
@@ -2728,7 +2730,7 @@ describe('SessionStateManager notifications', () => {
       info: {
         id: 'workspace-session',
         directory: '/repo-a',
-        metadata: { varro: { workspaceScope: 'workspace', schemaVersion: 1 } },
+        metadata: { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } },
       },
     });
     emit(manager, 'permission.asked', {

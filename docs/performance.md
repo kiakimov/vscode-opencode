@@ -1,6 +1,6 @@
 # Performance Principles
 
-Varro spends CPU in four places: the extension host, the VS Code workbench renderer, the webview
+The extension spends CPU in four places: the extension host, the VS Code workbench renderer, the webview
 renderer, and the GPU process. A change that saves work in one can move it to another. These
 principles come from measured investigations; keep the correctness invariants in
 [message-list virtualization](message-list-virtualization.md),

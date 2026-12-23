@@ -104,7 +104,7 @@ describe('useOpenCode initialization', () => {
     flushSolid();
     clientMocks.permissionList.mockResolvedValue([permission]);
     let finishJudge!: (verdict: { decision: 'ask'; reason: string }) => void;
-    clientMocks.varroJudgePermission.mockImplementation(
+    clientMocks.openCodeJudgePermission.mockImplementation(
       () =>
         new Promise((resolve) => {
           finishJudge = resolve;
@@ -121,7 +121,7 @@ describe('useOpenCode initialization', () => {
       // Nothing replies or resumes the root while the judge stays pending.
       await vi.advanceTimersByTimeAsync(50);
       flushSolid();
-      expect(clientMocks.varroJudgePermission).toHaveBeenCalledOnce();
+      expect(clientMocks.openCodeJudgePermission).toHaveBeenCalledOnce();
       expect(clientMocks.sessionRespondPermission).not.toHaveBeenCalled();
       expect(clientMocks.sessionSendAsync).not.toHaveBeenCalled();
       finishJudge({ decision: 'ask', reason: 'Please review' });
@@ -162,7 +162,7 @@ describe('useOpenCode initialization', () => {
           })
         : Promise.resolve(session(id))
     );
-    clientMocks.varroJudgePermission.mockResolvedValue({
+    clientMocks.openCodeJudgePermission.mockResolvedValue({
       decision: 'ask',
       reason: 'Please review',
     });
@@ -181,11 +181,11 @@ describe('useOpenCode initialization', () => {
         expect.objectContaining({ id: 'perm-child' })
       );
       expect(clientMocks.sessionSendAsync).not.toHaveBeenCalled();
-      expect(clientMocks.varroJudgePermission).not.toHaveBeenCalled();
+      expect(clientMocks.openCodeJudgePermission).not.toHaveBeenCalled();
       finishChild({ ...session('unknown-child'), parentID: 'session-1' });
       await vi.advanceTimersByTimeAsync(0);
       flushSolid();
-      expect(clientMocks.varroJudgePermission).toHaveBeenCalledOnce();
+      expect(clientMocks.openCodeJudgePermission).toHaveBeenCalledOnce();
     } finally {
       fixture.dispose();
       flushSolid();
@@ -470,7 +470,7 @@ describe('useOpenCode initialization', () => {
       },
     };
     window.localStorage.setItem(
-      'varro.queuedMessages',
+      'opencode.queuedMessages',
       JSON.stringify([{ id: 'stale', sessionId: 'session-1', text: 'Stale queue' }])
     );
     flushSolid();
@@ -487,7 +487,7 @@ describe('useOpenCode initialization', () => {
     } finally {
       dispose();
       flushSolid();
-      window.localStorage.removeItem('varro.queuedMessages');
+      window.localStorage.removeItem('opencode.queuedMessages');
       flushSolid();
     }
   });
@@ -503,7 +503,7 @@ describe('useOpenCode initialization', () => {
       },
     };
     window.localStorage.setItem(
-      'varro.sessionSelectedModels',
+      'opencode.sessionSelectedModels',
       JSON.stringify({
         'session-1': { providerID: 'openai', modelID: 'gpt-5.6', variant: 'high' },
       })
@@ -531,7 +531,7 @@ describe('useOpenCode initialization', () => {
     } finally {
       dispose();
       flushSolid();
-      window.localStorage.removeItem('varro.sessionSelectedModels');
+      window.localStorage.removeItem('opencode.sessionSelectedModels');
       flushSolid();
     }
   });
@@ -547,7 +547,7 @@ describe('useOpenCode initialization', () => {
       sessionPermissionModes: { 'session-current': 'auto' },
     };
     window.localStorage.setItem(
-      'varro.sessionPermissionModes',
+      'opencode.sessionPermissionModes',
       JSON.stringify({ 'session-current': 'full', 'session-legacy': 'edits' })
     );
     flushSolid();
@@ -568,7 +568,7 @@ describe('useOpenCode initialization', () => {
     } finally {
       dispose();
       flushSolid();
-      window.localStorage.removeItem('varro.sessionPermissionModes');
+      window.localStorage.removeItem('opencode.sessionPermissionModes');
       flushSolid();
     }
   });
@@ -624,7 +624,7 @@ describe('useOpenCode initialization', () => {
   ])('starts with saved %s as %s', async (savedAgent, expectedAgent) => {
     const bridge = captureBridgeHandler();
 
-    window.localStorage.setItem('varro.selectedAgent', JSON.stringify(savedAgent));
+    window.localStorage.setItem('opencode.selectedAgent', JSON.stringify(savedAgent));
     flushSolid();
 
     clientMocks.health.mockResolvedValue({ healthy: true, version: '1.0.0' });

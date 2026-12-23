@@ -121,7 +121,7 @@ afterEach(() => {
 
 describe('ToolCall follow-up usage', () => {
   it('abbreviates prompt token counts while retaining exact session totals in details', async () => {
-    vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValue(
+    vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValue(
       summaryFor('p1', {
         input: 1_200_000,
         cacheWrite: 34_567,
@@ -164,7 +164,7 @@ describe('ToolCall follow-up usage', () => {
         },
       ],
     };
-    vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValue(summary);
+    vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValue(summary);
 
     cleanup = render(
       () => ToolCall({ part: launch('call-2', { childPromptID: 'p2' }) }),
@@ -193,7 +193,7 @@ describe('ToolCall follow-up usage', () => {
   });
 
   it('shares one read across cards for the same child and refreshes on reconnect', async () => {
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValue({
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValue({
       supported: true,
       complete: true,
       pendingPromptIDs: ['p2'],
@@ -230,7 +230,7 @@ describe('ToolCall follow-up usage', () => {
   });
 
   it('hides usage when the prompt is older than the bounded history', async () => {
-    vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValue({
+    vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValue({
       supported: true,
       complete: false,
       pendingPromptIDs: [],
@@ -251,7 +251,7 @@ describe('ToolCall follow-up usage', () => {
   });
 
   it('labels older explicitly linked calls with session totals and matching cost', () => {
-    const read = vi.spyOn(client.varro.session, 'followupUsage');
+    const read = vi.spyOn(client.opencode.session, 'followupUsage');
 
     cleanup = render(() => ToolCall({ part: launch('call-1', {}) }), container);
     flushSolid();
@@ -315,7 +315,7 @@ describe('ToolCall follow-up usage', () => {
 
   it('never shows zero counters for an interval without a recorded step', async () => {
     const read = vi
-      .spyOn(client.varro.session, 'followupUsage')
+      .spyOn(client.opencode.session, 'followupUsage')
       .mockResolvedValueOnce(summaryFor('p1', { steps: 0, active: 1 }, false));
 
     cleanup = render(
@@ -339,7 +339,7 @@ describe('ToolCall follow-up usage', () => {
   });
 
   it('refreshes on a delivery to its child even when totals and status are unchanged', async () => {
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValueOnce({
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValueOnce({
       supported: true,
       complete: true,
       pendingPromptIDs: ['p1'],
@@ -366,7 +366,7 @@ describe('ToolCall follow-up usage', () => {
 
   it('hides an open interval when its refresh fails', async () => {
     const read = vi
-      .spyOn(client.varro.session, 'followupUsage')
+      .spyOn(client.opencode.session, 'followupUsage')
       .mockResolvedValueOnce(summaryFor('p1', { input: 6, output: 2, active: 1 }, false));
 
     cleanup = render(
@@ -386,7 +386,7 @@ describe('ToolCall follow-up usage', () => {
 
   it('reads in the child directory and ignores a read for a previous directory', async () => {
     const resolvers: Array<(value: SessionFollowupUsage) => void> = [];
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockImplementation(
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockImplementation(
       () =>
         new Promise((resolve) => {
           resolvers.push(resolve);
@@ -424,7 +424,7 @@ describe('ToolCall follow-up usage', () => {
   it('drops a closed interval on revert and ignores the late pre-revert read', async () => {
     const resolvers: Array<(value: SessionFollowupUsage) => void> = [];
     const read = vi
-      .spyOn(client.varro.session, 'followupUsage')
+      .spyOn(client.opencode.session, 'followupUsage')
       .mockResolvedValueOnce(summaryFor('p1', { input: 6, output: 2 }))
       .mockImplementation(
         () =>
@@ -463,7 +463,7 @@ describe('ToolCall follow-up usage', () => {
 
   it('treats a reconnect as unknown history and reloads closed intervals', async () => {
     const read = vi
-      .spyOn(client.varro.session, 'followupUsage')
+      .spyOn(client.opencode.session, 'followupUsage')
       .mockResolvedValueOnce(summaryFor('p1', { input: 6, output: 2 }))
       .mockImplementationOnce(() => new Promise(() => {}));
 
@@ -481,7 +481,7 @@ describe('ToolCall follow-up usage', () => {
   });
 
   it('hides pending usage once a refresh after its delivery fails', async () => {
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValueOnce({
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValueOnce({
       supported: true,
       complete: true,
       pendingPromptIDs: ['p1'],
@@ -506,7 +506,7 @@ describe('ToolCall follow-up usage', () => {
     'reads fresh after %s while no card was mounted, with totals unchanged',
     async (type) => {
       const read = vi
-        .spyOn(client.varro.session, 'followupUsage')
+        .spyOn(client.opencode.session, 'followupUsage')
         .mockResolvedValueOnce(summaryFor('p1', { input: 6, output: 2 }))
         .mockImplementationOnce(() => new Promise(() => {}));
       const part = launch('call-1', { childPromptID: 'p1' });

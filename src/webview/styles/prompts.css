@@ -1,7 +1,7 @@
 /* Question Prompt */
 .question-prompt {
   /* Questions read like chat messages, so they follow the chat font size. */
-  --question-font-size: var(--varro-chat-font-size, var(--vscode-font-size, 13px));
+  --question-font-size: var(--opencode-chat-font-size, var(--vscode-font-size, 13px));
   /* Checked choices use the button color: some themes make the focus border transparent. */
   --question-indicator: var(--color-vscode-button-bg);
   --question-indicator-fg: var(--color-vscode-button-fg);

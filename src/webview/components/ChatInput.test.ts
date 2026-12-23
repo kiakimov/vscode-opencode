@@ -7,8 +7,8 @@ import packageJson from '../../../package.json';
 import type * as UseOpenCodeModule from '../hooks/useOpenCode';
 import type { ProviderLimitStatus, WebviewMessage } from '../../shared/protocol';
 import {
-  VARRO_VISION_AGENT_DESCRIPTION,
-  VARRO_VISION_AGENT_PROMPT,
+  OC_VSCODE_VISION_AGENT_DESCRIPTION,
+  OC_VSCODE_VISION_AGENT_PROMPT,
 } from '../../shared/vision-agent';
 import type {
   Agent,
@@ -289,13 +289,13 @@ vi.mock('../lib/client', () => ({
       status: vi.fn(async () => ({})),
       resumeSteering: vi.fn(async () => true),
     },
-    varro: {
-      completePrompt: vi.fn<typeof client.varro.completePrompt>(async () => ({
+    opencode: {
+      completePrompt: vi.fn<typeof client.opencode.completePrompt>(async () => ({
         suffix: ' with tests',
       })),
       workspaceProblems: vi.fn(async () => ({ total: 0, diagnostics: [] })),
       session: {
-        reference: vi.fn<typeof client.varro.session.reference>(async () => {
+        reference: vi.fn<typeof client.opencode.session.reference>(async () => {
           throw new Error('Session not found');
         }),
         diffSummary: vi.fn(async () => ({
@@ -509,8 +509,8 @@ afterEach(() => {
   redoSessionMock.mockReset();
   showSessionActionFeedbackMock.mockReset();
   undoSessionMock.mockReset();
-  vi.mocked(client.varro.session.diffSummary).mockReset();
-  vi.mocked(client.varro.session.diffSummary).mockResolvedValue({
+  vi.mocked(client.opencode.session.diffSummary).mockReset();
+  vi.mocked(client.opencode.session.diffSummary).mockResolvedValue({
     files: 0,
     additions: 0,
     deletions: 0,
@@ -518,9 +518,9 @@ afterEach(() => {
     durationMs: 0,
     activeStartedAt: null,
   });
-  vi.mocked(client.varro.resolveWorkspacePath).mockClear();
-  vi.mocked(client.varro.workspaceProblems).mockReset();
-  vi.mocked(client.varro.workspaceProblems).mockResolvedValue({ total: 0, diagnostics: [] });
+  vi.mocked(client.opencode.resolveWorkspacePath).mockClear();
+  vi.mocked(client.opencode.workspaceProblems).mockReset();
+  vi.mocked(client.opencode.workspaceProblems).mockResolvedValue({ total: 0, diagnostics: [] });
   vi.mocked(client.session.list).mockReset();
   vi.mocked(client.session.list).mockResolvedValue({ items: [], hasMore: false });
   vi.mocked(client.session.get).mockReset();
@@ -1162,15 +1162,15 @@ function focusComposerAtStart() {
 // Holds the next copied-selection lookup open until the returned function answers it.
 function holdCopiedSelectionMatch() {
   let answer:
-    | ((value: Awaited<ReturnType<typeof client.varro.matchCopiedSelection>>) => void)
+    | ((value: Awaited<ReturnType<typeof client.opencode.matchCopiedSelection>>) => void)
     | undefined;
-  vi.mocked(client.varro.matchCopiedSelection).mockImplementationOnce(
+  vi.mocked(client.opencode.matchCopiedSelection).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
         answer = resolve;
       })
   );
-  return (value: Awaited<ReturnType<typeof client.varro.matchCopiedSelection>>) => {
+  return (value: Awaited<ReturnType<typeof client.opencode.matchCopiedSelection>>) => {
     if (!answer) throw new Error('Expected a pending copied-selection lookup');
     answer(value);
   };
@@ -1179,15 +1179,15 @@ function holdCopiedSelectionMatch() {
 // Holds the next workspace path lookup open until the returned function answers it.
 function holdWorkspacePathLookup() {
   let answer:
-    | ((value: Awaited<ReturnType<typeof client.varro.resolveWorkspacePath>>) => void)
+    | ((value: Awaited<ReturnType<typeof client.opencode.resolveWorkspacePath>>) => void)
     | undefined;
-  vi.mocked(client.varro.resolveWorkspacePath).mockImplementationOnce(
+  vi.mocked(client.opencode.resolveWorkspacePath).mockImplementationOnce(
     () =>
       new Promise((resolve) => {
         answer = resolve;
       })
   );
-  return (value: Awaited<ReturnType<typeof client.varro.resolveWorkspacePath>>) => {
+  return (value: Awaited<ReturnType<typeof client.opencode.resolveWorkspacePath>>) => {
     if (!answer) throw new Error('Expected a pending workspace path lookup');
     answer(value);
   };
@@ -1476,7 +1476,7 @@ describe('ChatInput', () => {
       keyUpInDraft('x');
       await vi.advanceTimersByTimeAsync(600);
       flushSolid();
-      expect(client.varro.completePrompt).toHaveBeenCalledWith(
+      expect(client.opencode.completePrompt).toHaveBeenCalledWith(
         {
           draft: 'Please fix',
           history: [],
@@ -1532,7 +1532,7 @@ describe('ChatInput', () => {
     keyUpInDraft('e');
     await vi.advanceTimersByTimeAsync(600);
     flushSolid();
-    expect(client.varro.completePrompt).toHaveBeenCalledWith(
+    expect(client.opencode.completePrompt).toHaveBeenCalledWith(
       {
         draft: 'Add a feature',
         history: [
@@ -1571,7 +1571,7 @@ describe('ChatInput', () => {
     keyUpInDraft('e');
     await vi.advanceTimersByTimeAsync(600);
     flushSolid();
-    expect(client.varro.completePrompt).toHaveBeenCalledWith(
+    expect(client.opencode.completePrompt).toHaveBeenCalledWith(
       { draft: 'Add a feature', history: [], variant: undefined },
       { signal: expect.any(AbortSignal), directory: undefined }
     );
@@ -1581,7 +1581,7 @@ describe('ChatInput', () => {
     setStateAndFlush('promptCompletionModel', 'openai/fast');
     setInputTextAndFlush('Add a feature');
     let resolve!: (result: { suffix: string }) => void;
-    vi.mocked(client.varro.completePrompt).mockImplementationOnce(
+    vi.mocked(client.opencode.completePrompt).mockImplementationOnce(
       () =>
         new Promise((done) => {
           resolve = done;
@@ -1613,7 +1613,7 @@ describe('ChatInput', () => {
       setStateAndFlush('promptCompletionModel', 'openai/fast');
       setInputTextAndFlush('Add a feature');
       sendMessageMock.mockResolvedValue(true);
-      vi.mocked(client.varro.completePrompt).mockRejectedValueOnce(new Error('Unavailable'));
+      vi.mocked(client.opencode.completePrompt).mockRejectedValueOnce(new Error('Unavailable'));
       renderChatInput();
       const editor = keyUpInDraft('e');
       await vi.advanceTimersByTimeAsync(600);
@@ -1635,7 +1635,7 @@ describe('ChatInput', () => {
     vi.useFakeTimers();
     setStateAndFlush('promptCompletionModel', 'openai/fast');
     setInputTextAndFlush('Add a feature');
-    vi.mocked(client.varro.completePrompt).mockRejectedValueOnce(
+    vi.mocked(client.opencode.completePrompt).mockRejectedValueOnce(
       new Error('Prompt completion API returned HTTP 403')
     );
     renderChatInput();
@@ -1681,7 +1681,7 @@ describe('ChatInput', () => {
     setStateAndFlush('selectedModel', { providerID: 'openai', modelID: 'gpt-4o', variant: 'high' });
     setStateAndFlush('promptCompletionModel', 'openai/fast');
     setInputTextAndFlush('Add a feature');
-    vi.mocked(client.varro.completePrompt).mockRejectedValueOnce(new Error('Unavailable'));
+    vi.mocked(client.opencode.completePrompt).mockRejectedValueOnce(new Error('Unavailable'));
     renderChatInput();
     const editor = keyUpInDraft('e');
     await vi.advanceTimersByTimeAsync(600);
@@ -1737,7 +1737,7 @@ describe('ChatInput', () => {
     keyUpInDraft('e');
     await vi.advanceTimersByTimeAsync(600);
     flushSolid();
-    expect(client.varro.completePrompt).toHaveBeenCalledWith(
+    expect(client.opencode.completePrompt).toHaveBeenCalledWith(
       {
         draft: 'Add a feature',
         history: [],
@@ -1768,7 +1768,7 @@ describe('ChatInput', () => {
         await vi.advanceTimersByTimeAsync(1_000);
         flushSolid();
         expect(editor.dataset.promptSuggestion).toBeUndefined();
-        expect(client.varro.completePrompt).toHaveBeenCalledOnce();
+        expect(client.opencode.completePrompt).toHaveBeenCalledOnce();
         expect(sendMessageMock).not.toHaveBeenCalled();
         pressKey(editor, { key: 'z', metaKey: true });
         flushSolid();
@@ -2840,7 +2840,7 @@ describe('ChatInput', () => {
     );
   });
 
-  it('links to the Varro repository when no status metadata is available', () => {
+  it('links to the OpenCode repository when no status metadata is available', () => {
     setStateAndFlush('activeSessionId', null);
     setStateAndFlush('mcpStatus', {});
     setStateAndFlush('providerLimits', {});
@@ -2850,7 +2850,7 @@ describe('ChatInput', () => {
     expect(repositoryLink?.href).toBe(packageJson.repository);
     expect(repositoryLink?.textContent).toBe(`v${packageJson.version}`);
     expect(repositoryLink?.getAttribute('aria-label')).toBe(
-      `Varro v${packageJson.version} on GitHub`
+      `OpenCode v${packageJson.version} on GitHub`
     );
   });
 
@@ -4182,7 +4182,7 @@ describe('ChatInput', () => {
       session('child-1', 2_000, { parentID: 'session-1' }),
     ]);
     setStateAndFlush('messages', [assistantMessageEntry({ input: 400, output: 100 })]);
-    vi.mocked(client.varro.session.diffSummary).mockResolvedValue({
+    vi.mocked(client.opencode.session.diffSummary).mockResolvedValue({
       files: 0,
       additions: 0,
       deletions: 0,
@@ -4253,8 +4253,8 @@ describe('ChatInput', () => {
       ],
     };
     setStateAndFlush('messages', [measured]);
-    const first = createDeferred<Awaited<ReturnType<typeof client.varro.session.diffSummary>>>();
-    const summary = vi.mocked(client.varro.session.diffSummary);
+    const first = createDeferred<Awaited<ReturnType<typeof client.opencode.session.diffSummary>>>();
+    const summary = vi.mocked(client.opencode.session.diffSummary);
     summary.mockReturnValueOnce(first.promise);
 
     renderChatInput();
@@ -4283,7 +4283,7 @@ describe('ChatInput', () => {
       session('child-1', 2_000, { parentID: 'session-1' }),
     ]);
     setStateAndFlush('messages', [assistantMessageEntry({ input: 400, output: 100 })]);
-    vi.mocked(client.varro.session.diffSummary).mockResolvedValue({
+    vi.mocked(client.opencode.session.diffSummary).mockResolvedValue({
       files: 0,
       additions: 0,
       deletions: 0,
@@ -4325,7 +4325,7 @@ describe('ChatInput', () => {
         'Agents (1)850'
       )
     );
-    expect(client.varro.session.diffSummary).toHaveBeenCalledWith('session-1', undefined, {
+    expect(client.opencode.session.diffSummary).toHaveBeenCalledWith('session-1', undefined, {
       directory: '/repo',
     });
     expect(container?.querySelector('.context-popup-cost-row')?.textContent).toBe('Cost$0.07');
@@ -4861,7 +4861,7 @@ describe('ChatInput', () => {
   });
 
   it.each([false, true])(
-    'hides only Varro vision from mentions (native vision model: %s)',
+    'hides only the extension vision from mentions (native vision model: %s)',
     async (nativeVision) => {
       setupVisionDelegationModelState();
       if (nativeVision) setSelectedModel({ providerID: 'vision-provider', modelID: 'viewer' });
@@ -4869,8 +4869,8 @@ describe('ChatInput', () => {
       setStateAndFlush('allAgents', [
         {
           name: 'vision',
-          description: VARRO_VISION_AGENT_DESCRIPTION,
-          prompt: VARRO_VISION_AGENT_PROMPT,
+          description: OC_VSCODE_VISION_AGENT_DESCRIPTION,
+          prompt: OC_VSCODE_VISION_AGENT_PROMPT,
           mode: 'subagent',
           permission: [],
           model: { providerID: 'vision-provider', modelID: 'viewer' },
@@ -5027,7 +5027,7 @@ describe('ChatInput', () => {
       setStateAndFlush('sessions', [session('session-auth', 2_000, { title: 'Authentication' })]);
       setStateAndFlush('commands', [
         {
-          name: 'zzvarrotest',
+          name: 'zzvtest',
           description: 'Run tests',
           template: 'Run tests',
         },
@@ -5144,7 +5144,7 @@ describe('ChatInput', () => {
   it('inserts a parameterless slash completion before running it', async () => {
     setStateAndFlush('commands', [
       {
-        name: 'zzvarrotest',
+        name: 'zzvtest',
         description: 'Run tests',
         template: 'Run tests',
       },
@@ -5161,7 +5161,7 @@ describe('ChatInput', () => {
     pressKey(editor, { key: 'Enter' });
     await settle();
 
-    expect(inputText()).toBe('/zzvarrotest');
+    expect(inputText()).toBe('/zzvtest');
     expect(container?.querySelector('.composer-completion-menu')).toBeNull();
     expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
     expect(sendMessageMock).not.toHaveBeenCalled();
@@ -5170,7 +5170,7 @@ describe('ChatInput', () => {
     await settle();
 
     expect(inputText()).toBe('');
-    expect(runSlashCommandByNameMock).toHaveBeenCalledWith('zzvarrotest', '');
+    expect(runSlashCommandByNameMock).toHaveBeenCalledWith('zzvtest', '');
     expect(sendMessageMock).not.toHaveBeenCalled();
   });
 
@@ -5178,8 +5178,8 @@ describe('ChatInput', () => {
     'dismisses overlapping slash completions after %s so Enter runs the selected command',
     async (selection) => {
       setStateAndFlush('commands', [
-        { name: 'a-helper', description: 'Run zzvarrotest checks', template: 'Run checks' },
-        { name: 'zzvarrotest', description: 'Run tests', template: 'Run tests' },
+        { name: 'a-helper', description: 'Run zzvtest checks', template: 'Run checks' },
+        { name: 'zzvtest', description: 'Run tests', template: 'Run tests' },
       ]);
       setInputTextAndFlush('/zzv');
 
@@ -5191,7 +5191,7 @@ describe('ChatInput', () => {
       const items = [...container!.querySelectorAll<HTMLButtonElement>('.completion-slash')];
       expect(
         items.map((item) => item.querySelector('.composer-completion-title')?.textContent)
-      ).toEqual(['/a-helper', '/zzvarrotest']);
+      ).toEqual(['/a-helper', '/zzvtest']);
       if (selection === 'click') items[1]!.click();
       else {
         pressKey(editor, { key: 'ArrowDown' });
@@ -5201,7 +5201,7 @@ describe('ChatInput', () => {
       }
       await settle();
 
-      expect(inputText()).toBe('/zzvarrotest');
+      expect(inputText()).toBe('/zzvtest');
       expect(container?.querySelector('.composer-completion-menu')).toBeNull();
       expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
       expect(sendMessageMock).not.toHaveBeenCalled();
@@ -5210,7 +5210,7 @@ describe('ChatInput', () => {
       await settle();
 
       expect(inputText()).toBe('');
-      expect(runSlashCommandByNameMock).toHaveBeenCalledExactlyOnceWith('zzvarrotest', '');
+      expect(runSlashCommandByNameMock).toHaveBeenCalledExactlyOnceWith('zzvtest', '');
       expect(sendMessageMock).not.toHaveBeenCalled();
     }
   );
@@ -5221,7 +5221,7 @@ describe('ChatInput', () => {
     )
   )('keeps the /$name picker open after $selection completion', async ({ name, selection }) => {
     setStateAndFlush('commands', [skillCommand('browser-bridge', 'Control a browser')]);
-    vi.mocked(client.varro.workspaceProblems).mockResolvedValue({
+    vi.mocked(client.opencode.workspaceProblems).mockResolvedValue({
       total: 1,
       diagnostics: [{ path: '/repo/a.ts', line: 1, severity: 'error', message: 'A error' }],
     });
@@ -5294,7 +5294,7 @@ describe('ChatInput', () => {
   it('selects a parameterized slash completion without running it', async () => {
     setStateAndFlush('commands', [
       {
-        name: 'zzvarrotest',
+        name: 'zzvtest',
         description: 'Run matching tests',
         template: 'Run matching tests',
         hints: ['pattern'],
@@ -5310,7 +5310,7 @@ describe('ChatInput', () => {
     pressKey(editor, { key: 'Enter' });
     await settle();
 
-    expect(inputText()).toBe('/zzvarrotest');
+    expect(inputText()).toBe('/zzvtest');
     expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
     expect(sendMessageMock).not.toHaveBeenCalled();
   });
@@ -5821,13 +5821,13 @@ describe('ChatInput', () => {
         external: true,
       };
       setStateAndFlush('serverStatus', { state: 'running', url: `http://localhost/${marker}` });
-      vi.mocked(client.varro.session.reference).mockResolvedValue(result);
+      vi.mocked(client.opencode.session.reference).mockResolvedValue(result);
       setInputTextAndFlush(`Review ${marker}`);
 
       renderChatInput();
       await settle();
 
-      expect(client.varro.session.reference).toHaveBeenCalledWith('ses_otherProject');
+      expect(client.opencode.session.reference).toHaveBeenCalledWith('ses_otherProject');
       await waitForExpectation(() =>
         expect(
           container?.querySelector<HTMLElement>(
@@ -7671,7 +7671,7 @@ describe('ChatInput', () => {
     ).toBe(true);
   });
 
-  it.each(['application/x-varro-provider', 'application/x-varro-model'])(
+  it.each(['application/x-opencode-provider', 'application/x-opencode-model'])(
     'does not treat %s reordering as a file drop',
     (dragType) => {
       renderChatInput();
@@ -8605,7 +8605,7 @@ describe('ChatInput', () => {
               mime: 'text/plain',
               filename: file.relativePath,
               url: deferred
-                ? 'varro-content:/part/pending-file'
+                ? 'opencode-content:/part/pending-file'
                 : pastedTextDataUrl(file.pastedText!),
               annotation: deferred ? readChatAnnotation(file)! : undefined,
             },
@@ -9523,8 +9523,8 @@ describe('ChatInput', () => {
   it('sends a new no-project chat in scratch without presenting it as an open folder', async () => {
     setStateAndFlush('activeSessionId', null);
     setStateAndFlush('editorContext', {
-      workspacePath: '/varro/scratch',
-      workspaceDirectory: '/varro/scratch',
+      workspacePath: '/opencode/scratch',
+      workspaceDirectory: '/opencode/scratch',
       workspaceFolders: [],
       activeFile: null,
       selection: null,
@@ -9541,7 +9541,7 @@ describe('ChatInput', () => {
     expect(sendMessageMock).toHaveBeenCalledWith('Help me write notes', {
       noReply: false,
       queuedAttachments: undefined,
-      newSessionWorkspace: { scope: 'folder', directory: '/varro/scratch' },
+      newSessionWorkspace: { scope: 'folder', directory: '/opencode/scratch' },
     });
   });
 
@@ -9779,9 +9779,9 @@ describe('ChatInput', () => {
   it('does not reselect an equivalent UNC workspace for an empty new chat', async () => {
     const messages = captureBridgeMessages();
     setStateAndFlush('editorContext', {
-      workspacePath: '\\\\BuildServer\\Projects\\Varro',
-      workspaceFolders: [{ name: 'Varro', path: '\\\\BuildServer\\Projects\\Varro' }],
-      activeWorkspacePath: '//buildserver/PROJECTS/varro/',
+      workspacePath: '\\\\BuildServer\\Projects\\OpenCode',
+      workspaceFolders: [{ name: 'OpenCode', path: '\\\\BuildServer\\Projects\\OpenCode' }],
+      activeWorkspacePath: '//buildserver/PROJECTS/opencode/',
       activeFile: null,
       selection: null,
       diagnostics: [],
@@ -10166,7 +10166,7 @@ describe('ChatInput', () => {
     });
     const pausedSession = session('session-1', 1_000);
     const pausedMetadata = {
-      varro: { pauses: [{ messageId: 'paused-message', pausedAt: 2_000 }] },
+      opencode: { pauses: [{ messageId: 'paused-message', pausedAt: 2_000 }] },
     };
     vi.mocked(client.session.get).mockResolvedValueOnce(pausedSession);
     vi.mocked(client.session.messages).mockResolvedValueOnce([
@@ -10200,7 +10200,7 @@ describe('ChatInput', () => {
       'session-1',
       {
         metadata: {
-          varro: { pauses: [{ messageId: 'paused-message', pausedAt: expect.any(Number) }] },
+          opencode: { pauses: [{ messageId: 'paused-message', pausedAt: expect.any(Number) }] },
         },
       },
       { directory: pausedSession.directory }
@@ -11402,7 +11402,7 @@ describe('ChatInput', () => {
     }
   );
 
-  it('opens the Varro provider connection UI with the connect slash command', async () => {
+  it('opens the OpenCode provider connection UI with the connect slash command', async () => {
     setInputTextAndFlush('/connect');
 
     renderChatInput();
@@ -11448,7 +11448,9 @@ describe('ChatInput', () => {
     expect(state.currentDocumentEnabled).toBe(currentDocumentEnabled);
     expect(problemChip().getAttribute('aria-pressed')).toBe('false');
     expect(problemChip().classList.contains('disabled')).toBe(true);
-    expect(JSON.parse(window.localStorage.getItem('varro.projectIssuesEnabled') || '{}')).toEqual({
+    expect(
+      JSON.parse(window.localStorage.getItem('opencode.projectIssuesEnabled') || '{}')
+    ).toEqual({
       '/repo': false,
     });
     problemChip().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
@@ -11539,7 +11541,7 @@ describe('ChatInput', () => {
         { path: '/repo/b.ts', line: 2, severity: 'warning' as const, message: 'B warning' },
       ],
     };
-    vi.mocked(client.varro.workspaceProblems).mockResolvedValue(snapshot);
+    vi.mocked(client.opencode.workspaceProblems).mockResolvedValue(snapshot);
     setStateAndFlush('editorContext', {
       workspacePath: '/repo',
       activeFile: { path: '/repo/a.ts', relativePath: 'a.ts', language: 'typescript' },
@@ -11560,7 +11562,7 @@ describe('ChatInput', () => {
     expect(container!.querySelectorAll('.completion-problems')).toHaveLength(3);
     completion!.click();
     await settle();
-    expect(client.varro.workspaceProblems).toHaveBeenCalledOnce();
+    expect(client.opencode.workspaceProblems).toHaveBeenCalledOnce();
     expect(state.attachedDiagnostics).toBeNull();
     expect(state.inlineProblems).toHaveLength(1);
     expect(state.inlineProblems[0]?.group).toEqual(snapshot.diagnostics);
@@ -11580,9 +11582,12 @@ describe('ChatInput', () => {
     'dismisses an %s Problems menu on Escape without leaving the composer',
     async (status) => {
       if (status === 'empty') {
-        vi.mocked(client.varro.workspaceProblems).mockResolvedValue({ total: 0, diagnostics: [] });
+        vi.mocked(client.opencode.workspaceProblems).mockResolvedValue({
+          total: 0,
+          diagnostics: [],
+        });
       } else {
-        vi.mocked(client.varro.workspaceProblems).mockImplementationOnce(
+        vi.mocked(client.opencode.workspaceProblems).mockImplementationOnce(
           () => new Promise(() => undefined)
         );
       }
@@ -11616,8 +11621,8 @@ describe('ChatInput', () => {
   );
 
   it('ignores a workspace problem response after switching sessions', async () => {
-    let resolve!: (value: Awaited<ReturnType<typeof client.varro.workspaceProblems>>) => void;
-    vi.mocked(client.varro.workspaceProblems).mockImplementationOnce(
+    let resolve!: (value: Awaited<ReturnType<typeof client.opencode.workspaceProblems>>) => void;
+    vi.mocked(client.opencode.workspaceProblems).mockImplementationOnce(
       () =>
         new Promise((done) => {
           resolve = done;
@@ -11638,7 +11643,7 @@ describe('ChatInput', () => {
   });
 
   it('requests workspace problems again for a new draft in the changed picker scope', async () => {
-    vi.mocked(client.varro.workspaceProblems).mockImplementationOnce(
+    vi.mocked(client.opencode.workspaceProblems).mockImplementationOnce(
       () => new Promise(() => undefined)
     );
     setInputTextAndFlush('/problems');
@@ -11648,7 +11653,7 @@ describe('ChatInput', () => {
     await settle();
     editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
-    expect(client.varro.workspaceProblems).toHaveBeenCalledOnce();
+    expect(client.opencode.workspaceProblems).toHaveBeenCalledOnce();
 
     setState(storePath('editorContext', 'workspacePath', '/other-repo'));
     flushSolid();
@@ -11656,7 +11661,7 @@ describe('ChatInput', () => {
     enterComposerText(editor, '/problems');
     editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
     await settle();
-    expect(client.varro.workspaceProblems).toHaveBeenCalledTimes(2);
+    expect(client.opencode.workspaceProblems).toHaveBeenCalledTimes(2);
   });
 
   it('keeps the inline problem list unchanged while typing text that keeps every reference', async () => {
@@ -11679,7 +11684,7 @@ describe('ChatInput', () => {
       { path: '/repo/a.ts', line: 1, severity: 'error' as const, message: 'First error' },
       { path: '/repo/b.ts', line: 2, severity: 'warning' as const, message: 'Second warning' },
     ];
-    vi.mocked(client.varro.workspaceProblems).mockResolvedValue({ total: 2, diagnostics });
+    vi.mocked(client.opencode.workspaceProblems).mockResolvedValue({ total: 2, diagnostics });
     setInputTextAndFlush('Explain /problems ');
     renderChatInput();
     container!.querySelector<HTMLElement>('.rich-composer')!.focus();
@@ -11945,7 +11950,7 @@ describe('ChatInput', () => {
 
   it('restores exact file chip text through undo and redo after a later paste', async () => {
     const file = appTsRange(3, 3);
-    vi.mocked(client.varro.matchCopiedSelection)
+    vi.mocked(client.opencode.matchCopiedSelection)
       .mockResolvedValueOnce({ type: 'file', file })
       .mockResolvedValueOnce({ type: 'file', file });
     renderChatInput();
@@ -12010,7 +12015,7 @@ describe('ChatInput', () => {
   });
 
   it('turns a matching copied editor selection into a file-range chip', async () => {
-    vi.mocked(client.varro.matchCopiedSelection).mockResolvedValueOnce({
+    vi.mocked(client.opencode.matchCopiedSelection).mockResolvedValueOnce({
       type: 'file',
       file: appTsRange(3, 5),
     });
@@ -12022,7 +12027,7 @@ describe('ChatInput', () => {
     await flushAsyncWork();
     flushSolid();
 
-    expect(client.varro.matchCopiedSelection).toHaveBeenCalledWith(copiedText, false);
+    expect(client.opencode.matchCopiedSelection).toHaveBeenCalledWith(copiedText, false);
     expect(inputText()).toBe('@src/app.ts');
     expect(editor?.querySelector('.inline-chip')?.textContent).toContain('L3-5');
     const chip = editor?.querySelector<HTMLElement>('[data-chip-type="mention-file"]');
@@ -12057,7 +12062,7 @@ describe('ChatInput', () => {
   });
 
   it('turns a matching terminal paste into a terminal chip', async () => {
-    vi.mocked(client.varro.matchCopiedSelection).mockResolvedValueOnce({
+    vi.mocked(client.opencode.matchCopiedSelection).mockResolvedValueOnce({
       type: 'terminal',
       selection: { text: copiedText, terminalName: 'zsh' },
     });
@@ -12091,7 +12096,7 @@ describe('ChatInput', () => {
 
   it('does not insert the same copied terminal selection twice', async () => {
     const selection = { text: copiedText, terminalName: 'zsh' };
-    vi.mocked(client.varro.matchCopiedSelection)
+    vi.mocked(client.opencode.matchCopiedSelection)
       .mockResolvedValueOnce({ type: 'terminal', selection })
       .mockResolvedValueOnce({ type: 'terminal', selection });
     renderChatInput();
@@ -12119,7 +12124,7 @@ describe('ChatInput', () => {
   it('keeps a different terminal paste as text instead of replacing the attached selection', async () => {
     setStateAndFlush('terminalSelection', { text: 'npm test', terminalName: 'zsh' });
     setInputTextAndFlush('Check [Terminal selection] ');
-    vi.mocked(client.varro.matchCopiedSelection).mockResolvedValueOnce({
+    vi.mocked(client.opencode.matchCopiedSelection).mockResolvedValueOnce({
       type: 'terminal',
       selection: { text: otherCopiedText, terminalName: 'zsh' },
     });
@@ -12155,7 +12160,7 @@ describe('ChatInput', () => {
   }
 
   it('expands a pasted file chip back to the exact pasted text', async () => {
-    vi.mocked(client.varro.matchCopiedSelection).mockResolvedValueOnce({
+    vi.mocked(client.opencode.matchCopiedSelection).mockResolvedValueOnce({
       type: 'file',
       file: appTsRange(3, 5),
     });
@@ -12178,7 +12183,7 @@ describe('ChatInput', () => {
 
     expect(inputText()).toBe(`Fix ${copiedText}`);
     expect(state.droppedFiles).toEqual([]);
-    expect(client.varro.readWorkspaceFile).not.toHaveBeenCalled();
+    expect(client.opencode.readWorkspaceFile).not.toHaveBeenCalled();
 
     editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'z', metaKey: true, bubbles: true }));
     await settle();
@@ -12195,7 +12200,7 @@ describe('ChatInput', () => {
     clickExpandToText();
     await settle();
     expect(inputText()).toBe(`Fix ${copiedText}`);
-    expect(client.varro.readWorkspaceFile).not.toHaveBeenCalled();
+    expect(client.opencode.readWorkspaceFile).not.toHaveBeenCalled();
   });
 
   it('expands a terminal chip back to the terminal text', async () => {
@@ -12229,7 +12234,7 @@ describe('ChatInput', () => {
   });
 
   it('expands other file range chips to the lines they reference', async () => {
-    vi.mocked(client.varro.readWorkspaceFile).mockResolvedValueOnce('one\ntwo\nthree\nfour');
+    vi.mocked(client.opencode.readWorkspaceFile).mockResolvedValueOnce('one\ntwo\nthree\nfour');
     addContextFile(appTsRange(2, 3));
     flushSolid();
     setInputTextAndFlush('See @src/app.ts');
@@ -12241,7 +12246,7 @@ describe('ChatInput', () => {
     clickExpandToText();
     await settle();
 
-    expect(client.varro.readWorkspaceFile).toHaveBeenCalledWith('/repo/src/app.ts');
+    expect(client.opencode.readWorkspaceFile).toHaveBeenCalledWith('/repo/src/app.ts');
     expect(inputText()).toBe('See two\nthree');
     expect(state.droppedFiles).toEqual([]);
   });
@@ -12260,7 +12265,7 @@ describe('ChatInput', () => {
 
   it('does not insert the same copied file range twice', async () => {
     const file = appTsRange(3, 5);
-    vi.mocked(client.varro.matchCopiedSelection)
+    vi.mocked(client.opencode.matchCopiedSelection)
       .mockResolvedValueOnce({ type: 'file', file })
       .mockResolvedValueOnce({ type: 'file', file });
     renderChatInput();
@@ -12289,7 +12294,7 @@ describe('ChatInput', () => {
     addContextFile(appTsRange(3, 5));
     flushSolid();
     setInputTextAndFlush('@src/app.ts ');
-    vi.mocked(client.varro.matchCopiedSelection).mockResolvedValueOnce({
+    vi.mocked(client.opencode.matchCopiedSelection).mockResolvedValueOnce({
       type: 'file',
       file: appTsRange(8, 9),
     });
@@ -12352,7 +12357,7 @@ describe('ChatInput', () => {
 
   it('keeps pasted text when the selection lookup does not answer in time', async () => {
     vi.useFakeTimers();
-    vi.mocked(client.varro.matchCopiedSelection).mockImplementationOnce(
+    vi.mocked(client.opencode.matchCopiedSelection).mockImplementationOnce(
       () => new Promise(() => undefined)
     );
     renderChatInput();
@@ -12388,14 +12393,14 @@ describe('ChatInput', () => {
     paste(['text/plain', 'text/html']);
     await settle();
 
-    expect(vi.mocked(client.varro.matchCopiedSelection).mock.calls).toEqual([
+    expect(vi.mocked(client.opencode.matchCopiedSelection).mock.calls).toEqual([
       [copiedText, true],
       [copiedText, false],
     ]);
   });
 
   it('keeps pasted text when the selection lookup fails', async () => {
-    vi.mocked(client.varro.matchCopiedSelection).mockRejectedValueOnce(new Error('host gone'));
+    vi.mocked(client.opencode.matchCopiedSelection).mockRejectedValueOnce(new Error('host gone'));
     renderChatInput();
     const editor = focusComposerAtStart();
     dispatchTextPaste(editor, copiedText);
@@ -12444,8 +12449,8 @@ describe('ChatInput', () => {
       },
     ]);
     expect(inputText()).toBe('Review @README.md and @docs/');
-    expect(client.varro.resolveWorkspacePath).toHaveBeenCalledWith('README.md');
-    expect(client.varro.resolveWorkspacePath).toHaveBeenCalledWith('docs');
+    expect(client.opencode.resolveWorkspacePath).toHaveBeenCalledWith('README.md');
+    expect(client.opencode.resolveWorkspacePath).toHaveBeenCalledWith('docs');
   });
 
   it('withdraws a mention-only paste from the composer once it becomes an attachment', async () => {
@@ -12499,8 +12504,8 @@ describe('ChatInput', () => {
         attachmentSequence: expect.any(Number),
       },
     ]);
-    expect(client.varro.resolveWorkspacePath).toHaveBeenCalledTimes(1);
-    expect(client.varro.resolveWorkspacePath).toHaveBeenCalledWith('README.md');
+    expect(client.opencode.resolveWorkspacePath).toHaveBeenCalledTimes(1);
+    expect(client.opencode.resolveWorkspacePath).toHaveBeenCalledWith('README.md');
   });
 
   it('does not attach or withdraw when the session changes while the lookup is pending', async () => {
@@ -12600,7 +12605,7 @@ describe('ChatInput', () => {
     await settle();
 
     expect(event.defaultPrevented).toBe(true);
-    expect(client.varro.resolveWorkspacePath).toHaveBeenCalledWith('README.md');
+    expect(client.opencode.resolveWorkspacePath).toHaveBeenCalledWith('README.md');
     expect(inputText()).toBe('@README.md');
     expect(state.droppedFiles).toEqual([
       {
@@ -12989,7 +12994,7 @@ describe('ChatInput', () => {
       filename: 'Stored image',
       size: 5,
       contextFile: {
-        path: '/tmp/varro/stored-image.png',
+        path: '/tmp/opencode/stored-image.png',
         relativePath: 'stored-image.png',
         type: 'file',
       },
@@ -13008,7 +13013,7 @@ describe('ChatInput', () => {
     expect(state.clipboardImages).toEqual([]);
     expect(sent).toContainEqual({
       type: 'images/release',
-      payload: { paths: ['/tmp/varro/stored-image.png'], deferred: false },
+      payload: { paths: ['/tmp/opencode/stored-image.png'], deferred: false },
     });
   });
 
@@ -14047,7 +14052,7 @@ describe('ChatInput', () => {
 
     expect(state.droppedFiles).toEqual([]);
     expect(inputText()).toBe('Use npx @scope/package init');
-    expect(client.varro.resolveWorkspacePath).toHaveBeenCalledWith('scope/package');
+    expect(client.opencode.resolveWorkspacePath).toHaveBeenCalledWith('scope/package');
   });
 
   it('strips pasted context reference lines while restoring them as attachments', async () => {
@@ -15196,7 +15201,7 @@ describe('ChatInput composer history hotkeys', () => {
     setStateAndFlush('activeSessionId', 'session-1');
     const entry = historyEntry(
       'user-1',
-      'Sync with latest Varro\n\n[Active file: src/main/resources/META-INF/plugin.xml]'
+      'Sync with latest OpenCode\n\n[Active file: src/main/resources/META-INF/plugin.xml]'
     );
     if (source === 'loaded history') setSessionHistoryPrompts('session-1', [entry]);
     else setState(storePath('messages', [entry]));
@@ -15206,7 +15211,7 @@ describe('ChatInput composer history hotkeys', () => {
     const editor = container?.querySelector<HTMLDivElement>('.rich-composer');
     pressKey(editor, { key: 'ArrowUp' });
     flushSolid();
-    expect(inputText()).toBe('Sync with latest Varro');
+    expect(inputText()).toBe('Sync with latest OpenCode');
     expect(editor?.textContent).not.toContain('[Active file:');
     expect(entry.parts[0]?.text).toContain('[Active file:');
 

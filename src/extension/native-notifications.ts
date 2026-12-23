@@ -62,31 +62,31 @@ $ErrorActionPreference = 'Stop'
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] > $null
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
 $xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text/><text/><text/></binding></visual><audio silent="true"/></toast>')
-if ($env:VARRO_NOTIFICATION_URL) {
+if ($env:OC_VSCODE_NOTIFICATION_URL) {
   $xml.DocumentElement.SetAttribute('activationType', 'protocol')
-  $xml.DocumentElement.SetAttribute('launch', $env:VARRO_NOTIFICATION_URL)
+  $xml.DocumentElement.SetAttribute('launch', $env:OC_VSCODE_NOTIFICATION_URL)
 }
 $text = $xml.GetElementsByTagName('text')
-$null = $text.Item(0).AppendChild($xml.CreateTextNode($env:VARRO_NOTIFICATION_TITLE))
-$null = $text.Item(1).AppendChild($xml.CreateTextNode($env:VARRO_NOTIFICATION_SUBTITLE))
-$null = $text.Item(2).AppendChild($xml.CreateTextNode($env:VARRO_NOTIFICATION_MESSAGE))
+$null = $text.Item(0).AppendChild($xml.CreateTextNode($env:OC_VSCODE_NOTIFICATION_TITLE))
+$null = $text.Item(1).AppendChild($xml.CreateTextNode($env:OC_VSCODE_NOTIFICATION_SUBTITLE))
+$null = $text.Item(2).AppendChild($xml.CreateTextNode($env:OC_VSCODE_NOTIFICATION_MESSAGE))
 $toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
-$toast.Tag = $env:VARRO_NOTIFICATION_ID
-$toast.Group = 'varro'
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:VARRO_NOTIFICATION_APP_ID).Show($toast)
+$toast.Tag = $env:OC_VSCODE_NOTIFICATION_ID
+$toast.Group = 'opencode'
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($env:OC_VSCODE_NOTIFICATION_APP_ID).Show($toast)
 `;
 
 const WINDOWS_DISMISS_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] > $null
-[Windows.UI.Notifications.ToastNotificationManager]::History.Remove($env:VARRO_NOTIFICATION_ID, 'varro', $env:VARRO_NOTIFICATION_APP_ID)
+[Windows.UI.Notifications.ToastNotificationManager]::History.Remove($env:OC_VSCODE_NOTIFICATION_ID, 'opencode', $env:OC_VSCODE_NOTIFICATION_APP_ID)
 `;
 
 const WINDOWS_SOUND_SCRIPT = `
 $ErrorActionPreference = 'Stop'
 $player = New-Object System.Media.SoundPlayer
 try {
-  $player.SoundLocation = $env:VARRO_NOTIFICATION_SOUND
+  $player.SoundLocation = $env:OC_VSCODE_NOTIFICATION_SOUND
   $player.PlaySync()
 } finally {
   $player.Dispose()
@@ -232,7 +232,8 @@ export class NativeNotifications implements AttentionNotificationTransport {
     if (revision !== this.dismissalRevision || this.abort.signal.aborted) return;
     switch (this.platform) {
       case 'darwin': {
-        if (!this.macOSHelper) throw new Error('Varro notification helper storage is unavailable.');
+        if (!this.macOSHelper)
+          throw new Error('OpenCode notification helper storage is unavailable.');
         const file = await this.macOSHelper.executable();
         if (revision !== this.dismissalRevision || this.abort.signal.aborted) return;
         const identifier = randomUUID();
@@ -258,12 +259,12 @@ export class NativeNotifications implements AttentionNotificationTransport {
         const identifier = randomUUID().replaceAll('-', '').slice(0, 16);
         await this.deliver(
           this.windowsCommand(WINDOWS_NOTIFICATION_SCRIPT, {
-            VARRO_NOTIFICATION_TITLE: projectName,
-            VARRO_NOTIFICATION_SUBTITLE: chatTitle,
-            VARRO_NOTIFICATION_MESSAGE: message,
-            VARRO_NOTIFICATION_APP_ID: this.windowsAppId,
-            VARRO_NOTIFICATION_URL: targetUrl,
-            VARRO_NOTIFICATION_ID: identifier,
+            OC_VSCODE_NOTIFICATION_TITLE: projectName,
+            OC_VSCODE_NOTIFICATION_SUBTITLE: chatTitle,
+            OC_VSCODE_NOTIFICATION_MESSAGE: message,
+            OC_VSCODE_NOTIFICATION_APP_ID: this.windowsAppId,
+            OC_VSCODE_NOTIFICATION_URL: targetUrl,
+            OC_VSCODE_NOTIFICATION_ID: identifier,
           }),
           { identifier }
         );
@@ -282,7 +283,7 @@ export class NativeNotifications implements AttentionNotificationTransport {
               args: [
                 ...NOTIFICATIONS_CALL,
                 `${NOTIFICATIONS_INTERFACE}.Notify`,
-                gvariantString('Varro'),
+                gvariantString('OpenCode'),
                 'uint32 0',
                 gvariantString('dialog-information'),
                 gvariantString(projectName),
@@ -299,7 +300,7 @@ export class NativeNotifications implements AttentionNotificationTransport {
         const command: NotificationCommand = {
           file: 'notify-send',
           args: [
-            '--app-name=Varro',
+            '--app-name=OpenCode',
             '--icon=dialog-information',
             '--hint=boolean:suppress-sound:true',
             '--print-id',
@@ -348,7 +349,7 @@ export class NativeNotifications implements AttentionNotificationTransport {
       switch (this.platform) {
         case 'darwin':
           if (!this.macOSHelper)
-            throw new Error('Varro notification helper storage is unavailable.');
+            throw new Error('OpenCode notification helper storage is unavailable.');
           await this.run(
             { file: await this.macOSHelper.executable(), args: ['--dismiss', identifier] },
             this.abort.signal
@@ -357,8 +358,8 @@ export class NativeNotifications implements AttentionNotificationTransport {
         case 'win32':
           await this.run(
             this.windowsCommand(WINDOWS_DISMISS_SCRIPT, {
-              VARRO_NOTIFICATION_ID: identifier,
-              VARRO_NOTIFICATION_APP_ID: this.windowsAppId,
+              OC_VSCODE_NOTIFICATION_ID: identifier,
+              OC_VSCODE_NOTIFICATION_APP_ID: this.windowsAppId,
             }),
             this.abort.signal
           );
@@ -465,7 +466,7 @@ export class NativeNotifications implements AttentionNotificationTransport {
       case 'win32':
         await this.run(
           this.windowsCommand(WINDOWS_SOUND_SCRIPT, {
-            VARRO_NOTIFICATION_SOUND: this.soundPath,
+            OC_VSCODE_NOTIFICATION_SOUND: this.soundPath,
           }),
           this.abort.signal
         );

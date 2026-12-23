@@ -5,9 +5,9 @@ describe('getLinkContext', () => {
   it('replaces selection-based Copy with the complete displayed link text', () => {
     expect(JSON.parse(getLinkContext('Project folder', { path: '/repo/project' }))).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'Project folder',
-      webviewSection: 'varroFileLink',
-      varroFilePath: '/repo/project',
+      openCodeLinkText: 'Project folder',
+      webviewSection: 'openCodeFileLink',
+      openCodeFilePath: '/repo/project',
     });
   });
 
@@ -15,17 +15,17 @@ describe('getLinkContext', () => {
     const url = 'https://example.com/docs?q=one&next=two#section';
     expect(JSON.parse(getLinkContext('Example docs', { url }))).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'Example docs',
-      webviewSection: 'varroExternalLink',
-      varroLinkUrl: url,
+      openCodeLinkText: 'Example docs',
+      webviewSection: 'openCodeExternalLink',
+      openCodeLinkUrl: url,
     });
   });
 
   it('offers whole-text Copy for session links without an external or file target', () => {
     expect(JSON.parse(getLinkContext('Permission request states'))).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'Permission request states',
-      webviewSection: 'varroLink',
+      openCodeLinkText: 'Permission request states',
+      webviewSection: 'openCodeLink',
     });
   });
 });

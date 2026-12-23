@@ -489,7 +489,7 @@ describe('SidebarProvider provider refresh', () => {
     await vi.advanceTimersByTimeAsync(0);
 
     await firstAccess.providerFileRefresh.refreshState();
-    expect(values.get('varro.providerRefresh.pending')).toEqual({
+    expect(values.get('opencode.providerRefresh.pending')).toEqual({
       version: 3,
       scope: 'global',
       revalidateAuth: false,
@@ -532,7 +532,7 @@ describe('SidebarProvider provider refresh', () => {
 
     expect(restoredServer.request).toHaveBeenCalledWith('POST', '/global/dispose');
     expect(restoredServer.restart).not.toHaveBeenCalled();
-    expect(values.has('varro.providerRefresh.pending')).toBe(false);
+    expect(values.has('opencode.providerRefresh.pending')).toBe(false);
     expect(posted).toContainEqual({ type: 'providers/status', payload: { pending: false } });
     await second.provider.dispose();
   });
@@ -738,7 +738,7 @@ describe('SidebarProvider provider refresh', () => {
 
     await provider.resolveWebviewView(view as never, {} as never, {} as never);
 
-    expect(view.webview.html).toBe('<p>Failed to load Varro webview. Please reload.</p>');
+    expect(view.webview.html).toBe('<p>Failed to load OpenCode webview. Please reload.</p>');
     expect(loggerMock.error).toHaveBeenCalledWith('resolveWebviewView failed: resolver failed');
     await provider.dispose();
   });

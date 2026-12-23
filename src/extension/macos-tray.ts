@@ -140,7 +140,7 @@ export class MacOSTray {
       homedir(),
       'Library',
       'Application Support',
-      'Varro',
+      'OpenCode for VS Code',
       'tray',
       'tray.sock'
     ),

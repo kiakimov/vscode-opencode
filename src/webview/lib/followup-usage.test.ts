@@ -157,7 +157,9 @@ describe('followupUsage cache', () => {
   });
 
   it('shares one request across subscribers and does not retry a settled failure', async () => {
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockRejectedValue(new Error('x'));
+    const read = vi
+      .spyOn(client.opencode.session, 'followupUsage')
+      .mockRejectedValue(new Error('x'));
     const stopA = followupUsage.subscribe('k', 'child');
     const stopB = followupUsage.subscribe('k', 'child');
     followupUsage.request({ key: 'k', sessionID: 'child', revision: '1', promptID: 'a' });
@@ -174,7 +176,7 @@ describe('followupUsage cache', () => {
 
   it('checks a missing prompt once per revision so cards cannot loop requests', async () => {
     const read = vi
-      .spyOn(client.varro.session, 'followupUsage')
+      .spyOn(client.opencode.session, 'followupUsage')
       .mockResolvedValue(usage({ intervals: [interval(['a'])] }));
     const stop = followupUsage.subscribe('k', 'child');
     followupUsage.request({ key: 'k', sessionID: 'child', revision: '1', promptID: 'a' });
@@ -191,7 +193,7 @@ describe('followupUsage cache', () => {
 
   it('runs a newer revision after the in-flight read without letting the old one win', async () => {
     const resolvers: Array<(value: SessionFollowupUsage) => void> = [];
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockImplementation(
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockImplementation(
       () =>
         new Promise((resolve) => {
           resolvers.push(resolve);
@@ -215,7 +217,7 @@ describe('followupUsage cache', () => {
   });
 
   it('drops queued work once the last subscriber unmounts', async () => {
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValue(usage());
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValue(usage());
     const stop = followupUsage.subscribe('k', 'child');
     stop();
     followupUsage.request({ key: 'k', sessionID: 'child', revision: '1', promptID: 'a' });
@@ -227,7 +229,7 @@ describe('followupUsage cache', () => {
   it('aborts an in-flight read on the last unmount and frees its slot', async () => {
     const signals: AbortSignal[] = [];
     const read = vi
-      .spyOn(client.varro.session, 'followupUsage')
+      .spyOn(client.opencode.session, 'followupUsage')
       .mockImplementation((_sessionID, options) => {
         signals.push(options!.signal!);
         return new Promise(() => {});
@@ -247,7 +249,7 @@ describe('followupUsage cache', () => {
 
   it('marks a retained result stale as soon as a newer read queues behind full slots', async () => {
     const read = vi
-      .spyOn(client.varro.session, 'followupUsage')
+      .spyOn(client.opencode.session, 'followupUsage')
       .mockResolvedValueOnce(usage({ pendingPromptIDs: ['p'] }));
     const stop = followupUsage.subscribe('k', 'child');
     followupUsage.request({ key: 'k', sessionID: 'child', revision: '1', promptID: 'p' });
@@ -270,7 +272,7 @@ describe('followupUsage cache', () => {
 
   it('drops retained reads for a reverted child and ignores its late completion', async () => {
     const resolvers: Array<(value: SessionFollowupUsage) => void> = [];
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockImplementation(
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockImplementation(
       () =>
         new Promise((resolve) => {
           resolvers.push(resolve);
@@ -297,7 +299,7 @@ describe('followupUsage cache', () => {
   });
 
   it('forwards the child directory with the read', async () => {
-    const read = vi.spyOn(client.varro.session, 'followupUsage').mockResolvedValue(usage());
+    const read = vi.spyOn(client.opencode.session, 'followupUsage').mockResolvedValue(usage());
     const stop = followupUsage.subscribe('k', 'child');
     followupUsage.request({
       key: 'k',

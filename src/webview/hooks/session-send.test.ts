@@ -1166,7 +1166,7 @@ describe('session-send helpers', () => {
             filename: 'Image 1',
             size: 5,
             contextFile: {
-              path: '/tmp/varro-drops/drop-1/Image 1.png',
+              path: '/tmp/opencode-drops/drop-1/Image 1.png',
               relativePath: 'Image 1.png',
               type: 'file',
             },
@@ -1183,8 +1183,8 @@ describe('session-send helpers', () => {
       {
         type: 'text',
         text:
-          '[Image for @vision: /tmp/varro-drops/drop-1/Image 1.png]\n' +
-          'Call the vision subagent to inspect this image before responding. Include {file:/tmp/varro-drops/drop-1/Image 1.png} in its task prompt.',
+          '[Image for @vision: /tmp/opencode-drops/drop-1/Image 1.png]\n' +
+          'Call the vision subagent to inspect this image before responding. Include {file:/tmp/opencode-drops/drop-1/Image 1.png} in its task prompt.',
       },
     ]);
     expect(result?.optimisticImages).toEqual([
@@ -1245,7 +1245,7 @@ describe('session-send helpers', () => {
               size: 5,
               contextFile: stored
                 ? {
-                    path: '/tmp/varro-drops/drop-1/Image 1.png',
+                    path: '/tmp/opencode-drops/drop-1/Image 1.png',
                     relativePath: 'Image 1.png',
                     type: 'file',
                   }
@@ -1274,8 +1274,8 @@ describe('session-send helpers', () => {
           {
             type: 'text',
             text:
-              '[Image for @vision: /tmp/varro-drops/drop-1/Image 1.png]\n' +
-              'Call the vision subagent to inspect this image before responding. Include {file:/tmp/varro-drops/drop-1/Image 1.png} in its task prompt.',
+              '[Image for @vision: /tmp/opencode-drops/drop-1/Image 1.png]\n' +
+              'Call the vision subagent to inspect this image before responding. Include {file:/tmp/opencode-drops/drop-1/Image 1.png} in its task prompt.',
           },
         ]);
       } else {

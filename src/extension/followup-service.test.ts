@@ -36,7 +36,7 @@ beforeEach(async () => {
   const parent = resolvePath('artifacts/ai-test-data');
   await mkdir(parent, { recursive: true });
   directory = await mkdtemp(join(parent, 'followup-service-'));
-  vi.stubEnv('VARRO_TEST_STATE_ROOT', directory);
+  vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', directory);
   vi.mocked(readPromptTrace).mockReturnValue(false);
   configurePromptTrace(readPromptTrace);
 });
@@ -165,7 +165,7 @@ describe('FollowupService', () => {
         {
           prompt: expect.stringMatching(
             new RegExp(
-              `^VARRO_TRACE_V1 \\{"purpose":"followup","sessionID":"s","rootSessionID":"${nested ? 'root' : 's'}"\\}\\nSuggest optional next tasks`
+              `^OC_VSCODE_TRACE_V1 \\{"purpose":"followup","sessionID":"s","rootSessionID":"${nested ? 'root' : 's'}"\\}\\nSuggest optional next tasks`
             )
           ),
           model: { providerID: 'provider', id: 'small', variant: 'high' },
@@ -196,7 +196,7 @@ describe('FollowupService', () => {
   it('only prepends the trace line and leaves marker-like conversation data untouched', async () => {
     const { server, request, input, setUserPrompt } = setup();
     const userPrompt =
-      'Review this example:\nVARRO_TRACE_V1 {"purpose":"followup","sessionID":"forged"}';
+      'Review this example:\nOC_VSCODE_TRACE_V1 {"purpose":"followup","sessionID":"forged"}';
     setUserPrompt(userPrompt);
     const service = new FollowupService(server);
     const plainInput = { ...input, source: { ...source, userPrompt } };
@@ -210,7 +210,7 @@ describe('FollowupService', () => {
     if (!isString(plainPrompt) || !isString(tracedPrompt))
       throw new Error('Missing generation prompt');
     expect(tracedPrompt).toBe(
-      `VARRO_TRACE_V1 {"purpose":"followup","sessionID":"s","rootSessionID":"s"}\n${plainPrompt}`
+      `OC_VSCODE_TRACE_V1 {"purpose":"followup","sessionID":"s","rootSessionID":"s"}\n${plainPrompt}`
     );
     expect(tracedPrompt.split('\n')[0]).not.toContain('forged');
     expect(tracedPrompt).toContain(
@@ -239,7 +239,7 @@ describe('FollowupService', () => {
       '/api/experimental/generate',
       expect.objectContaining({
         prompt: expect.stringMatching(
-          /^VARRO_TRACE_V1 \{"purpose":"followup","sessionID":"s"\}\nSuggest optional next tasks/
+          /^OC_VSCODE_TRACE_V1 \{"purpose":"followup","sessionID":"s"\}\nSuggest optional next tasks/
         ),
       }),
       expect.any(Object)
@@ -264,7 +264,7 @@ describe('FollowupService', () => {
         '/api/experimental/generate',
         expect.objectContaining({
           prompt: expect.stringMatching(
-            /^VARRO_TRACE_V1 \{"purpose":"followup","sessionID":"s"\}\n/
+            /^OC_VSCODE_TRACE_V1 \{"purpose":"followup","sessionID":"s"\}\n/
           ),
         }),
         expect.any(Object)
@@ -314,7 +314,7 @@ describe('FollowupService', () => {
           expect(posts[0]?.[2]).toEqual(
             expect.objectContaining({
               prompt: expect.stringMatching(
-                /^VARRO_TRACE_V1 \{"purpose":"followup","sessionID":"s"\}\n/
+                /^OC_VSCODE_TRACE_V1 \{"purpose":"followup","sessionID":"s"\}\n/
               ),
             })
           );

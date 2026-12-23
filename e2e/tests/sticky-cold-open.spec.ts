@@ -114,9 +114,9 @@ test('opens a compact active turn at the latest reply without replaying older pa
     // SAFETY: The session-playback harness holds each older page until this test releases it.
     const harness = (
       window as typeof window & {
-        __varroE2E: { releaseNextHistoryRequest(): boolean };
+        __openCodeE2E: { releaseNextHistoryRequest(): boolean };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     // The newest two 200-message pages each collapse to just one reply and read summaries.
     if (!harness.releaseNextHistoryRequest()) throw new Error('Missing initial history page');
     let releasedLastPage = false;
@@ -173,9 +173,9 @@ for (const width of [480, 1280]) {
       // SAFETY: The isolated harness exposes its request log for pagination assertions.
       const harness = (
         window as typeof window & {
-          __varroE2E: { requests: Array<{ method: string; path: string }> };
+          __openCodeE2E: { requests: Array<{ method: string; path: string }> };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       return harness.requests.filter((request) => {
         const url = new URL(request.path, 'http://localhost');
         return request.method === 'GET' && url.pathname === `/session/${id}/message`;

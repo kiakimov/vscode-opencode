@@ -24,9 +24,9 @@ const configUpdateMock = vi.hoisted(() =>
     else otherSettings.set(key, value);
   })
 );
-vi.mock('./varro-state-paths', async (importOriginal) => ({
+vi.mock('./opencode-state-paths', async (importOriginal) => ({
   ...(await importOriginal()),
-  prepareVarroScratchDirectory: scratchMock.prepare,
+  prepareOpenCodeScratchDirectory: scratchMock.prepare,
 }));
 
 const { disposeProcessInspectionMock, prepareProcessInspectionMock } = vi.hoisted(() => ({
@@ -173,8 +173,8 @@ vi.mock('./server', () => ({
 }));
 vi.mock('./sidebar-provider', () => ({
   SidebarProvider: class {
-    static viewType = 'varro.chat';
-    static editorViewType = 'varro.editor';
+    static viewType = 'opencode.chat';
+    static editorViewType = 'opencode.editor';
     dispose = vi.fn(() => Promise.resolve());
     post = vi.fn();
     startProviderFileObservation = vi.fn();
@@ -271,7 +271,7 @@ function registerChatContribution(
     containerLocations.set(container, location);
   }
   for (const [container, views] of Object.entries(contributions.views)) {
-    if (!views.some(({ id }) => id === 'varro.chat')) continue;
+    if (!views.some(({ id }) => id === 'opencode.chat')) continue;
     const declaredContainer = `workbench.view.extension.${container}`;
     const defaultContainer = containerLocations.has(declaredContainer)
       ? declaredContainer
@@ -283,7 +283,7 @@ function registerChatContribution(
       location: containerLocations.get(currentContainer),
     };
   }
-  throw new Error('The manifest does not declare varro.chat');
+  throw new Error('The manifest does not declare opencode.chat');
 }
 
 /** The awaited step settles within a few ticks, so poll tightly instead of idling for 50 ms. */
@@ -298,7 +298,7 @@ describe('view registration in restricted forks', () => {
       viewsContainers: {
         ...packageJson.contributes.viewsContainers,
         activitybar: packageJson.contributes.viewsContainers.activitybar.filter(
-          ({ id }) => id !== 'varro'
+          ({ id }) => id !== 'opencode'
         ),
       },
     };
@@ -308,44 +308,44 @@ describe('view registration in restricted forks', () => {
       location: 'activitybar',
     });
     expect(registerChatContribution(packageJson.contributes, false)).toEqual({
-      defaultContainer: 'workbench.view.extension.varro',
-      currentContainer: 'workbench.view.extension.varro',
+      defaultContainer: 'workbench.view.extension.opencode',
+      currentContainer: 'workbench.view.extension.opencode',
       location: 'activitybar',
     });
   });
 
   it('keeps native Secondary registration when the host accepts it', () => {
     expect(registerChatContribution(packageJson.contributes, true)).toEqual({
-      defaultContainer: 'workbench.view.extension.varro',
-      currentContainer: 'workbench.view.extension.varro',
+      defaultContainer: 'workbench.view.extension.opencode',
+      currentContainer: 'workbench.view.extension.opencode',
       location: 'secondarySidebar',
     });
   });
 
   it.each([
     ['workbench.view.explorer', 'activitybar'],
-    ['workbench.view.extension.varro-primary', 'activitybar'],
-    ['workbench.views.service.panel.saved-varro', 'panel'],
-    ['workbench.views.service.sidebar.saved-varro', 'activitybar'],
+    ['workbench.view.extension.opencode-primary', 'activitybar'],
+    ['workbench.views.service.panel.saved-opencode', 'panel'],
+    ['workbench.views.service.sidebar.saved-opencode', 'activitybar'],
     ['workbench.view.extension.other-extension', 'activitybar'],
   ])('preserves an intentional saved placement in %s', (container, location) => {
     expect(
       registerChatContribution(packageJson.contributes, false, container, { [container]: location })
     ).toEqual({
-      defaultContainer: 'workbench.view.extension.varro',
+      defaultContainer: 'workbench.view.extension.opencode',
       currentContainer: container,
       location,
     });
   });
 
-  it('preserves a user-relocated Varro container instead of resetting it to Primary', () => {
+  it('preserves a user-relocated OpenCode container instead of resetting it to Primary', () => {
     expect(
       registerChatContribution(packageJson.contributes, false, undefined, {
-        'workbench.view.extension.varro': 'panel',
+        'workbench.view.extension.opencode': 'panel',
       })
     ).toEqual({
-      defaultContainer: 'workbench.view.extension.varro',
-      currentContainer: 'workbench.view.extension.varro',
+      defaultContainer: 'workbench.view.extension.opencode',
+      currentContainer: 'workbench.view.extension.opencode',
       location: 'panel',
     });
   });
@@ -373,7 +373,7 @@ function createGlobalState(read: (key: string) => boolean) {
 function extensionContext(overrides: Record<string, unknown> = {}) {
   return {
     extensionUri: {},
-    extension: { id: 'koltyakov.varro' },
+    extension: { id: 'kiakimov.opencode' },
     workspaceState: {},
     subscriptions: [],
     ...overrides,
@@ -415,7 +415,7 @@ describe('extension activation', () => {
     promptTracePreference.enabled = true;
     expect(await tracePrompt(server, input)).toBe(input.prompt);
     await activate(extensionContext());
-    expect(await tracePrompt(server, input)).toMatch(/^VARRO_TRACE_V1 /);
+    expect(await tracePrompt(server, input)).toMatch(/^OC_VSCODE_TRACE_V1 /);
     promptTracePreference.enabled = false;
     expect(await tracePrompt(server, input)).toBe(input.prompt);
     promptTracePreference.enabled = true;
@@ -497,7 +497,7 @@ describe('extension activation', () => {
       globalState,
       expect.anything(),
       expect.anything(),
-      'koltyakov.varro',
+      'kiakimov.opencode',
       false,
       undefined,
       secrets,
@@ -519,7 +519,7 @@ describe('extension activation', () => {
     // A fake clock lets the test pass the 50 ms rescope retry interval without waiting.
     vi.useFakeTimers();
     const scratchContext = {
-      workspacePath: '/varro/scratch',
+      workspacePath: '/opencode/scratch',
       workspaceFolders: [],
       activeFile: null,
       selection: null,
@@ -528,7 +528,7 @@ describe('extension activation', () => {
     contextChangeCallback.current?.(scratchContext);
     await waitFor(() =>
       expect(latestServerInstance.current?.rescopeEventStream).toHaveBeenCalledWith(
-        '/varro/scratch'
+        '/opencode/scratch'
       )
     );
     await vi.advanceTimersByTimeAsync(51);
@@ -579,15 +579,15 @@ describe('extension activation', () => {
 
     await activate(extensionContext());
 
-    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:showFileDiffs', true);
+    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'opencode:showFileDiffs', true);
 
     fileDiffs = false;
     const listener = onDidChangeConfigurationMock.mock.lastCall?.[0];
     listener?.({
-      affectsConfiguration: (key: string) => key === 'varro.chat.showFileDiffs',
+      affectsConfiguration: (key: string) => key === 'opencode.chat.showFileDiffs',
     });
 
-    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:showFileDiffs', false);
+    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'opencode:showFileDiffs', false);
   });
 
   it('does not expose removed settings or react to their changes', async () => {
@@ -600,48 +600,48 @@ describe('extension activation', () => {
     getMock.mockClear();
 
     for (const setting of [
-      'varro.chat.autoCompact',
-      'varro.chat.autoCompactionReservedTokens',
-      'varro.chat.showEmptyStateHistogram',
-      'varro.decisions.jev.autoApprove',
-      'varro.autoApprove.useJev',
-      'varro.autoApprove.jev.enabled',
-      'varro.chat.promptCacheWarming',
-      'varro.chat.promptCacheWarmingMinutes',
-      'varro.chat.defaultPermissionMode',
-      'varro.chat.autoApproveDecisionModel',
-      'varro.chat.followupsEnabled',
-      'varro.chat.followupModel',
-      'varro.chat.groupComposerBlocks',
-      'varro.debug.showNativeDecisionModels',
-      'varro.chat.desktopSessionPaneSide',
-      'varro.chat.sessionsPaneSide',
-      'varro.chat.autoRenameUntitledSessions',
-      'varro.chat.promptCacheWarningTokens',
-      'varro.chat.permissionGuidance',
-      'varro.chat.permissionGuidanceText',
-      'varro.chat.promptCompletionModel',
-      'varro.chat.promptTrace',
-      'varro.providerLimits.statusBarDisplay',
-      'varro.review.model',
+      'opencode.chat.autoCompact',
+      'opencode.chat.autoCompactionReservedTokens',
+      'opencode.chat.showEmptyStateHistogram',
+      'opencode.decisions.jev.autoApprove',
+      'opencode.autoApprove.useJev',
+      'opencode.autoApprove.jev.enabled',
+      'opencode.chat.promptCacheWarming',
+      'opencode.chat.promptCacheWarmingMinutes',
+      'opencode.chat.defaultPermissionMode',
+      'opencode.chat.autoApproveDecisionModel',
+      'opencode.chat.followupsEnabled',
+      'opencode.chat.followupModel',
+      'opencode.chat.groupComposerBlocks',
+      'opencode.debug.showNativeDecisionModels',
+      'opencode.chat.desktopSessionPaneSide',
+      'opencode.chat.sessionsPaneSide',
+      'opencode.chat.autoRenameUntitledSessions',
+      'opencode.chat.promptCacheWarningTokens',
+      'opencode.chat.permissionGuidance',
+      'opencode.chat.permissionGuidanceText',
+      'opencode.chat.promptCompletionModel',
+      'opencode.chat.promptTrace',
+      'opencode.providerLimits.statusBarDisplay',
+      'opencode.review.model',
       // Removed with the managed server mode.
-      'varro.server.autoUpdate',
-      'varro.server.autoRestart',
-      'varro.server.warnAboutOutdatedServices',
-      'varro.debug.simulateMissingCli',
-      'varro.debug.simulateUpgradeFailure',
+      'opencode.server.autoUpdate',
+      'opencode.server.autoRestart',
+      'opencode.server.warnAboutOutdatedServices',
+      'opencode.debug.simulateMissingCli',
+      'opencode.debug.simulateUpgradeFailure',
       // Names used only during development, never released.
-      'varro.chat.autoExpandThinking',
-      'varro.cli.path',
-      'varro.cli.autoUpdate',
-      'varro.promptCache.expiryWarningTokens',
-      'varro.promptCache.warningTokens',
-      'varro.promptCache.keepWarm',
-      'varro.promptCache.keepWarmMinutes',
-      'varro.autoApprove.model',
-      'varro.autoApprove.decisionModel',
-      'varro.permissions.rejectionGuidance',
-      'varro.permissions.rejectionGuidanceText',
+      'opencode.chat.autoExpandThinking',
+      'opencode.cli.path',
+      'opencode.cli.autoUpdate',
+      'opencode.promptCache.expiryWarningTokens',
+      'opencode.promptCache.warningTokens',
+      'opencode.promptCache.keepWarm',
+      'opencode.promptCache.keepWarmMinutes',
+      'opencode.autoApprove.model',
+      'opencode.autoApprove.decisionModel',
+      'opencode.permissions.rejectionGuidance',
+      'opencode.permissions.rejectionGuidanceText',
     ]) {
       expect(Object.keys(configurationProperties())).not.toContain(setting);
       listener?.({ affectsConfiguration: (key: string) => key === setting });
@@ -659,7 +659,7 @@ describe('extension activation', () => {
 
     const listener = onDidChangeConfigurationMock.mock.lastCall?.[0];
     listener?.({
-      affectsConfiguration: (key: string) => key === 'varro.server.command',
+      affectsConfiguration: (key: string) => key === 'opencode.server.command',
     });
 
     expect(latestServerInstance.current?.updateCommand).toHaveBeenCalledExactlyOnceWith('');
@@ -720,7 +720,9 @@ describe('extension activation', () => {
       await activate(extensionContext());
 
       expect(openCodeServerMock.mock.lastCall?.[2]).toBe('/opt/opencode/bin/opencode');
-      expect(loggerMock.warn).not.toHaveBeenCalledWith(expect.stringContaining('Ignoring varro.'));
+      expect(loggerMock.warn).not.toHaveBeenCalledWith(
+        expect.stringContaining('Ignoring opencode.')
+      );
     } finally {
       delete serverCommandSetting.globalValue;
     }
@@ -735,12 +737,12 @@ describe('extension activation', () => {
 
       expect(openCodeServerMock.mock.lastCall?.[2]).toBe('');
       expect(loggerMock.warn).toHaveBeenCalledWith(
-        'Ignoring varro.server.command from workspace settings. Set the OpenCode executable path in user or remote settings.'
+        'Ignoring opencode.server.command from workspace settings. Set the OpenCode executable path in user or remote settings.'
       );
 
       const listener = onDidChangeConfigurationMock.mock.lastCall?.[0];
       listener?.({
-        affectsConfiguration: (key: string) => key === 'varro.server.command',
+        affectsConfiguration: (key: string) => key === 'opencode.server.command',
       });
       expect(latestServerInstance.current?.updateCommand).toHaveBeenCalledExactlyOnceWith('');
     } finally {
@@ -757,12 +759,12 @@ describe('extension activation', () => {
 
     const listener = onDidChangeConfigurationMock.mock.lastCall?.[0];
     listener?.({
-      affectsConfiguration: (key: string) => key === 'varro.server.port',
+      affectsConfiguration: (key: string) => key === 'opencode.server.port',
     });
     await Promise.resolve();
 
     expect(showInformationMessageMock).toHaveBeenCalledWith(
-      'Reload VS Code to apply the new Varro server connection settings.',
+      'Reload VS Code to apply the new OpenCode server connection settings.',
       'Reload Window'
     );
     expect(executeCommandMock).toHaveBeenCalledWith('workbench.action.reloadWindow');
@@ -772,18 +774,22 @@ describe('extension activation', () => {
     const { activate } = await import('./extension');
     const context = {
       extensionUri: { path: '/extension' },
-      extension: { id: 'koltyakov.varro' },
+      extension: { id: 'kiakimov.opencode' },
       workspaceState: { get: vi.fn(), update: vi.fn() },
       subscriptions: [] as Array<{ dispose: () => void }>,
     };
 
     await activate(context as never);
 
-    expect(registerWebviewViewProviderMock).toHaveBeenCalledWith('varro.chat', expect.anything(), {
-      webviewOptions: { retainContextWhenHidden: true },
-    });
+    expect(registerWebviewViewProviderMock).toHaveBeenCalledWith(
+      'opencode.chat',
+      expect.anything(),
+      {
+        webviewOptions: { retainContextWhenHidden: true },
+      }
+    );
     expect(registerWebviewPanelSerializerMock).toHaveBeenCalledWith(
-      'varro.editor',
+      'opencode.editor',
       expect.anything()
     );
     expect(registerCommandsMock).toHaveBeenCalledWith(
@@ -800,7 +806,7 @@ describe('extension activation', () => {
       latestContextProviderInstance.current!
     );
     expect(registerCommandsMock.mock.calls[0]?.[3]).toMatchObject(latestServerInstance.current!);
-    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:activated', true);
+    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'opencode:activated', true);
     expect(
       latestSidebarProviderInstance.current?.startProviderFileObservation
     ).toHaveBeenCalledOnce();
@@ -819,8 +825,8 @@ describe('extension activation', () => {
       await activate(extensionContext({ globalState }));
 
       expect(executeCommandMock).toHaveBeenCalledWith('vscode.moveViews', {
-        viewIds: ['varro.chat'],
-        destinationId: 'workbench.view.extension.varro-primary',
+        viewIds: ['opencode.chat'],
+        destinationId: 'workbench.view.extension.opencode-primary',
       });
       expect(globalState.update).toHaveBeenCalledWith('layout.cursorPrimarySidebar.v1', true);
       expect(registerCommandsMock).toHaveBeenCalledWith(
@@ -865,7 +871,9 @@ describe('extension activation', () => {
 
     // Without a resolved view the host's focus command shows the chat and keeps the focus.
     await reveal({ preserveFocus: true });
-    expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus', { preserveFocus: true }]]);
+    expect(executeCommandMock.mock.calls).toEqual([
+      ['opencode.chat.focus', { preserveFocus: true }],
+    ]);
 
     executeCommandMock.mockClear();
     // The test provider's view stands for a resolved WebviewView once it can show itself.
@@ -876,7 +884,7 @@ describe('extension activation', () => {
 
     // Other commands still move the focus into the chat.
     await reveal();
-    expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus']]);
+    expect(executeCommandMock.mock.calls).toEqual([['opencode.chat.focus']]);
   });
 
   it('preserves a working fork placement when revealing after a persisted migration', async () => {
@@ -891,7 +899,7 @@ describe('extension activation', () => {
     executeCommandMock.mockClear();
     await (reveal as () => Promise<void>)();
 
-    expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus']]);
+    expect(executeCommandMock.mock.calls).toEqual([['opencode.chat.focus']]);
   });
 
   it.each(primarySidebarHosts)(
@@ -909,12 +917,12 @@ describe('extension activation', () => {
       expect(layoutCommands()).toEqual([]);
       await reveal();
 
-      expect(layoutCommands()).toEqual([['varro.chat.focus']]);
+      expect(layoutCommands()).toEqual([['opencode.chat.focus']]);
       expect(globalState.update).not.toHaveBeenCalled();
     }
   );
 
-  it.each([undefined, 'workbench.view.explorer', 'workbench.views.service.panel.saved-varro'])(
+  it.each([undefined, 'workbench.view.explorer', 'workbench.views.service.panel.saved-opencode'])(
     'does not force an upgrade move after rejected Secondary registration with saved location %s',
     async (savedContainer) => {
       envMock.appName = 'Cursor';
@@ -924,7 +932,7 @@ describe('extension activation', () => {
         false,
         savedContainer,
         {
-          'workbench.views.service.panel.saved-varro': 'panel',
+          'workbench.views.service.panel.saved-opencode': 'panel',
         }
       );
       const globalState = createGlobalState(
@@ -935,7 +943,7 @@ describe('extension activation', () => {
         latestSidebarProviderInstance.current!.view.visible = false;
       });
       executeCommandMock.mockImplementation((command: string) => {
-        if (command === 'varro.chat.focus') {
+        if (command === 'opencode.chat.focus') {
           latestSidebarProviderInstance.current!.view.visible = registration.location !== undefined;
         }
         return Promise.resolve();
@@ -949,9 +957,9 @@ describe('extension activation', () => {
       await reveal();
 
       expect(registration.currentContainer).toBe(
-        savedContainer ?? 'workbench.view.extension.varro'
+        savedContainer ?? 'workbench.view.extension.opencode'
       );
-      expect(layoutCommands()).toEqual([['varro.chat.focus'], ['varro.chat.focus']]);
+      expect(layoutCommands()).toEqual([['opencode.chat.focus'], ['opencode.chat.focus']]);
       expect(getCommandsMock).not.toHaveBeenCalled();
       expect(globalState.update).not.toHaveBeenCalled();
     }
@@ -976,16 +984,19 @@ describe('extension activation', () => {
       await reveal();
 
       expect(executeCommandMock.mock.calls).toEqual([
-        ['varro.chat.focus'],
+        ['opencode.chat.focus'],
         [
           'vscode.moveViews',
-          { viewIds: ['varro.chat'], destinationId: 'workbench.view.extension.varro-primary' },
+          {
+            viewIds: ['opencode.chat'],
+            destinationId: 'workbench.view.extension.opencode-primary',
+          },
         ],
-        ['varro.chat.focus'],
+        ['opencode.chat.focus'],
       ]);
       executeCommandMock.mockClear();
       await reveal();
-      expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus']]);
+      expect(executeCommandMock.mock.calls).toEqual([['opencode.chat.focus']]);
     }
   );
 
@@ -1008,12 +1019,12 @@ describe('extension activation', () => {
     await reveal({ preserveFocus: true });
 
     expect(executeCommandMock.mock.calls).toEqual([
-      ['varro.chat.focus', { preserveFocus: true }],
+      ['opencode.chat.focus', { preserveFocus: true }],
       [
         'vscode.moveViews',
-        { viewIds: ['varro.chat'], destinationId: 'workbench.view.extension.varro-primary' },
+        { viewIds: ['opencode.chat'], destinationId: 'workbench.view.extension.opencode-primary' },
       ],
-      ['varro.chat.focus', { preserveFocus: true }],
+      ['opencode.chat.focus', { preserveFocus: true }],
       ['workbench.action.focusActiveEditorGroup'],
     ]);
   });
@@ -1030,7 +1041,7 @@ describe('extension activation', () => {
       view.visible = false;
       executeCommandMock.mockClear();
       executeCommandMock.mockImplementation((command: string) => {
-        if (command === 'varro.chat.focus' && failure === 'focus rejects' && !view.visible) {
+        if (command === 'opencode.chat.focus' && failure === 'focus rejects' && !view.visible) {
           return Promise.reject(new Error('secondary view unavailable'));
         }
         if (command === 'vscode.moveViews') {
@@ -1046,14 +1057,14 @@ describe('extension activation', () => {
         await expect(reveal()).rejects.toThrow(
           failure === 'move rejects'
             ? 'move unavailable'
-            : 'The host did not reveal Varro in the Primary Sidebar'
+            : 'The host did not reveal the extension in the Primary Sidebar'
         );
       }
       expect(executeCommandMock).toHaveBeenCalledWith('vscode.moveViews', {
-        viewIds: ['varro.chat'],
-        destinationId: 'workbench.view.extension.varro-primary',
+        viewIds: ['opencode.chat'],
+        destinationId: 'workbench.view.extension.opencode-primary',
       });
-      expect(executeCommandMock).not.toHaveBeenCalledWith('varro.chat.resetViewLocation');
+      expect(executeCommandMock).not.toHaveBeenCalledWith('opencode.chat.resetViewLocation');
     }
   );
 
@@ -1066,7 +1077,7 @@ describe('extension activation', () => {
     const globalState = createGlobalState(() => false);
     executeCommandMock.mockImplementation((command: string) => {
       if (command === 'vscode.moveViews') return Promise.reject(new Error('move unavailable'));
-      if (command === 'varro.chat.focus') return Promise.reject(new Error('view unavailable'));
+      if (command === 'opencode.chat.focus') return Promise.reject(new Error('view unavailable'));
       return Promise.resolve();
     });
     const { activate } = await import('./extension');
@@ -1075,12 +1086,12 @@ describe('extension activation', () => {
 
     await waitFor(() => {
       expect(loggerMock.warn).toHaveBeenCalledWith(
-        'Failed to reveal Varro after installation: move unavailable'
+        'Failed to reveal the extension after installation: move unavailable'
       );
     });
     await vi.advanceTimersByTimeAsync(50);
     expect(globalState.update).not.toHaveBeenCalled();
-    expect(executeCommandMock).not.toHaveBeenCalledWith('varro.chat.resetViewLocation');
+    expect(executeCommandMock).not.toHaveBeenCalledWith('opencode.chat.resetViewLocation');
   });
 
   it.each([
@@ -1107,12 +1118,12 @@ describe('extension activation', () => {
         );
       });
       expect(layoutCommands()).toEqual([
-        ['workbench.view.extension.varro.resetViewContainerLocation'],
+        ['workbench.view.extension.opencode.resetViewContainerLocation'],
         [
           'vscode.moveViews',
-          { viewIds: ['varro.chat'], destinationId: 'workbench.view.extension.varro' },
+          { viewIds: ['opencode.chat'], destinationId: 'workbench.view.extension.opencode' },
         ],
-        ['varro.chat.focus'],
+        ['opencode.chat.focus'],
       ]);
       expect(executeCommandMock).not.toHaveBeenCalledWith('workbench.action.resetViewLocations');
       expect(registerCommandsMock).toHaveBeenCalledWith(
@@ -1126,9 +1137,9 @@ describe('extension activation', () => {
   );
 
   it.each([
-    'varro.chat.focus',
+    'opencode.chat.focus',
     'vscode.moveViews',
-    'workbench.view.extension.varro.resetViewContainerLocation',
+    'workbench.view.extension.opencode.resetViewContainerLocation',
   ])('finishes first-run activation while %s waits for activation', async (blockedCommand) => {
     vi.useFakeTimers();
     if (blockedCommand === 'vscode.moveViews') {
@@ -1191,13 +1202,13 @@ describe('extension activation', () => {
       expect(globalState.update).toHaveBeenCalledWith('layout.initialSidebarReveal.v1', true);
     });
     await vi.advanceTimersByTimeAsync(50);
-    expect(executeCommandMock).toHaveBeenCalledWith('varro.chat.focus');
-    expect(layoutCommands()).toEqual([['varro.chat.focus']]);
+    expect(executeCommandMock).toHaveBeenCalledWith('opencode.chat.focus');
+    expect(layoutCommands()).toEqual([['opencode.chat.focus']]);
     expect(globalState.update).toHaveBeenCalledWith('layout.initialSidebarReveal.v1', true);
     expect(globalState.update).toHaveBeenCalledWith('layout.secondarySidebarRegistration.v2', true);
   });
 
-  it.each(['varro.chat.focus'])(
+  it.each(['opencode.chat.focus'])(
     'does not remember the initial reveal when %s fails',
     async (failedCommand) => {
       vi.useFakeTimers();
@@ -1213,12 +1224,12 @@ describe('extension activation', () => {
 
       await waitFor(() => {
         expect(loggerMock.warn).toHaveBeenCalledWith(
-          'Failed to reveal Varro after installation: view unavailable'
+          'Failed to reveal the extension after installation: view unavailable'
         );
       });
       await vi.advanceTimersByTimeAsync(50);
       expect(globalState.update).not.toHaveBeenCalledWith('layout.initialSidebarReveal.v1', true);
-      expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:activated', true);
+      expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'opencode:activated', true);
     }
   );
 
@@ -1232,17 +1243,19 @@ describe('extension activation', () => {
     await activate(extensionContext({ globalState }));
 
     expect(getCommandsMock).not.toHaveBeenCalled();
-    expect(executeCommandMock).not.toHaveBeenCalledWith('workbench.view.extension.varro');
-    expect(executeCommandMock).not.toHaveBeenCalledWith('workbench.view.extension.varro-primary');
-    expect(executeCommandMock).not.toHaveBeenCalledWith('varro.chat.focus');
+    expect(executeCommandMock).not.toHaveBeenCalledWith('workbench.view.extension.opencode');
+    expect(executeCommandMock).not.toHaveBeenCalledWith(
+      'workbench.view.extension.opencode-primary'
+    );
+    expect(executeCommandMock).not.toHaveBeenCalledWith('opencode.chat.focus');
     expect(executeCommandMock).not.toHaveBeenCalledWith('vscode.moveViews', expect.anything());
     expect(globalState.update).not.toHaveBeenCalled();
   });
 
   it.each([
-    'workbench.view.extension.varro.resetViewContainerLocation',
+    'workbench.view.extension.opencode.resetViewContainerLocation',
     'vscode.moveViews',
-    'varro.chat.focus',
+    'opencode.chat.focus',
     'invisible view',
   ])('does not mark the legacy migration complete when %s fails', async (failure) => {
     vi.useFakeTimers();
@@ -1264,8 +1277,8 @@ describe('extension activation', () => {
     await waitFor(() => {
       expect(loggerMock.warn).toHaveBeenCalledWith(
         failure === 'invisible view'
-          ? 'Failed to migrate Varro to the Secondary Sidebar: The host did not reveal Varro in the Secondary Sidebar'
-          : 'Failed to migrate Varro to the Secondary Sidebar: layout command failed'
+          ? 'Failed to migrate the extension to the Secondary Sidebar: The host did not reveal the extension in the Secondary Sidebar'
+          : 'Failed to migrate the extension to the Secondary Sidebar: layout command failed'
       );
     });
     await vi.advanceTimersByTimeAsync(50);
@@ -1286,7 +1299,7 @@ describe('extension activation', () => {
 
     await waitFor(() => {
       expect(loggerMock.warn).toHaveBeenCalledWith(
-        "Failed to remember Varro's Secondary Sidebar registration: storage unavailable"
+        "Failed to remember the extension's Secondary Sidebar registration: storage unavailable"
       );
     });
   });
@@ -1301,7 +1314,10 @@ describe('extension activation', () => {
     await (reveal as () => Promise<void>)();
     await (reveal as () => Promise<void>)();
 
-    expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus'], ['varro.chat.focus']]);
+    expect(executeCommandMock.mock.calls).toEqual([
+      ['opencode.chat.focus'],
+      ['opencode.chat.focus'],
+    ]);
   });
 
   it('does not reset a saved standard-host placement when revealing fails', async () => {
@@ -1314,7 +1330,7 @@ describe('extension activation', () => {
 
     await expect((reveal as () => Promise<void>)()).rejects.toThrow('view unavailable');
 
-    expect(executeCommandMock.mock.calls).toEqual([['varro.chat.focus']]);
+    expect(executeCommandMock.mock.calls).toEqual([['opencode.chat.focus']]);
   });
 
   it.each([0, -1, 1.5, 65_536, Number.NaN, Number.POSITIVE_INFINITY, '4096', 'fixed'])(
@@ -1325,7 +1341,7 @@ describe('extension activation', () => {
       onTestFinished(() => otherSettings.clear());
       const { activate } = await import('./extension');
 
-      await expect(activate(extensionContext())).rejects.toThrow('varro.server.port');
+      await expect(activate(extensionContext())).rejects.toThrow('opencode.server.port');
 
       expect(openCodeServerMock).not.toHaveBeenCalled();
     }
@@ -1458,7 +1474,7 @@ describe('extension activation', () => {
     expect(latestContextProviderInstance.current?.dispose).toHaveBeenCalledTimes(1);
     expect(latestServerInstance.current?.dispose).toHaveBeenCalledTimes(1);
     expect(disposeProcessInspectionMock).toHaveBeenCalledOnce();
-    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:activated', false);
+    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'opencode:activated', false);
     expect(loggerMock.dispose).toHaveBeenCalledTimes(1);
   });
 
@@ -1478,7 +1494,7 @@ describe('extension activation', () => {
     );
     expect(latestContextProviderInstance.current?.dispose).toHaveBeenCalledTimes(1);
     expect(latestServerInstance.current?.dispose).toHaveBeenCalledTimes(1);
-    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'varro:activated', false);
+    expect(executeCommandMock).toHaveBeenCalledWith('setContext', 'opencode:activated', false);
   });
 });
 
@@ -1487,15 +1503,18 @@ describe('extension manifest', () => {
     const { commands, keybindings } = packageJson.contributes;
     expect(commands).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ command: 'varro.chat.nextAgent', title: 'Varro: Next Agent' }),
         expect.objectContaining({
-          command: 'varro.chat.previousAgent',
-          title: 'Varro: Previous Agent',
+          command: 'opencode.chat.nextAgent',
+          title: 'OpenCode: Next Agent',
+        }),
+        expect.objectContaining({
+          command: 'opencode.chat.previousAgent',
+          title: 'OpenCode: Previous Agent',
         }),
       ])
     );
     expect(keybindings.filter(({ command }) => command.endsWith('Agent'))).toEqual([
-      { command: 'varro.chat.nextAgent', key: 'shift+tab', when: 'varro:canSwitchAgents' },
+      { command: 'opencode.chat.nextAgent', key: 'shift+tab', when: 'opencode:canSwitchAgents' },
     ]);
   });
 
@@ -1514,219 +1533,203 @@ describe('extension manifest', () => {
     expect(svg).toContain('@media (max-width: 16px)');
     expect(svg).toContain('.regular { display: none; }');
     expect(svg).toContain('.compact { display: inline; }');
-    expect(svg).toContain('class="compact" transform="scale(1.5)"');
+    expect(svg).toContain('class="compact" fill="#d7dae0" transform="scale(1.5)"');
     expect(svg).not.toMatch(/<image\b/);
-    const readAttribute = (tag: string, name: string): number => {
-      const value = new RegExp(`\\s${name}="([^"]+)"`).exec(tag)?.[1];
-      expect(value).toBeDefined();
-      return Number(value);
-    };
     const compactStart = svg.indexOf('<g class="compact"');
     expect(compactStart).toBeGreaterThan(svg.indexOf('<g class="regular"'));
-    const variants = [
-      [svg.slice(0, compactStart), 0.7, 4],
-      [svg.slice(compactStart), 0.49, 3.5],
-    ] as const;
-    for (const [variant, minimumGap, minimumConnectorLength] of variants) {
-      const nodes = [...variant.matchAll(/<circle\s[^>]+\/>/g)].map(([circle]) => ({
-        x: readAttribute(circle, 'cx'),
-        y: readAttribute(circle, 'cy'),
-        radius: readAttribute(circle, 'r'),
-      }));
-      const connectors = [...variant.matchAll(/<line\s[^>]+\/>/g)].map(([line]) => line);
-      expect(nodes).toHaveLength(3);
-      expect(connectors).toHaveLength(3);
-      expect(variant).toContain('stroke-linecap="butt"');
-      for (const connector of connectors) {
-        expect(
-          Math.hypot(
-            readAttribute(connector, 'x2') - readAttribute(connector, 'x1'),
-            readAttribute(connector, 'y2') - readAttribute(connector, 'y1')
-          )
-        ).toBeGreaterThanOrEqual(minimumConnectorLength);
-        for (const endpoint of ['1', '2']) {
-          const x = readAttribute(connector, `x${endpoint}`);
-          const y = readAttribute(connector, `y${endpoint}`);
-          for (const node of nodes) {
-            expect(Math.hypot(x - node.x, y - node.y) - node.radius).toBeGreaterThanOrEqual(
-              minimumGap
-            );
-          }
-        }
+    // Each drawing is the OpenCode mark: a frame with a hole and a translucent lower block.
+    // The compact drawing uses whole pixels of a 16px grid.
+    for (const [variant, grid] of [
+      [svg.slice(0, compactStart), 24],
+      [svg.slice(compactStart), 16],
+    ] as const) {
+      const paths = [...variant.matchAll(/<path\s([^>]+)\/>/g)].map(
+        ([, attributes]) => attributes ?? ''
+      );
+      expect(paths).toHaveLength(2);
+      expect(paths[0]).toContain('fill-rule="evenodd"');
+      expect(paths[1]).toContain('fill-opacity="0.5"');
+      const coordinates = paths.flatMap((path) =>
+        [...(/d="([^"]+)"/.exec(path)?.[1] ?? '').matchAll(/\d+(?:\.\d+)?/g)].map(Number)
+      );
+      expect(coordinates.length).toBeGreaterThan(0);
+      for (const value of coordinates) {
+        expect(Number.isInteger(value)).toBe(true);
+        expect(value).toBeLessThanOrEqual(grid);
       }
     }
   });
 
-  it('contributes quick actions to the Varro view title', () => {
+  it('contributes quick actions to the OpenCode view title', () => {
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.openSettings',
-      title: 'Varro: Open Settings',
+      command: 'opencode.chat.openSettings',
+      title: 'OpenCode: Open Settings',
       shortTitle: 'Settings',
       icon: '$(gear)',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.showFileDiffs',
-      title: 'Varro: Show File Diffs',
+      command: 'opencode.chat.showFileDiffs',
+      title: 'OpenCode: Show File Diffs',
       shortTitle: 'Show File Diffs',
       icon: '$(diff-single)',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.hideFileDiffs',
-      title: 'Varro: Hide File Diffs',
+      command: 'opencode.chat.hideFileDiffs',
+      title: 'OpenCode: Hide File Diffs',
       shortTitle: 'Hide File Diffs',
       icon: '$(list-flat)',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.openSkillSettings',
-      title: 'Varro: Manage Skills',
+      command: 'opencode.chat.openSkillSettings',
+      title: 'OpenCode: Manage Skills',
       shortTitle: 'Manage Skills',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.openMcpSettings',
-      title: 'Varro: Manage MCPs',
+      command: 'opencode.chat.openMcpSettings',
+      title: 'OpenCode: Manage MCPs',
       shortTitle: 'Manage MCPs',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.openOpenCodeConfig',
-      title: 'Varro: Open Global OpenCode Config',
+      command: 'opencode.chat.openOpenCodeConfig',
+      title: 'OpenCode: Open Global OpenCode Config',
       shortTitle: 'OpenCode.json',
     });
     expect(packageJson.contributes.submenus).toContainEqual({
-      id: 'varro.viewActions',
+      id: 'opencode.viewActions',
       label: 'More Actions',
       icon: '$(more)',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.enableSingleChatTab',
-      title: 'Varro: Use Single Chat Tab in This Window',
+      command: 'opencode.chat.enableSingleChatTab',
+      title: 'OpenCode: Use Single Chat Tab in This Window',
       shortTitle: 'Use Single Chat Tab',
       icon: '$(pin)',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.disableSingleChatTab',
-      title: 'Varro: Use Separate Chat Tabs in This Window',
+      command: 'opencode.chat.disableSingleChatTab',
+      title: 'OpenCode: Use Separate Chat Tabs in This Window',
       shortTitle: 'Use Separate Chat Tabs',
       icon: '$(pinned)',
     });
     expect(packageJson.contributes.menus['view/title']).toEqual([
       {
-        command: 'varro.chat.enableSingleChatTab',
-        when: 'view == varro.chat && !varro:singleChatTab',
+        command: 'opencode.chat.enableSingleChatTab',
+        when: 'view == opencode.chat && !opencode:singleChatTab',
         group: 'navigation@0',
       },
       {
-        command: 'varro.chat.disableSingleChatTab',
-        when: 'view == varro.chat && varro:singleChatTab',
+        command: 'opencode.chat.disableSingleChatTab',
+        when: 'view == opencode.chat && opencode:singleChatTab',
         group: 'navigation@0',
       },
       {
-        submenu: 'varro.viewActions',
-        when: 'view == varro.chat',
+        submenu: 'opencode.viewActions',
+        when: 'view == opencode.chat',
         group: 'navigation@1',
       },
     ]);
-    expect(packageJson.contributes.menus['varro.viewActions']).toEqual([
-      { command: 'varro.chat.openSettings', group: '1_main@1' },
-      { command: 'varro.chat.openSkillSettings', group: '1_main@2' },
-      { command: 'varro.chat.openMcpSettings', group: '1_main@3' },
-      { command: 'varro.chat.openPluginSettings', group: '1_main@4' },
-      { command: 'varro.chat.openOpenCodeConfig', group: '1_main@5' },
+    expect(packageJson.contributes.menus['opencode.viewActions']).toEqual([
+      { command: 'opencode.chat.openSettings', group: '1_main@1' },
+      { command: 'opencode.chat.openSkillSettings', group: '1_main@2' },
+      { command: 'opencode.chat.openMcpSettings', group: '1_main@3' },
+      { command: 'opencode.chat.openPluginSettings', group: '1_main@4' },
+      { command: 'opencode.chat.openOpenCodeConfig', group: '1_main@5' },
       // A separator keeps the version history, GitHub, and About at the end of the menu.
-      { command: 'varro.openOpenCodeChangelog', group: '9_info@1' },
-      { command: 'varro.openGitHub', group: '9_info@2' },
-      { command: 'varro.about', group: '9_info@3' },
+      { command: 'opencode.openOpenCodeChangelog', group: '9_info@1' },
+      { command: 'opencode.openGitHub', group: '9_info@2' },
+      { command: 'opencode.about', group: '9_info@3' },
     ]);
     expect(packageJson.contributes.commands).not.toContainEqual(
-      expect.objectContaining({ command: 'varro.chat.openStats' })
+      expect.objectContaining({ command: 'opencode.chat.openStats' })
     );
     expect(packageJson.contributes.menus.commandPalette).toEqual(
       expect.arrayContaining([
         {
-          command: 'varro.chat.showFileDiffs',
-          when: '!varro:showFileDiffs',
+          command: 'opencode.chat.showFileDiffs',
+          when: '!opencode:showFileDiffs',
         },
         {
-          command: 'varro.chat.hideFileDiffs',
-          when: 'varro:showFileDiffs',
+          command: 'opencode.chat.hideFileDiffs',
+          when: 'opencode:showFileDiffs',
         },
         {
-          command: 'varro.chat.enableSingleChatTab',
-          when: '!varro:singleChatTab',
+          command: 'opencode.chat.enableSingleChatTab',
+          when: '!opencode:singleChatTab',
         },
         {
-          command: 'varro.chat.disableSingleChatTab',
-          when: 'varro:singleChatTab',
+          command: 'opencode.chat.disableSingleChatTab',
+          when: 'opencode:singleChatTab',
         },
       ])
     );
   });
 
-  it('contributes new chat and terminal actions to Varro editor tabs', () => {
+  it('contributes new chat and terminal actions to OpenCode editor tabs', () => {
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.newEditor',
-      title: 'Varro: New Chat Editor',
+      command: 'opencode.chat.newEditor',
+      title: 'OpenCode: New Chat Editor',
       shortTitle: 'New Chat Editor',
       icon: '$(add)',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.chat.newTerminalEditor',
-      title: 'Varro: New Terminal Editor',
+      command: 'opencode.chat.newTerminalEditor',
+      title: 'OpenCode: New Terminal Editor',
       shortTitle: 'New Terminal Editor',
       icon: '$(terminal)',
     });
     expect(packageJson.contributes.menus['editor/title']).toEqual([
       {
-        command: 'varro.chat.renameEditorSession',
-        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
-        group: '1_varro@1',
+        command: 'opencode.chat.renameEditorSession',
+        when: 'activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession',
+        group: '1_opencode@1',
       },
       {
-        command: 'varro.chat.closeEditorSession',
-        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
-        group: '1_varro@2',
+        command: 'opencode.chat.closeEditorSession',
+        when: 'activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession',
+        group: '1_opencode@2',
       },
       {
-        command: 'varro.chat.trashEditorSession',
-        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
-        group: '1_varro@3',
+        command: 'opencode.chat.trashEditorSession',
+        when: 'activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession',
+        group: '1_opencode@3',
       },
       {
-        command: 'varro.chat.newEditor',
-        when: 'activeWebviewPanelId == varro.editor',
+        command: 'opencode.chat.newEditor',
+        when: 'activeWebviewPanelId == opencode.editor',
         group: 'navigation@1',
       },
       {
-        command: 'varro.chat.newTerminalEditor',
-        when: 'activeWebviewPanelId == varro.editor',
+        command: 'opencode.chat.newTerminalEditor',
+        when: 'activeWebviewPanelId == opencode.editor',
         group: 'navigation@2',
       },
       {
-        command: 'varro.chat.showFileDiffs',
-        when: 'activeWebviewPanelId == varro.editor && !varro:showFileDiffs',
+        command: 'opencode.chat.showFileDiffs',
+        when: 'activeWebviewPanelId == opencode.editor && !opencode:showFileDiffs',
         group: 'navigation@0',
       },
       {
-        command: 'varro.chat.hideFileDiffs',
-        when: 'activeWebviewPanelId == varro.editor && varro:showFileDiffs',
+        command: 'opencode.chat.hideFileDiffs',
+        when: 'activeWebviewPanelId == opencode.editor && opencode:showFileDiffs',
         group: 'navigation@0',
       },
     ]);
     for (const command of [
-      'varro.chat.renameEditorSession',
-      'varro.chat.closeEditorSession',
-      'varro.chat.trashEditorSession',
+      'opencode.chat.renameEditorSession',
+      'opencode.chat.closeEditorSession',
+      'opencode.chat.trashEditorSession',
     ]) {
       expect(packageJson.contributes.menus.commandPalette).toContainEqual({
         command,
-        when: 'activeWebviewPanelId == varro.editor && varro:activeEditorHasSession',
+        when: 'activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession',
       });
     }
   });
 
   it('contributes desktop app actions to Explorer folders only', () => {
     const commands = [
-      { command: 'varro.explorer.openInIntelliJ', title: 'Open in IntelliJ IDEA' },
-      { command: 'varro.explorer.openInSublimeMerge', title: 'Open in Sublime Merge' },
+      { command: 'opencode.explorer.openInIntelliJ', title: 'Open in IntelliJ IDEA' },
+      { command: 'opencode.explorer.openInSublimeMerge', title: 'Open in Sublime Merge' },
     ];
     for (const [index, { command, title }] of commands.entries()) {
       expect(packageJson.contributes.commands).toContainEqual({ command, title });
@@ -1744,48 +1747,48 @@ describe('extension manifest', () => {
 
   it('contributes commit-message generation and repository-scoped cancellation', () => {
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.generateCommitMessage',
-      title: 'Varro: Generate Commit Message',
+      command: 'opencode.generateCommitMessage',
+      title: 'OpenCode: Generate Commit Message',
       icon: '$(wand)',
     });
     expect(packageJson.contributes.commands).toContainEqual({
-      command: 'varro.cancelCommitMessage',
-      title: 'Varro: Cancel Commit Message Generation',
+      command: 'opencode.cancelCommitMessage',
+      title: 'OpenCode: Cancel Commit Message Generation',
       icon: '$(debug-stop)',
-      enablement: 'varro:generatingCommitMessage',
+      enablement: 'opencode:generatingCommitMessage',
     });
     expect(packageJson.contributes.menus['scm/title']).toEqual([
       {
-        command: 'varro.generateCommitMessage',
-        when: 'scmProvider == git && scmProviderRootUri not in varro:commitMessageGenerationRoots',
+        command: 'opencode.generateCommitMessage',
+        when: 'scmProvider == git && scmProviderRootUri not in opencode:commitMessageGenerationRoots',
         group: 'navigation@99',
       },
       {
-        command: 'varro.cancelCommitMessage',
-        when: 'scmProvider == git && scmProviderRootUri in varro:commitMessageGenerationRoots',
+        command: 'opencode.cancelCommitMessage',
+        when: 'scmProvider == git && scmProviderRootUri in opencode:commitMessageGenerationRoots',
         group: 'navigation@99',
       },
     ]);
   });
 
   it('contributes repository-scoped commit-message rules', () => {
-    expect(configurationProperties()['varro.commitMessage.rules']).toMatchObject({
+    expect(configurationProperties()['opencode.commitMessage.rules']).toMatchObject({
       type: 'string',
       scope: 'resource',
       default: '',
     });
   });
 
-  it('keeps every contributed setting key to varro.<group>.<name>', () => {
+  it('keeps every contributed setting key to opencode.<group>.<name>', () => {
     for (const [key, property] of Object.entries(configurationProperties())) {
       // Deprecated stubs keep their released names.
       if ('markdownDeprecationMessage' in property) continue;
       expect(key.split('.'), key).toHaveLength(3);
-      expect(key.split('.')[0], key).toBe('varro');
+      expect(key.split('.')[0], key).toBe('opencode');
     }
   });
 
-  it.each(['varro.chat', 'varro.permissions', 'varro.debug'])(
+  it.each(['opencode.chat', 'opencode.permissions', 'opencode.debug'])(
     'keeps the %s category to its own key prefix, apart from released stubs',
     (id) => {
       const group = packageJson.contributes.configuration.find((item) => item.id === id);
@@ -1810,51 +1813,55 @@ describe('extension manifest', () => {
       )
     ).toEqual({
       Chat: [
-        'varro.chat.autoAttachActiveFile',
-        'varro.chat.autoAttachProblems',
-        'varro.chat.busySendMode',
-        'varro.chat.showFileDiffs',
-        'varro.chat.expandThinking',
-        'varro.chat.groupActiveEdits',
-        'varro.chat.remoteImages',
-        'varro.chat.showChangedFiles',
-        'varro.chat.showContextUsageForActiveSessions',
-        'varro.chat.sessionTicketPattern',
-        'varro.chat.sessionArchiveAfterDays',
-        'varro.chat.sessionGroupsPerPage',
-        'varro.chat.fontSize',
+        'opencode.chat.autoAttachActiveFile',
+        'opencode.chat.autoAttachProblems',
+        'opencode.chat.busySendMode',
+        'opencode.chat.showFileDiffs',
+        'opencode.chat.expandThinking',
+        'opencode.chat.groupActiveEdits',
+        'opencode.chat.remoteImages',
+        'opencode.chat.showChangedFiles',
+        'opencode.chat.showContextUsageForActiveSessions',
+        'opencode.chat.sessionTicketPattern',
+        'opencode.chat.sessionArchiveAfterDays',
+        'opencode.chat.sessionGroupsPerPage',
+        'opencode.chat.fontSize',
       ],
       Permissions: [
-        'varro.permissions.defaultMode',
-        'varro.permissions.approveModel',
-        'varro.permissions.decisionModel',
-        'varro.permissions.onReject',
-        'varro.permissions.onRejectCustom',
-        'varro.permissions.showAutoApproveDots',
+        'opencode.permissions.defaultMode',
+        'opencode.permissions.approveModel',
+        'opencode.permissions.decisionModel',
+        'opencode.permissions.onReject',
+        'opencode.permissions.onRejectCustom',
+        'opencode.permissions.showAutoApproveDots',
       ],
       Utilities: [
-        'varro.followups.enabled',
-        'varro.followups.model',
-        'varro.promptCompletion.model',
-        'varro.commitMessage.model',
-        'varro.commitMessage.rules',
-        'varro.walkthrough.model',
-        'varro.promptTracing.enabled',
-        'varro.chat.fallbackTitle',
-        'varro.vscodeMcp.enableIntegration',
+        'opencode.followups.enabled',
+        'opencode.followups.model',
+        'opencode.promptCompletion.model',
+        'opencode.commitMessage.model',
+        'opencode.commitMessage.rules',
+        'opencode.walkthrough.model',
+        'opencode.promptTracing.enabled',
+        'opencode.chat.fallbackTitle',
+        'opencode.vscodeMcp.enableIntegration',
       ],
-      Notifications: ['varro.notifications.native', 'varro.notifications.sound'],
+      Notifications: ['opencode.notifications.native', 'opencode.notifications.sound'],
       'Usage and Limits': [
-        'varro.providerLimits.statusBar',
-        'varro.chat.cacheWarningTokens',
-        'varro.usageReports.showCacheWrite',
+        'opencode.providerLimits.statusBar',
+        'opencode.chat.cacheWarningTokens',
+        'opencode.usageReports.showCacheWrite',
       ],
-      'OpenCode CLI and Server': ['varro.server.command', 'varro.server.mode', 'varro.server.port'],
+      'OpenCode CLI and Server': [
+        'opencode.server.command',
+        'opencode.server.mode',
+        'opencode.server.port',
+      ],
       Debug: [
-        'varro.debug.simulateNoProviders',
-        'varro.debug.showQuotaWarning',
-        'varro.debug.resetWarningDays',
-        'varro.debug.showDecisionModels',
+        'opencode.debug.simulateNoProviders',
+        'opencode.debug.showQuotaWarning',
+        'opencode.debug.resetWarningDays',
+        'opencode.debug.showDecisionModels',
       ],
     });
   });
@@ -1863,19 +1870,19 @@ describe('extension manifest', () => {
     const properties = configurationProperties();
 
     // A nullable integer renders as a number box in the Settings editor; `oneOf` does not.
-    expect(properties['varro.server.port']).toMatchObject({
+    expect(properties['opencode.server.port']).toMatchObject({
       type: ['integer', 'null'],
       minimum: 1,
       maximum: 65_535,
       default: null,
     });
-    expect(properties['varro.server.port']).not.toHaveProperty('oneOf');
+    expect(properties['opencode.server.port']).not.toHaveProperty('oneOf');
   });
 
   it('contributes user-scoped helper model settings', () => {
     const properties = configurationProperties();
 
-    for (const key of ['varro.commitMessage.model', 'varro.permissions.approveModel']) {
+    for (const key of ['opencode.commitMessage.model', 'opencode.permissions.approveModel']) {
       expect(properties[key]).toMatchObject({
         type: 'string',
         scope: 'application',
@@ -1885,10 +1892,10 @@ describe('extension manifest', () => {
     }
   });
 
-  it('contributes a nullable Varro chat font-size override', () => {
+  it('contributes a nullable OpenCode chat font-size override', () => {
     const properties = configurationProperties();
 
-    expect(properties['varro.chat.fontSize']).toMatchObject({
+    expect(properties['opencode.chat.fontSize']).toMatchObject({
       type: ['number', 'null'],
       minimum: 6,
       maximum: 100,
@@ -1899,7 +1906,7 @@ describe('extension manifest', () => {
   it('keeps auto-approve activity dots off by default', () => {
     const properties = configurationProperties();
 
-    expect(properties['varro.permissions.showAutoApproveDots']).toMatchObject({
+    expect(properties['opencode.permissions.showAutoApproveDots']).toMatchObject({
       type: 'boolean',
       default: false,
     });
@@ -1908,7 +1915,7 @@ describe('extension manifest', () => {
   it('contributes the queue-by-default busy send mode setting', () => {
     const properties = configurationProperties();
 
-    expect(properties['varro.chat.busySendMode']).toMatchObject({
+    expect(properties['opencode.chat.busySendMode']).toMatchObject({
       type: 'string',
       enum: ['queue', 'steer'],
       default: 'queue',
@@ -1954,20 +1961,27 @@ describe('extension manifest', () => {
 
   it('hides only debug settings and the deliberate few as advanced', () => {
     const advanced = Object.entries(configurationProperties())
-      .filter(([key, property]) => !key.startsWith('varro.debug.') && property.tags !== undefined)
+      .filter(
+        ([key, property]) => !key.startsWith('opencode.debug.') && property.tags !== undefined
+      )
       .map(([key, property]) => [key, property.tags]);
-    expect(advanced).toEqual([['varro.promptCompletion.model', ['advanced']]]);
+    expect(advanced).toEqual([['opencode.promptCompletion.model', ['advanced']]]);
     // Decision review, including TypeSafe's Jev, is a supported setting, not an experiment.
-    expect(configurationProperties()['varro.permissions.decisionModel']).not.toHaveProperty('tags');
+    expect(configurationProperties()['opencode.permissions.decisionModel']).not.toHaveProperty(
+      'tags'
+    );
   });
 
   it('enables automatic title fallback by default', () => {
-    expect(configurationProperties()['varro.chat.fallbackTitle']).toHaveProperty('default', true);
+    expect(configurationProperties()['opencode.chat.fallbackTitle']).toHaveProperty(
+      'default',
+      true
+    );
   });
 
   it('hides debug settings as advanced instead of marking them deprecated', () => {
     const debug = Object.entries(configurationProperties()).filter(([key]) =>
-      key.startsWith('varro.debug.')
+      key.startsWith('opencode.debug.')
     );
 
     expect(debug).toHaveLength(4);
@@ -1982,20 +1996,20 @@ describe('extension manifest', () => {
     const properties = configurationProperties();
 
     for (const key of [
-      'varro.permissions.approveModel',
-      'varro.permissions.decisionModel',
-      'varro.permissions.onReject',
-      'varro.permissions.onRejectCustom',
-      'varro.followups.enabled',
-      'varro.followups.model',
-      'varro.promptTracing.enabled',
-      'varro.chat.remoteImages',
+      'opencode.permissions.approveModel',
+      'opencode.permissions.decisionModel',
+      'opencode.permissions.onReject',
+      'opencode.permissions.onRejectCustom',
+      'opencode.followups.enabled',
+      'opencode.followups.model',
+      'opencode.promptTracing.enabled',
+      'opencode.chat.remoteImages',
     ]) {
       expect(properties[key]?.scope, key).toBe('application');
     }
-    // Machine scope would drop a local user value in remote windows; Varro reads only user
+    // Machine scope would drop a local user value in remote windows; the extension reads only user
     // and remote settings itself and ignores workspace values.
-    expect(properties['varro.server.command']).not.toHaveProperty('scope');
+    expect(properties['opencode.server.command']).not.toHaveProperty('scope');
   });
 
   it('gives every provider/model setting a pattern error message', () => {
@@ -2010,14 +2024,14 @@ describe('extension manifest', () => {
 
     for (const [key, property] of Object.entries(properties)) {
       for (const field of ['description', 'enumDescriptions'] as const) {
-        expect(JSON.stringify(property[field] ?? ''), `${key}.${field}`).not.toMatch(/#varro\./);
+        expect(JSON.stringify(property[field] ?? ''), `${key}.${field}`).not.toMatch(/#opencode\./);
       }
       const markdown = JSON.stringify([
         property.markdownDescription,
         property.markdownEnumDescriptions,
         property.markdownDeprecationMessage,
       ]);
-      for (const match of markdown.matchAll(/`#(varro\.[\w.]+)#`/g)) {
+      for (const match of markdown.matchAll(/`#(opencode\.[\w.]+)#`/g)) {
         const linked = match[1] ?? '';
         expect(properties[linked], `${key} links ${linked}`).toBeDefined();
         expect(properties[linked], `${key} links deprecated ${linked}`).not.toHaveProperty(
@@ -2027,7 +2041,7 @@ describe('extension manifest', () => {
     }
   });
 
-  it.each([['varro.permissions.approveModel', 'varro.chat.autoApproveModel']])(
+  it.each([['opencode.permissions.approveModel', 'opencode.chat.autoApproveModel']])(
     'contributes %s and keeps %s as a deprecated stub',
     (key, legacyKey) => {
       const properties = configurationProperties();
@@ -2037,9 +2051,9 @@ describe('extension manifest', () => {
       expect(current).toBeDefined();
       expect(current).not.toHaveProperty('markdownDeprecationMessage');
       expect(stub?.markdownDeprecationMessage).toBe(
-        `Renamed to \`#${key}#\`. Varro moves a user setting to the new name when it starts, and reads this one only while the new setting is unset.`
+        `Renamed to \`#${key}#\`. The extension moves a user setting to the new name when it starts, and reads this one only while the new setting is unset.`
       );
-      // The stub keeps the same scope, or VS Code would accept values Varro ignores.
+      // The stub keeps the same scope, or VS Code would accept values the extension ignores.
       expect(stub?.scope).toBe(current?.scope);
       expect(stub?.default).toEqual(current?.default);
       expect(stub?.enum).toEqual(current?.enum);
@@ -2061,14 +2075,14 @@ describe('extension manifest', () => {
       .filter(([, property]) => 'markdownDeprecationMessage' in property)
       .map(([key]) => key)
       .toSorted();
-    expect(stubs).toEqual(['varro.chat.autoApproveModel']);
+    expect(stubs).toEqual(['opencode.chat.autoApproveModel']);
   });
 
   it('contributes no Jev on/off setting under any name', () => {
     for (const key of [
-      'varro.autoApprove.jev.enabled',
-      'varro.autoApprove.useJev',
-      'varro.decisions.jev.autoApprove',
+      'opencode.autoApprove.jev.enabled',
+      'opencode.autoApprove.useJev',
+      'opencode.decisions.jev.autoApprove',
     ]) {
       expect(configurationProperties()).not.toHaveProperty([key]);
     }
@@ -2077,16 +2091,16 @@ describe('extension manifest', () => {
   it('uses integer types for whole-number settings', () => {
     const properties = configurationProperties();
 
-    expect(properties['varro.chat.cacheWarningTokens']?.type).toBe('integer');
-    expect(properties['varro.chat.cacheWarningTokens']?.default).toBe(300_000);
-    expect(properties['varro.debug.resetWarningDays']?.type).toBe('integer');
+    expect(properties['opencode.chat.cacheWarningTokens']?.type).toBe('integer');
+    expect(properties['opencode.chat.cacheWarningTokens']?.default).toBe(300_000);
+    expect(properties['opencode.debug.resetWarningDays']?.type).toBe('integer');
   });
 
-  it('activates on Varro use instead of every VS Code startup', () => {
-    expect(packageJson.contributes.views.varro).toContainEqual(
-      expect.objectContaining({ id: 'varro.chat' })
+  it('activates on the extension use instead of every VS Code startup', () => {
+    expect(packageJson.contributes.views.opencode).toContainEqual(
+      expect.objectContaining({ id: 'opencode.chat' })
     );
-    expect(packageJson.activationEvents).not.toContain('onView:varro.chat');
+    expect(packageJson.activationEvents).not.toContain('onView:opencode.chat');
     expect(packageJson.activationEvents).not.toContain('onStartupFinished');
   });
 
@@ -2096,20 +2110,20 @@ describe('extension manifest', () => {
       'activitybar',
     ]);
     expect(packageJson.contributes.viewsContainers.secondarySidebar).toContainEqual(
-      expect.objectContaining({ id: 'varro' })
+      expect.objectContaining({ id: 'opencode' })
     );
     expect(packageJson.contributes.viewsContainers.activitybar).toContainEqual(
-      expect.objectContaining({ id: 'varro-primary' })
+      expect.objectContaining({ id: 'opencode-primary' })
     );
     expect(packageJson.contributes.viewsContainers.activitybar).toContainEqual(
-      expect.objectContaining({ id: 'varro' })
+      expect.objectContaining({ id: 'opencode' })
     );
-    expect(Object.keys(packageJson.contributes.views)).toEqual(['varro']);
+    expect(Object.keys(packageJson.contributes.views)).toEqual(['opencode']);
     expect(packageJson.contributes.commands).toContainEqual(
-      expect.objectContaining({ command: 'varro.chat.focusInput' })
+      expect.objectContaining({ command: 'opencode.chat.focusInput' })
     );
     expect(packageJson.contributes.commands).not.toContainEqual(
-      expect.objectContaining({ command: 'varro.chat.focus' })
+      expect.objectContaining({ command: 'opencode.chat.focus' })
     );
   });
 });

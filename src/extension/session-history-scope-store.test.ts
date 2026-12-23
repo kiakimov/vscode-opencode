@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Persistence } from '../shared/persistence';
 import { SessionHistoryScopeStore } from './session-history-scope-store';
 
-const SCOPES = 'varro.sessionHistoryScopes';
-const PROJECTS = 'varro.sessionHistoryScopeProjects';
+const SCOPES = 'opencode.sessionHistoryScopes';
+const PROJECTS = 'opencode.sessionHistoryScopeProjects';
 
 /**
  * Persistence whose reads always return `stored` and never echo writes, so a store that looked

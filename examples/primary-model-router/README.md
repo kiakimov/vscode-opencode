@@ -4,7 +4,7 @@ Select model A in the picker. When OpenCode resolves a `primary` request for A, 
 
 ## Enable it in a test project
 
-Copy this directory to `plugins/primary-model-router` in a disposable v2 project. Add the following entry to that project's `opencode.jsonc`. No package install or build is needed. Varro does not load this example by default.
+Copy this directory to `plugins/primary-model-router` in a disposable v2 project. Add the following entry to that project's `opencode.jsonc`. No package install or build is needed. The extension does not load this example by default.
 
 ```jsonc
 {
@@ -39,12 +39,12 @@ Use model IDs from the same provider in your catalog, without the provider prefi
 
    The first response's `data.model` should contain `openai`, `gpt-6-luna-fast`, and `low`. The second response's `data[0].model` should contain `openai`, `gpt-6-sol`, and `high`. Use the recorded model fields as evidence; the text of the reply cannot identify the serving model.
 
-From the Varro root, run the hook checks and the released-server check with:
+From the OpenCode root, run the hook checks and the released-server check with:
 
 ```sh
 npm run test -- scripts/primary-model-router.test.mjs
-VARRO_OPENCODE_TEST_BINARY=/absolute/path/to/opencode \
-  VARRO_OPENCODE_TEST_VERSION=2.4.3 \
+OC_VSCODE_OPENCODE_TEST_BINARY=/absolute/path/to/opencode \
+  OC_VSCODE_OPENCODE_TEST_VERSION=2.4.3 \
   npm run test -- src/extension/opencode-v2.integration.test.ts -t 'routes a primary request'
 ```
 

@@ -33,7 +33,7 @@ const DEFAULT_PERMISSION_MODE: PermissionMode = 'auto';
 const PERMISSION_MODE_RANK: Record<PermissionMode, number> = { default: 0, auto: 1, full: 2 };
 
 export function readExtensionConfigState(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro'),
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode'),
   chatConfig: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('chat')
 ): ExtensionConfigState {
   return {
@@ -71,20 +71,20 @@ export function readExtensionConfigState(
 
 /** Repository settings must not override the user's follow-up preferences. */
 export function readFollowupsEnabled(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): boolean {
   return config.inspect?.<unknown>('followups.enabled')?.globalValue !== false;
 }
 
 export function readFollowupModel(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): string {
   const value = config.inspect?.<unknown>('followups.model')?.globalValue;
   return isString(value) ? value.trim() : '';
 }
 
 export function readPromptCompletionModel(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): string {
   const value = config.get<unknown>('promptCompletion.model');
   return isString(value) ? value : '';
@@ -92,7 +92,7 @@ export function readPromptCompletionModel(
 
 /** Session attribution is an explicit user opt-in, never a repository preference. */
 export function readPromptTrace(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): boolean {
   return config.inspect?.<unknown>('promptTracing.enabled')?.globalValue === true;
 }
@@ -104,7 +104,7 @@ export type PermissionGuidanceSetting =
 
 /** Guidance is injected into system prompts, so repository settings must never supply or remove it. */
 export function readPermissionGuidance(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): PermissionGuidanceSetting {
   const mode = config.inspect?.<unknown>('permissions.onReject')?.globalValue;
   if (mode === 'off') return { mode: 'off' };
@@ -148,15 +148,15 @@ function readDefaultPermissionMode(config: vscode.WorkspaceConfiguration): Permi
 
 /** An executable path comes from user or remote settings, never from a repository's settings. */
 export function readServerCommand(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): string {
   const value = config.inspect?.<unknown>('server.command')?.globalValue;
   return isString(value) ? value : '';
 }
 
-/** Whether workspace or folder settings carry a `varro.server.command` that Varro ignores. */
+/** Whether workspace or folder settings carry a `opencode.server.command` that the extension ignores. */
 export function hasIgnoredWorkspaceServerCommand(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): boolean {
   const setting = config.inspect?.<unknown>('server.command');
   return [setting?.workspaceFolderValue, setting?.workspaceValue].some(
@@ -165,13 +165,13 @@ export function hasIgnoredWorkspaceServerCommand(
 }
 
 export function readAutoApproveModel(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): string {
   return readRenamedString('permissions.approveModel', config) ?? '';
 }
 
 export function readAutoApproveDecisionModel(
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): string {
   const value = config.inspect?.<unknown>('permissions.decisionModel')?.globalValue;
   return isString(value) ? value : '';

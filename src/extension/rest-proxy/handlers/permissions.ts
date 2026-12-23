@@ -1,7 +1,7 @@
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- REST payloads are untrusted and validated against endpoint contracts before use. */
 /* oxlint-disable anti-slop/no-known-value-widening -- SAFETY: Endpoint assertions follow route-specific runtime validation. */
 import type { PermissionApprovalRequest } from '../../../shared/opencode-types';
-import { VARRO_API_ENDPOINTS } from '../../../shared/protocol';
+import { OC_VSCODE_API_ENDPOINTS } from '../../../shared/protocol';
 import { logger } from '../../logger';
 import { asRecord } from '../../sidebar-provider-utils';
 import type { OpenCodeConfigService } from '../../opencode-config-service';
@@ -32,7 +32,7 @@ export class PermissionRequests {
     const pathname = new URL(payload.path, 'http://localhost').pathname;
     if (!isPermissionAutomationRequest(method, payload.path)) return;
     if (lease === undefined) {
-      if (pathname === VARRO_API_ENDPOINTS.permissionJudge) {
+      if (pathname === OC_VSCODE_API_ENDPOINTS.permissionJudge) {
         throw new Error('Permission automation lease is required');
       }
       return;
@@ -348,7 +348,7 @@ export class PermissionRequests {
         this.callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
       };
 
-    if (requestPathname === VARRO_API_ENDPOINTS.decisionProviders)
+    if (requestPathname === OC_VSCODE_API_ENDPOINTS.decisionProviders)
       return async () => {
         const decisionProviders = this.callbacks.decisionProviders;
         if (!decisionProviders) throw new Error('Decision providers are unavailable');

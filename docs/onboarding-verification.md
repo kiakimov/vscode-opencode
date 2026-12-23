@@ -11,11 +11,11 @@ Run the complete disposable Extension Host matrix:
 npm run test:vscode-sandbox
 ```
 
-The runner builds Varro, launches each scenario in a separate VS Code window with isolated user
+The runner builds the extension, launches each scenario in a separate VS Code window with isolated user
 data, extensions, workspace settings, and global state, and removes the sandbox afterward. It uses
 a fake OpenCode CLI/server and does not modify or stop the user's installed OpenCode CLI or service.
 
-Varro never starts OpenCode, so the runner starts the server before VS Code. For local-mode
+The extension never starts OpenCode, so the runner starts the server before VS Code. For local-mode
 scenarios it starts the fake CLI with `serve --service`, which registers a local service in the
 isolated state directory. For `remote-healthy` it starts a plain `serve` on the configured port.
 The `*-missing` and `remote-unreachable` scenarios start no server. In `local-service-restart`,
@@ -29,9 +29,9 @@ npm run test:vscode-sandbox -- remote-unreachable remote-healthy
 node scripts/vscode-sandbox/run.mjs --list
 ```
 
-Set `VARRO_VSCODE_EXECUTABLE` to select another VS Code-compatible application binary. This must
+Set `OC_VSCODE_VSCODE_EXECUTABLE` to select another VS Code-compatible application binary. This must
 be the GUI test executable (`Code`, `Code.exe`, or the Linux `code` binary), not the `code` command
-management shim on macOS. Set `VARRO_KEEP_VSCODE_SANDBOX=1` to retain generated profiles for
+management shim on macOS. Set `OC_VSCODE_KEEP_VSCODE_SANDBOX=1` to retain generated profiles for
 inspection.
 
 The Extension Host matrix covers:
@@ -50,10 +50,10 @@ The Extension Host matrix covers:
 `--list` also shows two optional scenarios that are not part of the default matrix:
 
 - `v2-first-run` starts a released v2 binary as the local service. It requires
-  `VARRO_SANDBOX_V2_COMMAND`; see [OpenCode v2 Support](opencode-v2-support.md).
+  `OC_VSCODE_SANDBOX_V2_COMMAND`; see [OpenCode v2 Support](opencode-v2-support.md).
 - `single-chat-tab` checks the pinned single chat tab in the editor.
 
-The assertions use the `Varro: About` diagnostics from the real extension host. Webview DOM and
+The assertions use the `OpenCode: About` diagnostics from the real extension host. Webview DOM and
 action assertions remain in Playwright because VS Code's stable extension API does not expose a
 webview's DOM to Extension Host tests.
 
@@ -92,28 +92,28 @@ Verify native Windows and VS Code WSL separately. They are different extension h
 share an assumed CLI installation.
 
 1. Open a normal local folder in VS Code on Windows. Download the standalone v2 CLI from the
-   [install page](https://opencode.ai/v2/docs/) and set its path in `varro.server.command`. Run
-   `opencode service start` in a Windows terminal, open Varro, and run `Varro: About`. Confirm
+   [install page](https://opencode.ai/v2/docs/) and set its path in `opencode.server.command`. Run
+   `opencode service start` in a Windows terminal, open the extension, and run `OpenCode: About`. Confirm
    `Platform` is `win32`, **Connection** is **Local OpenCode service**, the resolved binary is a
    Windows path, and OpenCode data appears under `%USERPROFILE%\.local\share\opencode`.
 2. Open a folder in a VS Code WSL window. Install OpenCode inside that distribution, run
-   `opencode service start` there, open Varro, and run `Varro: About`. Confirm `Platform` is
+   `opencode service start` there, open the extension, and run `OpenCode: About`. Confirm `Platform` is
    `linux`, the resolved binary is a Linux path, and data appears under `~/.local/share/opencode`
    in the distribution.
 3. Confirm a service started on Windows does not satisfy the WSL host and a service started in WSL
-   does not satisfy the native host. `varro.server.command` must also name a path that exists on the
+   does not satisfy the native host. `opencode.server.command` must also name a path that exists on the
    active extension host.
 
-Verify first run with a supported OpenCode V2 executable. Start Varro before the service, confirm the
-error tells you to run `opencode service start`, then start the service and confirm Varro reattaches.
+Verify first run with a supported OpenCode V2 executable. Start the extension before the service, confirm the
+error tells you to run `opencode service start`, then start the service and confirm the extension reattaches.
 Check that a public model can open chat without credentials and cancelling sign-in returns to the
 service choices.
 
 ## Native Windows Checks
 
 - Stop the local service, update OpenCode, and start the service again with `opencode service start`.
-  Confirm Varro reattaches without a reload and About shows the new version.
-- Start a remote server in another Windows account or behind a port forward. Confirm Varro asks for
+  Confirm the extension reattaches without a reload and About shows the new version.
+- Start a remote server in another Windows account or behind a port forward. Confirm the extension asks for
   consent before it loads sessions, and that dismissal leaves the server untouched.
 - With an empty Git index, generate a commit message from a tracked unstaged change plus an untracked
   file. Confirm the tracked diff is present in the helper evidence while the untracked path is marked
@@ -127,7 +127,7 @@ npm run test -- src/extension/provider-limits/adapters/antigravity.discovery.tes
 
 ## Manual Checks
 
-Use the `Varro: Extension Development Host` launch configuration for exploratory testing. For a
+Use the `OpenCode: Extension Development Host` launch configuration for exploratory testing. For a
 true first install, prefer the sandbox runner because reinstalling into a normal VS Code profile
 preserves extension global state.
 
@@ -139,7 +139,7 @@ Before release, manually inspect situations that are not deterministic on every 
 - Read-only home/config directories, executable permission errors, and full disks.
 - Sleep/wake, network changes, service restarts and crashes, and multiple VS Code windows attached to one service.
 - A stale local service registration whose PID no longer listens, and a remote port that another process takes.
-- OpenCode versions newer than Varro's tested version and malformed version output.
+- OpenCode versions newer than the extension's tested version and malformed version output.
 - No providers, provider API failure, provider login cancellation, and invalid provider credentials.
 - Embedded API-key and OAuth connection, code-based and automatic OAuth completion, provider disconnection, terminal fallbacks, and provider-catalog load failure.
 - Expired or revoked provider credentials, targeted reauthentication from both a failed response and the Models view, and authentication-only refresh while another agent is running.

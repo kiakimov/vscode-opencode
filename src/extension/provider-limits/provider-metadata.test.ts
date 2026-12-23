@@ -8,7 +8,7 @@ import {
   parseRateLimitResetAt,
 } from './provider-metadata';
 import { type ProviderMetadata } from './types';
-import { VARRO_USER_AGENT } from './adapter-utils';
+import { OC_VSCODE_USER_AGENT } from './adapter-utils';
 
 describe('provider limit helpers', () => {
   it('parses reset values as durations and timestamps', () => {
@@ -168,9 +168,9 @@ describe('provider limit helpers', () => {
       headers: {
         Accept: 'application/json',
         Authorization: 'Bearer token-2',
-        'User-Agent': VARRO_USER_AGENT,
+        'User-Agent': OC_VSCODE_USER_AGENT,
         'Editor-Version': 'vscode/1.91.0',
-        'Editor-Plugin-Version': 'varro/0.1.0',
+        'Editor-Plugin-Version': 'opencode/0.1.0',
       },
     });
 

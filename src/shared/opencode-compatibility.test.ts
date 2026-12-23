@@ -13,7 +13,7 @@ describe('getMaximumTestedOpenCodeVersion', () => {
   });
   it('rejects a manifest without a valid SDK version', () => {
     expect(() => getMaximumTestedOpenCodeVersion({ dependencies: {} })).toThrow(
-      'Varro package.json does not declare @opencode/client'
+      'OpenCode package.json does not declare @opencode/client'
     );
   });
 });

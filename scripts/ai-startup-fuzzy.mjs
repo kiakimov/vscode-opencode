@@ -12,7 +12,7 @@ import { CdpController } from './ai-fuzzy-live.mjs';
 import { cleanupOwnedHost, loopbackPortOpen } from './ai-streaming.mjs';
 import { requireIsolatedTestServer } from './ai-test-isolation.mjs';
 import { AdapterProcessCleanup } from './opencode-compatibility/process-cleanup.mjs';
-import { isolateVarroTestState } from './varro-test-state.mjs';
+import { isolateOpenCodeTestState } from './opencode-test-state.mjs';
 import {
   createCdpRequestClient,
   executeVscodeCommand,
@@ -25,7 +25,7 @@ import {
 
 const execute = promisify(execFile);
 const root = fileURLToPath(new URL('..', import.meta.url));
-const seed = process.env.VARRO_STARTUP_SEED || '919af3';
+const seed = process.env.OC_VSCODE_STARTUP_SEED || '919af3';
 if (!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,80}$/.test(seed))
   throw new Error('Use a short alphanumeric startup seed');
 const installedEditor =
@@ -34,15 +34,15 @@ const installedEditor =
     : process.platform === 'win32'
       ? path.join(process.env.LOCALAPPDATA || '', 'Programs/Microsoft VS Code/Code.exe')
       : '/usr/share/code/code';
-const tools = process.env.VARRO_STARTUP_TOOLS
-  ? JSON.parse(await readFile(process.env.VARRO_STARTUP_TOOLS, 'utf8'))
+const tools = process.env.OC_VSCODE_STARTUP_TOOLS
+  ? JSON.parse(await readFile(process.env.OC_VSCODE_STARTUP_TOOLS, 'utf8'))
   : {
       binary:
-        process.env.VARRO_OPENCODE_TEST_BINARY ||
+        process.env.OC_VSCODE_OPENCODE_TEST_BINARY ||
         (await execute(process.platform === 'win32' ? 'where.exe' : 'which', ['opencode2'])).stdout
           .trim()
           .split(/\r?\n/)[0],
-      executable: process.env.VARRO_VSCODE_EXECUTABLE || installedEditor,
+      executable: process.env.OC_VSCODE_VSCODE_EXECUTABLE || installedEditor,
     };
 await access(tools.binary);
 await access(tools.executable);
@@ -62,8 +62,8 @@ const plan = [
   { name: 'shutdown-pending-plugin', delay: 120_000, shutdownPending: true },
   { name: 'shutdown-pending-mcp', delay: 0, mcp: true, mcpTimeout: 45_000, shutdownPending: true },
 ];
-if (process.env.VARRO_STARTUP_CASES) {
-  const selected = process.env.VARRO_STARTUP_CASES.split(',');
+if (process.env.OC_VSCODE_STARTUP_CASES) {
+  const selected = process.env.OC_VSCODE_STARTUP_CASES.split(',');
   for (const name of selected)
     if (!plan.some((scenario) => scenario.name === name))
       throw new Error(`Unknown startup case: ${name}`);
@@ -103,7 +103,7 @@ for (const scenario of plan) {
     OPENCODE_SERVER_USERNAME: 'opencode',
     OPENCODE_DISABLE_AUTOUPDATE: 'true',
   });
-  await isolateVarroTestState(environment, directory);
+  await isolateOpenCodeTestState(environment, directory);
   await Promise.all(
     [workspace, data, path.join(directory, 'config/opencode'), environment.XDG_CACHE_HOME].map(
       (item) => mkdir(item, { recursive: true })
@@ -115,7 +115,7 @@ for (const scenario of plan) {
     await writeFile(
       path.join(plugin, 'index.js'),
       `import { appendFileSync, existsSync } from 'node:fs';
-export default { id: 'varro.startup-delay-fixture', async setup() {
+export default { id: 'opencode.startup-delay-fixture', async setup() {
  const mark = event => appendFileSync(${JSON.stringify(events)}, JSON.stringify({event,pid:process.pid,ppid:process.ppid,time:Date.now()})+'\\n');
  mark('plugin-start'); const start=Date.now();
  while (!existsSync(${JSON.stringify(release)}) && Date.now()-start<${scenario.delay}) await new Promise(resolve=>setTimeout(resolve,50));
@@ -186,16 +186,16 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
     result.server = safeProcess(serverIdentity);
     result.port = port;
     const previousPassword = process.env.OPENCODE_SERVER_PASSWORD;
-    const previousData = process.env.VARRO_AI_DATA_DIR;
+    const previousData = process.env.OC_VSCODE_AI_DATA_DIR;
     process.env.OPENCODE_SERVER_PASSWORD = password;
-    process.env.VARRO_AI_DATA_DIR = data;
+    process.env.OC_VSCODE_AI_DATA_DIR = data;
     try {
       result.isolation = await requireIsolatedTestServer(url, workspace, testRoot, data);
     } finally {
       if (previousPassword === undefined) delete process.env.OPENCODE_SERVER_PASSWORD;
       else process.env.OPENCODE_SERVER_PASSWORD = previousPassword;
-      if (previousData === undefined) delete process.env.VARRO_AI_DATA_DIR;
-      else process.env.VARRO_AI_DATA_DIR = previousData;
+      if (previousData === undefined) delete process.env.OC_VSCODE_AI_DATA_DIR;
+      else process.env.OC_VSCODE_AI_DATA_DIR = previousData;
     }
     await recordProcesses();
     const intent = path.join(directory, 'launch-intent.json');
@@ -206,11 +206,11 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
         cwd: root,
         env: {
           ...environment,
-          VARRO_AI_WORKSPACE: workspace,
-          VARRO_AI_SERVER_URL: url,
-          VARRO_AI_DATA_DIR: data,
-          VARRO_VSCODE_EXECUTABLE: tools.executable,
-          VARRO_AI_LAUNCH_INTENT: intent,
+          OC_VSCODE_AI_WORKSPACE: workspace,
+          OC_VSCODE_AI_SERVER_URL: url,
+          OC_VSCODE_AI_DATA_DIR: data,
+          OC_VSCODE_VSCODE_EXECUTABLE: tools.executable,
+          OC_VSCODE_AI_LAUNCH_INTENT: intent,
           // Keep the launcher's outer profile path short enough for Unix IPC sockets.
           TMPDIR: os.tmpdir(),
           TMP: os.tmpdir(),
@@ -472,7 +472,7 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
   }
   async function hideAndReveal() {
     const visibility = `(() => {
-      const frames=[...document.querySelectorAll('iframe.webview')].filter(frame => (frame.src.includes('extensionId=koltyakov.varro') || frame.title.includes('Varro')) && frame.getBoundingClientRect().width>0);
+      const frames=[...document.querySelectorAll('iframe.webview')].filter(frame => (frame.src.includes('extensionId=kiakimov.opencode') || frame.title.includes('OpenCode')) && frame.getBoundingClientRect().width>0);
       for (const [side, selector] of [['Secondary', '.part.auxiliarybar'], ['Primary', '.part.sidebar']]) {
         const pane=document.querySelector(selector)?.getBoundingClientRect();
         if (pane?.width>0 && frames.some(frame => {const rect=frame.getBoundingClientRect(),x=rect.x+rect.width/2,y=rect.y+rect.height/2;return x>=pane.left && x<=pane.right && y>=pane.top && y<=pane.bottom;})) return side;
@@ -481,7 +481,7 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
     })()`;
     const side = await workbenchRead(visibility);
     if (side !== 'Primary' && side !== 'Secondary')
-      throw new Error('Could not resolve the visible Varro sidebar for native hide/reveal');
+      throw new Error('Could not resolve the visible OpenCode sidebar for native hide/reveal');
     await executeVscodeCommand(
       host.remoteDebuggingPort,
       `View: Toggle ${side} Side Bar Visibility`
@@ -494,7 +494,7 @@ let input='';process.stdin.on('data',chunk=>{input+=chunk;let n;while((n=input.i
     result.steps.push({ event: 'native-hide-verified', side, time: Date.now() });
     frame.close();
     // Focus Chat opens an editor chat; Search Sessions reveals the sidebar session list.
-    await executeVscodeCommand(host.remoteDebuggingPort, 'Varro: Search Sessions');
+    await executeVscodeCommand(host.remoteDebuggingPort, 'OpenCode: Search Sessions');
     frame = await CdpController.connect(
       host.remoteDebuggingPort,
       { surface: 'sidebar', viewId: 'sidebar' },

@@ -21,7 +21,7 @@ const ROTATION_INTERVAL_MS = 15_000;
 
 export class ProviderLimitStatusBar {
   private readonly item = vscode.window.createStatusBarItem(
-    'varro.provider-limits',
+    'opencode.provider-limits',
     vscode.StatusBarAlignment.Right,
     1001
   );
@@ -209,7 +209,8 @@ export class ProviderLimitStatusBar {
           compareProviderOrder(a, b, preferences.providerOrder)
       );
     const rotating =
-      vscode.workspace.getConfiguration('varro').get<string>('providerLimits.statusBar') !== 'all';
+      vscode.workspace.getConfiguration('opencode').get<string>('providerLimits.statusBar') !==
+      'all';
     this.rotationProviderIDs =
       this.running && rotating ? providers.map((provider) => provider.id) : [];
     const providerID = this.rotationProviderIDs.includes(this.rotationProviderID ?? '')

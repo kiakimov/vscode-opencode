@@ -33,12 +33,12 @@ test('E2E startup avoids an occupied default port and preserves explicit and pla
     cases.map(({ mode, explicitPort }) => {
       const env = {
         ...process.env,
-        VARRO_E2E_MODE: mode,
-        VARRO_PLAYBACK_ID: '92',
-        VARRO_PLAYBACK_FILE: 'nonexistent-playback-capture.json',
+        OC_VSCODE_E2E_MODE: mode,
+        OC_VSCODE_PLAYBACK_ID: '92',
+        OC_VSCODE_PLAYBACK_FILE: 'nonexistent-playback-capture.json',
       };
-      delete env.VARRO_E2E_PORT;
-      if (explicitPort !== undefined) env.VARRO_E2E_PORT = explicitPort;
+      delete env.OC_VSCODE_E2E_PORT;
+      if (explicitPort !== undefined) env.OC_VSCODE_E2E_PORT = explicitPort;
       return exec(process.execPath, ['scripts/run-e2e.mjs', '--list', '--reporter=json'], {
         cwd,
         env,

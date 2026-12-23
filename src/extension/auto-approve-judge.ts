@@ -64,7 +64,7 @@ const GIT_PROBE_TIMEOUT_MS = 2_000;
 const CONFIG_PERMISSION_TIMEOUT_MS = 2_000;
 const AGENT_PERMISSIONS_MAX_BYTES = 1024 * 1024;
 const PERMISSION_MESSAGE_MAX_BYTES = 4 * 1024 * 1024;
-// V2 also has built-ins and aliases outside Varro's shared mode rules. An unlisted built-in
+// V2 also has built-ins and aliases outside the extension's shared mode rules. An unlisted built-in
 // counts as a custom tool, so a configured grant would bypass review: add new V2 actions here.
 const BUILT_IN_ACTIONS = new Set<string>([
   ...KNOWN_PERMISSION_NAMES,
@@ -192,7 +192,7 @@ export class AutoApproveJudge {
               `Native decision judge failed; using model judge: ${error instanceof Error ? error.message : String(error)}`
             );
           }
-          // `varro.permissions.decisionModel` selects one decision reviewer, never both.
+          // `opencode.permissions.decisionModel` selects one decision reviewer, never both.
         } else if (this.jev && (await this.jev.isAutoApproveEnabled())) {
           verdictCacheKey = buildVerdictCacheKey(
             permission,
@@ -387,7 +387,7 @@ export class AutoApproveJudge {
   }
 
   /**
-   * The chat reviewer model: `varro.permissions.approveModel`, then OpenCode's small model, then
+   * The chat reviewer model: `opencode.permissions.approveModel`, then OpenCode's small model, then
    * a low-effort fallback. Decision-only routes are skipped because callers need free-form text.
    */
   async resolveChatModel(fallbackModel: AutoApproveJudgeRequest['model'], workspacePath?: string) {

@@ -17,7 +17,10 @@ import { isScalarConfigPermission } from '../shared/permission-rules';
 import type { McpDefaults, OpenCodeModelRouting } from '../shared/protocol';
 import { parseMcpConfigSnippet } from '../shared/mcp-config';
 import type { McpConfigScope } from '../shared/mcp-config';
-import { VARRO_VISION_AGENT_DESCRIPTION, VARRO_VISION_AGENT_PROMPT } from '../shared/vision-agent';
+import {
+  OC_VSCODE_VISION_AGENT_DESCRIPTION,
+  OC_VSCODE_VISION_AGENT_PROMPT,
+} from '../shared/vision-agent';
 import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/workspace-path';
 import { logger } from './logger';
 import {
@@ -25,7 +28,7 @@ import {
   readFollowupModel,
   readPromptCompletionModel,
 } from './extension-config';
-import { varroAction, v2Action } from './opencode/v2/projection';
+import { openCodeAction, v2Action } from './opencode/v2/projection';
 import { editNativePermissionConfig } from './opencode-permission-config';
 import { appendNativePermissionAllows } from './native-permission-rules';
 import { getOpenCodeApiCapabilities } from './opencode-api-capabilities';
@@ -180,7 +183,7 @@ export class OpenCodeConfigService {
       }
     }
 
-    const extensionConfig = vscode.workspace.getConfiguration('varro');
+    const extensionConfig = vscode.workspace.getConfiguration('opencode');
     const routing: OpenCodeModelRouting = {
       smallModel,
       agentModels,
@@ -565,7 +568,7 @@ export class OpenCodeConfigService {
       request.target === 'prompt_completion' ||
       request.target === 'followups'
     ) {
-      const config = vscode.workspace.getConfiguration('varro');
+      const config = vscode.workspace.getConfiguration('opencode');
       const value = request.unset ? undefined : `${request.providerID}/${request.modelID}`;
       if (request.target === 'auto_approve') {
         await writeRenamedSetting('permissions.approveModel', value, config);
@@ -733,9 +736,9 @@ export class OpenCodeConfigService {
               );
             }
             const defaults = {
-              description: VARRO_VISION_AGENT_DESCRIPTION,
+              description: OC_VSCODE_VISION_AGENT_DESCRIPTION,
               mode: 'subagent',
-              [agentKey === 'agents' ? 'system' : 'prompt']: VARRO_VISION_AGENT_PROMPT,
+              [agentKey === 'agents' ? 'system' : 'prompt']: OC_VSCODE_VISION_AGENT_PROMPT,
               [agentKey === 'agents' ? 'permissions' : 'permission']:
                 agentKey === 'agents'
                   ? [
@@ -964,7 +967,7 @@ export class OpenCodeConfigService {
         )
           return [];
         return [
-          { permission: varroAction(rule.action), pattern: rule.resource, action: rule.effect },
+          { permission: openCodeAction(rule.action), pattern: rule.resource, action: rule.effect },
         ];
       });
     }
@@ -1088,7 +1091,7 @@ export class OpenCodeConfigService {
         {
           id: savedRule.id,
           projectID,
-          permission: varroAction(updated.action),
+          permission: openCodeAction(updated.action),
           pattern: mutation.pattern,
         },
       ]);
@@ -1161,7 +1164,7 @@ export class OpenCodeConfigService {
         const rule: OpenCodeServerMemoryPermission = {
           id: saved.id,
           projectID: saved.projectID,
-          permission: varroAction(saved.action),
+          permission: openCodeAction(saved.action),
           pattern: saved.resource,
         };
         savedRules.push(rule);

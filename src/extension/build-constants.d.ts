@@ -1,2 +1,2 @@
 // Replaced at build time by esbuild and Vitest `define` with the package.json version.
-declare const __VARRO_VERSION__: string;
+declare const __OC_VSCODE_VERSION__: string;

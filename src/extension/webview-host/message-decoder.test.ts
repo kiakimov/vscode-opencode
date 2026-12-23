@@ -308,7 +308,7 @@ describe('webview message validation', () => {
     }
   );
 
-  it('still rejects commands Varro never authored, including removed install and update commands', () => {
+  it('still rejects commands the extension never authored, including removed install and update commands', () => {
     for (const command of [
       'npm i -g --allow-scripts=@opencode/cli @opencode/cli',
       'bun add -g --trust @opencode/cli@latest',
@@ -488,7 +488,7 @@ describe('webview message validation', () => {
         payload: {
           id: 1,
           method: 'POST',
-          path: '/varro/citation-paths',
+          path: '/opencode/citation-paths',
           body: { paths: ['src/app.ts'] },
         },
       })
@@ -497,9 +497,9 @@ describe('webview message validation', () => {
 
   it('allows only POST without query parameters for citation symbol checks', () => {
     for (const [method, path, allowed] of [
-      ['POST', '/varro/citation-symbols', true],
-      ['GET', '/varro/citation-symbols', false],
-      ['POST', '/varro/citation-symbols?directory=/other', false],
+      ['POST', '/opencode/citation-symbols', true],
+      ['GET', '/opencode/citation-symbols', false],
+      ['POST', '/opencode/citation-symbols?directory=/other', false],
     ] as const) {
       const parsed = parseWebviewMessage({
         type: 'api/request',
@@ -966,9 +966,9 @@ describe('webview message validation', () => {
     expect(
       parseWebviewMessage({
         type: 'vscode/open-settings',
-        payload: { query: 'Varro' },
+        payload: { query: 'OpenCode' },
       })
-    ).toEqual({ type: 'vscode/open-settings', payload: { query: 'Varro' } });
+    ).toEqual({ type: 'vscode/open-settings', payload: { query: 'OpenCode' } });
 
     expect(parseWebviewMessage({ type: 'vscode/open-settings', payload: {} })).toEqual({
       type: 'vscode/open-settings',
@@ -1438,11 +1438,11 @@ describe('webview message validation', () => {
   });
 
   it('validates session-scoped folder openings and read-only location metadata routes', () => {
-    expect(isAllowedApiRequest('GET', '/varro/session/ses_other/reference')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session/ses_other/reference')).toBe(true);
-    expect(isAllowedApiRequest('PATCH', '/varro/session/ses_other/reference')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/session/ses_other/reference')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session/ses_other/reference')).toBe(true);
+    expect(isAllowedApiRequest('PATCH', '/opencode/session/ses_other/reference')).toBe(false);
     expect(
-      isAllowedApiRequest('GET', '/varro/session/ses_other/reference?directory=%2Fother')
+      isAllowedApiRequest('GET', '/opencode/session/ses_other/reference?directory=%2Fother')
     ).toBe(false);
     const message = {
       type: 'vscode/open-folder',
@@ -1457,11 +1457,11 @@ describe('webview message validation', () => {
       { sessionId: 'session-1', directory: 42 },
     ])
       expect(parseWebviewMessage({ type: 'vscode/open-folder', payload })).toBeNull();
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/location?directory=%2Frepo')).toBe(
-      true
-    );
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/location')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/location?extra=1')).toBe(false);
+    expect(
+      isAllowedApiRequest('GET', '/opencode/session/session-1/location?directory=%2Frepo')
+    ).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/location')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/location?extra=1')).toBe(false);
   });
 
   it('validates and preserves selected-model visibility in command state', () => {
@@ -1708,7 +1708,7 @@ describe('webview message validation', () => {
             filename: 'image.png',
             size: 1,
             contextFile: {
-              path: '/tmp/varro/image.png',
+              path: '/tmp/opencode/image.png',
               relativePath: 'image.png',
               type: 'file',
             },

@@ -30,12 +30,12 @@ for (const { fraction, reveal } of [
       // SAFETY: The isolated harness installs typed production-event replay and fixture readers.
       const harness = (
         window as Window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             getSessionMessages(id: string): MessageEntry[];
             replayServerEvent(event: ServerEvent): void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const list = document.querySelector<HTMLElement>('.interactive-list');
       const listBox = list?.getBoundingClientRect();
       const marker = [

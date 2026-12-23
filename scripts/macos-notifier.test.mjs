@@ -39,12 +39,12 @@ function compile(source, output) {
 
 before(async () => {
   if (process.platform !== 'darwin') return;
-  directory = await mkdtemp(join(tmpdir(), 'varro-notification-response-'));
+  directory = await mkdtemp(join(tmpdir(), 'opencode-notification-response-'));
   executable = join(
     directory,
     'notifications',
     'checksum',
-    'Varro.app',
+    'OpenCode.app',
     'Contents',
     'MacOS',
     'response-test'
@@ -80,7 +80,7 @@ test(
 const url = 'vscode://file/Users/test/Project%20%231/Project.code-workspace';
 const safeUrl = `${url}?windowId=_blank`;
 const key = '0123456789abcdef'.repeat(4);
-const callback = `vscode://koltyakov.varro/notification?session%3Dchild%26windowId%3D1#${key}`;
+const callback = `vscode://kiakimov.opencode/notification?session%3Dchild%26windowId%3D1#${key}`;
 
 test(
   'a live sender takes the click without opening a VS Code URL',
@@ -175,7 +175,7 @@ for (const scenario of [
   {
     name: 'supports already-delivered chat links',
     action: 'default',
-    url: 'vscode://koltyakov.varro/notification?session%3Dses_test%26windowId%3D42',
+    url: 'vscode://kiakimov.opencode/notification?session%3Dses_test%26windowId%3D42',
     result: 'success',
     events: ['open', 'complete'],
     code: 0,
@@ -183,7 +183,7 @@ for (const scenario of [
   {
     name: 'hands an encoded window-targeted chat and its saved workspace to VS Code unchanged',
     action: 'default',
-    url: 'vscode://koltyakov.varro/notification?session%3Dchild%26root%3Droot%26directory%3D%252Frepo%26origin%3Dtest-origin%26project%3D%252Fwork%252FProject%2BNotes.code-workspace%26windowId%3D42',
+    url: 'vscode://kiakimov.opencode/notification?session%3Dchild%26root%3Droot%26directory%3D%252Frepo%26origin%3Dtest-origin%26project%3D%252Fwork%252FProject%2BNotes.code-workspace%26windowId%3D42',
     result: 'success',
     events: ['open', 'complete'],
     code: 0,
@@ -191,7 +191,7 @@ for (const scenario of [
   {
     name: 'opens the window-routed scratch callback unchanged before acknowledging the click',
     action: 'default',
-    url: 'vscode://koltyakov.varro/notification?session=ses_test&root=ses_root&directory=%2Fvarro%2Fscratch&windowId=42',
+    url: 'vscode://kiakimov.opencode/notification?session=ses_test&root=ses_root&directory=%2Fopencode%2Fscratch&windowId=42',
     result: 'success',
     events: ['open', 'complete'],
     code: 0,

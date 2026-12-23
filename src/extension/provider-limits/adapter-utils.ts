@@ -6,7 +6,7 @@ import type { ProviderAuthRecord, ProviderMetadata } from './types';
 export { asRecord, getString };
 
 export const PROVIDER_RESPONSE_MAX_BYTES = 1024 * 1024;
-export const VARRO_USER_AGENT = `Varro/${__VARRO_VERSION__}`;
+export const OC_VSCODE_USER_AGENT = `opencode-vscode/${__OC_VSCODE_VERSION__}`;
 export const OPENCODE_OAUTH_DUMMY_KEY = 'opencode-oauth-dummy-key';
 
 export async function readBoundedResponseText(

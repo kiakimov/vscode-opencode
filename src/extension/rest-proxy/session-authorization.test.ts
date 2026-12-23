@@ -39,7 +39,7 @@ describe('cross-project session references', () => {
       request: vi.fn(async () => source),
     };
     const { proxy, callbacks } = createProxy({ server });
-    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_other/reference'));
+    await proxy.handleRequest(makePayload(1, 'GET', '/opencode/session/ses_other/reference'));
     expectApiResponse(callbacks, {
       id: 1,
       data: { id: source.id, title: source.title, directory: source.directory, external: true },
@@ -59,7 +59,7 @@ describe('cross-project session references', () => {
       title: 'Here',
       directory: '/repo',
     });
-    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_here/reference'));
+    await proxy.handleRequest(makePayload(1, 'GET', '/opencode/session/ses_here/reference'));
     expectApiResponse(callbacks, {
       id: 1,
       data: { id: 'ses_here', title: 'Here', directory: '/repo', external: false },
@@ -75,7 +75,7 @@ describe('cross-project session references', () => {
       directory: '/new-location',
     });
     await proxy.handleRequest(
-      makePayload(1, 'POST', '/varro/session/ses_other/reference', { directory: '/stale' })
+      makePayload(1, 'POST', '/opencode/session/ses_other/reference', { directory: '/stale' })
     );
     expect(openReferencedSession).toHaveBeenCalledExactlyOnceWith({
       id: 'ses_other',
@@ -92,14 +92,14 @@ describe('cross-project session references', () => {
   ])('does not link malformed metadata %j', async (value) => {
     const { proxy, callbacks } = createProxy();
     vi.mocked(callbacks.server.request).mockResolvedValue(value);
-    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_other/reference'));
+    await proxy.handleRequest(makePayload(1, 'GET', '/opencode/session/ses_other/reference'));
     expectApiResponse(callbacks, { id: 1, error: '404 Session not found' });
   });
 
   it('keeps hidden sessions unavailable', async () => {
     const { proxy, callbacks } = createProxy();
     vi.mocked(callbacks.sessionTrash.isHidden).mockReturnValue(true);
-    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_hidden/reference'));
+    await proxy.handleRequest(makePayload(1, 'GET', '/opencode/session/ses_hidden/reference'));
     expect(callbacks.server.request).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 1, error: '404 Session not found' });
   });
@@ -203,7 +203,7 @@ describe('transferred session authorization', () => {
     await proxy.handleRequest(makePayload(9030, 'GET', '/session?limit=20&directory=%2Frepo'));
     expect(proxy.isSessionCatalogEventAuthorized(moved.id, moved.directory)).toBe(true);
     await proxy.handleRequest(
-      makePayload(9031, 'POST', '/varro/session/moved/activate', {
+      makePayload(9031, 'POST', '/opencode/session/moved/activate', {
         directory: moved.directory,
       })
     );
@@ -258,7 +258,8 @@ describe('transferred session authorization', () => {
         return state.worktrees;
       }
       if (url.pathname === '/api/session/moved') return { data: nativeSession };
-      if (method === 'PUT' && url.pathname.endsWith('/instructions/entries/varro.system')) return;
+      if (method === 'PUT' && url.pathname.endsWith('/instructions/entries/opencode.system'))
+        return;
       if (method === 'POST' && url.pathname === '/api/session/moved/prompt')
         return { id: 'msg_fixture' };
       throw new Error(`Unexpected native request: ${method} ${path}`);
@@ -432,7 +433,11 @@ describe('transferred session authorization', () => {
       const { proxy, callbacks, state, moved } = createWorktreeProxy();
       state.worktrees = [{ directory: moved.directory, strategy: registered ? 'git' : 'copy' }];
       await proxy.handleRequest(
-        makePayload(9040, 'GET', '/varro/session/moved/location?directory=%2Fworktrees%2Ffeature')
+        makePayload(
+          9040,
+          'GET',
+          '/opencode/session/moved/location?directory=%2Fworktrees%2Ffeature'
+        )
       );
       expectApiResponse(callbacks, {
         id: 9040,
@@ -446,7 +451,7 @@ describe('transferred session authorization', () => {
   it('does not read metadata for an unrelated transfer directory', async () => {
     const { proxy, callbacks, serverRequest } = createWorktreeProxy();
     await proxy.handleRequest(
-      makePayload(9041, 'GET', '/varro/session/moved/location?directory=%2Funrelated')
+      makePayload(9041, 'GET', '/opencode/session/moved/location?directory=%2Funrelated')
     );
     expectApiResponse(callbacks, { id: 9041, error: '404 Session not found' });
     expect(serverRequest).not.toHaveBeenCalled();
@@ -590,7 +595,7 @@ describe('RestProxy session-authorization', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(9030, 'POST', '/varro/session/moved/working?directory=%2Frepo', {
+      makePayload(9030, 'POST', '/opencode/session/moved/working?directory=%2Frepo', {
         active: false,
       })
     );
@@ -725,7 +730,7 @@ describe('RestProxy session-authorization', () => {
     async (directory) => {
       const hideTransferredSession = vi.fn(async () => true);
       const { proxy, callbacks } = createProxy({ hideTransferredSession });
-      const path = '/varro/session-transfer/hide' + (directory ? '?directory=%2Frepo' : '');
+      const path = '/opencode/session-transfer/hide' + (directory ? '?directory=%2Frepo' : '');
       await proxy.handleRequest(makePayload(9020, 'POST', path, { sessionID: 'moved' }));
       expect(hideTransferredSession).toHaveBeenCalledExactlyOnceWith('moved', ['/repo']);
       expectApiResponse(callbacks, { id: 9020, data: true });
@@ -742,16 +747,16 @@ describe('RestProxy session-authorization', () => {
       path === '/repo' ? path : null
     );
     await proxy.handleRequest(
-      makePayload(9021, 'POST', '/varro/session-transfer/hide', { sessionID: '' })
+      makePayload(9021, 'POST', '/opencode/session-transfer/hide', { sessionID: '' })
     );
     await proxy.handleRequest(
-      makePayload(9022, 'POST', '/varro/session-transfer/hide?directory=%2Foutside', {
+      makePayload(9022, 'POST', '/opencode/session-transfer/hide?directory=%2Foutside', {
         sessionID: 'moved',
       })
     );
     expect(hideTransferredSession).not.toHaveBeenCalled();
     await proxy.handleRequest(
-      makePayload(9023, 'POST', '/varro/session-transfer/hide', { sessionID: 'unknown' })
+      makePayload(9023, 'POST', '/opencode/session-transfer/hide', { sessionID: 'unknown' })
     );
     expectApiResponse(callbacks, { id: 9021, error: 'Invalid session ID' });
     expectApiResponse(callbacks, { id: 9022, error: expect.any(String) });
@@ -836,7 +841,7 @@ describe('RestProxy session-authorization', () => {
     expectApiResponse(callbacks, { id: 91, error: '404 Session not found' });
   });
 
-  it('rejects foreign sessions before local Varro actions run', async () => {
+  it('rejects foreign sessions before local OpenCode actions run', async () => {
     const setPinned = vi.fn(() => Promise.resolve(['foreign']));
     const { proxy, callbacks } = createProxy({
       server: callbackPart('server', {
@@ -847,7 +852,7 @@ describe('RestProxy session-authorization', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(92, 'POST', '/varro/session/foreign/pin', { pinned: true })
+      makePayload(92, 'POST', '/opencode/session/foreign/pin', { pinned: true })
     );
 
     expect(setPinned).not.toHaveBeenCalled();
@@ -858,16 +863,16 @@ describe('RestProxy session-authorization', () => {
     const serverRequest = vi.fn(async (method: string, path: string) => {
       if (
         method === 'GET' &&
-        path === '/session/session%20one?directory=C%3A%5CUsers%5CAndrew%5CProjects%5CVarro'
+        path === '/session/session%20one?directory=C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode'
       ) {
-        return { id: 'session one', directory: 'c:/users/andrew/projects/VARRO/' };
+        return { id: 'session one', directory: 'c:/users/andrew/projects/OPENCODE/' };
       }
       if (method === 'GET' && path === '/session/session%20one/message') return [];
       throw new Error(`Unexpected request: ${method} ${path}`);
     });
     const { proxy, callbacks } = createProxy({
       contextProvider: callbackPart('contextProvider', {
-        context: workspaceContext({ workspacePath: 'C:\\Users\\Andrew\\Projects\\Varro' }),
+        context: workspaceContext({ workspacePath: 'C:\\Users\\Andrew\\Projects\\OpenCode' }),
       }),
       server: serverWith(serverRequest),
       sessionState: callbackPart('sessionState', { isSessionInWorkspace: vi.fn(() => false) }),
@@ -876,7 +881,7 @@ describe('RestProxy session-authorization', () => {
     await proxy.handleRequest(makePayload(93, 'GET', '/session/session%20one/message'));
 
     expect(serverRequest.mock.calls).toEqual([
-      ['GET', '/session/session%20one?directory=C%3A%5CUsers%5CAndrew%5CProjects%5CVarro'],
+      ['GET', '/session/session%20one?directory=C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode'],
       ['GET', '/session/session%20one/message', undefined, withSignal()],
     ]);
     expectApiResponse(callbacks, { id: 93, data: [] });
@@ -918,9 +923,9 @@ describe('RestProxy session-authorization', () => {
     };
     const { proxy, callbacks } = createProxy({ decisionProviders: decisionProviders as never });
 
-    await proxy.handleRequest(makePayload(935, 'GET', '/varro/decision-providers'));
+    await proxy.handleRequest(makePayload(935, 'GET', '/opencode/decision-providers'));
     await proxy.handleRequest(
-      makePayload(936, 'POST', '/varro/decision-providers', {
+      makePayload(936, 'POST', '/opencode/decision-providers', {
         action: 'update',
         autoApprove: true,
         ignored: 'x',
@@ -934,7 +939,7 @@ describe('RestProxy session-authorization', () => {
     expectApiResponse(callbacks, { id: 935, data: status });
     expectApiResponse(callbacks, { id: 936, data: status });
     await proxy.handleRequest(
-      makePayload(937, 'POST', '/varro/decision-providers', {
+      makePayload(937, 'POST', '/opencode/decision-providers', {
         action: 'native',
         model: 'typesafe-ai/jev',
         ignored: true,
@@ -947,7 +952,7 @@ describe('RestProxy session-authorization', () => {
     decisionProviders.handle.mockClear();
     for (const model of [null, 42, 'x'.repeat(501)]) {
       await proxy.handleRequest(
-        makePayload(938, 'POST', '/varro/decision-providers', {
+        makePayload(938, 'POST', '/opencode/decision-providers', {
           action: 'native',
           model,
         })
@@ -1034,7 +1039,7 @@ describe('RestProxy session-authorization', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(934, 'GET', '/varro/workspace-file?path=README.md&directory=%2Frepo-b')
+      makePayload(934, 'GET', '/opencode/workspace-file?path=README.md&directory=%2Frepo-b')
     );
 
     expect(serverRequest).not.toHaveBeenCalled();
@@ -1113,7 +1118,7 @@ describe('RestProxy session-authorization', () => {
     const { proxy } = createProxy(callbacks);
 
     await proxy.handleRequest(
-      makePayload(9344, 'DELETE', '/varro/permission/server-memory?directory=%2Frepo-a', {
+      makePayload(9344, 'DELETE', '/opencode/permission/server-memory?directory=%2Frepo-a', {
         id: 'saved-1',
       })
     );
@@ -1145,22 +1150,26 @@ describe('RestProxy session-authorization', () => {
     const serverRequest = vi.fn(() => Promise.resolve({ id: 'created' }));
     const { proxy, callbacks } = createProxy({
       contextProvider: callbackPart('contextProvider', {
-        getOpenWorkspaceRoot: vi.fn(() => 'C:\\Projects\\Varro'),
+        getOpenWorkspaceRoot: vi.fn(() => 'C:\\Projects\\OpenCode'),
       }),
       server: serverWith(serverRequest),
     });
 
     await proxy.handleRequest(
-      makePayload(941, 'POST', '/session?directory=c%3A%2Fprojects%2FVARRO%2F', {})
+      makePayload(941, 'POST', '/session?directory=c%3A%2Fprojects%2FOPENCODE%2F', {})
     );
 
     expect(serverRequest).toHaveBeenCalledWith(
       'POST',
-      '/session?directory=C%3A%5CProjects%5CVarro',
+      '/session?directory=C%3A%5CProjects%5COpenCode',
       {},
-      withSignal({ directory: 'C:\\Projects\\Varro' })
+      withSignal({ directory: 'C:\\Projects\\OpenCode' })
     );
     expectApiResponse(callbacks, { id: 941, data: { id: 'created' } });
+    // The creation event carries no workspace scope, so other views learn it here.
+    expect(callbacks.sessionState.rememberSessionPage).toHaveBeenCalledWith([
+      expect.objectContaining({ id: 'created' }),
+    ]);
   });
 
   it('accepts a direct session when its explicit directory matches the selected root', async () => {
@@ -1258,7 +1267,7 @@ describe('RestProxy session-authorization', () => {
     const { proxy, callbacks } = createProxy({ activateSession });
 
     await proxy.handleRequest(
-      makePayload(97, 'POST', '/varro/session/session-b/activate', {
+      makePayload(97, 'POST', '/opencode/session/session-b/activate', {
         directory: '/repo-b',
       })
     );
@@ -1273,7 +1282,7 @@ describe('RestProxy session-authorization', () => {
   });
 
   it('remembers workspace scope from an activated session', async () => {
-    const metadata = { varro: { workspaceScope: 'workspace', schemaVersion: 1 } };
+    const metadata = { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } };
     const activateSession = vi.fn(() =>
       Promise.resolve({ id: 'session-workspace', directory: '/workspace', metadata })
     );
@@ -1283,7 +1292,7 @@ describe('RestProxy session-authorization', () => {
     const { proxy } = createProxy(callbacks);
 
     await proxy.handleRequest(
-      makePayload(98, 'POST', '/varro/session/session-workspace/activate', {
+      makePayload(98, 'POST', '/opencode/session/session-workspace/activate', {
         directory: '/workspace',
       })
     );

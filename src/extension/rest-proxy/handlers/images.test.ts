@@ -14,7 +14,7 @@ describe('RestProxy images', () => {
     const load = vi.spyOn(LocalImages.prototype, 'load').mockResolvedValue(data);
     try {
       await proxy.handleRequest(
-        makePayload(99100, 'POST', '/varro/local-image', {
+        makePayload(99100, 'POST', '/opencode/local-image', {
           path: 'file:///repo/chart.png',
           directory: '/repo',
           original: true,
@@ -38,7 +38,7 @@ describe('RestProxy images', () => {
     const { proxy, callbacks } = createProxy();
     const load = vi.spyOn(LocalImages.prototype, 'load');
     try {
-      await proxy.handleRequest(makePayload(99101, 'POST', '/varro/local-image', body));
+      await proxy.handleRequest(makePayload(99101, 'POST', '/opencode/local-image', body));
       expect(load).not.toHaveBeenCalled();
       expectApiResponse(callbacks, {
         id: 99101,
@@ -58,11 +58,11 @@ describe('RestProxy images', () => {
     });
     const load = vi.spyOn(RemoteImages.prototype, 'load');
     await proxy.handleRequest(
-      makePayload(99001, 'POST', '/varro/remote-image', { url: 'https://images.test/a.png' })
+      makePayload(99001, 'POST', '/opencode/remote-image', { url: 'https://images.test/a.png' })
     );
     expectApiResponse(callbacks, {
       id: 99001,
-      error: 'Remote image loading is disabled in Varro settings',
+      error: 'Remote image loading is disabled in OpenCode settings',
     });
     expect(load).not.toHaveBeenCalled();
     expect(callbacks.server.request).not.toHaveBeenCalled();
@@ -74,7 +74,7 @@ describe('RestProxy images', () => {
     const { proxy, callbacks } = createProxy();
     const load = vi.spyOn(RemoteImages.prototype, 'load');
     await proxy.handleRequest(
-      makePayload(99003, 'POST', '/varro/remote-image', {
+      makePayload(99003, 'POST', '/opencode/remote-image', {
         url: 'https://images.test/a.png',
         automatic: true,
       })
@@ -102,7 +102,7 @@ describe('RestProxy images', () => {
     const data = { url: 'data:image/webp;base64,AAAA', hostname: 'images.test' };
     const load = vi.spyOn(RemoteImages.prototype, 'load').mockResolvedValue(data);
     await proxy.handleRequest(
-      makePayload(99004, 'POST', '/varro/remote-image', {
+      makePayload(99004, 'POST', '/opencode/remote-image', {
         url: 'https://images.test/a.png',
         automatic: true,
       })
@@ -126,7 +126,7 @@ describe('RestProxy images', () => {
     const data = { url: 'data:image/webp;base64,AAAA', hostname: 'images.test' };
     const load = vi.spyOn(RemoteImages.prototype, 'load').mockResolvedValue(data);
     await proxy.handleRequest(
-      makePayload(99002, 'POST', '/varro/remote-image', { url: 'https://images.test/a.png' })
+      makePayload(99002, 'POST', '/opencode/remote-image', { url: 'https://images.test/a.png' })
     );
     expectApiResponse(callbacks, { id: 99002, data });
     expect(load).toHaveBeenCalledWith('https://images.test/a.png', expect.any(AbortSignal));

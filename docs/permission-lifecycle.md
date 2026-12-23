@@ -1,6 +1,6 @@
 # Permission Lifecycle And Safety
 
-This document defines the engineering contract for OpenCode permission handling in Varro. Read it
+This document defines the engineering contract for OpenCode permission handling in the extension. Read it
 before changing permission modes, permission rules, automatic judging, session ancestry, pending
 request snapshots, attention indicators, prompt grouping, or permission responses.
 
@@ -17,10 +17,10 @@ proof that the command started, and hiding a prompt is not the same as resolving
 The protocol values are `default`, `auto`, and `full`. The UI labels them `Default`, `Auto approve`,
 and `Full access`.
 
-| Mode | OpenCode session rules | Varro behavior for an ask |
+| Mode | OpenCode session rules | OpenCode behavior for an ask |
 | --- | --- | --- |
-| `default` | No Varro session override; use OpenCode configuration and agent rules | Reply once to `todowrite` and `question` asks; show other asks as actionable prompts |
-| `auto` | Ask by default with known read-only and subagent-launch allowances | Hide briefly while Varro judges; reply or fall back to a prompt |
+| `default` | No OpenCode session override; use OpenCode configuration and agent rules | Reply once to `todowrite` and `question` asks; show other asks as actionable prompts |
+| `auto` | Ask by default with known read-only and subagent-launch allowances | Hide briefly while the extension judges; reply or fall back to a prompt |
 | `full` | Allow every permission, including unknown permission names | Reply `once` to any already-pending request and resync |
 
 OpenCode v2.4.4 can mark a request `metadata.required: true`. That request needs a user
@@ -28,15 +28,15 @@ decision in every mode, including Full access and normally automatic `question` 
 `todowrite` requests. V2 offers standing approval only when the server supplies `save` patterns.
 
 `Default` is the OpenCode-managed mode. New sessions omit a session-level permission override, and
-switching an existing session to default clears Varro's prior mode rules. OpenCode's global, project,
+switching an existing session to default clears the extension's prior mode rules. OpenCode's global, project,
 and agent configuration determines whether an action is allowed, denied, or asked. If OpenCode asks
-about `todowrite` or `question`, Varro replies once without installing a broader session rule.
+about `todowrite` or `question`, the extension replies once without installing a broader session rule.
 
 Ordinary sends in Default mode preserve existing session rules, including session-scoped `Always`
 approvals. Only an explicit mode change resets those rules. Sending an empty rule set clears saved
 approvals because the V2 session update API replaces the rules.
 
-`Auto` is not a broader OpenCode rule set. OpenCode must still emit an ask so Varro has a
+`Auto` is not a broader OpenCode rule set. OpenCode must still emit an ask so the extension has a
 specific request ID and complete action context to judge. Giving `auto` allow-all rules would bypass
 the judge and silently turn it into `full`.
 
@@ -48,8 +48,8 @@ workflow choice.
 
 OpenCode uses the last matching permission rule.
 
-- Default contributes no Varro session rules; OpenCode configuration and selected-agent rules remain
-  in control. Varro handles `todowrite` and `question` asks directly without replacing that policy.
+- Default contributes no OpenCode session rules; OpenCode configuration and selected-agent rules remain
+  in control. The extension handles `todowrite` and `question` asks directly without replacing that policy.
 - Auto rules start with `* -> ask`, then place known read-only allowances after it.
 - Current direct allowances are read-only permissions (`read`, `glob`, `grep`, `list`, `codesearch`,
   and `lsp`), `todowrite`, which only updates the session task list, `question`, which asks the user
@@ -80,17 +80,17 @@ ownership still controls mode inheritance, grouping, decision history, and UI pl
 
 Effective mode resolution follows these rules:
 
-- A session with a valid `metadata.varro.permissionMode` uses that explicit mode. Session reads and
+- A session with a valid `metadata.opencode.permissionMode` uses that explicit mode. Session reads and
   updates restore it in every extension instance, overriding local selections without inferring a mode
   from permission rules. Reading metadata does not patch the session or advance its timestamp.
 - Sessions without valid mode metadata retain their legacy local selection, if present.
 - Otherwise, a child recursively inherits its parent's effective mode.
 - A root without a stored mode falls back to `default`.
 - A new-chat draft uses the workspace-specific saved draft mode, then the configured default.
-  The configured default is the user-level `varro.permissions.defaultMode`. A workspace or folder
+  The configured default is the user-level `opencode.permissions.defaultMode`. A workspace or folder
   value applies only when it is stricter (`default` before `auto` before `full`), so a repository
   cannot start new chats in a more permissive mode than the user chose.
-- A fork is a new root, so Varro saves the source session's effective non-default mode in the fork's metadata
+- A fork is a new root, so the extension saves the source session's effective non-default mode in the fork's metadata
   and local session-mode storage. This metadata update does not append permission rules.
 - Prompts and attention are scoped to the complete session tree, not just the active root ID.
 
@@ -117,7 +117,7 @@ The normal lifecycle is:
 3. The webview resolves the effective mode for the request's session tree.
 4. Default reveals it, auto starts a bounded judge attempt, and full starts an automatic `once`
    response.
-5. Varro sends `once`, `always`, or `reject` to OpenCode's permission reply route.
+5. The extension sends `once`, `always`, or `reject` to OpenCode's permission reply route.
 6. Local UI is removed only after the reply is acknowledged, an authoritative reply event arrives,
    or a race-safe pending snapshot proves that the request no longer exists.
 7. `permission.replied` or `permission.v2.replied` clears host attention and any remaining webview
@@ -252,7 +252,7 @@ summarize the eventual final response normally. For idle rejection-only historie
 `Permission rejected` terminal summary. Generic command-level `permission denied` errors must not
 be classified as user rejection.
 
-Rejection and continuation follow the V2 server's behavior. Varro must not approve the tool,
+Rejection and continuation follow the V2 server's behavior. The extension must not approve the tool,
 abort/restart the turn, or submit a synthetic user message to resume it. OpenCode also rejects other
 pending permissions in the same owning session when one is rejected.
 
@@ -266,15 +266,15 @@ the blocker when the task needs the denied action. Rejection feedback reaches th
 rejected tool result (see `Reject with instructions` under Manual Approval), so the guidance
 refers to it directly.
 
-`varro.permissions.onReject` selects `default`, `custom` (text from
-`varro.permissions.onRejectCustom`), or `off`. Both settings are application-scoped and read only
+`opencode.permissions.onReject` selects `default`, `custom` (text from
+`opencode.permissions.onRejectCustom`), or `off`. Both settings are application-scoped and read only
 from user settings, so repository workspace settings cannot inject or remove system prompt text.
 Empty custom text falls back to the default. `off` omits only this paragraph: the workspace scope,
 citation, and selected-agent guidance stay in place, and empty parts are dropped rather than
 leaving blank sections. OpenCode enforces permissions in every mode; with `off`, the model may
 try alternatives that each need approval.
 
-Varro adds this guidance to each session prompt. It does not inject OpenCode runtime configuration.
+The extension adds this guidance to each session prompt. It does not inject OpenCode runtime configuration.
 Never reload or reconnect a server inside a permission-response transaction.
 
 Skipping a question similarly completes its tool with `QuestionRejectedError` and
@@ -319,7 +319,7 @@ ID and owning session against the server before changing rules.
 - `Allow always` > `For this session` adds the request's server-provided `always` patterns to that
   session's permission rules, then replies `once` to the pending request so the approval does not
   enter server-wide memory.
-- Varro does not offer an `Until server restart` scope. The V2 `always` response creates durable
+- The extension does not offer an `Until server restart` scope. The V2 `always` response creates durable
   project-scoped database approvals, not temporary rules.
 - `For this project` first persists the request's server-provided `always` patterns in
   project OpenCode configuration, then replies `once`. The config is the only standing grant;
@@ -346,7 +346,7 @@ ID and owning session against the server before changing rules.
    standing scope to make it fit.
   These scalar-only restrictions apply only to legacy config syntax. Native V2 permission arrays
   support resource patterns for these actions, including URL-specific WebFetch rules.
-- Varro's managed server-memory layer contains only entries linked to a successful `always` reply it
+- The extension's managed server-memory layer contains only entries linked to a successful `always` reply it
    observed. V2 also shows other native saved rows separately as `Other saved approvals`, with origin
    explicitly unknown. Listing them must not adopt them as observed user approvals or enable editing;
    they may include internal or other-client allowances. Explicit removal requires a confirmation in
@@ -359,7 +359,7 @@ ID and owning session against the server before changing rules.
    are not persisted. OpenCode's
    saved-permission endpoint can also return internal allowances that the user did not add; those belong
    only in the separate origin-unknown section, not the observed user-managed layer. Until the native
-  list returns a matching saved row, Varro mirrors an observed `always` reply from its authoritative
+  list returns a matching saved row, the extension mirrors an observed `always` reply from its authoritative
   request scopes so the layer remains visible. A matching native row replaces the mirrored entry.
 - In auto mode, a successful `Always` response rechecks other visible requests in the same
   conversation tree so requests that were already judged can use the new preference.
@@ -414,7 +414,7 @@ session ID, title, metadata, and standing approval patterns.
 
 - `Once` removes only the answered group member and leaves later members actionable.
 - `Reject` explicitly responds to every member represented by the grouped prompt.
-- An `always` reply goes to the displayed group leader. Varro removes the matching group after
+- An `always` reply goes to the displayed group leader. The extension removes the matching group after
   OpenCode accepts the standing response and does not explicitly reply to every represented ID.
   Project approval replies `once` after persisting config and removes only that
   answered member; other already-pending requests remain actionable until acknowledged.
@@ -425,7 +425,7 @@ session ID, title, metadata, and standing approval patterns.
 
 Auto mode applies configured V2 shell, MCP, and custom-tool rules first, confirmed against the
 requesting agent's rules, then local rules, the one decision reviewer selected by
-`varro.permissions.decisionModel`, and the chat-model judge.
+`opencode.permissions.decisionModel`, and the chat-model judge.
 
 On V2, every concrete resource in the request must resolve to an explicit configured `allow` to
 bypass the judge. MCP tools use `*` as their actual resource, so a named tool or server pattern
@@ -442,7 +442,7 @@ JSONC comments are preserved as documentation, not interpreted as permission ins
 A configured `allow` is only a candidate. OpenCode evaluates the requesting agent's resolved rules,
 which end with that agent's own rules, and then the session rules. Auto's `* -> ask` session rule
 turns an agent-specific `deny` into an ask, so the judge sees requests that the agent forbids. Before
-approving, Varro reads `GET /api/agent` for the owning workspace and, when the request names a
+approving, the extension reads `GET /api/agent` for the owning workspace and, when the request names a
 source message, `GET /api/session/{sessionID}/message/{messageID}` for that assistant message's
 `agent`. The reads run in parallel, each with the 2-second bound, an abort signal, and a response
 limit (1 MiB for agents, 4 MiB for the message). They happen only for a configured `allow`;
@@ -453,7 +453,7 @@ configured `deny`, `ask`, and unconfigured outcomes skip them.
 - An unlisted agent, an unreadable agent rule, or a failed, malformed, empty, or late agent list
   asks.
 - Without a readable message agent (no message ID, a failed message read, or a non-assistant
-  message), the grant holds only when every listed agent allows every resource. Otherwise Varro asks
+  message), the grant holds only when every listed agent allows every resource. Otherwise the extension asks
   rather than guessing. An Ask agent configured like the [primary agent example](usage.md#configure-primary-agents)
   denies every unlisted action, so with that agent this fallback usually asks.
 - The agent check only narrows a configured grant. Agent-only allowances never bypass review, and a
@@ -509,9 +509,9 @@ prior approvals from being generalized to unrelated or sensitive directories.
 
 ### Decision Reviewer
 
-`varro.permissions.decisionModel` selects at most one decision reviewer. It is empty by default, is
+`opencode.permissions.decisionModel` selects at most one decision reviewer. It is empty by default, is
 read only from user settings, and there is no separate Jev on/off setting; the old
-`varro.decisions.jev.autoApprove` value is not read. `directJevModelID` in
+`opencode.decisions.jev.autoApprove` value is not read. `directJevModelID` in
 `src/extension/jev-decisions.ts` is the single check for which transport a value selects:
 
 - A `typesafe/<model>` value, which the Models view writes as `typesafe/jev-latest` when Jev is turned
@@ -563,7 +563,7 @@ Every reviewer, the decision reviewers and the chat judge alike, receives the sa
 `priorUserDecisions` and applies the same wording from `src/extension/permission-review-policy.ts`,
 so they cannot disagree about the same evidence. The policy mirrors the agent guidance in
 [authoritative resolution](#authoritative-resolution) and does not depend on
-`varro.permissions.onReject`: reviewers apply it whether the agent guidance is `default`,
+`opencode.permissions.onReject`: reviewers apply it whether the agent guidance is `default`,
 `custom`, or `off`.
 
 - A prior rejection supports `reject` only when the pending action retries the same denied action,
@@ -609,16 +609,16 @@ parameters, unclear destinations, and possible private-data disclosure must fall
 
 The judge model is resolved in this order:
 
-1. `varro.permissions.approveModel`
+1. `opencode.permissions.approveModel`
 2. Repository-scoped OpenCode `small_model`
 3. OpenAI GPT Luna Fast when the account is confirmed as eligible
 4. OpenAI GPT Luna
 5. GitHub Copilot GPT Luna
-6. The selected Varro session model, preferring a low or no-reasoning variant
+6. The selected OpenCode session model, preferring a low or no-reasoning variant
 7. No explicit model, allowing OpenCode to use its default
 
 The runtime first looks for a model stored for the permission-owning session, then falls back to the
-globally selected Varro model. That value is only the final fallback after the configured judge,
+globally selected OpenCode model. That value is only the final fallback after the configured judge,
 `small_model`, and Luna routes. Do not replace the owning-session lookup with the active UI session.
 
 Judge outcomes map as follows:
@@ -652,7 +652,7 @@ Hidden judge sessions must remain filtered from normal session, status, permissi
 views. Their cleanup is best effort and can finish after the caller's timeout.
 
 Model-judge sessions are children of the permission-owning session and carry
-`metadata.varroInternal = 'permission-judge'`; the `Varro permission judge: ` title prefix remains a
+`metadata.openCodeInternal = 'permission-judge'`; the `OpenCode permission judge: ` title prefix remains a
 legacy fallback. Identification must survive extension-host restart and must not depend only on
 in-memory hidden IDs or pending titles. Identified judges remain hidden from session, status,
 permission, and question results. A session-list observation may delete a judge only when it is not
@@ -730,8 +730,8 @@ the complete-resolution requirement above, including failures for unknown owning
 
 ## Mode Changes
 
-Mode updates use the host-owned `/varro/session/{id}/permission-mode` endpoint. The host serializes
-updates for each session, patches OpenCode rules and `metadata.varro.permissionMode` together, persists
+Mode updates use the host-owned `/opencode/session/{id}/permission-mode` endpoint. The host serializes
+updates for each session, patches OpenCode rules and `metadata.opencode.permissionMode` together, persists
 the confirmed mode locally, and broadcasts the complete confirmed mode snapshot. Stale successes or
 failures must not overwrite the latest user
 selection. A webview may present the selected mode while its request is pending, but failure rolls
@@ -744,9 +744,9 @@ Metadata writes preserve unrelated session metadata. Preconfigured sessions save
 without appending rules again. Local fallback recovery still suppresses automation until confirmed;
 incoming metadata cannot bypass an active local mode update or recovery.
 
-- Switching to auto installs Varro's ask-based auto rules, invalidates the authority of older mode
+- Switching to auto installs the extension's ask-based auto rules, invalidates the authority of older mode
   work, and syncs pending requests into the judge flow.
-- Switching to default places the selected agent's resolved OpenCode rules after Varro's prior
+- Switching to default places the selected agent's resolved OpenCode rules after the extension's prior
   session rules so the configured policy applies.
   Recovery without agent context appends a conservative ask-by-default fallback. Any unfinished auto
   verdict must not approve after the switch.

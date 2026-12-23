@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import { isString } from '../shared/type-utils';
 
-/** Released setting keys that were renamed, by current key. Both are relative to `varro`. */
+/** Released setting keys that were renamed, by current key. Both are relative to `opencode`. */
 const LEGACY_KEYS = {
   'permissions.approveModel': 'chat.autoApproveModel',
 } as const;
@@ -28,7 +28,7 @@ function readConfigured<T>(
 
 export function readRenamedString(
   key: RenamedSetting,
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): string | undefined {
   return readConfigured(key, isString, config);
 }
@@ -40,7 +40,7 @@ export function readRenamedString(
 export async function writeRenamedSetting(
   key: RenamedSetting,
   value: string | undefined,
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): Promise<void> {
   await config.update(key, value, vscode.ConfigurationTarget.Global);
   const legacyKey = LEGACY_KEYS[key];
@@ -58,7 +58,7 @@ export async function writeRenamedSetting(
  */
 export async function migrateRenamedSettings(
   warn: (message: string) => void,
-  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('varro')
+  config: vscode.WorkspaceConfiguration = vscode.workspace.getConfiguration('opencode')
 ): Promise<void> {
   // A remote window's user level can include remote settings, but Global writes go to local user
   // settings, so a move could plant a remote-only value on this machine.
@@ -73,7 +73,7 @@ export async function migrateRenamedSettings(
       await config.update(legacyKey, undefined, vscode.ConfigurationTarget.Global);
     } catch (error) {
       warn(
-        `Could not move varro.${legacyKey} to varro.${key}: ${error instanceof Error ? error.message : String(error)}`
+        `Could not move opencode.${legacyKey} to opencode.${key}: ${error instanceof Error ? error.message : String(error)}`
       );
     }
   }

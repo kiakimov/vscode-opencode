@@ -8,7 +8,7 @@ import { isSafePersistedSessionId } from '../shared/protocol';
 import { asRecord, getString, isString, type UnknownRecord } from '../shared/type-utils';
 import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/workspace-path';
 import { acquireFileLock } from './file-lock';
-import { getVarroStateDirectory } from './varro-state-paths';
+import { getOpenCodeStateDirectory } from './opencode-state-paths';
 import { editorTools } from './editor-tools';
 import { resolveAgentPermissionEffect } from './native-permission-rules';
 import type { OpenCodeServer } from './server';
@@ -96,7 +96,7 @@ class EditorConnection {
         .update(JSON.stringify([this.endpoint, root]))
         .digest('hex');
       const release = await acquireFileLock(
-        join(getVarroStateDirectory('servers'), `editor-${key}.lock`),
+        join(getOpenCodeStateDirectory('servers'), `editor-${key}.lock`),
         AbortSignal.timeout(300)
       );
       if (!valid()) {
@@ -205,7 +205,7 @@ class EditorConnection {
       if (
         session?.id !== id ||
         !isSameWorkspacePath(getString(session.directory), this.directory) ||
-        asRecord(session.metadata)?.varroInternal
+        asRecord(session.metadata)?.openCodeInternal
       )
         return false;
       if (session.permissions !== undefined) {
@@ -291,7 +291,7 @@ export class EditorMcp {
       this.server.supportsEditorMcp &&
       vscode.workspace.isTrusted &&
       vscode.workspace
-        .getConfiguration('varro')
+        .getConfiguration('opencode')
         .get<boolean>('vscodeMcp.enableIntegration', false) &&
       !!vscode.workspace.workspaceFolders?.some(
         (folder) =>

@@ -3676,7 +3676,7 @@ describe('MessageList sticky prompt preview', () => {
           index === targetIndex
             ? [
                 {
-                  ...textPart(`text-${index}-1`, '[Working directory: /workspace/varro]'),
+                  ...textPart(`text-${index}-1`, '[Working directory: /workspace/opencode]'),
                   messageID: `message-${index}`,
                 },
                 {

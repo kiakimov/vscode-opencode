@@ -41,7 +41,7 @@ afterEach(() => {
 });
 
 function createTemporaryWorkspace(options: { git?: boolean } = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'varro-auto-approve-'));
+  const root = mkdtempSync(join(tmpdir(), 'opencode-auto-approve-'));
   const workspace = join(root, 'workspace');
   mkdirSync(workspace);
   if (options.git) execFileSync('git', ['init', '--quiet', workspace]);
@@ -515,7 +515,7 @@ describe('AutoApproveJudge', () => {
         id: 'triage',
         permissions: [...configured, { action: 'tinyticket_update', resource: '*', effect: 'ask' }],
       },
-      // Varro's injected read-only Ask agent.
+      // the extension's injected read-only Ask agent.
       {
         id: 'ask',
         permissions: [
@@ -748,7 +748,7 @@ describe('AutoApproveJudge', () => {
         '/session/judge-session-1/message',
         expect.objectContaining({
           system: expect.stringMatching(
-            /^VARRO_TRACE_V1 \{"purpose":"permission-judge","sessionID":"session-1","rootSessionID":"session-1","requestID":"perm-trace","helperSessionID":"judge-session-1"\}\n/
+            /^OC_VSCODE_TRACE_V1 \{"purpose":"permission-judge","sessionID":"session-1","rootSessionID":"session-1","requestID":"perm-trace","helperSessionID":"judge-session-1"\}\n/
           ),
         })
       );
@@ -1971,9 +1971,9 @@ describe('AutoApproveJudge', () => {
     });
     expect(hiddenSessions.isHidden('judge-session-1')).toBe(false);
     expect(request).toHaveBeenCalledWith('POST', '/session', {
-      title: 'Varro permission judge: perm-1',
+      title: 'OpenCode permission judge: perm-1',
       parentID: 'session-1',
-      metadata: { varroInternal: 'permission-judge' },
+      metadata: { openCodeInternal: 'permission-judge' },
       permission: expect.any(Array),
     });
     expect(request).toHaveBeenCalledWith(

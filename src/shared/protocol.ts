@@ -171,7 +171,7 @@ export interface SessionWorkspaceTarget {
   scope: SessionWorkspaceScope;
   directory: string | null;
 }
-export const VARRO_SESSION_METADATA_VERSION = 1;
+export const OC_VSCODE_SESSION_METADATA_VERSION = 1;
 
 export const MAX_PERSISTED_SESSION_ID_LENGTH = 512;
 
@@ -209,15 +209,15 @@ export function isSessionWorkspaceScope<T>(value: T): value is T & SessionWorksp
 }
 
 export function getSessionWorkspaceScopeFromMetadata<T>(metadata: T): SessionWorkspaceScope | null {
-  const scope = asRecord(asRecord(metadata)?.varro)?.workspaceScope;
+  const scope = asRecord(asRecord(metadata)?.opencode)?.workspaceScope;
   return isSessionWorkspaceScope(scope) ? scope : null;
 }
 
 export function createSessionWorkspaceMetadata(scope: SessionWorkspaceScope) {
   return {
-    varro: {
+    opencode: {
       workspaceScope: scope,
-      schemaVersion: VARRO_SESSION_METADATA_VERSION,
+      schemaVersion: OC_VSCODE_SESSION_METADATA_VERSION,
     },
   };
 }
@@ -228,7 +228,7 @@ export const AUTO_APPROVE_JUDGE_TIMEOUT_MS = 20_000;
 /** Longest rejection feedback a permission reviewer receives with a rejected decision. */
 export const AUTO_APPROVE_REFERENCE_FEEDBACK_MAX_LENGTH = 500;
 
-/** A user's answer to an earlier permission request, recorded by Varro, never by a tool call. */
+/** A user's answer to an earlier permission request, recorded by the extension, never by a tool call. */
 export type AutoApproveJudgeReference = {
   type: string;
   title: string;
@@ -560,7 +560,7 @@ export type QuotaContinuationUpdate =
   | QuotaContinuation
   | { sessionId: string; messageId: string; resetAt: null };
 
-/** The latest time a session was read, shared across Varro windows. */
+/** The latest time a session was read, shared across OpenCode windows. */
 export type SessionReadMarker = { sessionId: string; seenAt: number };
 /** Upper bound for one batched read-marker message from a webview. */
 export const MAX_SESSION_READ_BATCH = 10_000;
@@ -604,49 +604,49 @@ export type WorkspaceStatusEventSummary = {
 };
 
 /**
- * `/varro/*` is Varro's extension-host API namespace on the shared `api/request`
+ * `/opencode/*` is the extension's extension-host API namespace on the shared `api/request`
  * transport. These paths are resolved locally by the extension and are never
  * forwarded to the OpenCode server.
  */
-export const VARRO_API_NAMESPACE = '/varro' as const;
+export const OC_VSCODE_API_NAMESPACE = '/opencode' as const;
 
-export const VARRO_API_ENDPOINTS = {
-  localImage: `${VARRO_API_NAMESPACE}/local-image`,
-  remoteImage: `${VARRO_API_NAMESPACE}/remote-image`,
-  promptCompletion: `${VARRO_API_NAMESPACE}/prompt-completion`,
-  promptCompletionModels: `${VARRO_API_NAMESPACE}/prompt-completion/models`,
-  promptCompletionTest: `${VARRO_API_NAMESPACE}/prompt-completion/test`,
-  modelPricing: `${VARRO_API_NAMESPACE}/model-pricing`,
-  startupDiagnostics: `${VARRO_API_NAMESPACE}/startup-diagnostics`,
-  providerLimit: `${VARRO_API_NAMESPACE}/provider-limit`,
-  planOpen: `${VARRO_API_NAMESPACE}/plan/open`,
-  openCodeConfig: `${VARRO_API_NAMESPACE}/opencode-config`,
-  openCodeConfigModelRouting: `${VARRO_API_NAMESPACE}/opencode-config/model-routing`,
-  openCodeConfigDisableProvider: `${VARRO_API_NAMESPACE}/opencode-config/disable-provider`,
-  openCodeConfigPermissions: `${VARRO_API_NAMESPACE}/opencode-config/permissions`,
-  mcpDefaults: `${VARRO_API_NAMESPACE}/mcp-defaults`,
-  mcpConfig: `${VARRO_API_NAMESPACE}/mcp-config`,
-  mcpConfigOpen: `${VARRO_API_NAMESPACE}/mcp-config/open`,
-  session: `${VARRO_API_NAMESPACE}/session`,
-  sessionTrash: `${VARRO_API_NAMESPACE}/session-trash`,
-  sessionHistoryScope: `${VARRO_API_NAMESPACE}/session-history-scope`,
-  sessionTransferHide: `${VARRO_API_NAMESPACE}/session-transfer/hide`,
-  workspaceFile: `${VARRO_API_NAMESPACE}/workspace-file`,
-  workspaceFilePick: `${VARRO_API_NAMESPACE}/workspace-file/pick`,
-  workspaceProblems: `${VARRO_API_NAMESPACE}/workspace-problems`,
-  workspacePathResolve: `${VARRO_API_NAMESPACE}/workspace-path/resolve`,
-  citationPaths: `${VARRO_API_NAMESPACE}/citation-paths`,
-  citationSymbols: `${VARRO_API_NAMESPACE}/citation-symbols`,
-  copiedSelectionMatch: `${VARRO_API_NAMESPACE}/copied-selection/match`,
-  permissionJudge: `${VARRO_API_NAMESPACE}/permission/judge`,
-  permissionJudgeModel: `${VARRO_API_NAMESPACE}/permission/judge/model`,
-  permissionSessionAllow: `${VARRO_API_NAMESPACE}/permission/session-allow`,
-  permissionSessionRules: `${VARRO_API_NAMESPACE}/permission/session-rules`,
-  permissionServerMemory: `${VARRO_API_NAMESPACE}/permission/server-memory`,
-  permissionProjectAllow: `${VARRO_API_NAMESPACE}/permission/project-allow`,
-  permissionGlobalAllow: `${VARRO_API_NAMESPACE}/permission/global-allow`,
-  openCodeGlobalPermissions: `${VARRO_API_NAMESPACE}/opencode-config/global-permissions`,
-  decisionProviders: `${VARRO_API_NAMESPACE}/decision-providers`,
+export const OC_VSCODE_API_ENDPOINTS = {
+  localImage: `${OC_VSCODE_API_NAMESPACE}/local-image`,
+  remoteImage: `${OC_VSCODE_API_NAMESPACE}/remote-image`,
+  promptCompletion: `${OC_VSCODE_API_NAMESPACE}/prompt-completion`,
+  promptCompletionModels: `${OC_VSCODE_API_NAMESPACE}/prompt-completion/models`,
+  promptCompletionTest: `${OC_VSCODE_API_NAMESPACE}/prompt-completion/test`,
+  modelPricing: `${OC_VSCODE_API_NAMESPACE}/model-pricing`,
+  startupDiagnostics: `${OC_VSCODE_API_NAMESPACE}/startup-diagnostics`,
+  providerLimit: `${OC_VSCODE_API_NAMESPACE}/provider-limit`,
+  planOpen: `${OC_VSCODE_API_NAMESPACE}/plan/open`,
+  openCodeConfig: `${OC_VSCODE_API_NAMESPACE}/opencode-config`,
+  openCodeConfigModelRouting: `${OC_VSCODE_API_NAMESPACE}/opencode-config/model-routing`,
+  openCodeConfigDisableProvider: `${OC_VSCODE_API_NAMESPACE}/opencode-config/disable-provider`,
+  openCodeConfigPermissions: `${OC_VSCODE_API_NAMESPACE}/opencode-config/permissions`,
+  mcpDefaults: `${OC_VSCODE_API_NAMESPACE}/mcp-defaults`,
+  mcpConfig: `${OC_VSCODE_API_NAMESPACE}/mcp-config`,
+  mcpConfigOpen: `${OC_VSCODE_API_NAMESPACE}/mcp-config/open`,
+  session: `${OC_VSCODE_API_NAMESPACE}/session`,
+  sessionTrash: `${OC_VSCODE_API_NAMESPACE}/session-trash`,
+  sessionHistoryScope: `${OC_VSCODE_API_NAMESPACE}/session-history-scope`,
+  sessionTransferHide: `${OC_VSCODE_API_NAMESPACE}/session-transfer/hide`,
+  workspaceFile: `${OC_VSCODE_API_NAMESPACE}/workspace-file`,
+  workspaceFilePick: `${OC_VSCODE_API_NAMESPACE}/workspace-file/pick`,
+  workspaceProblems: `${OC_VSCODE_API_NAMESPACE}/workspace-problems`,
+  workspacePathResolve: `${OC_VSCODE_API_NAMESPACE}/workspace-path/resolve`,
+  citationPaths: `${OC_VSCODE_API_NAMESPACE}/citation-paths`,
+  citationSymbols: `${OC_VSCODE_API_NAMESPACE}/citation-symbols`,
+  copiedSelectionMatch: `${OC_VSCODE_API_NAMESPACE}/copied-selection/match`,
+  permissionJudge: `${OC_VSCODE_API_NAMESPACE}/permission/judge`,
+  permissionJudgeModel: `${OC_VSCODE_API_NAMESPACE}/permission/judge/model`,
+  permissionSessionAllow: `${OC_VSCODE_API_NAMESPACE}/permission/session-allow`,
+  permissionSessionRules: `${OC_VSCODE_API_NAMESPACE}/permission/session-rules`,
+  permissionServerMemory: `${OC_VSCODE_API_NAMESPACE}/permission/server-memory`,
+  permissionProjectAllow: `${OC_VSCODE_API_NAMESPACE}/permission/project-allow`,
+  permissionGlobalAllow: `${OC_VSCODE_API_NAMESPACE}/permission/global-allow`,
+  openCodeGlobalPermissions: `${OC_VSCODE_API_NAMESPACE}/opencode-config/global-permissions`,
+  decisionProviders: `${OC_VSCODE_API_NAMESPACE}/decision-providers`,
 } as const;
 
 export interface McpDefaults {
@@ -664,7 +664,7 @@ export interface ModelPricing {
   cache_write?: number;
 }
 
-export type VarroSessionEndpointAction =
+export type OpenCodeSessionEndpointAction =
   | 'location'
   | 'reference'
   | 'activate'
@@ -679,11 +679,11 @@ export type VarroSessionEndpointAction =
   | 'working'
   | 'rename-if-untitled';
 
-export function buildVarroSessionEndpoint(
+export function buildOpenCodeSessionEndpoint(
   sessionID: string,
-  action: VarroSessionEndpointAction
+  action: OpenCodeSessionEndpointAction
 ): string {
-  return `${VARRO_API_ENDPOINTS.session}/${encodeURIComponent(sessionID)}/${action}`;
+  return `${OC_VSCODE_API_ENDPOINTS.session}/${encodeURIComponent(sessionID)}/${action}`;
 }
 
 export type {
@@ -800,7 +800,7 @@ export type ServerEvent = {
   [Name in ServerEventName]: {
     /** OpenCode event identity. Sync envelopes use the nested durable event ID. */
     id?: string;
-    /** Varro transport marker: advance sequence observers without reapplying the mutation. */
+    /** OpenCode transport marker: advance sequence observers without reapplying the mutation. */
     sequenceOnly?: true;
     /** First contiguous durable cursor represented by a coalesced sequence-only marker. */
     sequenceStart?: number;
@@ -1466,7 +1466,7 @@ export type WebviewMessage =
   | { type: 'files/clear'; payload?: { sentSessionId: string } }
   /** Review comments in the view's draft or in its sends in progress. */
   | { type: 'review-comments/draft'; payload: { comments: ReviewCommentDraftEntry[] } }
-  /** A queued message OpenCode had accepted before Varro lost the response to its send. */
+  /** A queued message OpenCode had accepted before the extension lost the response to its send. */
   | { type: 'review-comments/sent'; payload: { comments: ReviewCommentDraftEntry[] } }
   | {
       type: 'queued-messages/update';

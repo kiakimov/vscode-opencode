@@ -10,7 +10,7 @@ for (const ending of ['activity', 'prompt'] as const) {
     page,
   }) => {
     const sessionId = 'session-quota-reset';
-    const directory = '/workspace/varro';
+    const directory = '/workspace/opencode';
     const model = { providerID: 'copilot', modelID: 'gpt-5-mini' };
     // Local noon keeps the one-hour reset on the same day, so the copy has no date prefix.
     const now = new Date(2026, 0, 15, 12).getTime();
@@ -88,8 +88,8 @@ for (const ending of ['activity', 'prompt'] as const) {
     await page.evaluate(
       (info) => {
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E;
         if (!harness) throw new Error('Missing E2E harness');
         harness.replayServerEvent({ type: 'message.updated', properties: { info } });
         harness.replayServerEvent({
@@ -187,7 +187,7 @@ for (const ending of ['activity', 'prompt'] as const) {
 test('scheduling and canceling a quota reset keep a long transcript in place', async ({ page }) => {
   const now = Date.now();
   const sessionID = 'quota-scroll';
-  const directory = '/workspace/varro';
+  const directory = '/workspace/opencode';
   const model = { providerID: 'copilot', modelID: 'gpt-5-mini' };
   const reset = new Date(now + 3_600_000).toISOString();
   await page.setViewportSize({ width: 500, height: 720 });
@@ -325,16 +325,16 @@ test('stops retrying a usage-limited session', async ({ page }) => {
   const abortRequest = await page.evaluate(() => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return (
       value?.requests.find((request) => {
-        const url = new URL(request.path, 'http://varro.test');
+        const url = new URL(request.path, 'http://opencode.test');
         return (
           request.method === 'POST' &&
           url.pathname.endsWith('/abort') &&
-          url.searchParams.get('directory') === '/workspace/varro'
+          url.searchParams.get('directory') === '/workspace/opencode'
         );
       }) || null
     );
@@ -476,7 +476,7 @@ test('refreshes global vision tags and offers the same vision menu without a pro
       if (
         message.type === 'api/request' &&
         message.payload.method === 'GET' &&
-        message.payload.path === '/varro/opencode-config'
+        message.payload.path === '/opencode/opencode-config'
       ) {
         queueMicrotask(() =>
           window.postMessage(
@@ -547,7 +547,7 @@ test('keeps a running chat out of the model dialog backdrop', async ({ page }) =
   await page.goto('/e2e/harness/index.html?scenario=rapid-streaming-jitter');
   await page.evaluate(() => {
     localStorage.setItem(
-      'varro.addedModels',
+      'opencode.addedModels',
       JSON.stringify(['openai:*', 'openai:gpt-4.1', 'openai:gpt-4.1-mini'])
     );
   });
@@ -583,12 +583,12 @@ test('keeps a running chat out of the model dialog backdrop', async ({ page }) =
 test('keeps provider headers equal without shrinking Add models', async ({ page }) => {
   await page.goto('/e2e/harness/index.html?scenario=blank');
   await page.evaluate(() => {
-    localStorage.setItem('varro.addedModels', JSON.stringify(['openai:*']));
+    localStorage.setItem('opencode.addedModels', JSON.stringify(['openai:*']));
     localStorage.setItem(
-      'varro.removedModels',
+      'opencode.removedModels',
       JSON.stringify(['openai:gpt-4.1', 'openai:gpt-4.1-mini'])
     );
-    localStorage.setItem('varro.hiddenProviders', JSON.stringify(['copilot']));
+    localStorage.setItem('opencode.hiddenProviders', JSON.stringify(['copilot']));
   });
   await page.reload();
   await page.getByLabel('Z.ai / GLM 5.1').click();

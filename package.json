@@ -1,7 +1,7 @@
 {
-  "name": "varro",
-  "displayName": "Varro: OpenCode Workbench",
-  "version": "2.0.0",
+  "name": "opencode",
+  "displayName": "OpenCode",
+  "version": "3.0.0",
   "description": "OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.",
   "categories": [
     "AI",
@@ -40,7 +40,7 @@
   },
   "license": "MIT",
   "repository": "https://github.com/kiakimov/vscode-opencode",
-  "publisher": "koltyakov",
+  "publisher": "kiakimov",
   "files": [
     "dist/extension/extension.js",
     "dist/extension/thumbnail-worker.js",
@@ -84,9 +84,9 @@
     "pretest:e2e": "playwright install chromium",
     "test:e2e": "node scripts/run-e2e.mjs",
     "pretest:e2e:raster": "playwright install chromium",
-    "test:e2e:raster": "VARRO_E2E_MODE=raster node scripts/run-e2e.mjs",
+    "test:e2e:raster": "OC_VSCODE_E2E_MODE=raster node scripts/run-e2e.mjs",
     "pretest:e2e:diagnostics": "playwright install chromium",
-    "test:e2e:diagnostics": "VARRO_E2E_MODE=diagnostics node scripts/run-e2e.mjs",
+    "test:e2e:diagnostics": "OC_VSCODE_E2E_MODE=diagnostics node scripts/run-e2e.mjs",
     "test:vscode-sandbox": "npm run build && node scripts/vscode-sandbox/run.mjs",
     "test:coverage": "vitest run --coverage",
     "check:architecture": "node scripts/check-architecture.mjs",
@@ -147,277 +147,277 @@
     "viewsContainers": {
       "secondarySidebar": [
         {
-          "id": "varro",
+          "id": "opencode",
           "title": "OpenCode",
           "icon": "assets/workbench-icon.svg"
         }
       ],
       "activitybar": [
         {
-          "id": "varro-primary",
+          "id": "opencode-primary",
           "title": "OpenCode",
           "icon": "assets/workbench-icon.svg"
         },
         {
-          "id": "varro",
+          "id": "opencode",
           "title": "OpenCode",
           "icon": "assets/workbench-icon.svg"
         }
       ]
     },
     "views": {
-      "varro": [
+      "opencode": [
         {
           "icon": "assets/workbench-icon.svg",
           "type": "webview",
-          "id": "varro.chat",
+          "id": "opencode.chat",
           "name": "OpenCode"
         }
       ]
     },
     "commands": [
       {
-        "command": "varro.chat.focusInput",
-        "title": "Varro: Focus Chat"
+        "command": "opencode.chat.focusInput",
+        "title": "OpenCode: Focus Chat"
       },
       {
-        "command": "varro.chat.newSession",
-        "title": "Varro: New Session"
+        "command": "opencode.chat.newSession",
+        "title": "OpenCode: New Session"
       },
       {
-        "command": "varro.chat.newSessionHere",
-        "title": "Varro: New Chat Here"
+        "command": "opencode.chat.newSessionHere",
+        "title": "OpenCode: New Chat Here"
       },
       {
-        "command": "varro.explorer.openInIntelliJ",
+        "command": "opencode.explorer.openInIntelliJ",
         "title": "Open in IntelliJ IDEA"
       },
       {
-        "command": "varro.explorer.openInSublimeMerge",
+        "command": "opencode.explorer.openInSublimeMerge",
         "title": "Open in Sublime Merge"
       },
       {
-        "command": "varro.chat.newEditor",
-        "title": "Varro: New Chat Editor",
+        "command": "opencode.chat.newEditor",
+        "title": "OpenCode: New Chat Editor",
         "shortTitle": "New Chat Editor",
         "icon": "$(add)"
       },
       {
-        "command": "varro.chat.renameEditorSession",
-        "title": "Varro: Rename Session",
+        "command": "opencode.chat.renameEditorSession",
+        "title": "OpenCode: Rename Session",
         "shortTitle": "Rename Session"
       },
       {
-        "command": "varro.chat.closeEditorSession",
-        "title": "Varro: Close Session",
+        "command": "opencode.chat.closeEditorSession",
+        "title": "OpenCode: Close Session",
         "shortTitle": "Close Session"
       },
       {
-        "command": "varro.chat.trashEditorSession",
-        "title": "Varro: Move Session to Recycle Bin",
+        "command": "opencode.chat.trashEditorSession",
+        "title": "OpenCode: Move Session to Recycle Bin",
         "shortTitle": "Move Session to Recycle Bin"
       },
       {
-        "command": "varro.chat.newWindow",
-        "title": "Varro: New Chat Window",
+        "command": "opencode.chat.newWindow",
+        "title": "OpenCode: New Chat Window",
         "shortTitle": "New Chat Window"
       },
       {
-        "command": "varro.chat.newTerminalEditor",
-        "title": "Varro: New Terminal Editor",
+        "command": "opencode.chat.newTerminalEditor",
+        "title": "OpenCode: New Terminal Editor",
         "shortTitle": "New Terminal Editor",
         "icon": "$(terminal)"
       },
       {
-        "command": "varro.chat.searchSessions",
-        "title": "Varro: Search Sessions"
+        "command": "opencode.chat.searchSessions",
+        "title": "OpenCode: Search Sessions"
       },
       {
-        "command": "varro.chat.openSettings",
-        "title": "Varro: Open Settings",
+        "command": "opencode.chat.openSettings",
+        "title": "OpenCode: Open Settings",
         "shortTitle": "Settings",
         "icon": "$(gear)"
       },
       {
-        "command": "varro.chat.showFileDiffs",
-        "title": "Varro: Show File Diffs",
+        "command": "opencode.chat.showFileDiffs",
+        "title": "OpenCode: Show File Diffs",
         "shortTitle": "Show File Diffs",
         "icon": "$(diff-single)"
       },
       {
-        "command": "varro.chat.hideFileDiffs",
-        "title": "Varro: Hide File Diffs",
+        "command": "opencode.chat.hideFileDiffs",
+        "title": "OpenCode: Hide File Diffs",
         "shortTitle": "Hide File Diffs",
         "icon": "$(list-flat)"
       },
       {
-        "command": "varro.chat.enableSingleChatTab",
-        "title": "Varro: Use Single Chat Tab in This Window",
+        "command": "opencode.chat.enableSingleChatTab",
+        "title": "OpenCode: Use Single Chat Tab in This Window",
         "shortTitle": "Use Single Chat Tab",
         "icon": "$(pin)"
       },
       {
-        "command": "varro.chat.disableSingleChatTab",
-        "title": "Varro: Use Separate Chat Tabs in This Window",
+        "command": "opencode.chat.disableSingleChatTab",
+        "title": "OpenCode: Use Separate Chat Tabs in This Window",
         "shortTitle": "Use Separate Chat Tabs",
         "icon": "$(pinned)"
       },
       {
-        "command": "varro.chat.openSkillSettings",
-        "title": "Varro: Manage Skills",
+        "command": "opencode.chat.openSkillSettings",
+        "title": "OpenCode: Manage Skills",
         "shortTitle": "Manage Skills"
       },
       {
-        "command": "varro.chat.openMcpSettings",
-        "title": "Varro: Manage MCPs",
+        "command": "opencode.chat.openMcpSettings",
+        "title": "OpenCode: Manage MCPs",
         "shortTitle": "Manage MCPs"
       },
       {
-        "command": "varro.chat.openPluginSettings",
-        "title": "Varro: Manage Plugins",
+        "command": "opencode.chat.openPluginSettings",
+        "title": "OpenCode: Manage Plugins",
         "shortTitle": "Manage Plugins"
       },
       {
-        "command": "varro.chat.openOpenCodeConfig",
-        "title": "Varro: Open Global OpenCode Config",
+        "command": "opencode.chat.openOpenCodeConfig",
+        "title": "OpenCode: Open Global OpenCode Config",
         "shortTitle": "OpenCode.json"
       },
       {
-        "command": "varro.chat.abort",
-        "title": "Varro: Abort Session",
-        "enablement": "varro:canAbortSession"
+        "command": "opencode.chat.abort",
+        "title": "OpenCode: Abort Session",
+        "enablement": "opencode:canAbortSession"
       },
       {
-        "command": "varro.chat.previousSession",
-        "title": "Varro: Previous Session",
-        "enablement": "varro:canSwitchSessions"
+        "command": "opencode.chat.previousSession",
+        "title": "OpenCode: Previous Session",
+        "enablement": "opencode:canSwitchSessions"
       },
       {
-        "command": "varro.chat.nextSession",
-        "title": "Varro: Next Session",
-        "enablement": "varro:canSwitchSessions"
+        "command": "opencode.chat.nextSession",
+        "title": "OpenCode: Next Session",
+        "enablement": "opencode:canSwitchSessions"
       },
       {
-        "command": "varro.chat.nextAgent",
-        "title": "Varro: Next Agent",
-        "enablement": "varro:canSwitchAgents"
+        "command": "opencode.chat.nextAgent",
+        "title": "OpenCode: Next Agent",
+        "enablement": "opencode:canSwitchAgents"
       },
       {
-        "command": "varro.chat.previousAgent",
-        "title": "Varro: Previous Agent",
-        "enablement": "varro:canSwitchAgents"
+        "command": "opencode.chat.previousAgent",
+        "title": "OpenCode: Previous Agent",
+        "enablement": "opencode:canSwitchAgents"
       },
       {
-        "command": "varro.chat.navigateBack",
-        "title": "Varro: Go Back in Session History",
-        "enablement": "varro:canNavigateBack"
+        "command": "opencode.chat.navigateBack",
+        "title": "OpenCode: Go Back in Session History",
+        "enablement": "opencode:canNavigateBack"
       },
       {
-        "command": "varro.chat.navigateForward",
-        "title": "Varro: Go Forward in Session History",
-        "enablement": "varro:canNavigateForward"
+        "command": "opencode.chat.navigateForward",
+        "title": "OpenCode: Go Forward in Session History",
+        "enablement": "opencode:canNavigateForward"
       },
       {
-        "command": "varro.server.restart",
-        "title": "Varro: Reconnect to OpenCode"
+        "command": "opencode.server.restart",
+        "title": "OpenCode: Reconnect to OpenCode"
       },
       {
-        "command": "varro.schedules.open",
-        "title": "Varro: Show OpenCode Schedules",
+        "command": "opencode.schedules.open",
+        "title": "OpenCode: Show OpenCode Schedules",
         "shortTitle": "OpenCode Schedules"
       },
       {
-        "command": "varro.about",
-        "title": "Varro: About",
-        "shortTitle": "About Varro"
+        "command": "opencode.about",
+        "title": "OpenCode: About",
+        "shortTitle": "About OpenCode"
       },
       {
-        "command": "varro.openOpenCodeChangelog",
-        "title": "Varro: OpenCode Version History",
+        "command": "opencode.openOpenCodeChangelog",
+        "title": "OpenCode: OpenCode Version History",
         "shortTitle": "OpenCode version history"
       },
       {
-        "command": "varro.openGitHub",
-        "title": "Varro: Open GitHub",
+        "command": "opencode.openGitHub",
+        "title": "OpenCode: Open GitHub",
         "shortTitle": "View on GitHub"
       },
       {
-        "command": "varro.showOutput",
-        "title": "Varro: Show Output"
+        "command": "opencode.showOutput",
+        "title": "OpenCode: Show Output"
       },
       {
-        "command": "varro.openSourceControl",
-        "title": "Varro: Open Source Control"
+        "command": "opencode.openSourceControl",
+        "title": "OpenCode: Open Source Control"
       },
       {
-        "command": "varro.generateCommitMessage",
-        "title": "Varro: Generate Commit Message",
+        "command": "opencode.generateCommitMessage",
+        "title": "OpenCode: Generate Commit Message",
         "icon": "$(wand)"
       },
       {
-        "command": "varro.walkThroughChanges",
-        "title": "Varro: Walk Through Changes",
+        "command": "opencode.walkThroughChanges",
+        "title": "OpenCode: Walk Through Changes",
         "icon": "$(list-ordered)"
       },
       {
-        "command": "varro.cancelCommitMessage",
-        "title": "Varro: Cancel Commit Message Generation",
+        "command": "opencode.cancelCommitMessage",
+        "title": "OpenCode: Cancel Commit Message Generation",
         "icon": "$(debug-stop)",
-        "enablement": "varro:generatingCommitMessage"
+        "enablement": "opencode:generatingCommitMessage"
       },
       {
-        "command": "varro.agents.openGlobal",
-        "title": "Varro: Open Global AGENTS.md"
+        "command": "opencode.agents.openGlobal",
+        "title": "OpenCode: Open Global AGENTS.md"
       },
       {
-        "command": "varro.agents.initializeProject",
-        "title": "Varro: Initialize Project AGENTS.md"
+        "command": "opencode.agents.initializeProject",
+        "title": "OpenCode: Initialize Project AGENTS.md"
       },
       {
-        "command": "varro.chat.addToContext",
-        "title": "Varro: Add to Context"
+        "command": "opencode.chat.addToContext",
+        "title": "OpenCode: Add to Context"
       },
       {
-        "command": "varro.chat.addReviewComments",
-        "title": "Varro: Add Review Comments"
+        "command": "opencode.chat.addReviewComments",
+        "title": "OpenCode: Add Review Comments"
       },
       {
-        "command": "varro.chat.removeReviewComments",
-        "title": "Varro: Remove Review Comments"
+        "command": "opencode.chat.removeReviewComments",
+        "title": "OpenCode: Remove Review Comments"
       },
       {
-        "command": "varro.chat.addProblemsToContext",
-        "title": "Varro: Add to Context",
-        "enablement": "config.varro.chat.autoAttachProblems"
+        "command": "opencode.chat.addProblemsToContext",
+        "title": "OpenCode: Add to Context",
+        "enablement": "config.opencode.chat.autoAttachProblems"
       },
       {
-        "command": "varro.chat.addSelectionToContext",
-        "title": "Varro: Add to Context"
+        "command": "opencode.chat.addSelectionToContext",
+        "title": "OpenCode: Add to Context"
       },
       {
-        "command": "varro.chat.addTerminalSelectionToContext",
-        "title": "Varro: Add to Context"
+        "command": "opencode.chat.addTerminalSelectionToContext",
+        "title": "OpenCode: Add to Context"
       },
       {
-        "command": "varro.chat.copyLinkText",
+        "command": "opencode.chat.copyLinkText",
         "title": "Copy"
       },
       {
-        "command": "varro.chat.copyLink",
+        "command": "opencode.chat.copyLink",
         "title": "Copy link"
       },
       {
-        "command": "varro.chat.copyPath",
+        "command": "opencode.chat.copyPath",
         "title": "Copy path"
       },
       {
-        "command": "varro.chat.copyQuote",
+        "command": "opencode.chat.copyQuote",
         "title": "Copy quote"
       }
     ],
     "submenus": [
       {
-        "id": "varro.viewActions",
+        "id": "opencode.viewActions",
         "label": "More Actions",
         "icon": "$(more)"
       }
@@ -425,300 +425,300 @@
     "menus": {
       "webview/context": [
         {
-          "command": "varro.chat.copyLinkText",
-          "when": "(webviewId == varro.chat || webviewId == varro.editor) && varroLinkText",
+          "command": "opencode.chat.copyLinkText",
+          "when": "(webviewId == opencode.chat || webviewId == opencode.editor) && openCodeLinkText",
           "group": "navigation@0"
         },
         {
-          "command": "varro.chat.copyLink",
-          "when": "(webviewId == varro.chat || webviewId == varro.editor) && webviewSection == varroExternalLink",
+          "command": "opencode.chat.copyLink",
+          "when": "(webviewId == opencode.chat || webviewId == opencode.editor) && webviewSection == openCodeExternalLink",
           "group": "navigation@1"
         },
         {
-          "command": "varro.chat.copyPath",
-          "when": "(webviewId == varro.chat || webviewId == varro.editor) && webviewSection == varroFileLink",
+          "command": "opencode.chat.copyPath",
+          "when": "(webviewId == opencode.chat || webviewId == opencode.editor) && webviewSection == openCodeFileLink",
           "group": "navigation@1"
         },
         {
-          "command": "varro.chat.copyQuote",
-          "when": "(webviewId == varro.chat || webviewId == varro.editor) && varroQuoteText",
+          "command": "opencode.chat.copyQuote",
+          "when": "(webviewId == opencode.chat || webviewId == opencode.editor) && openCodeQuoteText",
           "group": "navigation@2"
         }
       ],
       "editor/title": [
         {
-          "command": "varro.chat.renameEditorSession",
-          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession",
-          "group": "1_varro@1"
+          "command": "opencode.chat.renameEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession",
+          "group": "1_opencode@1"
         },
         {
-          "command": "varro.chat.closeEditorSession",
-          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession",
-          "group": "1_varro@2"
+          "command": "opencode.chat.closeEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession",
+          "group": "1_opencode@2"
         },
         {
-          "command": "varro.chat.trashEditorSession",
-          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession",
-          "group": "1_varro@3"
+          "command": "opencode.chat.trashEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession",
+          "group": "1_opencode@3"
         },
         {
-          "command": "varro.chat.newEditor",
-          "when": "activeWebviewPanelId == varro.editor",
+          "command": "opencode.chat.newEditor",
+          "when": "activeWebviewPanelId == opencode.editor",
           "group": "navigation@1"
         },
         {
-          "command": "varro.chat.newTerminalEditor",
-          "when": "activeWebviewPanelId == varro.editor",
+          "command": "opencode.chat.newTerminalEditor",
+          "when": "activeWebviewPanelId == opencode.editor",
           "group": "navigation@2"
         },
         {
-          "command": "varro.chat.showFileDiffs",
-          "when": "activeWebviewPanelId == varro.editor && !varro:showFileDiffs",
+          "command": "opencode.chat.showFileDiffs",
+          "when": "activeWebviewPanelId == opencode.editor && !opencode:showFileDiffs",
           "group": "navigation@0"
         },
         {
-          "command": "varro.chat.hideFileDiffs",
-          "when": "activeWebviewPanelId == varro.editor && varro:showFileDiffs",
+          "command": "opencode.chat.hideFileDiffs",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:showFileDiffs",
           "group": "navigation@0"
         }
       ],
       "explorer/context": [
         {
-          "command": "varro.chat.newSessionHere",
+          "command": "opencode.chat.newSessionHere",
           "when": "explorerResourceIsFolder && resourceScheme == file",
-          "group": "z_varro"
+          "group": "z_opencode"
         },
         {
-          "command": "varro.chat.addToContext",
-          "group": "z_varro"
+          "command": "opencode.chat.addToContext",
+          "group": "z_opencode"
         },
         {
-          "command": "varro.explorer.openInIntelliJ",
+          "command": "opencode.explorer.openInIntelliJ",
           "when": "explorerResourceIsFolder && resourceScheme == file",
           "group": "navigation@50"
         },
         {
-          "command": "varro.explorer.openInSublimeMerge",
+          "command": "opencode.explorer.openInSublimeMerge",
           "when": "explorerResourceIsFolder && resourceScheme == file",
           "group": "navigation@51"
         }
       ],
       "editor/context": [
         {
-          "command": "varro.chat.addSelectionToContext",
+          "command": "opencode.chat.addSelectionToContext",
           "when": "editorHasSelection && !editorReadonly",
-          "group": "z_varro"
+          "group": "z_opencode"
         }
       ],
       "terminal/context": [
         {
-          "command": "varro.chat.addTerminalSelectionToContext",
+          "command": "opencode.chat.addTerminalSelectionToContext",
           "when": "terminalTextSelected",
-          "group": "z_varro"
+          "group": "z_opencode"
         }
       ],
       "scm/title": [
         {
-          "command": "varro.generateCommitMessage",
-          "when": "scmProvider == git && scmProviderRootUri not in varro:commitMessageGenerationRoots",
+          "command": "opencode.generateCommitMessage",
+          "when": "scmProvider == git && scmProviderRootUri not in opencode:commitMessageGenerationRoots",
           "group": "navigation@99"
         },
         {
-          "command": "varro.cancelCommitMessage",
-          "when": "scmProvider == git && scmProviderRootUri in varro:commitMessageGenerationRoots",
+          "command": "opencode.cancelCommitMessage",
+          "when": "scmProvider == git && scmProviderRootUri in opencode:commitMessageGenerationRoots",
           "group": "navigation@99"
         }
       ],
       "view/title": [
         {
-          "command": "varro.chat.enableSingleChatTab",
-          "when": "view == varro.chat && !varro:singleChatTab",
+          "command": "opencode.chat.enableSingleChatTab",
+          "when": "view == opencode.chat && !opencode:singleChatTab",
           "group": "navigation@0"
         },
         {
-          "command": "varro.chat.disableSingleChatTab",
-          "when": "view == varro.chat && varro:singleChatTab",
+          "command": "opencode.chat.disableSingleChatTab",
+          "when": "view == opencode.chat && opencode:singleChatTab",
           "group": "navigation@0"
         },
         {
-          "submenu": "varro.viewActions",
-          "when": "view == varro.chat",
+          "submenu": "opencode.viewActions",
+          "when": "view == opencode.chat",
           "group": "navigation@1"
         }
       ],
-      "varro.viewActions": [
+      "opencode.viewActions": [
         {
-          "command": "varro.chat.openSettings",
+          "command": "opencode.chat.openSettings",
           "group": "1_main@1"
         },
         {
-          "command": "varro.chat.openSkillSettings",
+          "command": "opencode.chat.openSkillSettings",
           "group": "1_main@2"
         },
         {
-          "command": "varro.chat.openMcpSettings",
+          "command": "opencode.chat.openMcpSettings",
           "group": "1_main@3"
         },
         {
-          "command": "varro.chat.openPluginSettings",
+          "command": "opencode.chat.openPluginSettings",
           "group": "1_main@4"
         },
         {
-          "command": "varro.chat.openOpenCodeConfig",
+          "command": "opencode.chat.openOpenCodeConfig",
           "group": "1_main@5"
         },
         {
-          "command": "varro.openOpenCodeChangelog",
+          "command": "opencode.openOpenCodeChangelog",
           "group": "9_info@1"
         },
         {
-          "command": "varro.openGitHub",
+          "command": "opencode.openGitHub",
           "group": "9_info@2"
         },
         {
-          "command": "varro.about",
+          "command": "opencode.about",
           "group": "9_info@3"
         }
       ],
       "commandPalette": [
         {
-          "command": "varro.chat.renameEditorSession",
-          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession"
+          "command": "opencode.chat.renameEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession"
         },
         {
-          "command": "varro.chat.closeEditorSession",
-          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession"
+          "command": "opencode.chat.closeEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession"
         },
         {
-          "command": "varro.chat.trashEditorSession",
-          "when": "activeWebviewPanelId == varro.editor && varro:activeEditorHasSession"
+          "command": "opencode.chat.trashEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession"
         },
         {
-          "command": "varro.chat.copyLinkText",
+          "command": "opencode.chat.copyLinkText",
           "when": "false"
         },
         {
-          "command": "varro.chat.copyLink",
+          "command": "opencode.chat.copyLink",
           "when": "false"
         },
         {
-          "command": "varro.chat.copyPath",
+          "command": "opencode.chat.copyPath",
           "when": "false"
         },
         {
-          "command": "varro.chat.copyQuote",
+          "command": "opencode.chat.copyQuote",
           "when": "false"
         },
         {
-          "command": "varro.chat.addProblemsToContext",
+          "command": "opencode.chat.addProblemsToContext",
           "when": "false"
         },
         {
-          "command": "varro.chat.showFileDiffs",
-          "when": "!varro:showFileDiffs"
+          "command": "opencode.chat.showFileDiffs",
+          "when": "!opencode:showFileDiffs"
         },
         {
-          "command": "varro.schedules.open",
-          "when": "!varro:schedulesUnsupported"
+          "command": "opencode.schedules.open",
+          "when": "!opencode:schedulesUnsupported"
         },
         {
-          "command": "varro.chat.hideFileDiffs",
-          "when": "varro:showFileDiffs"
+          "command": "opencode.chat.hideFileDiffs",
+          "when": "opencode:showFileDiffs"
         },
         {
-          "command": "varro.chat.enableSingleChatTab",
-          "when": "!varro:singleChatTab"
+          "command": "opencode.chat.enableSingleChatTab",
+          "when": "!opencode:singleChatTab"
         },
         {
-          "command": "varro.chat.disableSingleChatTab",
-          "when": "varro:singleChatTab"
+          "command": "opencode.chat.disableSingleChatTab",
+          "when": "opencode:singleChatTab"
         },
         {
-          "command": "varro.chat.addToContext",
+          "command": "opencode.chat.addToContext",
           "when": "editorIsOpen"
         },
         {
-          "command": "varro.chat.addSelectionToContext",
+          "command": "opencode.chat.addSelectionToContext",
           "when": "false"
         },
         {
-          "command": "varro.chat.addReviewComments",
+          "command": "opencode.chat.addReviewComments",
           "when": "false"
         },
         {
-          "command": "varro.chat.removeReviewComments",
+          "command": "opencode.chat.removeReviewComments",
           "when": "false"
         },
         {
-          "command": "varro.chat.addTerminalSelectionToContext",
+          "command": "opencode.chat.addTerminalSelectionToContext",
           "when": "false"
         },
         {
-          "command": "varro.explorer.openInIntelliJ",
+          "command": "opencode.explorer.openInIntelliJ",
           "when": "false"
         },
         {
-          "command": "varro.explorer.openInSublimeMerge",
+          "command": "opencode.explorer.openInSublimeMerge",
           "when": "false"
         }
       ]
     },
     "keybindings": [
       {
-        "command": "varro.chat.nextAgent",
+        "command": "opencode.chat.nextAgent",
         "key": "shift+tab",
-        "when": "varro:canSwitchAgents"
+        "when": "opencode:canSwitchAgents"
       },
       {
-        "command": "varro.chat.addSelectionToContext",
+        "command": "opencode.chat.addSelectionToContext",
         "key": "ctrl+shift+k",
         "mac": "cmd+shift+k",
         "when": "editorTextFocus && editorHasSelection"
       },
       {
-        "command": "varro.chat.addToContext",
+        "command": "opencode.chat.addToContext",
         "key": "ctrl+shift+k",
         "mac": "cmd+shift+k",
         "when": "!terminalFocus && !editorTextFocus"
       },
       {
-        "command": "varro.chat.addTerminalSelectionToContext",
+        "command": "opencode.chat.addTerminalSelectionToContext",
         "key": "ctrl+shift+k",
         "mac": "cmd+shift+k",
         "when": "terminalFocus && terminalTextSelected"
       },
       {
-        "command": "varro.chat.navigateBack",
+        "command": "opencode.chat.navigateBack",
         "key": "alt+left",
         "mac": "ctrl+-",
-        "when": "varro:chatFocused && varro:canNavigateBack"
+        "when": "opencode:chatFocused && opencode:canNavigateBack"
       },
       {
-        "command": "varro.chat.navigateForward",
+        "command": "opencode.chat.navigateForward",
         "key": "alt+right",
         "mac": "ctrl+shift+-",
-        "when": "varro:chatFocused && varro:canNavigateForward"
+        "when": "opencode:chatFocused && opencode:canNavigateForward"
       }
     ],
     "configuration": [
       {
-        "id": "varro.chat",
+        "id": "opencode.chat",
         "order": 1,
         "title": "Chat",
         "properties": {
-          "varro.chat.autoAttachActiveFile": {
+          "opencode.chat.autoAttachActiveFile": {
             "order": 1,
             "type": "boolean",
             "default": true,
             "description": "Attach the active file or editor selection to your chat messages automatically. Files you attach yourself are always included."
           },
-          "varro.chat.autoAttachProblems": {
+          "opencode.chat.autoAttachProblems": {
             "order": 2,
             "type": "boolean",
             "default": false,
             "description": "Attach errors and warnings from the VS Code Problems panel to your chat messages."
           },
-          "varro.chat.busySendMode": {
+          "opencode.chat.busySendMode": {
             "order": 3,
             "type": "string",
             "enum": [
@@ -736,25 +736,25 @@
             "default": "queue",
             "markdownDescription": "While the agent is working, `Enter` uses the selected action and `Ctrl+Enter` uses the other. On macOS, use `⌃Enter` or `Cmd+Enter`. Both shortcuts queue when an approval is pending or your agent, model, or reasoning level differs from the running turn."
           },
-          "varro.chat.showFileDiffs": {
+          "opencode.chat.showFileDiffs": {
             "order": 4,
             "type": "boolean",
             "default": false,
             "description": "Show line-by-line edits in file change cards."
           },
-          "varro.chat.expandThinking": {
+          "opencode.chat.expandThinking": {
             "order": 5,
             "type": "boolean",
             "default": false,
             "description": "Expand the model's thinking while it reasons and keep it open until you reopen the chat."
           },
-          "varro.chat.groupActiveEdits": {
+          "opencode.chat.groupActiveEdits": {
             "order": 6,
             "type": "boolean",
             "default": false,
             "description": "Move file edits in the running turn into Explored groups as soon as they finish, instead of keeping them in place until you reopen the chat."
           },
-          "varro.chat.remoteImages": {
+          "opencode.chat.remoteImages": {
             "order": 7,
             "type": "string",
             "scope": "application",
@@ -776,26 +776,26 @@
             "default": "ask",
             "markdownDescription": "How to show web images in chat responses. Images are downloaded without your cookies or credentials, but the image server can see your IP address."
           },
-          "varro.chat.showChangedFiles": {
+          "opencode.chat.showChangedFiles": {
             "order": 8,
             "type": "boolean",
             "default": false,
             "description": "Show the changed files panel above the chat input."
           },
-          "varro.chat.showContextUsageForActiveSessions": {
+          "opencode.chat.showContextUsageForActiveSessions": {
             "order": 9,
             "type": "boolean",
             "default": true,
             "description": "In the session list, show how full the context window is, such as 18%, instead of the age for active and running sessions."
           },
-          "varro.chat.sessionTicketPattern": {
+          "opencode.chat.sessionTicketPattern": {
             "order": 10,
             "type": "string",
             "scope": "application",
             "default": "\\b[A-Z][A-Z0-9]*-\\d+\\b",
             "description": "Case-insensitive regular expression for a complete ticket ID. Use alternatives to match different ticket prefixes."
           },
-          "varro.chat.sessionArchiveAfterDays": {
+          "opencode.chat.sessionArchiveAfterDays": {
             "order": 11,
             "type": "integer",
             "minimum": 1,
@@ -803,7 +803,7 @@
             "default": 2,
             "description": "Number of days without updates after which a session moves to the Archive section of the session list. Pinned, running, failed, and sessions that need attention stay in the main list."
           },
-          "varro.chat.sessionGroupsPerPage": {
+          "opencode.chat.sessionGroupsPerPage": {
             "order": 12,
             "type": "integer",
             "minimum": 1,
@@ -811,7 +811,7 @@
             "default": 10,
             "description": "Number of date or ticket groups to show initially and to reveal with the more button."
           },
-          "varro.chat.fontSize": {
+          "opencode.chat.fontSize": {
             "order": 13,
             "type": [
               "number",
@@ -820,16 +820,16 @@
             "minimum": 6,
             "maximum": 100,
             "default": null,
-            "markdownDescription": "Font size for Varro chat text, for example `13.5`. Set to `null` to use VS Code's `chat.fontSize` setting."
+            "markdownDescription": "Font size for OpenCode chat text, for example `13.5`. Set to `null` to use VS Code's `chat.fontSize` setting."
           }
         }
       },
       {
-        "id": "varro.permissions",
+        "id": "opencode.permissions",
         "order": 2,
         "title": "Permissions",
         "properties": {
-          "varro.permissions.defaultMode": {
+          "opencode.permissions.defaultMode": {
             "order": 1,
             "type": "string",
             "enum": [
@@ -843,27 +843,27 @@
               "Full access"
             ],
             "default": "auto",
-            "markdownDescription": "Permission mode to use until you pick one in Varro. **Default** follows your OpenCode permission rules. **Auto approve** uses AI to review requests and approve safe ones. **Full access** allows commands and edits without asking. Workspace settings can only pick a stricter mode than your user setting."
+            "markdownDescription": "Permission mode to use until you pick one in the extension. **Default** follows your OpenCode permission rules. **Auto approve** uses AI to review requests and approve safe ones. **Full access** allows commands and edits without asking. Workspace settings can only pick a stricter mode than your user setting."
           },
-          "varro.permissions.approveModel": {
+          "opencode.permissions.approveModel": {
             "order": 2,
             "type": "string",
             "scope": "application",
             "default": "",
             "pattern": "^$|^[^/\\s]+/[^\\s]+$",
             "patternErrorMessage": "Use provider/model, or leave the setting empty.",
-            "markdownDescription": "Model that reviews permission requests in Auto mode, as `provider/model`. If `#varro.permissions.decisionModel#` is set, this model only handles requests that model could not answer. Leave empty to let Varro pick one, or choose one in the Varro Models view."
+            "markdownDescription": "Model that reviews permission requests in Auto mode, as `provider/model`. If `#opencode.permissions.decisionModel#` is set, this model only handles requests that model could not answer. Leave empty to let the extension pick one, or choose one in the OpenCode Models view."
           },
-          "varro.permissions.decisionModel": {
+          "opencode.permissions.decisionModel": {
             "order": 3,
             "type": "string",
             "scope": "application",
             "default": "",
             "pattern": "^$|^[^/\\s]+/[^\\s]+$",
             "patternErrorMessage": "Use provider/model, or leave the setting empty.",
-            "markdownDescription": "Optional model that reviews permission requests in Auto mode before `#varro.permissions.approveModel#`, as `provider/model`. It approves only when confident and otherwise asks you. If it fails or times out, `#varro.permissions.approveModel#` reviews the request. For TypeSafe Jev, use `typesafe/jev-latest` and connect it with **Add decision model** in the Varro Models view menu, or set `TYPESAFE_API_KEY`. Other values use a decision model hosted by OpenCode (requires OpenCode 2.2.0). Permission details are sent to this model. Leave empty to turn it off."
+            "markdownDescription": "Optional model that reviews permission requests in Auto mode before `#opencode.permissions.approveModel#`, as `provider/model`. It approves only when confident and otherwise asks you. If it fails or times out, `#opencode.permissions.approveModel#` reviews the request. For TypeSafe Jev, use `typesafe/jev-latest` and connect it with **Add decision model** in the OpenCode Models view menu, or set `TYPESAFE_API_KEY`. Other values use a decision model hosted by OpenCode (requires OpenCode 2.2.0). Permission details are sent to this model. Leave empty to turn it off."
           },
-          "varro.permissions.onReject": {
+          "opencode.permissions.onReject": {
             "order": 4,
             "type": "string",
             "scope": "application",
@@ -878,109 +878,109 @@
               "Off"
             ],
             "markdownEnumDescriptions": [
-              "Use Varro's guidance: don't work around a rejection, but follow an alternative you suggest.",
-              "Use your own text from `#varro.permissions.onRejectCustom#`.",
+              "Use the extension's guidance: don't work around a rejection, but follow an alternative you suggest.",
+              "Use your own text from `#opencode.permissions.onRejectCustom#`.",
               "Add no guidance."
             ],
             "default": "default",
             "markdownDescription": "System prompt guidance for when you reject a tool permission. With **Off**, the model may try another way to reach the same result, though each attempt still asks for permission. You can also write your own policy in `AGENTS.md`. Changing this setting invalidates the prompt cache once."
           },
-          "varro.permissions.onRejectCustom": {
+          "opencode.permissions.onRejectCustom": {
             "order": 5,
             "type": "string",
             "scope": "application",
             "default": "",
             "editPresentation": "multilineText",
-            "markdownDescription": "Your own guidance for rejected permissions, used when `#varro.permissions.onReject#` is `custom`. Leave empty to use Varro's built-in guidance."
+            "markdownDescription": "Your own guidance for rejected permissions, used when `#opencode.permissions.onReject#` is `custom`. Leave empty to use the extension's built-in guidance."
           },
-          "varro.permissions.showAutoApproveDots": {
+          "opencode.permissions.showAutoApproveDots": {
             "order": 6,
             "type": "boolean",
             "default": false,
             "markdownDescription": "Show colored dots next to **Auto approve** for permission reviews in the current turn. Hover over a dot to see the request and its status."
           },
-          "varro.chat.autoApproveModel": {
+          "opencode.chat.autoApproveModel": {
             "order": 7,
             "type": "string",
             "scope": "application",
             "pattern": "^$|^[^/\\s]+/[^\\s]+$",
             "default": "",
-            "markdownDeprecationMessage": "Renamed to `#varro.permissions.approveModel#`. Varro moves a user setting to the new name when it starts, and reads this one only while the new setting is unset."
+            "markdownDeprecationMessage": "Renamed to `#opencode.permissions.approveModel#`. The extension moves a user setting to the new name when it starts, and reads this one only while the new setting is unset."
           }
         }
       },
       {
-        "id": "varro.utilities",
+        "id": "opencode.utilities",
         "order": 3,
         "title": "Utilities",
         "properties": {
-          "varro.followups.enabled": {
+          "opencode.followups.enabled": {
             "order": 1,
             "type": "boolean",
             "scope": "application",
             "default": true,
             "markdownDescription": "Suggest next steps after Build responses. Requires OpenCode V2. Each suggestion is an extra model request, which can use paid tokens or subscription quota."
           },
-          "varro.followups.model": {
+          "opencode.followups.model": {
             "order": 2,
             "type": "string",
             "scope": "application",
             "default": "",
             "pattern": "^$|^[^/\\s]+/[^\\s]+$",
             "patternErrorMessage": "Use provider/model, or leave the setting empty.",
-            "markdownDescription": "Model for suggested next steps, as `provider/model`. Leave empty to use the session's model, or choose one with **Use for follow-ups** in the Varro Models view."
+            "markdownDescription": "Model for suggested next steps, as `provider/model`. Leave empty to use the session's model, or choose one with **Use for follow-ups** in the OpenCode Models view."
           },
-          "varro.promptCompletion.model": {
+          "opencode.promptCompletion.model": {
             "order": 3,
             "type": "string",
             "scope": "application",
             "default": "",
             "pattern": "^$|^[^/\\s]+/[^\\s]+$",
             "patternErrorMessage": "Use provider/model, or leave the setting empty.",
-            "markdownDescription": "Model that suggests how to finish the prompt you are typing, as `provider/model`. Leave empty to turn suggestions off. Requires OpenCode V2 and a provider connected with an API key; subscription logins are not supported. Your draft and recent prompts are sent to this model. Pick a fast model in the Varro Models view. Press Tab to accept a suggestion or Escape to dismiss it.",
+            "markdownDescription": "Model that suggests how to finish the prompt you are typing, as `provider/model`. Leave empty to turn suggestions off. Requires OpenCode V2 and a provider connected with an API key; subscription logins are not supported. Your draft and recent prompts are sent to this model. Pick a fast model in the OpenCode Models view. Press Tab to accept a suggestion or Escape to dismiss it.",
             "tags": [
               "advanced"
             ]
           },
-          "varro.commitMessage.model": {
+          "opencode.commitMessage.model": {
             "order": 4,
             "type": "string",
             "scope": "application",
             "default": "",
             "pattern": "^$|^[^/\\s]+/[^\\s]+$",
             "patternErrorMessage": "Use provider/model, or leave the setting empty.",
-            "markdownDescription": "Model for generating commit messages, as `provider/model`. Leave empty to let Varro pick one, or choose one in the Varro Models view."
+            "markdownDescription": "Model for generating commit messages, as `provider/model`. Leave empty to let the extension pick one, or choose one in the OpenCode Models view."
           },
-          "varro.commitMessage.rules": {
+          "opencode.commitMessage.rules": {
             "order": 5,
             "type": "string",
             "scope": "resource",
             "default": "",
             "markdownDescription": "Style rules for generated commit messages, for example `Use Conventional Commits with a scope.` Workspace and folder settings override your user setting for that repository."
           },
-          "varro.walkthrough.model": {
+          "opencode.walkthrough.model": {
             "order": 6,
             "type": "string",
             "scope": "application",
             "default": "",
             "pattern": "^$|^[^/\\s]+/[^\\s]+$",
             "patternErrorMessage": "Use provider/model or provider/model#variant, or leave the setting empty.",
-            "markdownDescription": "Model for changes walkthroughs, as `provider/model`, or `provider/model#variant` to set the reasoning level. Leave empty to use the current chat's model, or choose one with **Use for reviews** in the Varro Models view."
+            "markdownDescription": "Model for changes walkthroughs, as `provider/model`, or `provider/model#variant` to set the reasoning level. Leave empty to use the current chat's model, or choose one with **Use for reviews** in the OpenCode Models view."
           },
-          "varro.promptTracing.enabled": {
+          "opencode.promptTracing.enabled": {
             "order": 7,
             "type": "boolean",
             "scope": "application",
             "default": false,
-            "markdownDescription": "For usage-tracking proxies: add a `VARRO_TRACE_V1` line to Varro's background model requests, such as follow-ups, permission reviews, commit messages, titles, and walkthroughs. The line identifies the request's purpose and session. Your proxy must remove it before the request reaches the model. Leave off unless you run such a proxy."
+            "markdownDescription": "For usage-tracking proxies: add a `OC_VSCODE_TRACE_V1` line to the extension's background model requests, such as follow-ups, permission reviews, commit messages, titles, and walkthroughs. The line identifies the request's purpose and session. Your proxy must remove it before the request reaches the model. Leave off unless you run such a proxy."
           },
-          "varro.chat.fallbackTitle": {
+          "opencode.chat.fallbackTitle": {
             "order": 8,
             "type": "boolean",
             "default": true,
             "markdownDescription": "Generate a title if the chat goes idle and OpenCode has left it untitled. This uses an additional model request."
           },
-          "varro.vscodeMcp.enableIntegration": {
+          "opencode.vscodeMcp.enableIntegration": {
             "order": 9,
             "type": "boolean",
             "scope": "application",
@@ -990,18 +990,18 @@
         }
       },
       {
-        "id": "varro.notifications",
+        "id": "opencode.notifications",
         "order": 4,
         "title": "Notifications",
         "properties": {
-          "varro.notifications.native": {
+          "opencode.notifications.native": {
             "order": 1,
             "type": "boolean",
             "scope": "application",
             "default": false,
-            "markdownDescription": "Show system notifications for finished replies, permission requests, questions, and background processes that may be stuck when their VS Code window is not focused. Set sounds in `#varro.notifications.sound#`. Not available in remote windows. Your OS must allow notifications from VS Code. On Linux, install `notify-send`."
+            "markdownDescription": "Show system notifications for finished replies, permission requests, questions, and background processes that may be stuck when their VS Code window is not focused. Set sounds in `#opencode.notifications.sound#`. Not available in remote windows. Your OS must allow notifications from VS Code. On Linux, install `notify-send`."
           },
-          "varro.notifications.sound": {
+          "opencode.notifications.sound": {
             "order": 2,
             "type": "object",
             "scope": "application",
@@ -1039,11 +1039,11 @@
         }
       },
       {
-        "id": "varro.usage",
+        "id": "opencode.usage",
         "order": 5,
         "title": "Usage and Limits",
         "properties": {
-          "varro.providerLimits.statusBar": {
+          "opencode.providerLimits.statusBar": {
             "order": 1,
             "type": "string",
             "enum": [
@@ -1061,14 +1061,14 @@
             "default": "rotating",
             "description": "How pinned provider limits appear in the status bar. Providers used by chats in this window are left out. Hover for details."
           },
-          "varro.chat.cacheWarningTokens": {
+          "opencode.chat.cacheWarningTokens": {
             "order": 2,
             "type": "integer",
             "minimum": 0,
             "default": 300000,
             "markdownDescription": "Warn when an idle session with at least this many context tokens has likely lost its prompt cache, so the next message will cost more. Set to `0` to turn the warning off."
           },
-          "varro.usageReports.showCacheWrite": {
+          "opencode.usageReports.showCacheWrite": {
             "order": 3,
             "type": "boolean",
             "default": false,
@@ -1077,21 +1077,24 @@
         }
       },
       {
-        "id": "varro.server",
+        "id": "opencode.server",
         "order": 6,
         "title": "OpenCode CLI and Server",
         "properties": {
-          "varro.server.command": {
+          "opencode.server.command": {
             "order": 1,
             "type": "string",
             "default": "",
             "description": "Path to the OpenCode V2 CLI. Leave empty to find opencode2, then opencode. Only user and remote settings apply."
           },
-          "varro.server.mode": {
+          "opencode.server.mode": {
             "order": 2,
             "type": "string",
             "scope": "machine",
-            "enum": ["local", "remote"],
+            "enum": [
+              "local",
+              "remote"
+            ],
             "enumDescriptions": [
               "Connect to the running local OpenCode V2 service (`opencode service start`) without starting or stopping it.",
               "Attach to an external server through a local port without local CLI or configuration access."
@@ -1099,7 +1102,7 @@
             "default": "local",
             "description": "OpenCode server mode. Reload the window after changing it."
           },
-          "varro.server.port": {
+          "opencode.server.port": {
             "order": 3,
             "type": [
               "integer",
@@ -1114,11 +1117,11 @@
         }
       },
       {
-        "id": "varro.debug",
+        "id": "opencode.debug",
         "order": 7,
         "title": "Debug",
         "properties": {
-          "varro.debug.simulateNoProviders": {
+          "opencode.debug.simulateNoProviders": {
             "order": 1,
             "type": "boolean",
             "default": false,
@@ -1127,7 +1130,7 @@
             ],
             "description": "Debug only: act as if no providers are configured."
           },
-          "varro.debug.showQuotaWarning": {
+          "opencode.debug.showQuotaWarning": {
             "order": 2,
             "type": "boolean",
             "default": false,
@@ -1136,7 +1139,7 @@
             ],
             "description": "Debug only: always show the quota warning, ignoring remaining allowance and dismissals. Closing it here is not saved."
           },
-          "varro.debug.resetWarningDays": {
+          "opencode.debug.resetWarningDays": {
             "order": 3,
             "type": "integer",
             "minimum": 5,
@@ -1144,9 +1147,9 @@
             "tags": [
               "advanced"
             ],
-            "markdownDescription": "Debug only: show a usage reset warning this many days before the reset. Dismissed warnings stay hidden unless `#varro.debug.showQuotaWarning#` is on."
+            "markdownDescription": "Debug only: show a usage reset warning this many days before the reset. Dismissed warnings stay hidden unless `#opencode.debug.showQuotaWarning#` is on."
           },
-          "varro.debug.showDecisionModels": {
+          "opencode.debug.showDecisionModels": {
             "order": 4,
             "type": "boolean",
             "scope": "application",
@@ -1161,11 +1164,11 @@
     ]
   },
   "activationEvents": [
-    "onCommand:varro.chat.focus",
-    "onCommand:varro.chat.openSession",
-    "onCommand:varro.chat.statusBarClick",
+    "onCommand:opencode.chat.focus",
+    "onCommand:opencode.chat.openSession",
+    "onCommand:opencode.chat.statusBarClick",
     "onUri",
-    "onWebviewPanel:varro.editor"
+    "onWebviewPanel:opencode.editor"
   ],
   "extensionKind": [
     "workspace"
@@ -1194,7 +1197,7 @@
     },
     "untrustedWorkspaces": {
       "supported": false,
-      "description": "Varro starts a local OpenCode process and grants it access to the workspace."
+      "description": "The extension connects OpenCode agents to the workspace, so they can read and change its files."
     }
   }
 }

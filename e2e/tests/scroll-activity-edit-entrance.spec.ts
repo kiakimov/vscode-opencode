@@ -112,8 +112,8 @@ for (const handoff of ['collapsed-tray', 'retained-tray', 'retained-tray-early-e
       page.evaluate((serverEvents) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         for (const event of serverEvents) harness.replayServerEvent(event);
       }, events);
 
@@ -150,8 +150,8 @@ for (const handoff of ['collapsed-tray', 'retained-tray', 'retained-tray-early-e
       async ({ part, marker }) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         const list = document.querySelector<HTMLElement>('.interactive-list')!;
         const markerRow = document.querySelector<HTMLElement>(`[data-msg-id="${marker}"]`)!;
         const sample = () => ({

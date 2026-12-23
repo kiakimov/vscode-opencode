@@ -45,7 +45,7 @@ const CONFIG_PATHS = [
   '/home/tester/.config/opencode/opencode.json',
   '/home/tester/.config/opencode/opencode.jsonc',
 ] as const;
-const PENDING_STATE_KEY = 'varro.providerRefresh.pending';
+const PENDING_STATE_KEY = 'opencode.providerRefresh.pending';
 const DEBOUNCE_MS = 250;
 const RETRY_MS = 1_000;
 
@@ -517,7 +517,7 @@ describe('ProviderFileRefreshController', () => {
       expect(globalDisposeCallCount(h)).toBe(0);
     });
 
-    it('lets a watched edit continue a reload that Varro already requested', async () => {
+    it('lets a watched edit continue a reload that the extension already requested', async () => {
       const h = createHarness({ files: { [CONFIG_PATHS[0]]: 'v1' } });
       await activateWatching(h);
       resetCalls(h);
@@ -783,7 +783,7 @@ describe('ProviderFileRefreshController', () => {
         resetCalls(h);
 
         if (source === 'config') {
-          // Varro's own configuration change is a new request; a watcher event is not.
+          // the extension's own configuration change is a new request; a watcher event is not.
           h.fileSystem.files.set(CONFIG_PATHS[0], 'v2');
           await h.controller.refreshState();
         } else {

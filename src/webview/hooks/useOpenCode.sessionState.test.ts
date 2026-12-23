@@ -708,7 +708,7 @@ describe('useOpenCode session state flows', () => {
       clientMocks.providerList.mockResolvedValue({ providers: [], default: {} });
       clientMocks.questionList.mockResolvedValue([]);
       clientMocks.sessionGet.mockRejectedValue(new Error('404 Session not found'));
-      clientMocks.varroSessionRenameIfUntitled.mockResolvedValue({
+      clientMocks.openCodeSessionRenameIfUntitled.mockResolvedValue({
         id: 'session-1',
         title: 'Test Message',
       });
@@ -728,7 +728,7 @@ describe('useOpenCode session state flows', () => {
           expect(stateModule.state.sessions[0]?.title).toBe('Test Message');
         });
         flushSolid();
-        expect(clientMocks.varroSessionRenameIfUntitled).toHaveBeenCalledWith('session-1', {
+        expect(clientMocks.openCodeSessionRenameIfUntitled).toHaveBeenCalledWith('session-1', {
           directory: '/repo',
         });
       } finally {
@@ -749,13 +749,13 @@ describe('useOpenCode session state flows', () => {
       stateModule.setState(storePath('lastSeenSessions', { 'session-1': 100 }));
       flushSolid();
       frame.setAttribute('inert', '');
-      window.dispatchEvent(new Event('varro-frame-visibility'));
+      window.dispatchEvent(new Event('opencode-frame-visibility'));
       stateModule.markSessionResponseCompleted('session-1', 200);
       stateModule.markSessionSeen('session-1', 200);
       flushSolid();
       expect(stateModule.state.lastSeenSessions['session-1']).toBe(100);
       frame.removeAttribute('inert');
-      window.dispatchEvent(new Event('varro-frame-visibility'));
+      window.dispatchEvent(new Event('opencode-frame-visibility'));
       flushSolid();
       expect(stateModule.state.lastSeenSessions['session-1']).toBeGreaterThanOrEqual(200);
     } finally {

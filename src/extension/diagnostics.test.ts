@@ -101,7 +101,7 @@ describe('diagnostic export', () => {
       '/api/session/:id/prompt',
     ],
     [
-      '/api/experimental/session/ses_private/instructions/entries/varro.system',
+      '/api/experimental/session/ses_private/instructions/entries/opencode.system',
       '/api/experimental/session/:id/instructions/entries/:id',
     ],
     ['/api/session/ses_private/diff?from=msg_private', '/api/session/:id/diff'],

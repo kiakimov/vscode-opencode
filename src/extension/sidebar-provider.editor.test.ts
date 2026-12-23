@@ -44,7 +44,7 @@ it.each([undefined, { fsPath: '/private/lookup-state', scheme: 'file', authority
     try {
       await provider.handleMessage({
         type: 'api/request',
-        payload: { id: 99, method: 'POST', path: '/varro/session/ses_other/reference' },
+        payload: { id: 99, method: 'POST', path: '/opencode/session/ses_other/reference' },
       });
       expect(getVscodeMock().commands.executeCommand).toHaveBeenCalledWith(
         'vscode.openFolder',
@@ -170,15 +170,15 @@ async function restoreTwoEditors(provider: TestProvider, workspacePaths?: [strin
   const first = createPanel();
   const second = createPanel();
   await provider.deserializeWebviewPanel(first.panel as never, {
-    'varro.editorViewId': 'editor-first',
-    ...(workspacePaths && { 'varro.workspacePath': workspacePaths[0] }),
+    'opencode.editorViewId': 'editor-first',
+    ...(workspacePaths && { 'opencode.workspacePath': workspacePaths[0] }),
   });
   await provider.deserializeWebviewPanel(second.panel as never, {
-    'varro.editorViewId': 'editor-second',
-    ...(workspacePaths && { 'varro.workspacePath': workspacePaths[1] }),
+    'opencode.editorViewId': 'editor-second',
+    ...(workspacePaths && { 'opencode.workspacePath': workspacePaths[1] }),
   });
-  await waitFor(() => expect(first.panel.webview.html).toContain('varro-editor-surface'));
-  await waitFor(() => expect(second.panel.webview.html).toContain('varro-editor-surface'));
+  await waitFor(() => expect(first.panel.webview.html).toContain('opencode-editor-surface'));
+  await waitFor(() => expect(second.panel.webview.html).toContain('opencode-editor-surface'));
   return { first, second };
 }
 
@@ -221,7 +221,7 @@ describe('SidebarProvider editor panels', () => {
       expect(orphan.panel.dispose).toHaveBeenCalledOnce();
       expect(orphan.panel.webview.html).toBe('');
       await provider.openNewEditor();
-      expect(editor.panel.title).toBe('Varro: New Session');
+      expect(editor.panel.title).toBe('OpenCode: New Session');
       editor.panel.dispose();
       expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
     } finally {
@@ -517,7 +517,7 @@ describe('SidebarProvider editor panels', () => {
         .filter((message) => message.type === 'render');
     const frameFor = (editor: ReturnType<typeof createPanel>, sessionId: string) =>
       renders(editor).find((message) => message.value.includes(`"sessionId":"${sessionId}"`));
-    const draftState = { 'varro.inputDraft:alpha': 'half-written question' };
+    const draftState = { 'opencode.inputDraft:alpha': 'half-written question' };
     try {
       await provider.openSessionInEditor('ses_a', 'Alpha');
       first.receive({ type: 'container-ready', instanceId: 'first' });
@@ -540,7 +540,7 @@ describe('SidebarProvider editor panels', () => {
       first.panel.dispose();
       // A sleeping chat keeps its images in memory only.
       await waitFor(() =>
-        expect(Object.keys(asRecord(storage.get('varro.inputDraftImages')) ?? {})).not.toContain(
+        expect(Object.keys(asRecord(storage.get('opencode.inputDraftImages')) ?? {})).not.toContain(
           alpha
         )
       );
@@ -692,8 +692,8 @@ describe('SidebarProvider editor panels', () => {
   it('reuses one pinned tab without changing Active on open, switch or close', async () => {
     const vscode = getVscodeMock();
     const storage = new Map<string, unknown>([
-      ['varro.workingSessionIds', ['ses_a']],
-      ['varro.singleChatTab', true],
+      ['opencode.workingSessionIds', ['ses_a']],
+      ['opencode.singleChatTab', true],
     ]);
     const { provider, workspaceState } = await createSidebarProviderInstance({
       workspaceState: createStoredWorkspaceState(storage),
@@ -739,9 +739,9 @@ describe('SidebarProvider editor panels', () => {
       await provider.openSessionInEditor('ses_a', 'Alpha');
       await provider.openSessionInEditor('ses_b', 'Beta');
       expect(vscode.window.createWebviewPanel).toHaveBeenCalledTimes(3);
-      expect(storage.get('varro.workingSessionIds')).toEqual(['ses_a']);
+      expect(storage.get('opencode.workingSessionIds')).toEqual(['ses_a']);
       expect(workspaceState.update).not.toHaveBeenCalledWith(
-        'varro.workingSessionIds',
+        'opencode.workingSessionIds',
         expect.anything()
       );
     } finally {
@@ -765,13 +765,13 @@ describe('SidebarProvider editor panels', () => {
     try {
       expect(provider.isSingleChatTabEnabled()).toBe(false);
       await provider.openSessionInEditor('ses_a', 'Alpha');
-      await waitFor(() => expect(regular.panel.webview.html).toContain('varro-editor-surface'));
+      await waitFor(() => expect(regular.panel.webview.html).toContain('opencode-editor-surface'));
 
       await provider.setSingleChatTab(true);
-      expect(storage.get('varro.singleChatTab')).toBe(true);
+      expect(storage.get('opencode.singleChatTab')).toBe(true);
       expect(vscode.commands.executeCommand).toHaveBeenCalledWith(
         'setContext',
-        'varro:singleChatTab',
+        'opencode:singleChatTab',
         true
       );
       await provider.openSessionInEditor('ses_b', 'Beta');
@@ -791,11 +791,11 @@ describe('SidebarProvider editor panels', () => {
       await provider.setSingleChatTab(false);
       expect(vscode.commands.executeCommand).toHaveBeenLastCalledWith(
         'setContext',
-        'varro:singleChatTab',
+        'opencode:singleChatTab',
         false
       );
       await provider.openSessionInEditor('ses_c', 'Gamma');
-      await waitFor(() => expect(separate.panel.webview.html).toContain('varro-editor-surface'));
+      await waitFor(() => expect(separate.panel.webview.html).toContain('opencode-editor-surface'));
       expect(shared.panel.title).toBe('Beta');
       await provider.openSessionInEditor('ses_b', 'Beta');
       expect(vscode.window.createWebviewPanel).toHaveBeenCalledTimes(3);
@@ -806,7 +806,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('discards a sleeping chat when its conversation opens in a separate tab', async () => {
     const vscode = getVscodeMock();
-    const storage = new Map<string, unknown>([['varro.singleChatTab', true]]);
+    const storage = new Map<string, unknown>([['opencode.singleChatTab', true]]);
     const { provider } = await createSidebarProviderInstance({
       workspaceState: createStoredWorkspaceState(storage),
     });
@@ -842,7 +842,7 @@ describe('SidebarProvider editor panels', () => {
     const container = createPanel();
     try {
       await provider.deserializeWebviewPanel(container.panel as never, {
-        'varro.singleChatContainer': true,
+        'opencode.singleChatContainer': true,
       });
       expect(container.panel.dispose).toHaveBeenCalledOnce();
       expect(container.panel.webview.html).toBe('');
@@ -929,7 +929,7 @@ describe('SidebarProvider editor panels', () => {
       transfer: { originDirectory: '/repo', available: false },
     };
     workspaceState.get.mockImplementation((key, fallback) =>
-      key === 'varro.sessionTransfers'
+      key === 'opencode.sessionTransfers'
         ? [{ server: 'http://127.0.0.1:4096', origins: ['/repo'], session: moved }]
         : fallback
     );
@@ -941,11 +941,11 @@ describe('SidebarProvider editor panels', () => {
         payload: {
           id: 9020,
           method: 'POST',
-          path: '/varro/session-transfer/hide?directory=%2Frepo',
+          path: '/opencode/session-transfer/hide?directory=%2Frepo',
           body: { sessionID: 'moved' },
         },
       });
-      expect(workspaceState.update).toHaveBeenCalledWith('varro.sessionTransfers', [
+      expect(workspaceState.update).toHaveBeenCalledWith('opencode.sessionTransfers', [
         {
           server: server.url,
           origins: ['/repo'],
@@ -995,7 +995,7 @@ describe('SidebarProvider editor panels', () => {
         },
       });
       await waitFor(() =>
-        expect(workspaceState.update).toHaveBeenCalledWith('varro.sessionTransfers', [
+        expect(workspaceState.update).toHaveBeenCalledWith('opencode.sessionTransfers', [
           expect.objectContaining({
             origins: ['/repo'],
             session: expect.objectContaining({
@@ -1038,7 +1038,7 @@ describe('SidebarProvider editor panels', () => {
       await Promise.resolve();
       expect(server.request).not.toHaveBeenCalledWith('GET', '/session/foreign');
       expect(workspaceState.update).not.toHaveBeenCalledWith(
-        'varro.sessionTransfers',
+        'opencode.sessionTransfers',
         expect.anything()
       );
     } finally {
@@ -1250,7 +1250,7 @@ describe('SidebarProvider editor panels', () => {
       });
       expect(posted).not.toContainEqual(expect.objectContaining({ type: 'command/open-session' }));
       expect(getVscodeMock().commands.executeCommand).not.toHaveBeenCalledWith(
-        'varro.chat.focusInput'
+        'opencode.chat.focusInput'
       );
     } finally {
       await provider.dispose();
@@ -1302,7 +1302,7 @@ describe('SidebarProvider editor panels', () => {
       await expect(provider.openSession('missing')).rejects.toThrow('missing');
       expect(contextProvider.selectWorkspace).not.toHaveBeenCalled();
       expect(getVscodeMock().commands.executeCommand).not.toHaveBeenCalledWith(
-        'varro.chat.focusInput'
+        'opencode.chat.focusInput'
       );
       expect(getVscodeMock().window.createWebviewPanel).not.toHaveBeenCalled();
     } finally {
@@ -1321,7 +1321,7 @@ describe('SidebarProvider editor panels', () => {
       const handler = vscode.window.registerUriHandler.mock.calls.at(-1)?.[0];
       if (!handler) throw new Error('Missing notification URI handler');
       await handler.handleUri({
-        authority: 'koltyakov.varro',
+        authority: 'kiakimov.opencode',
         path: '/notification',
         query: 'session=child&root=root&directory=%2Frepo',
       } as never);
@@ -1365,8 +1365,11 @@ describe('SidebarProvider editor panels', () => {
         )
       );
       editor.receive({ type: 'window-chat-theme/set-reversed', payload: { reversed: !reversed } });
-      expect(values.get('varro.windowChatThemeReversed')).toBe(!reversed);
-      expect(globalState.update).toHaveBeenCalledWith('varro.windowChatThemeReversed', !reversed);
+      expect(values.get('opencode.windowChatThemeReversed')).toBe(!reversed);
+      expect(globalState.update).toHaveBeenCalledWith(
+        'opencode.windowChatThemeReversed',
+        !reversed
+      );
       editor.panel.dispose();
       await provider.dispose();
     }
@@ -1554,7 +1557,7 @@ describe('SidebarProvider editor panels', () => {
 
   it('shares read status between windows through the locked global storage file', async () => {
     const fs = await vi.importActual<typeof FsPromises>('node:fs/promises');
-    const storage = await fs.mkdtemp(join(tmpdir(), 'varro-read-state-'));
+    const storage = await fs.mkdtemp(join(tmpdir(), 'opencode-read-state-'));
     const globalStorageUri = { fsPath: storage, scheme: 'file', authority: '' };
     const first = await createSidebarProviderInstance({ globalStorageUri });
     const second = await createSidebarProviderInstance({ globalStorageUri });
@@ -1583,23 +1586,23 @@ describe('SidebarProvider editor panels', () => {
         .filter(
           ([command, key]) =>
             command === 'setContext' &&
-            (key === 'varro:chatFocused' || key === 'varro:focusedChatSurface')
+            (key === 'opencode:chatFocused' || key === 'opencode:focusedChatSurface')
         )
         .map(([, key, value]) => [key, value]);
     executeCommand.mockClear();
 
     await provider.handleMessage({ type: 'webview/focus', payload: { focused: true } });
     expect(focusContext()).toEqual([
-      ['varro:chatFocused', true],
-      ['varro:focusedChatSurface', 'sidebar'],
+      ['opencode:chatFocused', true],
+      ['opencode:focusedChatSurface', 'sidebar'],
     ]);
 
     executeCommand.mockClear();
     editor.receive({ type: 'webview/focus', payload: { focused: true } });
     await waitFor(() =>
       expect(focusContext()).toEqual([
-        ['varro:chatFocused', true],
-        ['varro:focusedChatSurface', 'editor'],
+        ['opencode:chatFocused', true],
+        ['opencode:focusedChatSurface', 'editor'],
       ])
     );
 
@@ -1607,8 +1610,8 @@ describe('SidebarProvider editor panels', () => {
     editor.receive({ type: 'webview/focus', payload: { focused: false } });
     await waitFor(() =>
       expect(focusContext()).toEqual([
-        ['varro:chatFocused', false],
-        ['varro:focusedChatSurface', undefined],
+        ['opencode:chatFocused', false],
+        ['opencode:focusedChatSurface', undefined],
       ])
     );
 
@@ -1617,8 +1620,8 @@ describe('SidebarProvider editor panels', () => {
     executeCommand.mockClear();
     editor.panel.dispose();
     expect(focusContext()).toEqual([
-      ['varro:chatFocused', false],
-      ['varro:focusedChatSurface', undefined],
+      ['opencode:chatFocused', false],
+      ['opencode:focusedChatSurface', undefined],
     ]);
     await provider.dispose();
   });
@@ -1638,11 +1641,11 @@ describe('SidebarProvider editor panels', () => {
 
     editor.ready();
     await waitFor(() =>
-      expect(executeCommand).toHaveBeenCalledWith('setContext', 'varro:canSwitchAgents', true)
+      expect(executeCommand).toHaveBeenCalledWith('setContext', 'opencode:canSwitchAgents', true)
     );
     editor.receive({ type: 'composer/agent-shortcut', payload: { enabled: false } });
     await waitFor(() =>
-      expect(executeCommand).toHaveBeenCalledWith('setContext', 'varro:canSwitchAgents', false)
+      expect(executeCommand).toHaveBeenCalledWith('setContext', 'opencode:canSwitchAgents', false)
     );
     provider.switchAgent('next');
     expect(editor.panel.webview.postMessage).toHaveBeenCalledWith(next);
@@ -1729,7 +1732,7 @@ describe('SidebarProvider editor panels', () => {
       await provider.addReviewComments([{ ...comment, comment: 'Why not two?' }], revealSidebar);
 
       const [first, second] = droppedFilesOf(editor);
-      expect(first?.path).toBe('varro-review-comment:comment-1');
+      expect(first?.path).toBe('opencode-review-comment:comment-1');
       expect(second?.path).toBe(first?.path);
       expect(second?.pastedText).toContain('Comment:\nWhy not two?');
       // The session list never holds a draft.
@@ -1752,15 +1755,15 @@ describe('SidebarProvider editor panels', () => {
       provider.removeReviewComments(['comment-1', 'restored-comment', 'unknown']);
       expect(sent()).toContainEqual({
         type: 'files/removed',
-        payload: { path: 'varro-review-comment:comment-1' },
+        payload: { path: 'opencode-review-comment:comment-1' },
       });
       expect(sent()).toContainEqual({
         type: 'files/removed',
-        payload: { path: 'varro-review-comment:restored-comment' },
+        payload: { path: 'opencode-review-comment:restored-comment' },
       });
       expect(sent()).not.toContainEqual({
         type: 'files/removed',
-        payload: { path: 'varro-review-comment:unknown' },
+        payload: { path: 'opencode-review-comment:unknown' },
       });
       expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/removed' }));
     } finally {
@@ -1787,9 +1790,9 @@ describe('SidebarProvider editor panels', () => {
     const revealSidebar = vi.fn(async () => {});
     try {
       await provider.addReviewComments([comment('comment-1')], revealSidebar);
-      // A new chat tab opens in the active group without the focus; Varro never splits it.
+      // A new chat tab opens in the active group without the focus; the extension never splits it.
       expect(vscode.window.createWebviewPanel).toHaveBeenCalledExactlyOnceWith(
-        'varro.editor',
+        'opencode.editor',
         expect.any(String),
         { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
         expect.anything()
@@ -1849,7 +1852,7 @@ describe('SidebarProvider editor panels', () => {
       window.tabGroups = {
         activeTabGroup: {
           viewColumn: editor.panel.viewColumn,
-          activeTab: { input: { viewType: 'mainThreadWebview-varro.editor' } },
+          activeTab: { input: { viewType: 'mainThreadWebview-opencode.editor' } },
         },
       };
       await provider.addReviewComments([comment('comment-3')], async () => {});
@@ -1909,7 +1912,7 @@ describe('SidebarProvider editor panels', () => {
         return show!.id;
       });
       // The tab already shows the new chat, so the comment is there when the user returns.
-      expect(host.panel.title).toBe('Varro: New Session');
+      expect(host.panel.title).toBe('OpenCode: New Session');
       host.setVisible(true);
       host.receive({ type: 'frame', id: shown, message: { type: 'ready' } });
       await waitFor(() =>
@@ -1919,7 +1922,7 @@ describe('SidebarProvider editor panels', () => {
             id: shown,
             value: {
               type: 'files/dropped',
-              payload: [expect.objectContaining({ path: 'varro-review-comment:comment-1' })],
+              payload: [expect.objectContaining({ path: 'opencode-review-comment:comment-1' })],
             },
           })
         )
@@ -1953,7 +1956,7 @@ describe('SidebarProvider editor panels', () => {
       expect(host.panel.webview.postMessage).toHaveBeenCalledWith(
         expect.objectContaining({ type: 'show', id: shown, value: 'keep-focus' })
       );
-      expect(host.panel.title).toBe('Varro: New Session');
+      expect(host.panel.title).toBe('OpenCode: New Session');
     } finally {
       delete window.tabGroups;
       await provider.dispose();
@@ -1990,7 +1993,7 @@ describe('SidebarProvider editor panels', () => {
         async () => {}
       );
       expect(vscode.window.createWebviewPanel).toHaveBeenCalledWith(
-        'varro.editor',
+        'opencode.editor',
         expect.any(String),
         { viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
         expect.anything()
@@ -2138,11 +2141,11 @@ describe('SidebarProvider editor panels', () => {
         provider.addReviewComments([{ ...big('a'), comment: 'short' }, big('e')], revealSidebar)
       ).resolves.toEqual([{ id: 'e', reason: expect.stringContaining('256 KB') }]);
       expect(droppedFilesOf(editor).map((file) => file.path)).toEqual([
-        'varro-review-comment:a',
-        'varro-review-comment:b',
-        'varro-review-comment:c',
-        'varro-review-comment:d',
-        'varro-review-comment:a',
+        'opencode-review-comment:a',
+        'opencode-review-comment:b',
+        'opencode-review-comment:c',
+        'opencode-review-comment:d',
+        'opencode-review-comment:a',
       ]);
       expect(revealSidebar).not.toHaveBeenCalled();
     } finally {
@@ -2211,7 +2214,7 @@ describe('SidebarProvider editor panels', () => {
             id: alpha,
             value: {
               type: 'files/removed',
-              payload: { path: 'varro-review-comment:comment-2' },
+              payload: { path: 'opencode-review-comment:comment-2' },
             },
           })
         )
@@ -2246,7 +2249,7 @@ describe('SidebarProvider editor panels', () => {
       await waitFor(() =>
         expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
           type: 'files/dropped',
-          payload: [expect.objectContaining({ path: 'varro-review-comment:comment-1' })],
+          payload: [expect.objectContaining({ path: 'opencode-review-comment:comment-1' })],
         })
       );
       expect(posted).not.toContainEqual(expect.objectContaining({ type: 'files/dropped' }));
@@ -2401,7 +2404,7 @@ describe('SidebarProvider editor panels', () => {
     expect(sessionState.completed.has('plan-1')).toBe(false);
   });
 
-  it('alerts only for requested sibling events while Varro is hidden', async () => {
+  it('alerts only for requested sibling events while the extension is hidden', async () => {
     const contextProvider = createContextProvider();
     contextProvider.context.workspacePath = '/repo-a';
     contextProvider.context.workspaceFolders = [
@@ -2444,11 +2447,11 @@ describe('SidebarProvider editor panels', () => {
       { name: 'Repo B', path: '/repo-b', kinds: ['attention'], count: 1 },
     ]);
     const statusItemIndex = getVscodeMock().window.createStatusBarItem.mock.calls.findIndex(
-      ([id]) => id === 'varro.session-status'
+      ([id]) => id === 'opencode.session-status'
     );
     const statusItem =
       getVscodeMock().window.createStatusBarItem.mock.results[statusItemIndex]?.value;
-    expect(statusItem?.text).toBe('$(bell-dot) Varro: 1 workspace event');
+    expect(statusItem?.text).toBe('$(bell-dot) OpenCode: 1 workspace event');
     expect(statusItem?.tooltip).toContain('Repo B: 1');
     expect(statusItem?.show).toHaveBeenCalled();
 
@@ -2828,7 +2831,7 @@ describe('SidebarProvider editor panels', () => {
         info: {
           id: 'workspace-a',
           directory: '/repo-a',
-          metadata: { varro: { workspaceScope: 'workspace', schemaVersion: 1 } },
+          metadata: { opencode: { workspaceScope: 'workspace', schemaVersion: 1 } },
         },
       },
     });
@@ -2968,7 +2971,7 @@ describe('SidebarProvider editor panels', () => {
         payload: {
           id: 301,
           method: 'POST',
-          path: '/varro/session/nested/activate',
+          path: '/opencode/session/nested/activate',
           body: { directory: '/repo/packages/app' },
         },
       });
@@ -2982,7 +2985,7 @@ describe('SidebarProvider editor panels', () => {
         payload: {
           id: 302,
           method: 'POST',
-          path: '/varro/session/outside/activate',
+          path: '/opencode/session/outside/activate',
           body: { directory: '/outside' },
         },
       });
@@ -3859,9 +3862,9 @@ describe('SidebarProvider editor panels', () => {
     const restored = createPanel();
 
     await provider.deserializeWebviewPanel(restored.panel as never, {
-      'varro.editorViewId': 'editor-repo-b',
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-b' },
-      'varro.workspacePath': '/repo-b',
+      'opencode.editorViewId': 'editor-repo-b',
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-b' },
+      'opencode.workspacePath': '/repo-b',
     });
     restored.receive({ type: 'ready' });
 
@@ -3874,8 +3877,8 @@ describe('SidebarProvider editor panels', () => {
     const editor = await openNewEditorPanel(provider);
 
     expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledWith(
-      'varro.editor',
-      'Varro: New Session',
+      'opencode.editor',
+      'OpenCode: New Session',
       expect.anything(),
       { enableScripts: true, retainContextWhenHidden: true }
     );
@@ -3889,7 +3892,7 @@ describe('SidebarProvider editor panels', () => {
       },
     });
 
-    await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(editor.panel.webview.html).toContain('opencode-editor-surface'));
     const visibleHtml = editor.panel.webview.html;
     editor.ready();
     const internals = provider as unknown as {
@@ -3957,10 +3960,10 @@ describe('SidebarProvider editor panels', () => {
     editor.panel.options.retainContextWhenHidden = false;
     try {
       await provider.deserializeWebviewPanel(editor.panel as never, {
-        'varro.editorViewId': 'legacy-editor',
-        'varro.lastOpenedView': { type: 'session', sessionId: 'session-1' },
+        'opencode.editorViewId': 'legacy-editor',
+        'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1' },
       });
-      await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
+      await waitFor(() => expect(editor.panel.webview.html).toContain('opencode-editor-surface'));
       editor.ready();
       const internals = provider as unknown as {
         editorPanels: Map<
@@ -4159,7 +4162,7 @@ describe('SidebarProvider editor panels', () => {
       payload: {
         id: 1,
         method: 'POST',
-        path: '/varro/session/session-1/working?directory=%2Frepo',
+        path: '/opencode/session/session-1/working?directory=%2Frepo',
         body: { active: false },
       },
     });
@@ -4213,13 +4216,13 @@ describe('SidebarProvider editor panels', () => {
 
     it('closes the root session that OpenCode reports for the active tab', async () => {
       const storage = new Map<string, unknown>([
-        ['varro.workingSessionIds', ['session-1', 'session-2']],
+        ['opencode.workingSessionIds', ['session-1', 'session-2']],
       ]);
       const { provider, posted, target, unrelated } = await openRestoredSubagentTab({ storage });
 
       await provider.closeActiveEditorSession();
 
-      expect(storage.get('varro.workingSessionIds')).toEqual(['session-2']);
+      expect(storage.get('opencode.workingSessionIds')).toEqual(['session-2']);
       expect(posted).toContainEqual({
         type: 'working-sessions/sync',
         payload: { sessionIds: ['session-2'] },
@@ -4229,13 +4232,13 @@ describe('SidebarProvider editor panels', () => {
     });
 
     it('does not close a session that left the tab workspace', async () => {
-      const storage = new Map<string, unknown>([['varro.workingSessionIds', ['session-1']]]);
+      const storage = new Map<string, unknown>([['opencode.workingSessionIds', ['session-1']]]);
       const { provider, server, target } = await openRestoredSubagentTab({ storage });
       mockSessionTree(server, { child: { directory: '/elsewhere' } });
 
       await expect(provider.closeActiveEditorSession()).rejects.toThrow('does not belong');
 
-      expect(storage.get('varro.workingSessionIds')).toEqual(['session-1']);
+      expect(storage.get('opencode.workingSessionIds')).toEqual(['session-1']);
       expect(target.panel.dispose).not.toHaveBeenCalled();
     });
 
@@ -4270,7 +4273,7 @@ describe('SidebarProvider editor panels', () => {
     });
 
     it('ignores tab menu session actions in a new chat editor', async () => {
-      const storage = new Map<string, unknown>([['varro.workingSessionIds', ['session-1']]]);
+      const storage = new Map<string, unknown>([['opencode.workingSessionIds', ['session-1']]]);
       const { provider, server } = await createSidebarProviderInstance({
         workspaceState: createStoredWorkspaceState(storage),
       });
@@ -4290,7 +4293,7 @@ describe('SidebarProvider editor panels', () => {
         undefined,
         expect.anything()
       );
-      expect(storage.get('varro.workingSessionIds')).toEqual(['session-1']);
+      expect(storage.get('opencode.workingSessionIds')).toEqual(['session-1']);
       expect(draft.panel.dispose).not.toHaveBeenCalled();
       expect(draft.panel.webview.postMessage).not.toHaveBeenCalledWith(
         expect.objectContaining({ type: 'command/trash-session' })
@@ -4303,13 +4306,13 @@ describe('SidebarProvider editor panels', () => {
     const first = createPanel();
     const duplicate = createPanel();
     const state = {
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
     };
 
     await provider.deserializeWebviewPanel(first.panel as never, state);
     await provider.deserializeWebviewPanel(duplicate.panel as never, state);
 
-    expect(first.panel.title).toBe('Varro: Session');
+    expect(first.panel.title).toBe('OpenCode: Session');
     expect(getVscodeMock().Uri.joinPath).toHaveBeenCalledWith(
       expect.anything(),
       'assets',
@@ -4333,7 +4336,7 @@ describe('SidebarProvider editor panels', () => {
     };
     const storage = new Map<string, unknown>([
       [
-        'varro.sessionTrash',
+        'opencode.sessionTrash',
         [
           {
             rootID: trashedSession.id,
@@ -4355,7 +4358,7 @@ describe('SidebarProvider editor panels', () => {
     const restored = createPanel();
 
     await provider.deserializeWebviewPanel(restored.panel as never, {
-      'varro.lastOpenedView': { type: 'session', sessionId: trashedSession.id, timestamp: 1 },
+      'opencode.lastOpenedView': { type: 'session', sessionId: trashedSession.id, timestamp: 1 },
     });
     restored.receive({
       type: 'editor/route-changed',
@@ -4363,7 +4366,7 @@ describe('SidebarProvider editor panels', () => {
     });
     await Promise.resolve();
 
-    expect(restored.panel.title).toBe('Varro: New Session');
+    expect(restored.panel.title).toBe('OpenCode: New Session');
     expect(restored.panel.webview.postMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'command/open-session' })
     );
@@ -4375,12 +4378,12 @@ describe('SidebarProvider editor panels', () => {
     const duplicate = createPanel();
 
     await provider.deserializeWebviewPanel(first.panel as never, {
-      'varro.editorViewId': 'editor-shared',
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
+      'opencode.editorViewId': 'editor-shared',
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
     });
     await provider.deserializeWebviewPanel(duplicate.panel as never, {
-      'varro.editorViewId': 'editor-shared',
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-2', timestamp: 2 },
+      'opencode.editorViewId': 'editor-shared',
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-2', timestamp: 2 },
     });
 
     expect(first.panel.reveal).toHaveBeenCalledOnce();
@@ -4392,7 +4395,7 @@ describe('SidebarProvider editor panels', () => {
     const restored = createPanel();
 
     await provider.deserializeWebviewPanel(restored.panel as never, {
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
     });
     restored.receive({
       type: 'editor/route-changed',
@@ -4400,7 +4403,7 @@ describe('SidebarProvider editor panels', () => {
     });
     await Promise.resolve();
 
-    expect(restored.panel.title).toBe('Varro: Session');
+    expect(restored.panel.title).toBe('OpenCode: Session');
     expect(restored.panel.webview.postMessage).toHaveBeenCalledWith({
       type: 'command/open-session',
       payload: { sessionId: 'session-1' },
@@ -4420,7 +4423,7 @@ describe('SidebarProvider editor panels', () => {
     const restored = createPanel();
 
     await provider.deserializeWebviewPanel(restored.panel as never, {
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
     });
     restored.receive({ type: 'ready' });
     await waitFor(() =>
@@ -4436,7 +4439,7 @@ describe('SidebarProvider editor panels', () => {
     });
     await Promise.resolve();
 
-    expect(restored.panel.title).toBe('Varro: New Session');
+    expect(restored.panel.title).toBe('OpenCode: New Session');
     expect(restored.panel.webview.postMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'command/open-session' })
     );
@@ -4447,7 +4450,7 @@ describe('SidebarProvider editor panels', () => {
     const restored = createPanel();
 
     await provider.deserializeWebviewPanel(restored.panel as never, {
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
     });
     restored.receive({ type: 'ready' });
     await waitFor(() =>
@@ -4473,14 +4476,14 @@ describe('SidebarProvider editor panels', () => {
     });
     await Promise.resolve();
 
-    expect(restored.panel.title).toBe('Varro: New Session');
+    expect(restored.panel.title).toBe('OpenCode: New Session');
     expect(restored.panel.webview.postMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'command/open-session' })
     );
   });
 
   it.each([
-    { source: 'header', route: { type: 'new-session' }, title: 'Varro: New Session' },
+    { source: 'header', route: { type: 'new-session' }, title: 'OpenCode: New Session' },
     {
       source: 'notification',
       route: { type: 'session', sessionId: 'session-2', title: 'Notified session' },
@@ -4493,7 +4496,7 @@ describe('SidebarProvider editor panels', () => {
       const restored = createPanel();
 
       await provider.deserializeWebviewPanel(restored.panel as never, {
-        'varro.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
+        'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
       });
       restored.receive({
         type: 'commands/state',
@@ -4522,7 +4525,7 @@ describe('SidebarProvider editor panels', () => {
     const restored = createPanel();
 
     await provider.deserializeWebviewPanel(restored.panel as never, {
-      'varro.lastOpenedView': { type: 'session', sessionId: 'session-deleted', timestamp: 1 },
+      'opencode.lastOpenedView': { type: 'session', sessionId: 'session-deleted', timestamp: 1 },
     });
     const eventHandler = server.on.mock.calls.find(([type]) => type === 'event')?.[1];
     eventHandler?.({
@@ -4537,7 +4540,7 @@ describe('SidebarProvider editor panels', () => {
     });
     await Promise.resolve();
 
-    expect(restored.panel.title).toBe('Varro: New Session');
+    expect(restored.panel.title).toBe('OpenCode: New Session');
     expect(restored.panel.webview.postMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'command/open-session' })
     );
@@ -4607,7 +4610,7 @@ describe('SidebarProvider editor panels', () => {
     getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
 
     await provider.openSessionInEditor('root-session', 'Root', undefined, 'root-session');
-    await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(editor.panel.webview.html).toContain('opencode-editor-surface'));
     editor.receive({ type: 'ready' });
     editor.receive({
       type: 'commands/state',
@@ -4657,7 +4660,7 @@ describe('SidebarProvider editor panels', () => {
       variant: 'xhigh',
     });
 
-    expect(workspaceState.update).toHaveBeenCalledWith('varro.sessionSelectedModels', {
+    expect(workspaceState.update).toHaveBeenCalledWith('opencode.sessionSelectedModels', {
       'session-1': { providerID: 'openai', modelID: 'gpt-5.6-sol', variant: 'xhigh' },
     });
     expect(posted).toContainEqual({
@@ -4676,7 +4679,7 @@ describe('SidebarProvider editor panels', () => {
     getVscodeMock().window.createWebviewPanel.mockReturnValue(editor.panel);
 
     await provider.openSessionInEditor('session-1');
-    expect(editor.panel.title).toBe('Varro: Session');
+    expect(editor.panel.title).toBe('OpenCode: Session');
 
     (
       provider as unknown as {
@@ -4799,7 +4802,7 @@ describe('SidebarProvider editor panels', () => {
     await waitFor(() => expect(isVisible('session-1')).toBe(false));
   });
 
-  it('shows status attention only while every Varro chat is hidden', async () => {
+  it('shows status attention only while every OpenCode chat is hidden', async () => {
     const { provider } = await createSidebarProviderInstance();
     const sidebar = createPanel();
     await provider.resolveWebviewView(sidebar.panel as never, {} as never, {} as never);
@@ -4807,7 +4810,7 @@ describe('SidebarProvider editor panels', () => {
     sidebar.receive({ type: 'ready' });
     const sessionState = sessionStateOf(provider);
     const statusItem = getVscodeMock().window.createStatusBarItem.mock.results.find(
-      (result) => result.value.name === 'Varro Attention'
+      (result) => result.value.name === 'OpenCode Attention'
     )?.value;
 
     sessionState.handleServerEvent({
@@ -4849,7 +4852,7 @@ describe('SidebarProvider editor panels', () => {
     sidebar.setVisible(false);
 
     expect(statusItem?.show).toHaveBeenCalledOnce();
-    expect(statusItem?.text).toBe('$(bell-dot) Varro: 1 waiting');
+    expect(statusItem?.text).toBe('$(bell-dot) OpenCode: 1 waiting');
     expect(provider.getStatusBarClickAction()).toBe('attention');
 
     statusItem?.show.mockClear();
@@ -4871,7 +4874,7 @@ describe('SidebarProvider editor panels', () => {
 
     expect(statusItem?.show).not.toHaveBeenCalled();
     expect(statusItem?.hide).not.toHaveBeenCalled();
-    expect(statusItem?.text).toBe('$(bell-dot) Varro: 1 waiting');
+    expect(statusItem?.text).toBe('$(bell-dot) OpenCode: 1 waiting');
 
     sidebar.setVisible(true);
 
@@ -4909,10 +4912,10 @@ describe('SidebarProvider editor panels', () => {
     });
     sessionState.revealPermission('workspace-permission');
     const statusItem = getVscodeMock().window.createStatusBarItem.mock.results.find(
-      (result) => result.value.name === 'Varro Attention'
+      (result) => result.value.name === 'OpenCode Attention'
     )?.value;
 
-    expect(statusItem?.text).toBe('$(bell-dot) Varro: 1 waiting');
+    expect(statusItem?.text).toBe('$(bell-dot) OpenCode: 1 waiting');
     expect(provider.getStatusBarClickAction()).toBe('attention');
   });
 
@@ -4970,7 +4973,7 @@ describe('SidebarProvider editor panels', () => {
       properties: { requestID: 'question-1', sessionID: 'plan-1' },
     });
     const statusItem = getVscodeMock().window.createStatusBarItem.mock.results.find(
-      (result) => result.value.name === 'Varro Attention'
+      (result) => result.value.name === 'OpenCode Attention'
     )?.value;
     statusItem?.show.mockClear();
     statusItem?.hide.mockClear();
@@ -4993,7 +4996,7 @@ describe('SidebarProvider editor panels', () => {
     expect(statusItem?.show).not.toHaveBeenCalled();
   });
 
-  it('omits plan-specific notifications even when Varro is hidden', async () => {
+  it('omits plan-specific notifications even when the extension is hidden', async () => {
     const { provider } = await createSidebarProviderInstance();
     const { view } = attachTestView(provider);
     const sessionState = (
@@ -5051,7 +5054,7 @@ describe('SidebarProvider editor panels', () => {
     ]);
 
     await provider.openSessionInEditor('session-1');
-    await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(editor.panel.webview.html).toContain('opencode-editor-surface'));
     editor.receive({ type: 'ready' });
 
     await waitFor(() =>
@@ -5248,7 +5251,7 @@ describe('SidebarProvider editor panels', () => {
 
     let rejectedOwnershipWrite = false;
     workspaceState.update.mockImplementation((key: string) => {
-      if (!rejectedOwnershipWrite && key === 'varro.queuedMessages') {
+      if (!rejectedOwnershipWrite && key === 'opencode.queuedMessages') {
         rejectedOwnershipWrite = true;
         return Promise.reject(new Error('ownership write failed'));
       }
@@ -5332,7 +5335,7 @@ describe('SidebarProvider editor panels', () => {
 
     let ownershipWriteAttempts = 0;
     workspaceState.update.mockImplementation((key: string) => {
-      if (key !== 'varro.queuedMessages') return Promise.resolve();
+      if (key !== 'opencode.queuedMessages') return Promise.resolve();
       ownershipWriteAttempts += 1;
       return ownershipWriteAttempts <= 2
         ? Promise.reject(new Error(`ownership write ${ownershipWriteAttempts} failed`))
@@ -5358,7 +5361,7 @@ describe('SidebarProvider editor panels', () => {
   it('keeps interrupted recovery claimable until the elected view acknowledges it', async () => {
     const storage = new Map<string, unknown>([
       [
-        'varro.interruptedSessions',
+        'opencode.interruptedSessions',
         [{ id: 'session-1', title: 'Interrupted', directory: '/repo' }],
       ],
     ]);
@@ -5401,7 +5404,7 @@ describe('SidebarProvider editor panels', () => {
       payload: { claimId: 1, consumedSessionIds: ['session-1'] },
     });
     await Promise.resolve();
-    expect(storage.get('varro.interruptedSessions')).toEqual([
+    expect(storage.get('opencode.interruptedSessions')).toEqual([
       { id: 'session-1', title: 'Interrupted', directory: '/repo' },
     ]);
 
@@ -5409,12 +5412,12 @@ describe('SidebarProvider editor panels', () => {
       type: 'recovery/interrupted-sessions-ack',
       payload: { claimId: 2, consumedSessionIds: ['session-1'] },
     });
-    await waitFor(() => expect(storage.get('varro.interruptedSessions')).toEqual([]));
+    await waitFor(() => expect(storage.get('opencode.interruptedSessions')).toEqual([]));
     await provider.dispose();
 
     const restarted = await createSidebarProviderInstance({ workspaceState });
     const third = await openNewEditorPanel(restarted.provider);
-    await waitFor(() => expect(third.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(third.panel.webview.html).toContain('opencode-editor-surface'));
     third.receive({ type: 'ready' });
     await Promise.resolve();
     expect(third.panel.webview.postMessage).not.toHaveBeenCalledWith(
@@ -5425,7 +5428,7 @@ describe('SidebarProvider editor panels', () => {
   it('partitions interrupted recovery claims by endpoint workspace', async () => {
     const storage = new Map<string, unknown>([
       [
-        'varro.interruptedSessions',
+        'opencode.interruptedSessions',
         [
           { id: 'session-a', title: 'A', directory: '/repo-a' },
           { id: 'session-b', title: 'B', directory: '/repo-b' },
@@ -5481,7 +5484,7 @@ describe('SidebarProvider editor panels', () => {
   it('reassigns interrupted recovery when the claiming view changes workspace', async () => {
     const storage = new Map<string, unknown>([
       [
-        'varro.interruptedSessions',
+        'opencode.interruptedSessions',
         [{ id: 'session-a', title: 'Interrupted', directory: '/repo-a' }],
       ],
     ]);
@@ -5509,22 +5512,22 @@ describe('SidebarProvider editor panels', () => {
 
   it('retains legacy interrupted recovery until bootstrap resolves its workspace', async () => {
     const storage = new Map<string, unknown>([
-      ['varro.interruptedSessions', [{ id: 'session-legacy', title: 'Legacy' }]],
+      ['opencode.interruptedSessions', [{ id: 'session-legacy', title: 'Legacy' }]],
     ]);
     const workspaceState = createStoredWorkspaceState(storage);
     const { provider, server } = await createSidebarProviderInstance({ workspaceState });
     const editor = createPanel();
     await provider.deserializeWebviewPanel(editor.panel as never, {
-      'varro.editorViewId': 'editor-legacy',
-      'varro.workspacePath': '/repo-b',
+      'opencode.editorViewId': 'editor-legacy',
+      'opencode.workspacePath': '/repo-b',
     });
-    await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(editor.panel.webview.html).toContain('opencode-editor-surface'));
     editor.receive({ type: 'ready' });
     await Promise.resolve();
     expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(
       expect.objectContaining({ type: 'recovery/interrupted-sessions' })
     );
-    expect(storage.get('varro.interruptedSessions')).toEqual([
+    expect(storage.get('opencode.interruptedSessions')).toEqual([
       { id: 'session-legacy', title: 'Legacy' },
     ]);
     server.request.mockImplementation(async (_method: string, path: string) => {
@@ -5550,7 +5553,7 @@ describe('SidebarProvider editor panels', () => {
   it('redelivers an unacknowledged recovery claim after the webview reloads', async () => {
     const storage = new Map<string, unknown>([
       [
-        'varro.interruptedSessions',
+        'opencode.interruptedSessions',
         [{ id: 'session-1', title: 'Interrupted', directory: '/repo' }],
       ],
     ]);
@@ -5558,9 +5561,9 @@ describe('SidebarProvider editor panels', () => {
     const { provider } = await createSidebarProviderInstance({ workspaceState });
     const editor = createPanel();
     await provider.deserializeWebviewPanel(editor.panel as never, {
-      'varro.editorViewId': 'editor-recovery',
+      'opencode.editorViewId': 'editor-recovery',
     });
-    await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(editor.panel.webview.html).toContain('opencode-editor-surface'));
     editor.receive({ type: 'ready' });
     await waitFor(() =>
       expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
@@ -5587,7 +5590,7 @@ describe('SidebarProvider editor panels', () => {
         payload: { claimId: 2, sessionIds: ['session-1'] },
       })
     );
-    expect(storage.get('varro.interruptedSessions')).toEqual([
+    expect(storage.get('opencode.interruptedSessions')).toEqual([
       { id: 'session-1', title: 'Interrupted', directory: '/repo' },
     ]);
     await provider.dispose();
@@ -5596,7 +5599,7 @@ describe('SidebarProvider editor panels', () => {
   it('retains failed recovery work without retrying until the webview reloads', async () => {
     const storage = new Map<string, unknown>([
       [
-        'varro.interruptedSessions',
+        'opencode.interruptedSessions',
         [{ id: 'session-1', title: 'Interrupted', directory: '/repo' }],
       ],
     ]);
@@ -5604,9 +5607,9 @@ describe('SidebarProvider editor panels', () => {
     const { provider } = await createSidebarProviderInstance({ workspaceState });
     const editor = createPanel();
     await provider.deserializeWebviewPanel(editor.panel as never, {
-      'varro.editorViewId': 'editor-recovery',
+      'opencode.editorViewId': 'editor-recovery',
     });
-    await waitFor(() => expect(editor.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(editor.panel.webview.html).toContain('opencode-editor-surface'));
     editor.receive({ type: 'ready' });
     await waitFor(() =>
       expect(editor.panel.webview.postMessage).toHaveBeenCalledWith({
@@ -5621,11 +5624,11 @@ describe('SidebarProvider editor panels', () => {
       payload: { claimId: 1, consumedSessionIds: [] },
     });
     await waitFor(() =>
-      expect(workspaceState.update).toHaveBeenCalledWith('varro.interruptedSessions', [
+      expect(workspaceState.update).toHaveBeenCalledWith('opencode.interruptedSessions', [
         { id: 'session-1', title: 'Interrupted', directory: '/repo' },
       ])
     );
-    expect(storage.get('varro.interruptedSessions')).toEqual([
+    expect(storage.get('opencode.interruptedSessions')).toEqual([
       { id: 'session-1', title: 'Interrupted', directory: '/repo' },
     ]);
     expect(editor.panel.webview.postMessage).not.toHaveBeenCalledWith(
@@ -5654,7 +5657,7 @@ describe('SidebarProvider editor panels', () => {
   it('releases failed recovery only when its claimant endpoint becomes unready', async () => {
     const storage = new Map<string, unknown>([
       [
-        'varro.interruptedSessions',
+        'opencode.interruptedSessions',
         [{ id: 'session-a', title: 'Interrupted', directory: '/repo-a' }],
       ],
     ]);
@@ -5671,15 +5674,15 @@ describe('SidebarProvider editor panels', () => {
     const claimant = createPanel();
     const unrelated = createPanel();
     await provider.deserializeWebviewPanel(claimant.panel as never, {
-      'varro.editorViewId': 'editor-claimant',
-      'varro.workspacePath': '/repo-a',
+      'opencode.editorViewId': 'editor-claimant',
+      'opencode.workspacePath': '/repo-a',
     });
     await provider.deserializeWebviewPanel(unrelated.panel as never, {
-      'varro.editorViewId': 'editor-unrelated',
-      'varro.workspacePath': '/repo-b',
+      'opencode.editorViewId': 'editor-unrelated',
+      'opencode.workspacePath': '/repo-b',
     });
-    await waitFor(() => expect(claimant.panel.webview.html).toContain('varro-editor-surface'));
-    await waitFor(() => expect(unrelated.panel.webview.html).toContain('varro-editor-surface'));
+    await waitFor(() => expect(claimant.panel.webview.html).toContain('opencode-editor-surface'));
+    await waitFor(() => expect(unrelated.panel.webview.html).toContain('opencode-editor-surface'));
     claimant.receive({ type: 'ready' });
     unrelated.receive({ type: 'ready' });
     await waitFor(() =>
@@ -5694,7 +5697,7 @@ describe('SidebarProvider editor panels', () => {
     });
     await waitFor(() =>
       expect(workspaceState.update).toHaveBeenCalledWith(
-        'varro.interruptedSessions',
+        'opencode.interruptedSessions',
         expect.any(Array)
       )
     );
@@ -5734,7 +5737,7 @@ describe('SidebarProvider editor panels', () => {
     const { provider } = await createSidebarProviderInstance();
     const editor = createPanel();
     await provider.deserializeWebviewPanel(editor.panel as never, {
-      'varro.editorViewId': 'editor-draft',
+      'opencode.editorViewId': 'editor-draft',
     });
     editor.receive({ type: 'ready' });
     await waitFor(() =>
@@ -5754,7 +5757,7 @@ describe('SidebarProvider editor panels', () => {
     };
     vi.spyOn(internals.droppedFilesService, 'fromContent').mockResolvedValue([
       {
-        path: '/tmp/varro/image.png',
+        path: '/tmp/opencode/image.png',
         relativePath: 'image.png',
         type: 'file',
       },
@@ -5783,13 +5786,13 @@ describe('SidebarProvider editor panels', () => {
     });
     await waitFor(() =>
       expect(internals.draftImages.list('editor-draft')[0]?.contextFile?.path).toBe(
-        '/tmp/varro/image.png'
+        '/tmp/opencode/image.png'
       )
     );
 
     editor.panel.dispose();
 
-    await waitFor(() => expect(removeOwnedFiles).toHaveBeenCalledWith(['/tmp/varro/image.png']));
+    await waitFor(() => expect(removeOwnedFiles).toHaveBeenCalledWith(['/tmp/opencode/image.png']));
     expect(internals.draftImages.list('editor-draft')).toEqual([]);
   });
 
@@ -5797,10 +5800,10 @@ describe('SidebarProvider editor panels', () => {
     const { provider } = await createSidebarProviderInstance();
     const editor = createPanel();
     await provider.deserializeWebviewPanel(editor.panel as never, {
-      'varro.editorViewId': 'editor-draft',
+      'opencode.editorViewId': 'editor-draft',
     });
     const contextFile: DroppedFile = {
-      path: '/tmp/varro/image.png',
+      path: '/tmp/opencode/image.png',
       relativePath: 'image.png',
       type: 'file',
     };
@@ -5880,10 +5883,10 @@ describe('SidebarProvider editor panels', () => {
       () => available
     );
     available = false;
-    finishStore([{ path: '/tmp/varro/late.png', relativePath: 'late.png', type: 'file' }]);
+    finishStore([{ path: '/tmp/opencode/late.png', relativePath: 'late.png', type: 'file' }]);
     await operation;
 
-    expect(removeOwnedFile).toHaveBeenCalledWith('/tmp/varro/late.png');
+    expect(removeOwnedFile).toHaveBeenCalledWith('/tmp/opencode/late.png');
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -5948,7 +5951,7 @@ describe('SidebarProvider editor panels', () => {
     await provider.openSessionInEditor('session-1');
 
     expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledTimes(2);
-    expect(second.panel.title).toBe('Varro: Session');
+    expect(second.panel.title).toBe('OpenCode: Session');
   });
 
   it('leaves panels open while the extension deactivates so VS Code can restore them', async () => {
@@ -5987,7 +5990,7 @@ describe('SidebarProvider editor panels', () => {
       panel.panel.visible = false;
 
       await provider.deserializeWebviewPanel(panel.panel as never, {
-        'varro.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
+        'opencode.lastOpenedView': { type: 'session', sessionId: 'session-1', timestamp: 1 },
       });
 
       expect(panel.panel.webview.html).toContain('--vscode-editor-background');
@@ -6039,13 +6042,13 @@ describe('SidebarProvider editor panels', () => {
 
 describe('SidebarProvider chat commands', () => {
   const COMMAND_CONTEXT_KEYS = [
-    'varro:canAbortSession',
-    'varro:canSwitchSessions',
-    'varro:canNavigateBack',
-    'varro:canNavigateForward',
+    'opencode:canAbortSession',
+    'opencode:canSwitchSessions',
+    'opencode:canNavigateBack',
+    'opencode:canNavigateForward',
   ];
 
-  /** The last value Varro set for each command context key. */
+  /** The last value the extension set for each command context key. */
   function commandContext() {
     const values: Record<string, boolean> = {};
     const calls: ReadonlyArray<readonly unknown[]> =
@@ -6087,20 +6090,20 @@ describe('SidebarProvider chat commands', () => {
       await provider.handleMessage({ type: 'ready' });
       await provider.handleMessage(commandState(false));
       expect(commandContext()).toEqual({
-        'varro:canAbortSession': false,
-        'varro:canSwitchSessions': false,
-        'varro:canNavigateBack': false,
-        'varro:canNavigateForward': false,
+        'opencode:canAbortSession': false,
+        'opencode:canSwitchSessions': false,
+        'opencode:canNavigateBack': false,
+        'opencode:canNavigateForward': false,
       });
 
       const editor = await focusEditorChat(provider);
       editor.receive(commandState(true, true));
       await waitFor(() =>
         expect(commandContext()).toEqual({
-          'varro:canAbortSession': true,
-          'varro:canSwitchSessions': true,
-          'varro:canNavigateBack': true,
-          'varro:canNavigateForward': false,
+          'opencode:canAbortSession': true,
+          'opencode:canSwitchSessions': true,
+          'opencode:canNavigateBack': true,
+          'opencode:canNavigateForward': false,
         })
       );
 
@@ -6115,9 +6118,9 @@ describe('SidebarProvider chat commands', () => {
       editor.receive(commandState(false));
       await waitFor(() =>
         expect(commandContext()).toEqual({
-          'varro:canAbortSession': false,
-          'varro:canSwitchSessions': false,
-          'varro:canNavigateBack': false,
+          'opencode:canAbortSession': false,
+          'opencode:canSwitchSessions': false,
+          'opencode:canNavigateBack': false,
         })
       );
     } finally {
@@ -6132,14 +6135,14 @@ describe('SidebarProvider chat commands', () => {
       await provider.handleMessage(commandState(false));
       const editor = await focusEditorChat(provider);
       editor.receive(commandState(true, true));
-      await waitFor(() => expect(commandContext()['varro:canAbortSession']).toBe(true));
+      await waitFor(() => expect(commandContext()['opencode:canAbortSession']).toBe(true));
 
       editor.panel.dispose();
 
       expect(commandContext()).toMatchObject({
-        'varro:canAbortSession': false,
-        'varro:canSwitchSessions': false,
-        'varro:canNavigateBack': false,
+        'opencode:canAbortSession': false,
+        'opencode:canSwitchSessions': false,
+        'opencode:canNavigateBack': false,
       });
     } finally {
       await provider.dispose();
@@ -6246,7 +6249,7 @@ describe('SidebarProvider chat commands', () => {
       await provider.focusChat();
 
       expect(getVscodeMock().window.createWebviewPanel).toHaveBeenCalledExactlyOnceWith(
-        'varro.editor',
+        'opencode.editor',
         expect.any(String),
         expect.objectContaining({ preserveFocus: false }),
         expect.anything()
@@ -6394,14 +6397,14 @@ describe('SidebarProvider chat commands', () => {
       const handler = vscode.window.registerUriHandler.mock.calls.at(-1)?.[0];
       if (!handler) throw new Error('Missing notification URI handler');
       await handler.handleUri({
-        authority: 'koltyakov.varro',
+        authority: 'kiakimov.opencode',
         path: '/notification',
         query: 'session=child&root=root&directory=%2Frepo',
       } as never);
 
       expect(vscode.window.createWebviewPanel).toHaveBeenCalledOnce();
       await waitFor(() => expect(editor.panel.webview.html).toContain('"sessionId":"child"'));
-      expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith('varro.chat.focusInput');
+      expect(vscode.commands.executeCommand).not.toHaveBeenCalledWith('opencode.chat.focusInput');
       expect(vscode.window.showWarningMessage).not.toHaveBeenCalled();
     } finally {
       await provider.dispose();

@@ -295,9 +295,9 @@ for (const measured of [false, true]) {
         // SAFETY: The isolated fixture installs typed persistence and production-event replay helpers.
         const harness = (
           window as typeof window & {
-            __varroE2E: { getSessionMessages(id: string): MessageEntry[] };
+            __openCodeE2E: { getSessionMessages(id: string): MessageEntry[] };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return harness.getSessionMessages(sessionID).at(-1)!.info;
       }, SESSION_ID);
       if (template.role !== 'assistant') throw new Error('Expected an assistant fixture');
@@ -323,10 +323,10 @@ for (const measured of [false, true]) {
         type Reversal = FrameSample & { delta: number; anchor: string; lastEvents?: string };
         // SAFETY: The isolated fixture installs typed persistence and production-event replay helpers.
         const host = window as typeof window & {
-          __varroE2E: Harness;
+          __openCodeE2E: Harness;
           __sendToExtension?: Window['__sendToExtension'];
         };
-        const harness = host.__varroE2E;
+        const harness = host.__openCodeE2E;
         const viewport = document.querySelector<HTMLElement>('.interactive-list')!;
         const liveStatus = new Map<string, ToolPart['state']['status']>();
         const requests: string[] = [];

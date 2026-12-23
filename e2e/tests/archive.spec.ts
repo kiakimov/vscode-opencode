@@ -16,9 +16,9 @@ test('archives an overflow completed session', async ({ page }) => {
   const deleteCount = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return (
       value?.requests.filter(
         (request) => request.method === 'DELETE' && request.path.startsWith('/session/')
@@ -53,21 +53,21 @@ test('restores a recycle-bin session back into the list', async ({ page }) => {
   const restoreRequest = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return (
       value?.requests.find(
         (request) =>
           request.method === 'POST' &&
-          request.path === '/varro/session-trash/session-row-archive-a/restore'
+          request.path === '/opencode/session-trash/session-row-archive-a/restore'
       ) || null
     );
   });
 
   expect(restoreRequest).toMatchObject({
     method: 'POST',
-    path: '/varro/session-trash/session-row-archive-a/restore',
+    path: '/opencode/session-trash/session-row-archive-a/restore',
   });
 });
 
@@ -91,21 +91,21 @@ test('permanently deletes a recycle-bin session', async ({ page }) => {
   const deleteRequest = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return (
       value?.requests.find(
         (request) =>
           request.method === 'DELETE' &&
-          request.path === '/varro/session-trash/session-row-archive-a/delete'
+          request.path === '/opencode/session-trash/session-row-archive-a/delete'
       ) || null
     );
   });
 
   expect(deleteRequest).toMatchObject({
     method: 'DELETE',
-    path: '/varro/session-trash/session-row-archive-a/delete',
+    path: '/opencode/session-trash/session-row-archive-a/delete',
   });
 });
 
@@ -124,18 +124,18 @@ test('empties the recycle bin from the grouped sessions view', async ({ page }) 
   const emptyRequest = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return (
       value?.requests.find(
-        (request) => request.method === 'DELETE' && request.path === '/varro/session-trash'
+        (request) => request.method === 'DELETE' && request.path === '/opencode/session-trash'
       ) || null
     );
   });
 
   expect(emptyRequest).toMatchObject({
     method: 'DELETE',
-    path: '/varro/session-trash',
+    path: '/opencode/session-trash',
   });
 });

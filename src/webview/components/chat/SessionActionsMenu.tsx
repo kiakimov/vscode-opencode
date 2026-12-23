@@ -183,7 +183,7 @@ export function SessionActionsMenu(props: {
     const active = !isWorking();
     props.state.close();
     try {
-      const ids = await client.varro.session.setWorkingSession(id, active, directory);
+      const ids = await client.opencode.session.setWorkingSession(id, active, directory);
       setState(storePath('workingSessionIds', ids));
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
@@ -195,7 +195,7 @@ export function SessionActionsMenu(props: {
     const todo = !isTodo();
     props.state.close();
     try {
-      const todoSessionIds = await client.varro.session.setTodo(sessionId, todo, { directory });
+      const todoSessionIds = await client.opencode.session.setTodo(sessionId, todo, { directory });
       setState(storePath('todoSessionIds', todoSessionIds));
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));

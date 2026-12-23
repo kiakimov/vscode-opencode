@@ -436,7 +436,7 @@ export function BackgroundProcessDialog(props: {
                     >
                       {(reason) => (
                         <div class="background-process-stuck" role="note">
-                          Possibly stuck: {reason()} Varro never stops it automatically.
+                          Possibly stuck: {reason()} The extension never stops it automatically.
                         </div>
                       )}
                     </Show>

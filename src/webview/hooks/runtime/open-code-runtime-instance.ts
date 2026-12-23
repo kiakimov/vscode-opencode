@@ -341,7 +341,7 @@ type PermissionDecisionReference = {
 };
 
 type PermissionJudgeOutcome =
-  | { type: 'decision'; response: Awaited<ReturnType<typeof client.varro.judgePermission>> }
+  | { type: 'decision'; response: Awaited<ReturnType<typeof client.opencode.judgePermission>> }
   | { type: 'error'; error: unknown }
   | { type: 'timeout' };
 
@@ -1470,7 +1470,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
   } = sessionLifecycleOperations;
 
   async function deleteSessionImmediately(id: string, options?: { directory?: string }) {
-    await client.varro.session.deleteImmediately(id, {
+    await client.opencode.session.deleteImmediately(id, {
       directory: options?.directory ?? getSessionDirectory(id),
     });
     hideDeletedSessionTree(id);
@@ -1496,7 +1496,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     if (existing && !isSessionTitleFallbackCandidate(existing.title)) return Promise.resolve();
 
     const fallback = (async () => {
-      const renamed = await client.varro.session.renameIfUntitled(sessionId, {
+      const renamed = await client.opencode.session.renameIfUntitled(sessionId, {
         directory: getSessionDirectory(sessionId),
       });
       if (!renamed) return;
@@ -2498,7 +2498,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
         if (attempt.automationLease === undefined) {
           throw new Error('Permission automation lease is unavailable');
         }
-        const response = await client.varro.judgePermission(request, {
+        const response = await client.opencode.judgePermission(request, {
           permissionAutomationLease: attempt.automationLease,
         });
         return { type: 'decision', response };
@@ -2654,7 +2654,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     const session = appStore.state.sessions.find((entry) => entry.id === sessionId);
     if (!session?.transfer) return;
     // Closing asks the host to confirm the 404 and forget the moved session's saved row.
-    void client.varro.session
+    void client.opencode.session
       .setWorkingSession(sessionId, false, session.transfer.originDirectory)
       .catch(logError.bind(null, 'forgetMissingTransfer'));
   }
@@ -3260,7 +3260,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
       await loadRecycleBin();
     },
     restoreSessionTreeFromRecycleBin: async (sessionId) => {
-      const restored = await client.varro.recycleBin.restore(sessionId);
+      const restored = await client.opencode.recycleBin.restore(sessionId);
       if (restored) {
         await Promise.all([loadSessions(), loadRecycleBin(), hydrateSessionStatuses()]);
       }
@@ -3323,7 +3323,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
           routingStore.getSelectedModelForSession(sessionId) ?? appStore.state.selectedModel,
       }),
     sendMessage,
-    openPlan: (content) => client.varro.openPlan(content),
+    openPlan: (content) => client.opencode.openPlan(content),
     createSession: (workspaceTarget) =>
       createSession(undefined, permissionsStore.getPermissionModeForSession(null), workspaceTarget),
     getMessageCount: () => appStore.state.messages.length,
@@ -3385,7 +3385,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     setDraftPermissionMode: permissionsStore.setDraftPermissionMode,
     saveProjectPermissionMode: permissionsStore.saveProjectPermissionMode,
     updateSessionPermission: (sessionId, mode, input) =>
-      client.varro.session.updatePermissionMode(sessionId, mode, {
+      client.opencode.session.updatePermissionMode(sessionId, mode, {
         directory: getSessionDirectory(sessionId),
         defaultPermission: mode === 'default' ? input.permission : undefined,
       }),
@@ -3413,7 +3413,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
       const metadata = createSessionWorkspaceMetadata(scope);
       const setup = takeNewChatDraftSetup();
       return client.session.create(
-        { ...body, metadata: setup ? { varro: { ...metadata.varro, setup } } : metadata },
+        { ...body, metadata: setup ? { opencode: { ...metadata.opencode, setup } } : metadata },
         { directory: directory ?? undefined }
       );
     },
@@ -3461,7 +3461,7 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     setPermissionModeForSession: permissionsStore.setPermissionModeForSession,
     setPendingSessionPermissionMode: permissionsStore.setPendingSessionPermissionMode,
     persistConfirmedPermissionModeForSession: (sessionId, mode, directory) =>
-      client.varro.session
+      client.opencode.session
         .updatePermissionMode(sessionId, mode, {
           directory,
           preconfigured: true,
@@ -3482,13 +3482,13 @@ export function createOpenCodeRuntime(): OpenCodeRuntime {
     loadRecycleBin,
     selectSession,
     logError,
-    restoreRecycleBinEntry: (rootID) => client.varro.recycleBin.restore(rootID),
+    restoreRecycleBinEntry: (rootID) => client.opencode.recycleBin.restore(rootID),
     loadSessions,
     hydrateSessionStatuses,
     getRecycleBinEntries: () => appStore.state.recycleBinEntries,
-    deleteRecycleBinEntry: (rootID) => client.varro.recycleBin.delete(rootID),
+    deleteRecycleBinEntry: (rootID) => client.opencode.recycleBin.delete(rootID),
     clearDeletedSessionState,
-    emptyRecycleBin: () => client.varro.recycleBin.empty(),
+    emptyRecycleBin: () => client.opencode.recycleBin.empty(),
   });
 
   function isLoadedActiveSession(id: string, directory?: string) {

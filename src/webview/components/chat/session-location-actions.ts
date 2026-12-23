@@ -27,7 +27,7 @@ async function requestWorktreeAction(
   action: 'merge' | 'move'
 ): Promise<boolean> {
   try {
-    const location = await client.varro.session.location(sessionId, { directory });
+    const location = await client.opencode.session.location(sessionId, { directory });
     if (
       !location.isGitWorktree ||
       !isSameWorkspacePath(location.directory, directory) ||

@@ -22,12 +22,12 @@ async function terminateWindowsOwner({ pid, birthIdentity, executable }) {
       '-NonInteractive',
       '-Command',
       `$ErrorActionPreference = 'Stop'
-       $p = [Diagnostics.Process]::GetProcessById([int]$env:VARRO_STOP_PID)
+       $p = [Diagnostics.Process]::GetProcessById([int]$env:OC_VSCODE_STOP_PID)
        try {
          $null = $p.Handle
          $ticks = $p.StartTime.ToUniversalTime().Ticks
          $birth = 'win32:' + ($ticks - ($ticks % 10)).ToString()
-         if ($birth -cne $env:VARRO_STOP_BIRTH -or $p.MainModule.FileName -ine $env:VARRO_STOP_EXE) {
+         if ($birth -cne $env:OC_VSCODE_STOP_BIRTH -or $p.MainModule.FileName -ine $env:OC_VSCODE_STOP_EXE) {
            throw 'Native test server identity changed before termination'
          }
          $p.Kill()
@@ -37,9 +37,9 @@ async function terminateWindowsOwner({ pid, birthIdentity, executable }) {
     {
       env: {
         ...process.env,
-        VARRO_STOP_PID: String(pid),
-        VARRO_STOP_BIRTH: birthIdentity,
-        VARRO_STOP_EXE: executable,
+        OC_VSCODE_STOP_PID: String(pid),
+        OC_VSCODE_STOP_BIRTH: birthIdentity,
+        OC_VSCODE_STOP_EXE: executable,
       },
       timeout: 10_000,
       windowsHide: true,

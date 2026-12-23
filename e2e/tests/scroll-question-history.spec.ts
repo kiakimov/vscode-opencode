@@ -10,8 +10,8 @@ async function replay(page: Page, event: ServerEvent) {
   await page.evaluate((serverEvent) => {
     // SAFETY: The isolated E2E page installs this fixture-only transport.
     const harness = (
-      window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-    ).__varroE2E!;
+      window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+    ).__openCodeE2E!;
     harness.replayServerEvent(serverEvent);
   }, event);
 }
@@ -129,7 +129,7 @@ test('keeps a child question still while a parent command appears and finishes',
   ).toBeLessThanOrEqual(1);
 });
 
-// Skip uses the backend's dismissal error, which Varro recognizes as a skipped question.
+// Skip uses the backend's dismissal error, which the extension recognizes as a skipped question.
 // Any other tool error after Skip takes the ordinary failed-tool path.
 const questionOutcomes = [
   { name: 'Submit', button: 'Submit' },
@@ -151,9 +151,9 @@ for (const outcome of questionOutcomes) {
     const { info, parts } = await page.evaluate((id) => {
       // SAFETY: The loaded E2E harness exposes the current session's typed messages.
       const host = window as typeof window & {
-        __varroE2E: { getSessionMessages(sessionId: string): MessageEntry[] };
+        __openCodeE2E: { getSessionMessages(sessionId: string): MessageEntry[] };
       };
-      return host.__varroE2E.getSessionMessages(id).at(-1)!;
+      return host.__openCodeE2E.getSessionMessages(id).at(-1)!;
     }, sessionID);
     const tool = parts[0];
     if (info.role !== 'assistant' || tool?.type !== 'tool' || tool.state.status !== 'running')
@@ -163,7 +163,7 @@ for (const outcome of questionOutcomes) {
       properties: { info: { ...info, finish: undefined, time: { created: info.time.created } } },
     });
     // The server reports the session busy while the question and its continuation run. An idle
-    // status read here makes Varro settle the unfinished reply locally, which a real turn never does.
+    // status read here makes the extension settle the unfinished reply locally, which a real turn never does.
     await replay(page, {
       type: 'session.status',
       properties: { sessionID, status: { type: 'busy' } },
@@ -220,9 +220,9 @@ for (const outcome of questionOutcomes) {
           // SAFETY: The loaded E2E harness records the webview's mock API requests.
           (
             window as Window & {
-              __varroE2E?: { requests: Array<{ method: string; path: string }> };
+              __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
             }
-          ).__varroE2E!.requests.filter(
+          ).__openCodeE2E!.requests.filter(
             (request) => request.method === expectedMethod && request.path.startsWith(prefix)
           ).length,
         { method, path }
@@ -242,7 +242,7 @@ for (const outcome of questionOutcomes) {
       },
     });
     await expect(list.getByText('Continuing after the question.')).toBeVisible();
-    // A quiet streamed answer makes Varro recheck the server's status. Stream the rest only after
+    // A quiet streamed answer makes the extension recheck the server's status. Stream the rest only after
     // that read, so this ordering is exercised on every run rather than only under load.
     await expect.poll(statusReads).toBeGreaterThan(statusReadsBeforeText);
     for (const delta of ['\n\nThe next paragraph', ' arrives in pieces.', '\n\nOne more line.']) {
@@ -333,7 +333,7 @@ for (const fontSize of [13, 13.5, 14]) {
     await page.goto('/e2e/harness/index.html?scenario=linked-tool-question&history=1');
     const list = page.locator('.interactive-list');
     await expect(list).toBeVisible();
-    await page.addStyleTag({ content: `:root { --varro-chat-font-size: ${fontSize}px; }` });
+    await page.addStyleTag({ content: `:root { --opencode-chat-font-size: ${fontSize}px; }` });
     await waitForAnimationFrames(page, 30);
     const samples = await list.evaluate(async (element) => {
       const rows = () => [...element.querySelectorAll<HTMLElement>('[data-msg-id]')];

@@ -4,7 +4,7 @@ import type { EditorContext, ExtensionMessage } from '../../src/shared/protocol'
 import { waitForHarnessStartup } from './helpers';
 
 interface PinHarnessWindow extends Window {
-  __varroE2E?: {
+  __openCodeE2E?: {
     requests: Array<{ method: string; path: string; body?: unknown }>;
   };
 }
@@ -20,9 +20,9 @@ async function updateEditorContext(
         {
           type: 'context/update',
           payload: {
-            workspacePath: '/workspace/varro',
+            workspacePath: '/workspace/opencode',
             activeFile: {
-              path: `/workspace/varro/src/${context.filename}`,
+              path: `/workspace/opencode/src/${context.filename}`,
               relativePath: `src/${context.filename}`,
               language: 'typescript',
             },
@@ -94,7 +94,7 @@ for (const selected of [false, true]) {
           page.evaluate(() => {
             // SAFETY: The isolated harness records the actual outgoing API request bodies.
             const harness = window as PinHarnessWindow;
-            const request = harness.__varroE2E?.requests.find(
+            const request = harness.__openCodeE2E?.requests.find(
               (candidate) => candidate.method === 'POST' && candidate.path.includes('prompt_async')
             );
             // SAFETY: The prompt endpoint receives protocol-shaped text and file parts.

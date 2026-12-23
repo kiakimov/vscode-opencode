@@ -25,14 +25,14 @@ async function updateReasoning(page: Page, count: number, completed = false) {
       // SAFETY: The isolated harness installs these mock message accessors.
       const harness = (
         window as typeof window & {
-          __varroE2E: {
+          __openCodeE2E: {
             getSessionMessages: (id: string) => Array<{ info: Message; parts: Part[] }>;
             updateMessageInfo: (info: Message) => void;
             updateMessagePart: (part: Part) => void;
             updateSessionStatus: (id: string, status: { type: 'busy' }) => void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const info = harness
         .getSessionMessages(sessionID)
         .map((message) => message.info)
@@ -256,11 +256,11 @@ async function startLiveReasoning(page: Page, history = 0) {
         // SAFETY: This controlled page exposes only the mock replay transport.
         (
           window as typeof window & {
-            __varroE2E: {
+            __openCodeE2E: {
               replayServerEvent: (event: ServerEvent, message?: MessageEntry) => void;
             };
           }
-        ).__varroE2E.replayServerEvent(payload, message),
+        ).__openCodeE2E.replayServerEvent(payload, message),
       [event, projected] as const
     );
   const reasoning: Extract<Part, { type: 'reasoning' }> = {
@@ -371,8 +371,8 @@ test('keeps the transcript still when the next step refreshes open completed rea
   const detailRequests = await page.evaluate(() =>
     // SAFETY: The isolated harness exposes its recorded API requests.
     (
-      window as typeof window & { __varroE2E: { requests: Array<{ path: string }> } }
-    ).__varroE2E.requests.filter((request) => request.path.includes('/part/thought'))
+      window as typeof window & { __openCodeE2E: { requests: Array<{ path: string }> } }
+    ).__openCodeE2E.requests.filter((request) => request.path.includes('/part/thought'))
   );
   expect(detailRequests.length).toBeGreaterThan(0);
 });

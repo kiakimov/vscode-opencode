@@ -15,7 +15,7 @@ if (!Array.isArray(manifest.files)) {
   throw new Error('package.json must define a files array');
 }
 
-const stagingRoot = await mkdtemp(join(tmpdir(), 'varro-vsix-'));
+const stagingRoot = await mkdtemp(join(tmpdir(), 'opencode-vsix-'));
 const packagePath = join(projectRoot, `${manifest.name}-${manifest.version}.vsix`);
 
 try {

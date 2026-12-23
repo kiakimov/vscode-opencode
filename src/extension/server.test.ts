@@ -182,7 +182,7 @@ type Registration = { url?: string; pid?: number; version?: string; password?: s
 
 /** Writes the OpenCode service registration that the local mode reads. */
 async function registerLocalService(overrides: Registration = {}) {
-  const state = await mkdtemp(join(tmpdir(), 'varro-server-service-'));
+  const state = await mkdtemp(join(tmpdir(), 'opencode-server-service-'));
   onTestFinished(() => rm(state, { recursive: true, force: true }));
   vi.stubEnv('XDG_STATE_HOME', state);
   await mkdir(join(state, 'opencode'));
@@ -302,7 +302,7 @@ describe('OpenCodeServer port validation', () => {
   it.each([0, -1, 1.5, 65_536, Number.NaN, Number.POSITIVE_INFINITY])(
     'rejects the invalid runtime port %s',
     (port) => {
-      expect(() => new OpenCodeServer(port, 'remote')).toThrow('varro.server.port');
+      expect(() => new OpenCodeServer(port, 'remote')).toThrow('opencode.server.port');
     }
   );
 
@@ -348,7 +348,7 @@ describe('remote OpenCode server', () => {
 
     await settleStart(
       expect(server.start()).rejects.toThrow(
-        'No OpenCode V2 server at http://127.0.0.1:4096. Start the server or check the forwarded port, then reconnect Varro.'
+        'No OpenCode V2 server at http://127.0.0.1:4096. Start the server or check the forwarded port, then reconnect the extension.'
       )
     );
     // No answer can pass on its own, so supervision tried again before it showed the error.
@@ -397,7 +397,7 @@ describe('remote OpenCode server credential prompts', () => {
       expect.objectContaining({ password: true, ignoreFocusOut: true })
     );
     expect(secrets.store).toHaveBeenCalledExactlyOnceWith(
-      'varro.opencode.serverCredentials:http://127.0.0.1:4097',
+      'opencode.opencode.serverCredentials:http://127.0.0.1:4097',
       JSON.stringify({ username: 'fixture-user', password: ' password with spaces ' })
     );
     const logs = JSON.stringify(mocks.logger.info.mock.calls);
@@ -414,7 +414,7 @@ describe('remote OpenCode server credential prompts', () => {
     await expect(server.start()).resolves.toBe(server.url);
 
     expect(secrets.get).toHaveBeenCalledWith(
-      'varro.opencode.serverCredentials:http://127.0.0.1:4097'
+      'opencode.opencode.serverCredentials:http://127.0.0.1:4097'
     );
     expect(mocks.vscode.window.showInputBox).not.toHaveBeenCalled();
     expect(secrets.store).not.toHaveBeenCalled();
@@ -521,7 +521,9 @@ describe('remote connection admission', () => {
     await expect(server.start()).resolves.toBe(server.url);
 
     expect(mocks.vscode.window.showWarningMessage).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining('Varro could not verify which OS user owns the listening process.'),
+      expect.stringContaining(
+        'The extension could not verify which OS user owns the listening process.'
+      ),
       { modal: true },
       'Connect anyway'
     );
@@ -679,7 +681,7 @@ describe('local OpenCode service', () => {
     const server = createServer('local');
 
     await expect(server.start()).rejects.toThrow(
-      'Verify the local OpenCode V2 service and reconnect Varro.'
+      'Verify the local OpenCode V2 service and reconnect the extension.'
     );
     expect(server.hasSharedLocalAccess).toBe(false);
   });
@@ -696,7 +698,7 @@ describe('local OpenCode service', () => {
   });
 
   it('does not probe the port for About without a verified registration', async () => {
-    vi.stubEnv('XDG_STATE_HOME', await mkdtemp(join(tmpdir(), 'varro-server-empty-')));
+    vi.stubEnv('XDG_STATE_HOME', await mkdtemp(join(tmpdir(), 'opencode-server-empty-')));
     vi.stubEnv('OPENCODE_SERVER_PASSWORD', 'env-password');
     const server = createServer('local');
 

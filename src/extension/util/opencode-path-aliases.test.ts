@@ -12,7 +12,7 @@ describe.skipIf(process.platform === 'win32')('OpenCodePathAliases', () => {
   let logical: string;
 
   beforeEach(async () => {
-    root = await realpath(await mkdtemp(join(tmpdir(), 'varro-path-aliases-')));
+    root = await realpath(await mkdtemp(join(tmpdir(), 'opencode-path-aliases-')));
     physical = join(root, 'data', 'Project');
     logical = join(root, 'home', 'Project');
     await mkdir(physical, { recursive: true });
@@ -63,7 +63,9 @@ describe.skipIf(process.platform === 'win32')('OpenCodePathAliases', () => {
     const data = { directory: physical };
 
     expect(aliases.toServerDirectory(physical)).toBe(physical);
-    expect(aliases.toServerDirectory('/missing/varro/workspace')).toBe('/missing/varro/workspace');
+    expect(aliases.toServerDirectory('/missing/opencode/workspace')).toBe(
+      '/missing/opencode/workspace'
+    );
     expect(aliases.fromServer(data)).toBe(data);
   });
 

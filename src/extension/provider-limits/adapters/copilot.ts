@@ -20,7 +20,7 @@ import {
   toLabel,
   unsupportedProviderStatus,
   providerErrorStatus,
-  VARRO_USER_AGENT,
+  OC_VSCODE_USER_AGENT,
   OPENCODE_OAUTH_DUMMY_KEY,
 } from '../adapter-utils';
 
@@ -79,9 +79,9 @@ export function createCopilotAdapter(): ProviderLimitAdapter {
           headers: {
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
-            'User-Agent': VARRO_USER_AGENT,
+            'User-Agent': OC_VSCODE_USER_AGENT,
             'Editor-Version': 'vscode/1.91.0',
-            'Editor-Plugin-Version': 'varro/0.1.0',
+            'Editor-Plugin-Version': 'opencode/0.1.0',
           },
           signal: AbortSignal.timeout(10_000),
         });

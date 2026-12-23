@@ -73,9 +73,9 @@ for (const finishTurn of [false, true]) {
         // SAFETY: The controlled playback page exposes the mock event transport.
         const harness = (
           window as typeof window & {
-            __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+            __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         harness.replayServerEvent({
           type: 'session.status',
           properties: { sessionID: message.sessionID, status: { type: 'busy' } },
@@ -96,9 +96,9 @@ for (const finishTurn of [false, true]) {
         // SAFETY: The controlled playback page exposes the mock event transport.
         const harness = (
           window as typeof window & {
-            __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+            __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         const prompt = document.querySelector('.user-message-card')!;
         const sample = () => {
           const summary = element.querySelector('.assistant-activity-summary');

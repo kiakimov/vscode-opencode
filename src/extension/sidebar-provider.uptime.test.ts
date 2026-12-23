@@ -15,7 +15,7 @@ const DAY = 24 * HOUR;
 const WEEK = 7 * DAY;
 const NOW = new Date('2026-10-01T12:00:00Z').getTime();
 
-const getVersionItem = () => getStatusBarItem('varro.opencode-version');
+const getVersionItem = () => getStatusBarItem('opencode.opencode-version');
 
 describe('SidebarProvider server uptime', () => {
   beforeEach(async () => {
@@ -95,7 +95,7 @@ describe('SidebarProvider server uptime', () => {
       statusHandler?.({ state: 'running', url: server.url });
       await waitFor(() =>
         expect(getVersionItem().tooltip).toContain(
-          `Server port: 4096\nServer uptime: ${expected}\n\nVarro extension:`
+          `Server port: 4096\nServer uptime: ${expected}\n\nOpenCode extension:`
         )
       );
     } finally {

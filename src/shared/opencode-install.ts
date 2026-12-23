@@ -118,7 +118,7 @@ export function describeInstallMethod(method: OpenCodeInstallMethod): string {
     case 'brew':
       return 'Homebrew';
     case 'custom':
-      return 'a path configured in varro.server.command';
+      return 'a path configured in opencode.server.command';
     case 'unknown':
       return 'an unrecognized method';
   }

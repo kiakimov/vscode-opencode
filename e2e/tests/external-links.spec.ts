@@ -13,14 +13,14 @@ for (const url of ['http://ingest.above-all.test/', 'https://example.test/docs']
     await page.evaluate((href) => {
       const harness = (
         window as Window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             getSessionMessages(id: string): MessageEntry[];
             updateMessagePart(part: Part): void;
             updateMessageInfo(info: Message): void;
             updateSessionStatus(id: string, status: { type: 'idle' }): void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       if (!harness) throw new Error('Missing E2E harness');
       const sessionID = 'session-rapid-streaming-jitter';
       const messages = harness.getSessionMessages(sessionID);
@@ -36,7 +36,7 @@ for (const url of ['http://ingest.above-all.test/', 'https://example.test/docs']
           type: 'text',
           text:
             entry.info.role === 'assistant'
-              ? `[Docs](${href}) ${href}\n\n| Component | URL |\n| --- | --- |\n| Ingestion | ${href} |\n\n[\`http.Transport\`](${href}#Transport)\n\nFile: \`src/shared/protocol.ts:12-15\`\n\n[Project folder](src/) [Local folder](file:///workspace/varro/src/)`
+              ? `[Docs](${href}) ${href}\n\n| Component | URL |\n| --- | --- |\n| Ingestion | ${href} |\n\n[\`http.Transport\`](${href}#Transport)\n\nFile: \`src/shared/protocol.ts:12-15\`\n\n[Project folder](src/) [Local folder](file:///workspace/opencode/src/)`
               : `See ${href}.`,
         };
         harness.updateMessagePart(part);
@@ -123,7 +123,7 @@ for (const url of ['http://ingest.above-all.test/', 'https://example.test/docs']
     }
     const externalUrls = await page.evaluate(
       () =>
-        (window as Window & { __varroE2E?: { externalUrls: string[] } }).__varroE2E?.externalUrls
+        (window as Window & { __openCodeE2E?: { externalUrls: string[] } }).__openCodeE2E?.externalUrls
     );
     expect(externalUrls).toEqual([url, url, url, `${url}#Transport`, url]);
     expect(await host.evaluate((observations) => observations.linkClicks)).toBe(0);
@@ -131,9 +131,9 @@ for (const url of ['http://ingest.above-all.test/', 'https://example.test/docs']
     const link = user.locator('a.external-link');
     expect(JSON.parse((await link.getAttribute('data-vscode-context')) ?? '{}')).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: url,
-      webviewSection: 'varroExternalLink',
-      varroLinkUrl: url,
+      openCodeLinkText: url,
+      webviewSection: 'openCodeExternalLink',
+      openCodeLinkUrl: url,
     });
     await link.click({ button: 'right' });
     expect(await host.evaluate((observations) => observations.contextMenus)).toBe(1);
@@ -141,9 +141,9 @@ for (const url of ['http://ingest.above-all.test/', 'https://example.test/docs']
     await expect(fileLink).toHaveText('src/shared/protocol.ts:12-15');
     expect(JSON.parse((await fileLink.getAttribute('data-vscode-context')) ?? '{}')).toEqual({
       preventDefaultContextMenuItems: true,
-      varroLinkText: 'src/shared/protocol.ts:12-15',
-      webviewSection: 'varroFileLink',
-      varroFilePath: '/workspace/varro/src/shared/protocol.ts',
+      openCodeLinkText: 'src/shared/protocol.ts:12-15',
+      webviewSection: 'openCodeFileLink',
+      openCodeFilePath: '/workspace/opencode/src/shared/protocol.ts',
     });
     await fileLink.locator('.link-leading-label').click({ button: 'right' });
     expect(await host.evaluate((observations) => observations.contextMenus)).toBe(2);
@@ -152,9 +152,9 @@ for (const url of ['http://ingest.above-all.test/', 'https://example.test/docs']
       await expect(folderLink).toHaveText(text);
       expect(JSON.parse((await folderLink.getAttribute('data-vscode-context')) ?? '{}')).toEqual({
         preventDefaultContextMenuItems: true,
-        varroLinkText: text,
-        webviewSection: 'varroFileLink',
-        varroFilePath: '/workspace/varro/src',
+        openCodeLinkText: text,
+        webviewSection: 'openCodeFileLink',
+        openCodeFilePath: '/workspace/opencode/src',
       });
       await folderLink.locator('.link-leading-label').click({ button: 'right' });
       expect(await host.evaluate((observations) => observations.contextMenus)).toBe(index + 3);

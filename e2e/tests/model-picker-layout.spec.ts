@@ -9,11 +9,11 @@ for (const width of [280, 420, 1000]) {
     await expect(page.locator('.model-picker-btn')).toBeVisible();
     await page.evaluate(() => {
       localStorage.setItem(
-        'varro.pinnedModels',
+        'opencode.pinnedModels',
         JSON.stringify(['copilot:gpt-5-mini', 'openai:gpt-4o'])
       );
       localStorage.setItem(
-        'varro.modelDisplayNames',
+        'opencode.modelDisplayNames',
         JSON.stringify({
           'copilot:gpt-5-mini': 'Very Long Selected Model Name That Needs Ellipsis',
           'openai:gpt-4o': 'Very Long Unselected Model Name That Needs Ellipsis',

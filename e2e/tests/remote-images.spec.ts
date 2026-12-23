@@ -32,12 +32,12 @@ async function installImage(page: Page, messageId = 'message-large-assistant-239
       // SAFETY: This page is the isolated E2E harness, which installs these fixture methods.
       const harness = (
         window as Window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             getSessionMessages?: (id: string) => MessageEntry[];
             replayServerEvent?: (event: ServerEvent) => void;
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const message = harness
         ?.getSessionMessages?.('session-large-transcript')
         .find((entry) => entry.info.id === id);
@@ -68,11 +68,11 @@ async function requestCount(page: Page) {
     () =>
       (
         window as Window & {
-          __varroE2E?: {
+          __openCodeE2E?: {
             requests: Array<{ path: string }>;
           };
         }
-      ).__varroE2E?.requests.filter((request) => request.path === '/varro/remote-image').length ?? 0
+      ).__openCodeE2E?.requests.filter((request) => request.path === '/opencode/remote-image').length ?? 0
   );
 }
 
@@ -169,7 +169,7 @@ for (const width of [360, 960]) {
     expect(
       await page.evaluate(
         () =>
-          (window as Window & { __varroE2E?: { externalUrls: string[] } }).__varroE2E?.externalUrls
+          (window as Window & { __openCodeE2E?: { externalUrls: string[] } }).__openCodeE2E?.externalUrls
       )
     ).toEqual([url]);
     expect(await requestCount(page)).toBe(0);

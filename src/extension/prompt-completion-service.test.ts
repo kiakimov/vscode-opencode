@@ -99,7 +99,7 @@ describe('direct prompt completion', () => {
             ? body.input
             : body.messages[protocol === 'messages' ? 0 : 1].content;
         expect(prompt).toMatch(
-          /^VARRO_TRACE_V1 \{"purpose":"prompt-completion","workspaceID":"[a-f0-9]{64}"\}\n/
+          /^OC_VSCODE_TRACE_V1 \{"purpose":"prompt-completion","workspaceID":"[a-f0-9]{64}"\}\n/
         );
         expect(prompt.slice(prompt.indexOf('\n') + 1)).toBe(JSON.stringify(input));
         expect(test.request.mock.calls.some(([, path]) => path.startsWith('/session'))).toBe(false);
@@ -873,7 +873,7 @@ describe('direct prompt completion', () => {
         integrationID: 'openrouter',
         package: '@opencode/ai/providers/openrouter',
         options: { baseURL: 'https://router.example/api/v1/' },
-        headers: { 'HTTP-Referer': 'https://example.com', 'X-OpenRouter-Title': 'Varro' },
+        headers: { 'HTTP-Referer': 'https://example.com', 'X-OpenRouter-Title': 'OpenCode' },
       },
       model: { api: { id: 'google/gemini-flash', url: '' }, variants: {}, capabilities: {} },
     });
@@ -886,7 +886,7 @@ describe('direct prompt completion', () => {
     const [url, options] = test.fetchProvider.mock.calls[0]!;
     expect(url).toBe('https://router.example/api/v1/chat/completions');
     expect(new Headers(options?.headers).get('http-referer')).toBe('https://example.com');
-    expect(new Headers(options?.headers).get('x-openrouter-title')).toBe('Varro');
+    expect(new Headers(options?.headers).get('x-openrouter-title')).toBe('OpenCode');
   });
 
   it('rejects OpenRouter without an API key and never retries failed inference', async () => {

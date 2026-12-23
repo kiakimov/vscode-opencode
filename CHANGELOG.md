@@ -1,51 +1,73 @@
 # Changelog
 
-## 2.0.0 - December 2026
+## 3.0.0 - December 2026
 
-Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that you run. It talks to OpenCode only through its HTTP API. The session list gets a working list, grouping, and draft rows, and status dots now show which chats wait for you.
+The extension is now **OpenCode for VS Code**, with its own extension ID, and keeps its session data on this machine.
 
 ### Breaking changes
 
-- Varro requires OpenCode V2, version 2.0.6 or later. Support for OpenCode V1 is removed: V1 connections, V1 history import and cleanup, V1 share links, the LSP picker, and the V1 Docker samples. Varro does not delete existing OpenCode databases or sessions.
-- Varro no longer starts, stops, updates, or restarts OpenCode. `varro.server.mode` replaces `varro.server.autoStart` and has two values:
-  - `local` (default) attaches to your OpenCode V2 service. Start it with `opencode service start`. Varro verifies the service registration, its password, and that the listening process belongs to your OS user.
-  - `remote` attaches to a server forwarded to `127.0.0.1` on `varro.server.port` (default `4096`). Varro uses only the server API.
+- The extension ID is `kiakimov.opencode`. Commands, settings, context keys, and views use the `opencode` prefix instead of the old one. VS Code treats this as a new extension: settings, the Active list, the Recycle Bin, pinned sessions, read markers, and per-session selections start empty. OpenCode sessions are not affected.
+- Local state moves to `~/Library/Application Support/OpenCode for VS Code/` on macOS, `%LOCALAPPDATA%\OpenCode for VS Code\` on Windows, and `~/.local/state/opencode-vscode/` on Linux. The root is separate from the state directories of OpenCode itself. Files from earlier builds are not migrated.
+- Test and diagnostic environment variables use the `OC_VSCODE_` prefix.
+- The macOS notification helper has the bundle identifier `com.kiakimov.opencode.notifications`. Allow it again in System Settings > Notifications. The optional tray app is `OpenCodeTray.app`.
+
+### OpenCode sessions
+
+- The extension writes no metadata of its own to OpenCode sessions or messages. Creation metadata (workspace scope, setup guides, helper-session markers), prompt delivery, and follow-up titles are saved in the local session annotations, by session and message ID. Other machines and other OpenCode clients do not receive them.
+- The VS Code workspace context for the model stays in the session's `opencode.system` instruction entry, because OpenCode V2 prompts have no system field. When you prompt in a session, an entry that an earlier build saved under another `*.system` key with the same citation guidance is removed once, so a stale copy cannot contradict the current context.
+- Server metadata of a session no longer selects a permission mode or marks a session as an internal helper.
+
+### Branding
+
+- The icons use the OpenCode mark: orange for the extension and editor tabs, monochrome for the activity bar.
+- About no longer links to Marketplace or Open VSX listings.
+
+## 2.0.0 - December 2026
+
+The extension 2.0 works only with OpenCode V2 and connects to an OpenCode server that you run. It talks to OpenCode only through its HTTP API. The session list gets a working list, grouping, and draft rows, and status dots now show which chats wait for you.
+
+### Breaking changes
+
+- The extension requires OpenCode V2, version 2.0.6 or later. Support for OpenCode V1 is removed: V1 connections, V1 history import and cleanup, V1 share links, the LSP picker, and the V1 Docker samples. The extension does not delete existing OpenCode databases or sessions.
+- The extension no longer starts, stops, updates, or restarts OpenCode. `opencode.server.mode` replaces `opencode.server.autoStart` and has two values:
+  - `local` (default) attaches to your OpenCode V2 service. Start it with `opencode service start`. The extension verifies the service registration, its password, and that the listening process belongs to your OS user.
+  - `remote` attaches to a server forwarded to `127.0.0.1` on `opencode.server.port` (default `4096`). The extension uses only the server API.
 - A saved `managed` mode reads as `local`. A saved `autoStart: false` reads as `remote`, and any other `autoStart` value reads as `local`. Reload the window after you change the mode.
-- These settings are removed: `varro.server.autoUpdate`, `varro.server.autoRestart`, `varro.server.warnAboutOutdatedServices`, `varro.debug.simulateMissingCli`, and `varro.debug.simulateUpgradeFailure`. `varro.server.port` applies only to remote mode, and only user and remote settings apply, so a repository cannot choose where Varro sends credentials.
-- Also removed: the OpenCode install wizard, CLI updates from Varro, the outdated-service warning, and the startup screens for a missing CLI, a failed update, a crash, and a blocked restart. If no local service is registered, the chat tells you to run `opencode service start`.
-- Varro no longer adds runtime configuration to OpenCode: the read-only Ask agent, the five-minute OpenAI stream timeout, and the `random` web search default. Configure them in OpenCode if you need them.
-- Varro no longer reads the OpenCode database. These commands are removed: **Varro: Compact OpenCode Database**, **Varro: Export All-Time Usage to CSV**, and **Varro: Delete Old OpenCode Sessions**. Varro no longer writes or reads its `opencode-stats.db` and `opencode-transcripts.db` archives. Existing files stay on disk.
+- These settings are removed: `opencode.server.autoUpdate`, `opencode.server.autoRestart`, `opencode.server.warnAboutOutdatedServices`, `opencode.debug.simulateMissingCli`, and `opencode.debug.simulateUpgradeFailure`. `opencode.server.port` applies only to remote mode, and only user and remote settings apply, so a repository cannot choose where the extension sends credentials.
+- Also removed: the OpenCode install wizard, CLI updates from the extension, the outdated-service warning, and the startup screens for a missing CLI, a failed update, a crash, and a blocked restart. If no local service is registered, the chat tells you to run `opencode service start`.
+- The extension no longer adds runtime configuration to OpenCode: the read-only Ask agent, the five-minute OpenAI stream timeout, and the `random` web search default. Configure them in OpenCode if you need them.
+- The extension no longer reads the OpenCode database. These commands are removed: **OpenCode: Compact OpenCode Database**, **OpenCode: Export All-Time Usage to CSV**, and **OpenCode: Delete Old OpenCode Sessions**. The extension no longer writes or reads its `opencode-stats.db` and `opencode-transcripts.db` archives. Existing files stay on disk.
 - `/stats` reads sessions through the OpenCode API and supports up to 250 sessions. Above that, it reports an error.
 - About shows a **Connection** row (**Local OpenCode service** or **Remote server**) instead of the ownership, automatic update, other servers, and database rows.
 - The sidebar container and chat view are named **OpenCode**.
 
 ### Connection
 
-- **Varro: Restart Server** is now **Varro: Reconnect to OpenCode**. It reconnects also when a connection is running, for example after you restart the service.
-- Varro retries transient connection failures. Then it shows an error with **Reconnect**, **Open Settings**, and **Show Output**. It reattaches automatically when the local service is registered again or the remote port accepts connections again.
+- **OpenCode: Restart Server** is now **OpenCode: Reconnect to OpenCode**. It reconnects also when a connection is running, for example after you restart the service.
+- The extension retries transient connection failures. Then it shows an error with **Reconnect**, **Open Settings**, and **Show Output**. It reattaches automatically when the local service is registered again or the remote port accepts connections again.
 - A verified local connection enables the features that need OpenCode files: Skills and MCP defaults, permission and model edits in OpenCode configuration files, global AGENTS.md, provider login in a terminal, editor MCP, and automatic Recycle Bin cleanup.
-- Varro refreshes providers and quota limits when OpenCode loads or updates a plugin.
-- Edits in OpenCode configuration files only refresh the provider lists. Varro reloads the shared service only after its own configuration changes, when no session is busy, so several windows do not reload it again and again.
+- The extension refreshes providers and quota limits when OpenCode loads or updates a plugin.
+- Edits in OpenCode configuration files only refresh the provider lists. The extension reloads the shared service only after its own configuration changes, when no session is busy, so several windows do not reload it again and again.
 
 ### Sessions
 
 - Use **Active** as a working list. New chats start active. **Close session** removes a chat from the list, and **Mark active** returns it. Hover a chat to close it with the × that replaces its age, or to mark it active with a blue dot. Outside the Active filter, a blue dot marks active chats that show no other status. The list does not change OpenCode history.
-- Group the session list **By day** or **By ticket** from the scope picker. Set the ticket pattern with `varro.chat.sessionTicketPattern` and the group batch size with `varro.chat.sessionGroupsPerPage`.
-- The **OpenCode** sidebar is the session list and never shows a chat. A session row, **Enter**, the new chat button, notification clicks, **Varro: Open Session**, **Varro: New Session**, **Varro: New Chat Here**, **Varro: Initialize Project AGENTS.md**, and the selection prompts open the chat in an editor tab. **Varro: Focus Chat**, **Abort Session**, **Previous Session**, **Next Session**, and session history navigation act on the editor chat you used last. The new-message area below the list, the chat header of the sidebar, and the wide-screen session pane are removed, with `varro.chat.sessionDefaultAction`, `varro.chat.showSessionListNewMessage`, and `varro.chat.sessionsPaneSide`. Header badges filter the list. `Escape` in the list clears the search or filter; in an editor chat of a sub-agent it returns to the parent.
-- Queued messages of a chat whose tab is hidden still send when the session becomes idle. **Start setup chat** in **Manage MCPs** and **Manage Skills**, **Varro: Initialize Project AGENTS.md**, and the selection prompts open their own editor tab and keep unsent drafts in other tabs. **Previous Session**, **Next Session**, history navigation, and `Escape` go to the tab that already shows the session instead of closing one of the two tabs. **Open Chat** in VS Code notifications opens the session they are about. Walkthroughs and commit messages without a configured model use the model of the editor chat that receives context.
-- Ordinary sessions move to **Archive** after two days without updates, however many sessions there are. Change the period with `varro.chat.sessionArchiveAfterDays`.
+- Group the session list **By day** or **By ticket** from the scope picker. Set the ticket pattern with `opencode.chat.sessionTicketPattern` and the group batch size with `opencode.chat.sessionGroupsPerPage`.
+- The **OpenCode** sidebar is the session list and never shows a chat. A session row, **Enter**, the new chat button, notification clicks, **OpenCode: Open Session**, **OpenCode: New Session**, **OpenCode: New Chat Here**, **OpenCode: Initialize Project AGENTS.md**, and the selection prompts open the chat in an editor tab. **OpenCode: Focus Chat**, **Abort Session**, **Previous Session**, **Next Session**, and session history navigation act on the editor chat you used last. The new-message area below the list, the chat header of the sidebar, and the wide-screen session pane are removed, with `opencode.chat.sessionDefaultAction`, `opencode.chat.showSessionListNewMessage`, and `opencode.chat.sessionsPaneSide`. Header badges filter the list. `Escape` in the list clears the search or filter; in an editor chat of a sub-agent it returns to the parent.
+- Queued messages of a chat whose tab is hidden still send when the session becomes idle. **Start setup chat** in **Manage MCPs** and **Manage Skills**, **OpenCode: Initialize Project AGENTS.md**, and the selection prompts open their own editor tab and keep unsent drafts in other tabs. **Previous Session**, **Next Session**, history navigation, and `Escape` go to the tab that already shows the session instead of closing one of the two tabs. **Open Chat** in VS Code notifications opens the session they are about. Walkthroughs and commit messages without a configured model use the model of the editor chat that receives context.
+- Ordinary sessions move to **Archive** after two days without updates, however many sessions there are. Change the period with `opencode.chat.sessionArchiveAfterDays`.
 - Turn on the pin button in the **OpenCode** view title to keep this window's editor chats in one pinned tab. Each window keeps its own choice, and new windows start with separate tabs. The change applies to the next chat you open. Each chat keeps its draft, scroll position, and `/btw` dialog when you switch.
 - The file diffs button moves from the **OpenCode** view title to the editor chat tab title.
-- **Varro: Open Settings** moves from a gear button in the **OpenCode** view title to its **...** menu. **View on GitHub** and **About Varro** now close that menu, after a separator.
+- **OpenCode: Open Settings** moves from a gear button in the **OpenCode** view title to its **...** menu. **View on GitHub** and **About OpenCode** now close that menu, after a separator.
 - **OpenCode version history** in the **OpenCode** view's **...** menu opens the OpenCode release notes.
-- **Varro: Manage Plugins** in the **OpenCode** view's **...** menu lists external OpenCode plugins with their source, version, and load failures, checks for updates, and updates package plugins. **Update** appears only beside plugins with a newer version, and after an update the panel shows the new version or says the plugin was already up to date.
-- The **Varro: Usage Stats** command is removed. Run `/stats` in the chat for the same report.
+- **OpenCode: Manage Plugins** in the **OpenCode** view's **...** menu lists external OpenCode plugins with their source, version, and load failures, checks for updates, and updates package plugins. **Update** appears only beside plugins with a newer version, and after an update the panel shows the new version or says the plugin was already up to date.
+- The **OpenCode: Usage Stats** command is removed. Run `/stats` in the chat for the same report.
 - Each open **New Chat Editor** draft has its own row in the session list. Select the row to return to the draft. The first message creates the session and replaces the row. **New Chat Editor** returns to the unsent draft, typed text included, instead of opening another one. The draft also appears under **Active**, and **Close session** in its row menu discards it.
-- Start a chat for a folder with **Varro: New Chat Here** in the Explorer context menu. Rename an editor chat with **Varro: Rename Session**.
+- Start a chat for a folder with **OpenCode: New Chat Here** in the Explorer context menu. Rename an editor chat with **OpenCode: Rename Session**.
 - The `...` menu of an editor chat tab has **Close Session** and **Move Session to Recycle Bin**. Both close the tab. When a tab shows a sub-agent, they act on its root session.
 - A session moved to the Recycle Bin from an editor tab leaves the sidebar list at once.
 - The session list marks the editor chat that receives Add to Context and Flat Review comments. The mark stays when you move to another editor, such as a diff, and follows the next chat you focus.
-- Active and running sessions show how full their context window is, such as `18%`, in place of their age. Turn it off with `varro.chat.showContextUsageForActiveSessions`.
+- Active and running sessions show how full their context window is, such as `18%`, in place of their age. Turn it off with `opencode.chat.showContextUsageForActiveSessions`.
 - A renamed chat shows its new title in the session list right away.
 
 ### Status indicators
@@ -55,12 +77,12 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 
 ### Chat
 
-- Switch agents with Shift+Tab, or with **Varro: Next Agent** and **Varro: Previous Agent**.
+- Switch agents with Shift+Tab, or with **OpenCode: Next Agent** and **OpenCode: Previous Agent**.
 - Right-click your prompt to **Edit message**, **Fork from here**, or **Undo to here**. Forking works while the agent runs. Prompts no longer show a **Plan** agent label.
 - Links in replies follow the VS Code `workbench.externalUriOpeners` setting, so you can open them in the integrated browser.
 - Anchor links such as `[R1](#r1)` and `[Back to top](#top)` scroll the chat to the anchor in the same reply or an earlier one. See [anchor links](docs/usage.md#anchor-links).
 - Math rendering loads on the first formula. The initial chat bundle is about 12% smaller.
-- Flat Review attaches its line and whole-file review comments to the chat draft as `review-comment-*.txt` attachments. Varro never sends them by itself, shows the chat without taking the focus or changing the editor layout, and tells Flat Review when a comment is sent or removed. See [Review comments API](docs/review-comments-api.md).
+- Flat Review attaches its line and whole-file review comments to the chat draft as `review-comment-*.txt` attachments. The extension never sends them by itself, shows the chat without taking the focus or changing the editor layout, and tells Flat Review when a comment is sent or removed. See [Review comments API](docs/review-comments-api.md).
 
 ### Fixes and reliability
 
@@ -72,11 +94,11 @@ Varro 2.0 works only with OpenCode V2 and connects to an OpenCode server that yo
 - A named anchor in a reply, such as `<a id="r1">R1</a>`, shows as normal text. Before, it had the link color and a hover underline, although clicking it did nothing. Links to the anchor still go to it.
 - Marking many sessions as read writes the shared state once, and the macOS tray reads it only after it changes.
 - Model preferences, such as pins and hidden models, survive a failed save and a restart.
-- Provider lists refresh after OpenCode V2 sign-in. Varro no longer watches the OpenCode `auth.json` file.
-- Replies keep collapsible `<details>` sections and `<kbd>`, `<sub>`, `<sup>`, and `<mark>` written as HTML. Raw `<img>` tags stay removed; Markdown images follow `varro.chat.remoteImages`.
+- Provider lists refresh after OpenCode V2 sign-in. The extension no longer watches the OpenCode `auth.json` file.
+- Replies keep collapsible `<details>` sections and `<kbd>`, `<sub>`, `<sup>`, and `<mark>` written as HTML. Raw `<img>` tags stay removed; Markdown images follow `opencode.chat.remoteImages`.
 - Images that tools return, such as a screenshot the agent reads, show in the reply as in OpenCode's own timeline: under the **Explored** summary, even when it is collapsed, or under the tool card. They appear as soon as the tool finishes. Before, they were not shown at all.
 - A session that the server no longer has leaves the session list when you open or close it, or on the next connection, instead of failing with **404 Session not found**.
-- The Active filter no longer shows the more button when every active session is already listed. Varro removes deleted sessions from the Active list, including sessions deleted while VS Code was closed.
+- The Active filter no longer shows the more button when every active session is already listed. The extension removes deleted sessions from the Active list, including sessions deleted while VS Code was closed.
 - Chats start in a multi-root workspace again. A new chat for the whole workspace loads its agents from the workspace root instead of failing with **Failed to load OpenCode startup data**.
 
 ## 1.x - December 2026
@@ -85,12 +107,12 @@ These changes followed 1.0.0 and are included in 2.0.0.
 
 ### New features
 
-- Let chats and subagents look up VS Code diagnostics, symbols, definitions, references, and hover information through an opt-in, read-only bridge. It needs a trusted local workspace and Varro-managed OpenCode 2.5.1 or later.
+- Let chats and subagents look up VS Code diagnostics, symbols, definitions, references, and hover information through an opt-in, read-only bridge. It needs a trusted local workspace and OpenCode-managed OpenCode 2.5.1 or later.
 - Inspect a session's context usage, with a token breakdown and previews of each prompt part.
 - Get help installing OpenCode for your host, choose its executable, and connect a free model or your own account on first run.
 - Start a blank chat from suggested tasks based on your selection, files, diagnostics, and Git changes. Suggestions only fill an editable draft. They do not read source files or call a model.
 - The empty-chat logo animates when a chat opens and while you type. Reduced motion turns the animation off.
-- Show auto-approve activity dots with `varro.permissions.showAutoApproveDots`, off by default. The turn-timer and tabbed-panel settings are removed; the timer and grouped composer panels remain.
+- Show auto-approve activity dots with `opencode.permissions.showAutoApproveDots`, off by default. The turn-timer and tabbed-panel settings are removed; the timer and grouped composer panels remain.
 - Auto mode honors scoped OpenCode V2 rules for MCP and custom tools. Grants that cover every action or every shell command still go to review.
 - Questions render Markdown, including links and formatting.
 - Untitled chats can take their title from the first images and their captions.
@@ -108,7 +130,7 @@ These changes followed 1.0.0 and are included in 2.0.0.
 
 ## 1.0.0 - December 2026
 
-Varro has reached 1.0! Thank you to everyone who has used Varro, reported issues, and helped shape how OpenCode works in VS Code.
+The extension has reached 1.0! Thank you to everyone who has used the extension, reported issues, and helped shape how OpenCode works in VS Code.
 
 This release makes it easier to get started, keep your place in long conversations, and pick up where you left off after a reconnect.
 
@@ -121,10 +143,10 @@ This release makes it easier to get started, keep your place in long conversatio
 
 ## 0.38.x - November to December 2026
 
-- Find settings by task, pin frequently used agents, and choose whether Varro restarts OpenCode after a crash.
+- Find settings by task, pin frequently used agents, and choose whether the extension restarts OpenCode after a crash.
 - Projects can tighten your permission defaults but can no longer relax them or choose which OpenCode executable runs.
 
-**Upgrading from 0.37.x or earlier?** Review [renamed and removed settings](docs/usage.md#renamed-settings). Most renamed settings need to be set again. Move `varro.server.command` to user or remote settings. If you enabled cache warming for all sessions, remove `warming` from your global OpenCode config to stop it.
+**Upgrading from 0.37.x or earlier?** Review [renamed and removed settings](docs/usage.md#renamed-settings). Most renamed settings need to be set again. Move `opencode.server.command` to user or remote settings. If you enabled cache warming for all sessions, remove `warming` from your global OpenCode config to stop it.
 
 ## Earlier releases
 
@@ -179,10 +201,10 @@ This release makes it easier to get started, keep your place in long conversatio
 - **0.11.x**: Browse long conversations more smoothly while replies stream.
 - **0.10.x**: Edit OpenCode settings in VS Code and compact long conversations automatically.
 - **0.9.x**: Find pending approvals in the status bar and restore deleted sessions.
-- **0.8.x**: Manage MCP servers directly in Varro.
+- **0.8.x**: Manage MCP servers directly in the extension.
 - **0.7.x**: Retry failed replies and choose whether to show model reasoning.
 - **0.6.x**: Find nested sessions more reliably in the session list.
-- **0.5.x**: Varro checks that the selected session is still available before sending a prompt.
+- **0.5.x**: The extension checks that the selected session is still available before sending a prompt.
 - **0.4.x**: See when a provider limit caused a request to fail.
 - **0.3.x**: Review a proposed plan and choose which project files to include.
 - **0.2.x**: Check provider quotas and paste images into chat.

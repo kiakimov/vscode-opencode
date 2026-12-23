@@ -5,7 +5,7 @@ export type PromptCacheWarningInput = {
   sessionId: string | null;
   activity: PromptCacheActivity | null;
   contextTokens: number;
-  /** `varro.chat.cacheWarningTokens`; `0` turns the warning off. */
+  /** `opencode.chat.cacheWarningTokens`; `0` turns the warning off. */
   thresholdTokens: number;
 };
 

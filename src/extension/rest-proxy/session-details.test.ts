@@ -17,7 +17,7 @@ import { OpenCodeResponseTooLargeError, type OpenCodeRequestOptions } from '../o
 
 import type { SessionStepFiles } from '../../shared/protocol';
 describe('step files', () => {
-  const path = '/varro/session/root/step-files';
+  const path = '/opencode/session/root/step-files';
   const stepRecord = (id: string, files: string[]) => ({
     id,
     ranShell: false,
@@ -219,7 +219,7 @@ describe('follow-up usage', () => {
       server: callbackPart('server', { request }),
     });
 
-    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_child/followup-usage'));
+    await proxy.handleRequest(makePayload(1, 'GET', '/opencode/session/ses_child/followup-usage'));
 
     expect(callbacks.sessionState.isSessionInWorkspace).toHaveBeenCalledWith('ses_child', '/repo');
     expect(request).toHaveBeenCalledWith('GET', '/session/ses_child/followup-usage', undefined, {
@@ -237,13 +237,13 @@ describe('follow-up usage', () => {
     });
     vi.mocked(callbacks.hiddenSessions.isHidden).mockReturnValueOnce(true);
 
-    await proxy.handleRequest(makePayload(1, 'GET', '/varro/session/ses_hidden/followup-usage'));
+    await proxy.handleRequest(makePayload(1, 'GET', '/opencode/session/ses_hidden/followup-usage'));
 
     expectApiResponse(callbacks, { id: 1, error: '404 Session not found' });
 
     vi.mocked(callbacks.sessionState.isSessionInWorkspace).mockReturnValue(false);
     request.mockImplementation(async () => ({ id: 'ses_other', directory: '/other' }));
-    await proxy.handleRequest(makePayload(2, 'GET', '/varro/session/ses_other/followup-usage'));
+    await proxy.handleRequest(makePayload(2, 'GET', '/opencode/session/ses_other/followup-usage'));
 
     expectApiResponse(callbacks, { id: 2, error: '404 Session not found' });
     expect(request.mock.calls.some(([, path]) => String(path).endsWith('/followup-usage'))).toBe(
@@ -258,7 +258,7 @@ describe('follow-up usage', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(1, 'GET', '/varro/session/ses_child/followup-usage?directory=%2Fother')
+      makePayload(1, 'GET', '/opencode/session/ses_child/followup-usage?directory=%2Fother')
     );
 
     expect(callbacks.sessionState.isSessionInWorkspace).toHaveBeenCalledWith('ses_child', '/other');
@@ -372,7 +372,7 @@ describe('RestProxy session-details', () => {
     });
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(82, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(82, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expect(serverRequest.mock.calls).toEqual([
       ['GET', '/session/session-1/diff', undefined, { directory: '/repo' }],
@@ -434,7 +434,7 @@ describe('RestProxy session-details', () => {
   it('preserves v2 API pause metadata', async () => {
     const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async (_method, path) => {
       if (path === '/session/session-1')
-        return { metadata: { varro: { pauses: [{ messageId: 'paused', pausedAt: 11_000 }] } } };
+        return { metadata: { opencode: { pauses: [{ messageId: 'paused', pausedAt: 11_000 }] } } };
       if (path.endsWith('/message'))
         return [
           { info: { id: 'prompt', role: 'user', time: { created: 1_000 } }, parts: [] },
@@ -445,7 +445,7 @@ describe('RestProxy session-details', () => {
     const { proxy, callbacks } = createProxy({
       server: callbackPart('server', { request: serverRequest }),
     });
-    await proxy.handleRequest(makePayload(828, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(828, 'GET', '/opencode/session/session-1/diff-summary'));
     expect(serverRequest).toHaveBeenCalledWith('GET', '/session/session-1', undefined, {
       directory: '/repo',
     });
@@ -473,7 +473,7 @@ describe('RestProxy session-details', () => {
       server: serverWith(serverRequest),
     });
 
-    await proxy.handleRequest(makePayload(824, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(824, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expectApiResponse(callbacks, {
       id: 824,
@@ -513,7 +513,7 @@ describe('RestProxy session-details', () => {
       server: serverWith(serverRequest),
     });
 
-    await proxy.handleRequest(makePayload(825, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(825, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expectApiResponse(callbacks, {
       id: 825,
@@ -543,7 +543,7 @@ describe('RestProxy session-details', () => {
     });
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(88, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(88, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expectApiResponse(callbacks, {
       id: 88,
@@ -568,7 +568,7 @@ describe('RestProxy session-details', () => {
     });
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(89, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(89, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expectApiResponse(callbacks, {
       id: 89,
@@ -604,7 +604,7 @@ describe('RestProxy session-details', () => {
     });
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(821, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(821, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expect(serverRequest).toHaveBeenCalledWith('GET', '/session?limit=1000000', undefined, {
       directory: '/repo',
@@ -668,7 +668,7 @@ describe('RestProxy session-details', () => {
     });
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(83, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(83, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expectApiResponse(callbacks, {
       id: 83,
@@ -716,7 +716,7 @@ describe('RestProxy session-details', () => {
     });
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(831, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(831, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expect(messageAttempts).toBe(1);
     expectApiResponse(callbacks, {
@@ -773,7 +773,7 @@ describe('RestProxy session-details', () => {
     });
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(832, 'GET', '/varro/session/session-1/diff-summary'));
+    await proxy.handleRequest(makePayload(832, 'GET', '/opencode/session/session-1/diff-summary'));
 
     expectApiResponse(callbacks, {
       id: 832,
@@ -799,8 +799,8 @@ describe('RestProxy session-details', () => {
     const { proxy } = createProxy({ server: serverWith(serverRequest) });
 
     const requests = [
-      proxy.handleRequest(makePayload(84, 'GET', '/varro/session/session-1/diff-summary')),
-      proxy.handleRequest(makePayload(85, 'GET', '/varro/session/session-2/diff-summary')),
+      proxy.handleRequest(makePayload(84, 'GET', '/opencode/session/session-1/diff-summary')),
+      proxy.handleRequest(makePayload(85, 'GET', '/opencode/session/session-2/diff-summary')),
     ];
     await settle(() => {
       expect(requestsTo(serverRequest, '/session?limit=1000000')).toBe(1);
@@ -815,7 +815,7 @@ describe('RestProxy session-details', () => {
   it('reuses a completed diff summary for the same session revision', async () => {
     const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async () => []);
     const { proxy } = createProxy({ server: serverWith(serverRequest) });
-    const path = '/varro/session/session-1/diff-summary?revision=123';
+    const path = '/opencode/session/session-1/diff-summary?revision=123';
 
     await proxy.handleRequest(makePayload(84, 'GET', path));
     await proxy.handleRequest(makePayload(85, 'GET', path));
@@ -834,7 +834,7 @@ describe('RestProxy session-details', () => {
       );
       const { proxy } = createProxy({ server: serverWith(serverRequest) });
       const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000);
-      const path = `/varro/session/session-1/diff-summary${query}`;
+      const path = `/opencode/session/session-1/diff-summary${query}`;
       try {
         const first = proxy.handleRequest(makePayload(84, 'GET', path));
         await settle(() => expect(requestsTo(serverRequest, '/session/session-1/message')).toBe(1));
@@ -853,7 +853,7 @@ describe('RestProxy session-details', () => {
   it('refreshes an unversioned diff summary after the previous request settles', async () => {
     const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async () => []);
     const { proxy } = createProxy({ server: serverWith(serverRequest) });
-    const path = '/varro/session/session-1/diff-summary';
+    const path = '/opencode/session/session-1/diff-summary';
 
     await proxy.handleRequest(makePayload(84, 'GET', path));
     await proxy.handleRequest(makePayload(85, 'GET', path));
@@ -891,8 +891,8 @@ describe('RestProxy session-details', () => {
     const { proxy } = createProxy({ server: serverWith(serverRequest) });
 
     const requests = [
-      proxy.handleRequest(makePayload(86, 'GET', '/varro/session/session-1/diff-summary')),
-      proxy.handleRequest(makePayload(87, 'GET', '/varro/session/session-2/diff-summary')),
+      proxy.handleRequest(makePayload(86, 'GET', '/opencode/session/session-1/diff-summary')),
+      proxy.handleRequest(makePayload(87, 'GET', '/opencode/session/session-2/diff-summary')),
     ];
     await settle(() => expect(activeDescendantRequests).toBe(4));
     expect(

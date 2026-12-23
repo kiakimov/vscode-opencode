@@ -334,7 +334,7 @@ export class ProviderLimitService {
       'openai',
       'anthropic',
       'claude-agent',
-      'varro-claude',
+      'opencode-claude',
     ].includes(providerID);
     try {
       providers = isZaiProvider(providerID)

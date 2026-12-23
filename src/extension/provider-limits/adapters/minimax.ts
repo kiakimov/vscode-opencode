@@ -11,7 +11,7 @@ import {
   unsupportedProviderStatus,
   providerErrorStatus,
   resolveProviderAuthToken,
-  VARRO_USER_AGENT,
+  OC_VSCODE_USER_AGENT,
   parseJsonBody,
 } from '../adapter-utils';
 
@@ -44,7 +44,7 @@ export function createMiniMaxAdapter(): ProviderLimitAdapter {
           headers: {
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
-            'User-Agent': VARRO_USER_AGENT,
+            'User-Agent': OC_VSCODE_USER_AGENT,
           },
           signal: AbortSignal.timeout(10_000),
         });

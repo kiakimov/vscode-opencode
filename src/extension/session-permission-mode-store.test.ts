@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Persistence } from '../shared/persistence';
 import { SessionPermissionModeStore } from './session-permission-mode-store';
 
-const MODES = 'varro.sessionPermissionModes';
-const FALLBACKS = 'varro.sessionPermissionModeFallbacks';
+const MODES = 'opencode.sessionPermissionModes';
+const FALLBACKS = 'opencode.sessionPermissionModeFallbacks';
 
 /**
  * Persistence whose reads always return `stored` and never echo writes, so a store that read its
@@ -41,7 +41,7 @@ describe('SessionPermissionModeStore', () => {
       store.restoreSessionMetadata({
         id: 'session-1',
         time: { updated: 100 },
-        metadata: { varro: { permissionMode: 'full' } },
+        metadata: { opencode: { permissionMode: 'full' } },
       })
     ).toBe(false);
     expect(store.list()).toEqual({ 'session-1': 'default' });
@@ -49,14 +49,14 @@ describe('SessionPermissionModeStore', () => {
       store.restoreSessionMetadata({
         id: 'session-1',
         time: { updated: 300 },
-        metadata: { varro: { permissionMode: 'auto' } },
+        metadata: { opencode: { permissionMode: 'auto' } },
       })
     ).toBe(true);
     expect(
       store.restoreSessionMetadata({
         id: 'session-1',
         time: { updated: 250 },
-        metadata: { varro: { permissionMode: 'full' } },
+        metadata: { opencode: { permissionMode: 'full' } },
       })
     ).toBe(false);
     expect(store.list()).toEqual({ 'session-1': 'auto' });
@@ -69,15 +69,15 @@ describe('SessionPermissionModeStore', () => {
     expect(
       store.restoreSessionMetadata({
         id: 'session-1',
-        metadata: { varro: { permissionMode: 'auto' } },
+        metadata: { opencode: { permissionMode: 'auto' } },
       })
     ).toBe(true);
     expect(store.list()).toEqual({ 'session-1': 'auto' });
     for (const metadata of [
       undefined,
       {},
-      { varro: { permissionMode: 'edits' } },
-      { varro: { permissionMode: 'unknown' } },
+      { opencode: { permissionMode: 'edits' } },
+      { opencode: { permissionMode: 'unknown' } },
     ]) {
       expect(store.restoreSessionMetadata({ id: 'session-1', metadata })).toBe(false);
     }
@@ -89,7 +89,7 @@ describe('SessionPermissionModeStore', () => {
     await store.stageSafeFallback('session-1');
     store.restoreSessionMetadata({
       id: 'session-1',
-      metadata: { varro: { permissionMode: 'full' } },
+      metadata: { opencode: { permissionMode: 'full' } },
     });
     expect(store.list()).toEqual({ 'session-1': 'default' });
   });
@@ -119,7 +119,7 @@ describe('SessionPermissionModeStore', () => {
     // Session metadata is authoritative even though restoring it writes nothing.
     store.restoreSessionMetadata({
       id: 'session-restored',
-      metadata: { varro: { permissionMode: 'default' } },
+      metadata: { opencode: { permissionMode: 'default' } },
     });
     await expect(
       store.setIfAbsent({

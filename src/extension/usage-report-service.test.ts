@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => {
   const settings = { showCacheWrite: false };
   const getConfiguration = vi.fn((section: string) => ({
     get: (key: string, fallback?: unknown) =>
-      section === 'varro' && key === 'usageReports.showCacheWrite'
+      section === 'opencode' && key === 'usageReports.showCacheWrite'
         ? settings.showCacheWrite
         : fallback,
   }));
@@ -240,7 +240,7 @@ describe('UsageReportService', () => {
               id: 'session-1',
               directory: '/repo',
               time: { updated: now },
-              metadata: { varro: { pauses } },
+              metadata: { opencode: { pauses } },
             },
           ]
         : history
@@ -289,7 +289,7 @@ describe('UsageReportService', () => {
 
   it('opens the report as a named Markdown preview without an explanatory preamble', async () => {
     const uri = {
-      scheme: 'varro-tool-output',
+      scheme: 'opencode-tool-output',
       path: '/id/OpenCode Usage Report.md',
     } as vscode.Uri;
     const openDocument = vi.fn(async () => uri);
@@ -461,7 +461,7 @@ describe('UsageReportService', () => {
     expect(section).toContain(
       '| provider-a | model-a | 1 | 1K | 3s | 0 | 1 | 0 | 800 | 200 | 80.0% |'
     );
-    expect(mocks.getConfiguration).toHaveBeenCalledWith('varro');
+    expect(mocks.getConfiguration).toHaveBeenCalledWith('opencode');
   });
 
   it.each([

@@ -1,6 +1,6 @@
 import type { NativePdfAttachment } from './native-pdf';
 
-export const PDF_FIXTURE_MARKER = 'VARRO-PDF-7C4E29';
+export const PDF_FIXTURE_MARKER = 'OPENCODE-PDF-7C4E29';
 
 // Complete, deterministic one-page documents. No parser, renderer, or user file is needed.
 export function nativePdfFixture(kind: 'text' | 'image' = 'text'): NativePdfAttachment {

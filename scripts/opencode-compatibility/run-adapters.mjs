@@ -68,8 +68,8 @@ for (const version of versions) {
       signal: cancellation.signal,
       env: {
         ...process.env,
-        VARRO_OPENCODE_TEST_BINARY: binary,
-        VARRO_OPENCODE_TEST_VERSION: version,
+        OC_VSCODE_OPENCODE_TEST_BINARY: binary,
+        OC_VSCODE_OPENCODE_TEST_VERSION: version,
       },
     }
   );

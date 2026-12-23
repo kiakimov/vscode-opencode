@@ -53,7 +53,7 @@ try TrayServer.prepareDirectory(fixture)
 defer { try? FileManager.default.removeItem(at: fixture) }
 
 check(projectURL("vscode://file/Users/test/My%20Project")?.path == "/Users/test/My Project", "Encoded project route")
-for value in ["https://example.com", "vscode://koltyakov.varro/notification?session=x", "vscode://file/tmp?a=b", "vscode://file/tmp#x", "vscode://user@file/tmp", "file:///tmp"] {
+for value in ["https://example.com", "vscode://kiakimov.opencode/notification?session=x", "vscode://file/tmp?a=b", "vscode://file/tmp#x", "vscode://user@file/tmp", "file:///tmp"] {
   check(projectURL(value) == nil, "Reject non-project URL: \(value)")
 }
 

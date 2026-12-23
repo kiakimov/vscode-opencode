@@ -668,7 +668,7 @@ export function registerFocusStateTracking(deps: {
     const sessionId = deps.getActiveSessionId();
     visibilitySync = visible ? { sessionId, at: performance.now() } : undefined;
     if (visible && sessionId) {
-      if (event.type === 'varro-frame-visibility') sessionStore.markSessionSeen(sessionId);
+      if (event.type === 'opencode-frame-visibility') sessionStore.markSessionSeen(sessionId);
       if (deps.isLoading()) deps.recheckSessionStatus(sessionId);
       deps.syncSessionMessages(sessionId);
     }
@@ -694,13 +694,13 @@ export function registerFocusStateTracking(deps: {
   };
 
   document.addEventListener('visibilitychange', handleVisibilityChange);
-  window.addEventListener('varro-frame-visibility', handleVisibilityChange);
+  window.addEventListener('opencode-frame-visibility', handleVisibilityChange);
   window.addEventListener('focus', handleFocus);
   window.addEventListener('blur', handleBlur);
 
   return () => {
     document.removeEventListener('visibilitychange', handleVisibilityChange);
-    window.removeEventListener('varro-frame-visibility', handleVisibilityChange);
+    window.removeEventListener('opencode-frame-visibility', handleVisibilityChange);
     window.removeEventListener('focus', handleFocus);
     window.removeEventListener('blur', handleBlur);
   };

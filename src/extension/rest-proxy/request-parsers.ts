@@ -8,7 +8,7 @@ import {
   getSessionWorkspaceScopeFromMetadata,
   isSessionHistoryScope,
   isSafePersistedSessionId,
-  VARRO_API_ENDPOINTS,
+  OC_VSCODE_API_ENDPOINTS,
 } from '../../shared/protocol';
 import type {
   AutoApproveJudgeReference,
@@ -38,7 +38,7 @@ import type {
 export function parseDirectSessionID(path: string): string | null {
   const pathname = new URL(path, 'http://localhost').pathname;
   if (pathname === '/session/status') return null;
-  const match = pathname.match(/^\/(?:varro\/)?session\/([^/]+)(?:\/|$)/);
+  const match = pathname.match(/^\/(?:opencode\/)?session\/([^/]+)(?:\/|$)/);
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }
 
@@ -113,7 +113,7 @@ export function isPermissionAutomationRequest(method: string, path: string): boo
   if (method !== 'POST') return false;
   const pathname = new URL(path, 'http://localhost').pathname;
   return (
-    pathname === VARRO_API_ENDPOINTS.permissionJudge ||
+    pathname === OC_VSCODE_API_ENDPOINTS.permissionJudge ||
     /^\/permission\/[^/]+\/reply$/.test(pathname)
   );
 }
@@ -129,18 +129,18 @@ export function parseAttentionReplyRequestID(method: string, path: string): stri
 
 export function parseRecycleBinRequest(method: string, path: string): RecycleBinRequest | null {
   const url = new URL(path, 'http://localhost');
-  if (url.pathname === VARRO_API_ENDPOINTS.sessionTrash) {
+  if (url.pathname === OC_VSCODE_API_ENDPOINTS.sessionTrash) {
     if (method === 'GET') return { kind: 'list' };
     if (method === 'DELETE') return { kind: 'empty' };
     return null;
   }
 
-  const restoreMatch = url.pathname.match(/^\/varro\/session-trash\/([^/]+)\/restore$/);
+  const restoreMatch = url.pathname.match(/^\/opencode\/session-trash\/([^/]+)\/restore$/);
   if (restoreMatch && method === 'POST') {
     return { kind: 'restore', rootID: decodeURIComponent(restoreMatch[1]!) };
   }
 
-  const deleteMatch = url.pathname.match(/^\/varro\/session-trash\/([^/]+)\/delete$/);
+  const deleteMatch = url.pathname.match(/^\/opencode\/session-trash\/([^/]+)\/delete$/);
   if (deleteMatch && method === 'DELETE') {
     return { kind: 'delete', rootID: decodeURIComponent(deleteMatch[1]!) };
   }
@@ -222,7 +222,7 @@ export function parsePermanentDeleteRequest(
 ): PermanentDeleteRequest | null {
   if (method !== 'DELETE') return null;
   const url = new URL(path, 'http://localhost');
-  const match = url.pathname.match(/^\/varro\/session\/([^/]+)\/delete$/);
+  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/delete$/);
   if (!match) return null;
   return { sessionID: decodeURIComponent(match[1]!) };
 }
@@ -230,7 +230,7 @@ export function parsePermanentDeleteRequest(
 export function parseSessionDiffSummaryRequest(method: string, path: string) {
   if (method !== 'GET') return null;
   const url = new URL(path, 'http://localhost');
-  const prefix = `${VARRO_API_ENDPOINTS.session}/`;
+  const prefix = `${OC_VSCODE_API_ENDPOINTS.session}/`;
   if (!url.pathname.startsWith(prefix)) return null;
   const match = url.pathname.slice(prefix.length).match(/^([^/]+)\/diff-summary$/);
   if (!match?.[1]) return null;
@@ -254,7 +254,7 @@ export function parseSessionReadAction(
 ) {
   if (method !== 'GET') return null;
   const url = new URL(path, 'http://localhost');
-  const prefix = `${VARRO_API_ENDPOINTS.session}/`;
+  const prefix = `${OC_VSCODE_API_ENDPOINTS.session}/`;
   if (!url.pathname.startsWith(prefix)) return null;
   const [id, requested, ...rest] = url.pathname.slice(prefix.length).split('/');
   if (!id || requested !== action || rest.length > 0) return null;
@@ -265,7 +265,7 @@ export function parseSessionReadAction(
 export function parsePinRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');
-  const match = url.pathname.match(/^\/varro\/session\/([^/]+)\/pin$/);
+  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/pin$/);
   if (!match) return null;
   const record = asRecord(body);
   if (typeof record?.pinned !== 'boolean') throw new Error('Invalid pin request');
@@ -275,7 +275,7 @@ export function parsePinRequest(method: string, path: string, body: unknown) {
 export function parseTodoRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');
-  const match = url.pathname.match(/^\/varro\/session\/([^/]+)\/todo$/);
+  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/todo$/);
   if (!match) return null;
   const record = asRecord(body);
   if (typeof record?.todo !== 'boolean') throw new Error('Invalid todo request');
@@ -285,7 +285,7 @@ export function parseTodoRequest(method: string, path: string, body: unknown) {
 export function parseWorkingSessionRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');
-  const match = url.pathname.match(/^\/varro\/session\/([^/]+)\/working$/);
+  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/working$/);
   if (!match) return null;
   const sessionID = decodeURIComponent(match[1]!);
   const active = asRecord(body)?.active;
@@ -297,7 +297,7 @@ export function parseWorkingSessionRequest(method: string, path: string, body: u
 export function parseReorderPinRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');
-  const match = url.pathname.match(/^\/varro\/session\/([^/]+)\/reorder-pin$/);
+  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/reorder-pin$/);
   if (!match) return null;
   const targetSessionID = asRecord(body)?.targetSessionID;
   const targetDirectory = asRecord(body)?.targetDirectory;
@@ -317,7 +317,7 @@ export function parseReorderPinRequest(method: string, path: string, body: unkno
 export function parseSessionActivationRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');
-  const prefix = `${VARRO_API_ENDPOINTS.session}/`;
+  const prefix = `${OC_VSCODE_API_ENDPOINTS.session}/`;
   if (!url.pathname.startsWith(prefix)) return null;
   const match = url.pathname.slice(prefix.length).match(/^([^/]+)\/activate$/);
   if (!match?.[1]) return null;
@@ -340,7 +340,7 @@ export function parsePermissionModeRequest(
 } | null {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');
-  const match = url.pathname.match(/^\/varro\/session\/([^/]+)\/permission-mode$/);
+  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/permission-mode$/);
   if (!match) return null;
   const record = asRecord(body);
   const mode = record?.mode;
@@ -413,7 +413,7 @@ export function parseProviderLimitRequest(method: string, path: string) {
   if (method !== 'GET') return null;
 
   const url = new URL(path, 'http://localhost');
-  if (url.pathname !== VARRO_API_ENDPOINTS.providerLimit) return null;
+  if (url.pathname !== OC_VSCODE_API_ENDPOINTS.providerLimit) return null;
 
   const providerID = url.searchParams.get('providerID')?.trim();
   if (!providerID) return null;
@@ -428,7 +428,7 @@ export function parseWorkspaceFileRequest(method: string, path: string) {
   if (method !== 'GET') return null;
 
   const url = new URL(path, 'http://localhost');
-  if (url.pathname !== VARRO_API_ENDPOINTS.workspaceFile) return null;
+  if (url.pathname !== OC_VSCODE_API_ENDPOINTS.workspaceFile) return null;
 
   const filePath = url.searchParams.get('path')?.trim();
   if (!filePath) {
@@ -439,14 +439,14 @@ export function parseWorkspaceFileRequest(method: string, path: string) {
 }
 
 export function isWorkspaceFilePickRequest(method: string, path: string) {
-  return method === 'GET' && path === VARRO_API_ENDPOINTS.workspaceFilePick;
+  return method === 'GET' && path === OC_VSCODE_API_ENDPOINTS.workspaceFilePick;
 }
 
 export function parseWorkspaceResolveRequest(method: string, path: string) {
   if (method !== 'GET') return null;
 
   const url = new URL(path, 'http://localhost');
-  if (url.pathname !== VARRO_API_ENDPOINTS.workspacePathResolve) return null;
+  if (url.pathname !== OC_VSCODE_API_ENDPOINTS.workspacePathResolve) return null;
 
   const filePath = url.searchParams.get('path')?.trim();
   if (!filePath) {
@@ -462,7 +462,7 @@ export function parseSessionHistoryScopeRequest(
   body: unknown
 ): SessionHistoryScopeRequest | null {
   const url = new URL(path, 'http://localhost');
-  if (url.pathname !== VARRO_API_ENDPOINTS.sessionHistoryScope) return null;
+  if (url.pathname !== OC_VSCODE_API_ENDPOINTS.sessionHistoryScope) return null;
   if (method !== 'GET' && method !== 'POST') return null;
   const directory = url.searchParams.get('directory')?.trim();
   if (!directory) throw new Error('Session history scope requires a workspace directory');
@@ -473,7 +473,7 @@ export function parseSessionHistoryScopeRequest(
 }
 
 export function parsePlanOpenRequest(method: string, path: string, body: unknown) {
-  if (method !== 'POST' || path !== VARRO_API_ENDPOINTS.planOpen) return null;
+  if (method !== 'POST' || path !== OC_VSCODE_API_ENDPOINTS.planOpen) return null;
 
   const payload = asRecord(body);
   const content = typeof payload?.content === 'string' ? payload.content : '';
@@ -492,11 +492,11 @@ export function parseOpenCodeConfigRequest(
   path: string,
   body: unknown
 ): OpenCodeConfigRequest | null {
-  if (method === 'GET' && path === VARRO_API_ENDPOINTS.openCodeConfig) {
+  if (method === 'GET' && path === OC_VSCODE_API_ENDPOINTS.openCodeConfig) {
     return { kind: 'get' };
   }
 
-  if (method !== 'POST' || path !== VARRO_API_ENDPOINTS.openCodeConfigModelRouting) return null;
+  if (method !== 'POST' || path !== OC_VSCODE_API_ENDPOINTS.openCodeConfigModelRouting) return null;
 
   const payload = asRecord(body);
   const target = typeof payload?.target === 'string' ? payload.target : null;
@@ -539,9 +539,9 @@ export function parseOpenCodePermissionConfigRequest(
   body: unknown
 ): OpenCodePermissionConfigRequest | null {
   const scope =
-    path === VARRO_API_ENDPOINTS.openCodeConfigPermissions
+    path === OC_VSCODE_API_ENDPOINTS.openCodeConfigPermissions
       ? 'project'
-      : path === VARRO_API_ENDPOINTS.openCodeGlobalPermissions
+      : path === OC_VSCODE_API_ENDPOINTS.openCodeGlobalPermissions
         ? 'global'
         : null;
   if (!scope) return null;
@@ -557,7 +557,7 @@ export function parseSessionPermissionRulesRequest(
   body: unknown
 ): SessionPermissionRulesRequest | null {
   const url = new URL(path, 'http://localhost');
-  if (url.pathname !== VARRO_API_ENDPOINTS.permissionSessionRules) return null;
+  if (url.pathname !== OC_VSCODE_API_ENDPOINTS.permissionSessionRules) return null;
   if (method === 'GET') {
     const sessionID = url.searchParams.get('sessionId')?.trim() ?? '';
     if (!sessionID) throw new Error('Session ID is required');
@@ -576,7 +576,7 @@ export function parseServerMemoryPermissionRequest(
   body: unknown
 ): ServerMemoryPermissionRequest | null {
   const url = new URL(path, 'http://localhost');
-  if (url.pathname !== VARRO_API_ENDPOINTS.permissionServerMemory) return null;
+  if (url.pathname !== OC_VSCODE_API_ENDPOINTS.permissionServerMemory) return null;
   if (method === 'GET') {
     const sessionID = url.searchParams.get('sessionId')?.trim() ?? '';
     return sessionID ? { kind: 'list', sessionID } : { kind: 'list' };
@@ -638,7 +638,7 @@ export function parseJudgePermissionRequest(
   path: string,
   body: unknown
 ): AutoApproveJudgeRequest | null {
-  if (method !== 'POST' || path !== VARRO_API_ENDPOINTS.permissionJudge) return null;
+  if (method !== 'POST' || path !== OC_VSCODE_API_ENDPOINTS.permissionJudge) return null;
   const payload = asRecord(body);
   const permission = asRecord(payload?.permission);
   if (!permission) throw new Error('Permission context is required');
@@ -663,7 +663,7 @@ export function parseJudgePermissionRequest(
 export function parseJudgeModelRequest(method: string, path: string) {
   if (method !== 'GET') return null;
   const url = new URL(path, 'http://localhost');
-  if (url.pathname !== VARRO_API_ENDPOINTS.permissionJudgeModel) return null;
+  if (url.pathname !== OC_VSCODE_API_ENDPOINTS.permissionJudgeModel) return null;
 
   const providerID = url.searchParams.get('providerID')?.trim() || '';
   const modelID = url.searchParams.get('modelID')?.trim() || '';
@@ -679,7 +679,7 @@ export function parseJudgeModelRequest(method: string, path: string) {
 export function parseRenameIfUntitledRequest(method: string, path: string) {
   if (method !== 'POST') return null;
   const match = new URL(path, 'http://localhost').pathname.match(
-    /^\/varro\/session\/([^/?#]+)\/rename-if-untitled$/
+    /^\/opencode\/session\/([^/?#]+)\/rename-if-untitled$/
   );
   return match?.[1] ? decodeURIComponent(match[1]) : null;
 }

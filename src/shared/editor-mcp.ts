@@ -8,7 +8,7 @@ export const EDITOR_TOOLS = [
 ] as const;
 export type EditorTool = (typeof EDITOR_TOOLS)[number];
 
-export const EDITOR_MCP_NAMES = ['vscode', 'varro-vscode'];
+export const EDITOR_MCP_NAMES = ['vscode', 'opencode-vscode'];
 
 export function editorAction(name: string, action: string) {
   return EDITOR_TOOLS.some((tool) => action === `${name}_${tool}`);

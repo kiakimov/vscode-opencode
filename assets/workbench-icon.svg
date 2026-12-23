@@ -6,28 +6,12 @@
       .compact { display: inline; }
     }
   </style>
-  <g class="regular">
-    <g stroke="#d7dae0" stroke-width="3" stroke-linecap="butt">
-      <line x1="9.43" y1="6.7" x2="13.57" y2="8.3" />
-      <line x1="5.67" y1="9.7" x2="6.33" y2="14.3" />
-      <line x1="10.68" y1="15.99" x2="14.32" y2="13.01" />
-    </g>
-    <g fill="#d7dae0">
-      <circle cx="5" cy="5" r="4" />
-      <circle cx="18" cy="10" r="4" />
-      <circle cx="7" cy="19" r="4" />
-    </g>
+  <g class="regular" fill="#d7dae0">
+    <path fill-rule="evenodd" d="M4 2h16v20H4Zm4 4v12h8V6Z" />
+    <path fill-opacity="0.5" d="M8 10h8v8H8Z" />
   </g>
-  <g class="compact" transform="scale(1.5)">
-    <g stroke="#d7dae0" stroke-width="2.5" stroke-linecap="butt">
-      <line x1="6.113" y1="3.934" x2="9.887" y2="5.066" />
-      <line x1="3.637" y1="6.187" x2="4.363" y2="9.813" />
-      <line x1="7.446" y1="10.86" x2="10.554" y2="8.14" />
-    </g>
-    <g fill="#d7dae0">
-      <circle cx="3" cy="3" r="2.75" />
-      <circle cx="13" cy="6" r="2.75" />
-      <circle cx="5" cy="13" r="2.75" />
-    </g>
+  <g class="compact" fill="#d7dae0" transform="scale(1.5)">
+    <path fill-rule="evenodd" d="M2 1h12v15H2Zm3 3v9h6V4Z" />
+    <path fill-opacity="0.5" d="M5 7h6v6H5Z" />
   </g>
 </svg>

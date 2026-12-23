@@ -826,7 +826,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
       switchActiveSession(message.payload.direction === 'previous' ? -1 : 1);
     });
     // Mouse side buttons report 3 (back) and 4 (forward). Suppress the frame's own
-    // navigation on press so release only drives Varro history.
+    // navigation on press so release only drives OpenCode history.
     const getMouseHistoryDirection = (event: MouseEvent): SessionHistoryDirection | null =>
       event.button === 3 ? 'back' : event.button === 4 ? 'forward' : null;
     const handleMouseDown = (event: MouseEvent) => {
@@ -857,7 +857,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
           wasHandled ||
           event.defaultPrevented ||
           // SAFETY: The surrounding shape or discriminator check establishes the KeyboardEvent contract used below.
-          (event as KeyboardEvent & { varroHandled?: boolean }).varroHandled
+          (event as KeyboardEvent & { openCodeHandled?: boolean }).openCodeHandled
         ) {
           return;
         }

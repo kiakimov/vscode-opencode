@@ -34,7 +34,7 @@ vi.mock('vscode', () => ({
   DiagnosticSeverity: { Error: 0, Warning: 1 },
 }));
 vi.mock('./file-lock', () => ({ acquireFileLock: async () => host.release }));
-vi.mock('./varro-state-paths', () => ({ getVarroStateDirectory: () => '/test' }));
+vi.mock('./opencode-state-paths', () => ({ getOpenCodeStateDirectory: () => '/test' }));
 
 let temp: string;
 let root: string;
@@ -70,7 +70,7 @@ class Socket extends EventTarget {
 }
 
 beforeEach(async () => {
-  temp = await mkdtemp(join(tmpdir(), 'varro-editor-'));
+  temp = await mkdtemp(join(tmpdir(), 'opencode-editor-'));
   root = join(temp, 'workspace');
   await mkdir(root);
   await writeFile(join(root, 'file.ts'), 'const x = 1;\n\n// example');
@@ -230,12 +230,12 @@ describe('client-hosted editor MCP', () => {
       await bridge.prepare(root, 'ses_root');
       expect(server.request).toHaveBeenLastCalledWith(
         'POST',
-        '/api/experimental/client-mcp/token?name=varro-vscode',
+        '/api/experimental/client-mcp/token?name=opencode-vscode',
         undefined,
         expect.anything()
       );
       expect(await bridge.verify({ ...ask, type: ask.permission }, root)).toBe(false);
-      ask.permission = 'varro-vscode_hover';
+      ask.permission = 'opencode-vscode_hover';
       expect(await bridge.verify({ ...ask, type: ask.permission }, root)).toBe(true);
       expect(sockets).toHaveLength(2);
     } finally {
@@ -255,7 +255,7 @@ describe('client-hosted editor MCP', () => {
       expect(Object.keys(statuses)).toEqual(['vscode']);
       server.supportsEditorMcp = true;
       bridge.inventory(root, statuses);
-      expect(statuses).toMatchObject({ 'varro-vscode': { editorBridge: true } });
+      expect(statuses).toMatchObject({ 'opencode-vscode': { editorBridge: true } });
     } finally {
       bridge.dispose();
     }

@@ -40,7 +40,7 @@ describe('background process model judgment', () => {
         '/api/experimental/generate',
         expect.objectContaining({
           prompt: expect.stringMatching(
-            /^VARRO_TRACE_V1 \{"purpose":"background-process-judge","sessionID":"ses_one","rootSessionID":"ses_one","requestID":"sh_server"\}\n/
+            /^OC_VSCODE_TRACE_V1 \{"purpose":"background-process-judge","sessionID":"ses_one","rootSessionID":"ses_one","requestID":"sh_server"\}\n/
           ),
         }),
         expect.any(Object)

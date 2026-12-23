@@ -7,7 +7,7 @@ import { getListDistanceFromBottom, postWebviewMessage, waitForAnimationFrames }
 
 type SteeringWindow = Window & {
   capturedSteer?: { requestId: number; body: SessionSendBody };
-  __varroE2E?: {
+  __openCodeE2E?: {
     getSessionMessages(sessionId: string): MessageEntry[];
     updateMessagePart(part: Part): void;
     replayServerEvent(event: ServerEvent): void;
@@ -126,10 +126,10 @@ for (const virtual of [false, true]) {
           model: request.body.model ?? { providerID: 'copilot', modelID: 'gpt-5-mini' },
           time: { created: Date.now() },
         };
-        harness.__varroE2E!.replayServerEvent({ type: 'message.updated', properties: { info } });
+        harness.__openCodeE2E!.replayServerEvent({ type: 'message.updated', properties: { info } });
         // Publish exactly what the composer sent, as OpenCode does for the admitted steer.
         for (const [index, sent] of request.body.parts.entries()) {
-          harness.__varroE2E!.replayServerEvent({
+          harness.__openCodeE2E!.replayServerEvent({
             type: 'message.part.updated',
             properties: {
               part: {

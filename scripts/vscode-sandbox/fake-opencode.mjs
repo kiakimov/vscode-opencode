@@ -12,8 +12,8 @@ import {
 import { dirname, join } from 'node:path';
 
 const args = process.argv.slice(2);
-const mode = process.env.VARRO_SANDBOX_FAKE_MODE || 'healthy';
-const version = process.env.VARRO_SANDBOX_FAKE_VERSION || '2.1.15';
+const mode = process.env.OC_VSCODE_SANDBOX_FAKE_MODE || 'healthy';
+const version = process.env.OC_VSCODE_SANDBOX_FAKE_VERSION || '2.1.15';
 
 if (args.includes('--version')) {
   process.stdout.write(`${version}\n`);
@@ -25,7 +25,7 @@ if (args[0] !== 'serve') {
   process.exit(2);
 }
 
-const launchFile = process.env.VARRO_SANDBOX_LAUNCH_FILE;
+const launchFile = process.env.OC_VSCODE_SANDBOX_LAUNCH_FILE;
 if (launchFile) appendFileSync(launchFile, `${String(process.pid)}\n`);
 const launchCount = launchFile
   ? readFileSync(launchFile, 'utf8').trim().split(/\r?\n/).filter(Boolean).length
@@ -38,7 +38,7 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) {
   process.exit(2);
 }
 
-const pidFile = process.env.VARRO_SANDBOX_PID_FILE;
+const pidFile = process.env.OC_VSCODE_SANDBOX_PID_FILE;
 if (pidFile) writeFileSync(pidFile, `${String(process.pid)}\n`);
 const password = process.env.OPENCODE_SERVER_PASSWORD;
 const home = process.env.XDG_STATE_HOME;

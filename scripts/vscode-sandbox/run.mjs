@@ -8,13 +8,13 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 
 import { resolveVscodeExecutable, writeVscodeLaunchMetadata } from '../vscode-launch-process.mjs';
-import { isolateVarroTestState } from '../varro-test-state.mjs';
+import { isolateOpenCodeTestState } from '../opencode-test-state.mjs';
 
 const scriptDirectory = path.dirname(fileURLToPath(import.meta.url));
 const projectRoot = path.resolve(scriptDirectory, '../..');
 const suitePath = path.join(scriptDirectory, 'suite.cjs');
 const fakeCliPath = path.join(scriptDirectory, 'fake-opencode.mjs');
-const keepSandboxes = process.env.VARRO_KEEP_VSCODE_SANDBOX === '1';
+const keepSandboxes = process.env.OC_VSCODE_KEEP_VSCODE_SANDBOX === '1';
 const OPTIONAL_SCENARIOS = ['v2-first-run', 'single-chat-tab'];
 
 const SCENARIOS = [
@@ -104,11 +104,11 @@ function getScenarioSettings(scenario, port, command) {
     'telemetry.telemetryLevel': 'off',
     'update.mode': 'none',
     'workbench.startupEditor': 'none',
-    'varro.server.command': command,
-    'varro.server.mode': 'local',
+    'opencode.server.command': command,
+    'opencode.server.mode': 'local',
   };
   if (scenario === 'remote-unreachable' || scenario === 'remote-healthy')
-    return { ...common, 'varro.server.mode': 'remote', 'varro.server.port': port };
+    return { ...common, 'opencode.server.mode': 'remote', 'opencode.server.port': port };
   if (scenario === 'single-chat-tab')
     return {
       ...common,
@@ -229,7 +229,7 @@ async function runScenario(scenario, vscodeExecutable) {
   const emptyWindow = scenario === 'empty-window-local-service-missing';
   const workspace = emptyWindow ? undefined : path.join(root, 'w');
   const userData = path.join(root, 'u');
-  // Varro reads its executable path from user settings only, so every scenario configures the
+  // the extension reads its executable path from user settings only, so every scenario configures the
   // sandbox profile rather than the workspace.
   const settingsDirectory = path.join(userData, 'User');
   const extensions = path.join(root, 'e');
@@ -258,14 +258,14 @@ async function runScenario(scenario, vscodeExecutable) {
     const inspectPort = scenario === 'single-chat-tab' ? await reservePort() : undefined;
     const command =
       scenario === 'v2-first-run'
-        ? process.env.VARRO_SANDBOX_V2_COMMAND
+        ? process.env.OC_VSCODE_SANDBOX_V2_COMMAND
         : await createFakeCliLauncher(root);
-    if (!command) throw new Error('Set VARRO_SANDBOX_V2_COMMAND to a released v2 binary');
+    if (!command) throw new Error('Set OC_VSCODE_SANDBOX_V2_COMMAND to a released v2 binary');
     await access(command);
     const settings = getScenarioSettings(scenario, port, command);
     const password = randomBytes(24).toString('hex');
     const environment = { ...process.env };
-    await isolateVarroTestState(environment, root);
+    await isolateOpenCodeTestState(environment, root);
     Object.assign(environment, {
       XDG_DATA_HOME: path.join(dataRoot, 'data'),
       XDG_STATE_HOME: path.join(dataRoot, 'state'),
@@ -273,9 +273,9 @@ async function runScenario(scenario, vscodeExecutable) {
       XDG_CONFIG_HOME: path.join(dataRoot, 'config'),
       OPENCODE_DB: path.join(dataRoot, 'opencode.db'),
       OPENCODE_PID: '',
-      VARRO_SANDBOX_LAUNCH_FILE: launchFile,
-      VARRO_SANDBOX_FAKE_MODE: getScenarioFakeMode(scenario),
-      VARRO_SANDBOX_FAKE_VERSION: '2.1.15',
+      OC_VSCODE_SANDBOX_LAUNCH_FILE: launchFile,
+      OC_VSCODE_SANDBOX_FAKE_MODE: getScenarioFakeMode(scenario),
+      OC_VSCODE_SANDBOX_FAKE_VERSION: '2.1.15',
     });
     if (scenario === 'v2-first-run') {
       for (const key of Object.keys(environment)) {
@@ -293,7 +293,7 @@ async function runScenario(scenario, vscodeExecutable) {
       });
       const version = /^(?:opencode\s+v?)?(2\.\d+\.\d+(?:-[\w.-]+)?)\s*$/.exec(stdout.trim())?.[1];
       if (!version) throw new Error(`Expected a released v2 executable, got ${stdout.trim()}`);
-      environment.VARRO_SANDBOX_V2_VERSION = version;
+      environment.OC_VSCODE_SANDBOX_V2_VERSION = version;
       // The real service reads its password from its configuration directory.
       await mkdir(path.join(environment.XDG_CONFIG_HOME, 'opencode'), { recursive: true });
       await writeFile(
@@ -321,11 +321,11 @@ async function runScenario(scenario, vscodeExecutable) {
 
     const editorEnvironment = {
       ...environment,
-      VARRO_SANDBOX_PORT: String(port),
-      VARRO_SANDBOX_INSPECT_PORT: inspectPort?.toString(),
-      VARRO_SANDBOX_SCENARIO: scenario,
-      VARRO_SANDBOX_FILE_LINK_ROOT: fileLinkRoot,
-      VARRO_SANDBOX_FILE_LINK_TARGET: fileLinkTarget,
+      OC_VSCODE_SANDBOX_PORT: String(port),
+      OC_VSCODE_SANDBOX_INSPECT_PORT: inspectPort?.toString(),
+      OC_VSCODE_SANDBOX_SCENARIO: scenario,
+      OC_VSCODE_SANDBOX_FILE_LINK_ROOT: fileLinkRoot,
+      OC_VSCODE_SANDBOX_FILE_LINK_TARGET: fileLinkTarget,
     };
     // Only the remote server takes its credentials from the editor environment.
     if (serverKind === 'remote') editorEnvironment.OPENCODE_SERVER_PASSWORD = password;

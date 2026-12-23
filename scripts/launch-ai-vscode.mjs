@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { requireIsolatedTestServer, testServerOrigin } from './ai-test-isolation.mjs';
 import { startAiTestServer } from './ai-test-server.mjs';
 import { copyHostModelPreferences } from './ai-test-host-settings.mjs';
-import { isolateVarroTestState } from './varro-test-state.mjs';
+import { isolateOpenCodeTestState } from './opencode-test-state.mjs';
 
 import {
   executeVscodeCommand,
@@ -20,13 +20,13 @@ import {
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const executable = await resolveVscodeExecutable('the GUI executable');
-const workspace = path.resolve(process.env.VARRO_AI_WORKSPACE?.trim() || projectRoot);
+const workspace = path.resolve(process.env.OC_VSCODE_AI_WORKSPACE?.trim() || projectRoot);
 await access(workspace);
-const replayUrl = process.env.VARRO_AI_REPLAY_URL;
+const replayUrl = process.env.OC_VSCODE_AI_REPLAY_URL;
 const managedServer =
-  !replayUrl && !process.env.VARRO_AI_SERVER_URL ? await startAiTestServer(workspace) : undefined;
+  !replayUrl && !process.env.OC_VSCODE_AI_SERVER_URL ? await startAiTestServer(workspace) : undefined;
 const testServerUrl = testServerOrigin(
-  replayUrl ?? process.env.VARRO_AI_SERVER_URL ?? managedServer?.url
+  replayUrl ?? process.env.OC_VSCODE_AI_SERVER_URL ?? managedServer?.url
 );
 // A failed editor launch must not leave its automatically provisioned server running.
 let launchComplete = false;
@@ -51,7 +51,7 @@ process.once('uncaughtException', (error) => {
 });
 let isolation;
 if (replayUrl) {
-  const response = await fetch(new URL('/varro/test-isolation', testServerUrl), {
+  const response = await fetch(new URL('/opencode/test-isolation', testServerUrl), {
     redirect: 'error',
     signal: AbortSignal.timeout(5_000),
   });
@@ -71,7 +71,7 @@ await mkdir(extensions);
 await mkdir(path.join(userData, 'User'));
 if (managedServer) {
   const hostUserData =
-    process.env.VARRO_AI_HOST_USER_DATA ||
+    process.env.OC_VSCODE_AI_HOST_USER_DATA ||
     (process.platform === 'darwin'
       ? path.join(os.homedir(), 'Library/Application Support/Code')
       : process.platform === 'win32'
@@ -79,36 +79,36 @@ if (managedServer) {
         : path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'Code'));
   await copyHostModelPreferences(hostUserData, userData);
 }
-// Varro reads its executable path from user settings only, so a caller's CLI goes in this profile.
+// the extension reads its executable path from user settings only, so a caller's CLI goes in this profile.
 const userSettings = {
-  'varro.server.port': Number(new URL(testServerUrl).port),
-  'varro.server.mode': 'remote',
+  'opencode.server.port': Number(new URL(testServerUrl).port),
+  'opencode.server.mode': 'remote',
 };
-const serverCommand = process.env.VARRO_AI_SERVER_COMMAND?.trim();
-if (serverCommand) userSettings['varro.server.command'] = serverCommand;
+const serverCommand = process.env.OC_VSCODE_AI_SERVER_COMMAND?.trim();
+if (serverCommand) userSettings['opencode.server.command'] = serverCommand;
 await writeFile(path.join(userData, 'User/settings.json'), JSON.stringify(userSettings));
 const remoteDebuggingPort = await reserveLoopbackPort();
-const configuredSidebarWidth = Number(process.env.VARRO_AI_SIDEBAR_WIDTH ?? 486);
+const configuredSidebarWidth = Number(process.env.OC_VSCODE_AI_SIDEBAR_WIDTH ?? 486);
 if (!Number.isFinite(configuredSidebarWidth) || configuredSidebarWidth < 300) {
-  throw new Error('VARRO_AI_SIDEBAR_WIDTH must be a number of at least 300 CSS pixels');
+  throw new Error('OC_VSCODE_AI_SIDEBAR_WIDTH must be a number of at least 300 CSS pixels');
 }
 // Pixel oracles compare unscaled native frames, which a HiDPI display renders at 2x.
-const deviceScaleFactor = process.env.VARRO_AI_DEVICE_SCALE_FACTOR;
+const deviceScaleFactor = process.env.OC_VSCODE_AI_DEVICE_SCALE_FACTOR;
 if (deviceScaleFactor !== undefined && !(Number(deviceScaleFactor) > 0)) {
-  throw new Error('VARRO_AI_DEVICE_SCALE_FACTOR must be a positive number');
+  throw new Error('OC_VSCODE_AI_DEVICE_SCALE_FACTOR must be a positive number');
 }
 
 const environment = { ...process.env };
 delete environment.ELECTRON_RUN_AS_NODE;
 delete environment.OPENCODE_PID;
-environment.VARRO_TEST_SERVER_URL = testServerUrl;
+environment.OC_VSCODE_TEST_SERVER_URL = testServerUrl;
 environment.XDG_DATA_HOME = isolation?.xdgDataHome ?? path.join(profileRoot, 'data');
 environment.XDG_STATE_HOME = path.join(profileRoot, 'state');
 environment.XDG_CACHE_HOME = path.join(profileRoot, 'cache');
 environment.XDG_CONFIG_HOME = managedServer?.configHome ?? path.join(profileRoot, 'config');
 environment.OPENCODE_DB = isolation?.sourceDatabase ?? path.join(profileRoot, 'opencode.db');
 environment.OPENCODE_PID = '';
-await isolateVarroTestState(environment, profileRoot);
+await isolateOpenCodeTestState(environment, profileRoot);
 
 const vscodeArgs = [
   '--no-sandbox',
@@ -139,8 +139,8 @@ const launchArgs =
         '-a',
         path.resolve(executable, '../../..'),
         ...[
-          'VARRO_TEST_SERVER_URL',
-          'VARRO_TEST_STATE_ROOT',
+          'OC_VSCODE_TEST_SERVER_URL',
+          'OC_VSCODE_TEST_STATE_ROOT',
           'HOME',
           'USERPROFILE',
           'LOCALAPPDATA',
@@ -163,9 +163,9 @@ const launchArgs =
       ]
     : vscodeArgs;
 // Preserve recovery identifiers before macOS hands the launch to LaunchServices.
-if (process.env.VARRO_AI_LAUNCH_INTENT) {
+if (process.env.OC_VSCODE_AI_LAUNCH_INTENT) {
   await writeFile(
-    process.env.VARRO_AI_LAUNCH_INTENT,
+    process.env.OC_VSCODE_AI_LAUNCH_INTENT,
     `${JSON.stringify(
       {
         executable,
@@ -222,7 +222,7 @@ const metadata = await writeVscodeLaunchMetadata(metadataPath, {
   remoteDebuggingPort,
 });
 metadata.testServerUrl = testServerUrl;
-metadata.varroTestStateRoot = environment.VARRO_TEST_STATE_ROOT;
+metadata.openCodeTestStateRoot = environment.OC_VSCODE_TEST_STATE_ROOT;
 metadata.isolation = isolation ?? { kind: 'read-only-replay' };
 if (managedServer) metadata.managedServerRoot = managedServer.root;
 await writeFile(metadataPath, `${JSON.stringify(metadata, null, 2)}\n`, { mode: 0o600 });
@@ -232,7 +232,7 @@ const focusDeadline = Date.now() + (replayUrl && process.platform === 'linux' ? 
 let sidebarWidth;
 while (true) {
   try {
-    await executeVscodeCommand(remoteDebuggingPort, 'Varro: Focus Chat');
+    await executeVscodeCommand(remoteDebuggingPort, 'OpenCode: Focus Chat');
     sidebarWidth = await resizeVscodeSidebar(remoteDebuggingPort, configuredSidebarWidth, 2_000);
     break;
   } catch (error) {
@@ -258,4 +258,4 @@ if (managedServer)
   process.stdout.write(
     `Controller credentials: ${path.join(managedServer.root, 'controller-env.json')}\n`
   );
-process.stdout.write(`Varro sidebar width: ${String(sidebarWidth)}px\n`);
+process.stdout.write(`OpenCode sidebar width: ${String(sidebarWidth)}px\n`);

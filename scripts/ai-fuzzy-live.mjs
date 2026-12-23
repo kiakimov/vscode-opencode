@@ -341,7 +341,7 @@ export function promptModelFailures(messages, markers, requestedModel) {
 
 export function buildDuplicateDeliveryObserverExpression(marker, tokens) {
   return `(() => {
-    globalThis.__varroDuplicateDeliveryObserver?.stop();
+    globalThis.__openCodeDuplicateDeliveryObserver?.stop();
     const marker = ${JSON.stringify(marker)};
     const tokens = ${JSON.stringify(tokens)};
     const rowId = (row) => row.closest('[data-msg-id]')?.getAttribute('data-msg-id') ?? null;
@@ -408,7 +408,7 @@ export function buildDuplicateDeliveryObserverExpression(marker, tokens) {
       }
       requestAnimationFrame(sample);
     };
-    globalThis.__varroDuplicateDeliveryObserver = {
+    globalThis.__openCodeDuplicateDeliveryObserver = {
       observation,
       stop() { active = false; },
     };
@@ -469,7 +469,7 @@ function describeTarget(descriptor) {
   return `${descriptor.id} (${context?.surface ?? 'unknown'}/${context?.viewId ?? 'unknown'}, ${route?.type === 'session' ? `session ${route.sessionId}` : (route?.type ?? 'unknown')})`;
 }
 
-export function selectVarroTargetDescriptor(descriptors, requested) {
+export function selectOpenCodeTargetDescriptor(descriptors, requested) {
   const viable = descriptors.filter((descriptor) => !descriptor.error && descriptor.context);
   const matching = viable.filter((descriptor) => {
     if (requested.surface && descriptor.context.surface !== requested.surface) return false;
@@ -494,11 +494,11 @@ export function selectVarroTargetDescriptor(descriptors, requested) {
     .join(', ');
   if (matching.length === 0) {
     throw new Error(
-      `No Varro iframe matched ${wanted || 'the requested target'}; inspected: ${inspected}`
+      `No OpenCode iframe matched ${wanted || 'the requested target'}; inspected: ${inspected}`
     );
   }
   throw new Error(
-    `Varro iframe target is ambiguous for ${wanted || 'the requested target'}; matches: ${matching.map(describeTarget).join(', ')}`
+    `OpenCode iframe target is ambiguous for ${wanted || 'the requested target'}; matches: ${matching.map(describeTarget).join(', ')}`
   );
 }
 
@@ -507,7 +507,7 @@ function getContentFrameId(frameTree) {
   return children[0]?.frame?.id ?? null;
 }
 
-async function inspectVarroTarget(port, target) {
+async function inspectOpenCodeTarget(port, target) {
   const socket = await openCdpSocket(target.webSocketDebuggerUrl);
   const controller = new CdpController(port, socket, null, null, target.id);
   try {
@@ -548,7 +548,7 @@ async function inspectVarroTarget(port, target) {
     }
     const world = await controller.call('Page.createIsolatedWorld', {
       frameId,
-      worldName: `varro-ai-fuzzy-${String(Date.now())}`,
+      worldName: `opencode-ai-fuzzy-${String(Date.now())}`,
       grantUniveralAccess: true,
     });
     controller.contextId = world.executionContextId;
@@ -630,15 +630,15 @@ export class CdpController {
       try {
         const targets = await listCdpTargets(port);
         const matchingTargets = targets.filter(
-          (item) => item.type === 'iframe' && item.url.includes('extensionId=koltyakov.varro')
+          (item) => item.type === 'iframe' && item.url.includes('extensionId=kiakimov.opencode')
         );
         if (matchingTargets.length === 0) {
-          throw new Error('The tracked host has no Varro iframe target');
+          throw new Error('The tracked host has no OpenCode iframe target');
         }
         const descriptors = await Promise.all(
           matchingTargets.map(async (target) => {
             try {
-              return await inspectVarroTarget(port, target);
+              return await inspectOpenCodeTarget(port, target);
             } catch (error) {
               return {
                 id: target.id,
@@ -652,7 +652,7 @@ export class CdpController {
         );
         let selected;
         try {
-          selected = selectVarroTargetDescriptor(descriptors, requested);
+          selected = selectOpenCodeTargetDescriptor(descriptors, requested);
         } catch (error) {
           for (const descriptor of descriptors) descriptor.controller?.close();
           throw error;
@@ -667,7 +667,7 @@ export class CdpController {
       }
     }
     throw new Error(
-      `Could not connect to the recreated Varro content frame: ${lastError instanceof Error ? lastError.message : String(lastError)}`
+      `Could not connect to the recreated OpenCode content frame: ${lastError instanceof Error ? lastError.message : String(lastError)}`
     );
   }
 
@@ -742,7 +742,7 @@ export class CdpController {
       owner,
       'Start session-event capture',
       `(() => {
-      if (globalThis.__varroSessionEventCapture) throw new Error('Session-event capture already installed');
+      if (globalThis.__openCodeSessionEventCapture) throw new Error('Session-event capture already installed');
       const startedAt = performance.now();
       const events = [];
       const listener = (message) => {
@@ -753,7 +753,7 @@ export class CdpController {
         });
       };
       window.addEventListener('message', listener);
-      globalThis.__varroSessionEventCapture = {
+      globalThis.__openCodeSessionEventCapture = {
         events,
         stop() { window.removeEventListener('message', listener); },
       };
@@ -767,10 +767,10 @@ export class CdpController {
       owner,
       'Finish session-event capture',
       `(() => {
-      const capture = globalThis.__varroSessionEventCapture;
+      const capture = globalThis.__openCodeSessionEventCapture;
       if (!capture) throw new Error('Installed session-event capture is missing');
       capture.stop();
-      delete globalThis.__varroSessionEventCapture;
+      delete globalThis.__openCodeSessionEventCapture;
       return capture.events;
     })()`
     );
@@ -788,10 +788,10 @@ export class CdpController {
   async refreshContext() {
     const tree = await this.call('Page.getFrameTree');
     const frameId = tree.frameTree.childFrames?.[0]?.frame.id;
-    if (!frameId) throw new Error('The recreated Varro content frame is unavailable');
+    if (!frameId) throw new Error('The recreated OpenCode content frame is unavailable');
     const world = await this.call('Page.createIsolatedWorld', {
       frameId,
-      worldName: `varro-ai-fuzzy-${String(Date.now())}`,
+      worldName: `opencode-ai-fuzzy-${String(Date.now())}`,
       grantUniveralAccess: true,
     });
     this.frameId = frameId;
@@ -800,7 +800,7 @@ export class CdpController {
 
   async rebind() {
     const viewId = this.targetContext?.viewId;
-    if (!viewId) throw new Error('Cannot rebind a Varro iframe without a stable viewId');
+    if (!viewId) throw new Error('Cannot rebind an OpenCode iframe without a stable viewId');
     const rebound = await CdpController.connect(this.port, { viewId }, 20_000);
     this.requests.dispose();
     this.socket.close();
@@ -906,7 +906,7 @@ export class CdpController {
     const result = await this.call('Runtime.evaluate', {
       contextId: this.mainContextId,
       expression: `(() => {
-        const stored = globalThis.__vscodeWebviewState?.getState()?.['varro.queuedMessages'];
+        const stored = globalThis.__vscodeWebviewState?.getState()?.['opencode.queuedMessages'];
         const items = typeof stored === 'string' ? JSON.parse(stored) : stored;
         return (Array.isArray(items) ? items : []).map((item) => ({
           id: item.id,
@@ -1778,7 +1778,7 @@ export class CdpController {
 
   finishDuplicateDeliveryObservation() {
     return this.evaluate(`(() => {
-      const observer = globalThis.__varroDuplicateDeliveryObserver;
+      const observer = globalThis.__openCodeDuplicateDeliveryObserver;
       if (!observer) return null;
       observer.stop();
       return observer.observation;
@@ -2144,7 +2144,7 @@ async function nestedHandoff(cdp, marker = '', scope = null) {
 }
 
 /**
- * Switches the editor chat to another session and back. `Varro: Next Session` and session
+ * Switches the editor chat to another session and back. `OpenCode: Next Session` and session
  * history act on the editor chat focused last, so the tab keeps its viewId.
  */
 export async function switchAwayAndBack(
@@ -2157,7 +2157,7 @@ export async function switchAwayAndBack(
   const waitForRoute = (accept) =>
     waitForObservation(async () => (await cdp.snapshot()).routeSessionId, accept, timeoutMs);
   try {
-    await executeCommand(port, 'Varro: Next Session');
+    await executeCommand(port, 'OpenCode: Next Session');
   } catch (error) {
     return {
       dispatched: false,
@@ -2169,7 +2169,7 @@ export async function switchAwayAndBack(
   const awaySessionId = await waitForRoute((id) => !!id && id !== sessionId);
   const switchedAway = !!awaySessionId && awaySessionId !== sessionId;
   if (!switchedAway) return { dispatched: true, switchedAway, returned: false, awaySessionId };
-  await executeCommand(port, 'Varro: Go Back in Session History');
+  await executeCommand(port, 'OpenCode: Go Back in Session History');
   const returned = (await waitForRoute((id) => id === sessionId)) === sessionId;
   return { dispatched: true, switchedAway, returned, awaySessionId };
 }
@@ -2501,7 +2501,7 @@ export async function executeActionPlan(cdp, plan, port, options = {}) {
       details.diffToggle = { before: await cdp.captureDiffToggleState(options.scope) };
       await (options.executeCommand ?? executeVscodeCommand)(
         port,
-        `Varro: ${action.action.startsWith('show') ? 'Show' : 'Hide'} File Diffs`
+        `OpenCode: ${action.action.startsWith('show') ? 'Show' : 'Hide'} File Diffs`
       );
       dispatched = true;
       // The setting reaches the webview through the extension, and Show must mount previews.
@@ -2722,7 +2722,7 @@ export async function executeActionPlan(cdp, plan, port, options = {}) {
     if (details.diffToggle) {
       // Diagnostic only: the verdict above uses the polled state; this records the view after it.
       details.diffToggle.atVerdict = await cdp.captureDiffToggleState(options.scope);
-      if (process.env.VARRO_AI_DIFF_TOGGLE_TRACE === '1') {
+      if (process.env.OC_VSCODE_AI_DIFF_TOGGLE_TRACE === '1') {
         const started = Date.now();
         details.diffToggle.timeline = [];
         while (Date.now() - started < 1_500) {
@@ -3560,7 +3560,7 @@ async function runMultiWebviewScenario({
     }
     // The palette only offers Show when inline diffs are currently disabled.
     if (!(await editor.point('.file-change-inline-diffs', 'center', childEditScope))) {
-      await executeVscodeCommand(launch.remoteDebuggingPort, 'Varro: Show File Diffs');
+      await executeVscodeCommand(launch.remoteDebuggingPort, 'OpenCode: Show File Diffs');
     }
     const inlineBefore = await waitForScopedCount(
       editor,
@@ -3572,14 +3572,14 @@ async function runMultiWebviewScenario({
     if (!(await editor.point('.file-change-inline-diffs', 'center', childEditScope))) {
       throw new Error('AI-18 could not reveal the current child inline file changes');
     }
-    await executeVscodeCommand(launch.remoteDebuggingPort, 'Varro: Hide File Diffs');
+    await executeVscodeCommand(launch.remoteDebuggingPort, 'OpenCode: Hide File Diffs');
     const inlineHidden = await waitForScopedCount(
       editor,
       '.file-change-inline-diffs',
       childEditScope,
       (count) => count === 0
     );
-    await executeVscodeCommand(launch.remoteDebuggingPort, 'Varro: Show File Diffs');
+    await executeVscodeCommand(launch.remoteDebuggingPort, 'OpenCode: Show File Diffs');
     const inlineShown = await waitForScopedCount(
       editor,
       '.file-change-inline-diffs',
@@ -4427,7 +4427,7 @@ async function runLive(options) {
   if (playbackLabel && !['AI-07', 'AI-08'].includes(scenario)) {
     throw new Error('--playback-label is supported for AI-07 and AI-08');
   }
-  const playbackDatabase = path.resolve(options['playback-db'] ?? 'varro-playback.db');
+  const playbackDatabase = path.resolve(options['playback-db'] ?? 'opencode-playback.db');
   const maxPrompts = Number(options['max-prompts'] ?? DEFAULT_MAX_PROMPTS);
   const timeoutMs = Number(options['gate-timeout-ms'] ?? DEFAULT_GATE_TIMEOUT_MS);
   const restartCount = parseRestartCount(options['restart-count']);
@@ -4548,8 +4548,8 @@ async function runLive(options) {
         if (scenario !== 'AI-08') return;
         // Hidden/unmounted previews do not describe the setting. VS Code exposes the
         // opposite exclusive command when this setting is already enabled.
-        await executeVscodeCommand(launch.remoteDebuggingPort, 'Varro: Show File Diffs', {
-          alreadySelectedCommand: 'Varro: Hide File Diffs',
+        await executeVscodeCommand(launch.remoteDebuggingPort, 'OpenCode: Show File Diffs', {
+          alreadySelectedCommand: 'OpenCode: Hide File Diffs',
         });
         await new Promise((resolve) => setTimeout(resolve, 300));
         manifest.hostState = {
@@ -4743,7 +4743,7 @@ async function runLive(options) {
         await cdp.evaluateObservation(
           observationOwner,
           'Start frame observation',
-          `(() => { (${installObserver.toString()})(); globalThis.varroAiStreamingObserver.start(); })()`
+          `(() => { (${installObserver.toString()})(); globalThis.openCodeAiStreamingObserver.start(); })()`
         );
         activityObservationStarted = true;
       }
@@ -4918,7 +4918,7 @@ async function runLive(options) {
         activityObservation = await cdp.evaluateObservation(
           observationOwner,
           'Finish frame observation',
-          'globalThis.varroAiStreamingObserver.stop()'
+          'globalThis.openCodeAiStreamingObserver.stop()'
         );
       }
       const fixtureAfterPreparation = await fixtureStatus(manifest.workspace);
@@ -5026,7 +5026,7 @@ async function runLive(options) {
       manifest.livePreparation[scenario].activityObservation = await cdp.evaluateObservation(
         observationOwner,
         'Clean up frame observation',
-        'globalThis.varroAiStreamingObserver.stop()'
+        'globalThis.openCodeAiStreamingObserver.stop()'
       );
       await writeJsonAtomic(manifestPath, manifest);
     } catch (error) {

@@ -14,7 +14,7 @@ const roots: string[] = [];
 const services: LocalImages[] = [];
 
 async function fixture(bytes = png) {
-  const root = await mkdtemp(join(tmpdir(), 'varro-local-images-'));
+  const root = await mkdtemp(join(tmpdir(), 'opencode-local-images-'));
   roots.push(root);
   const path = join(root, 'image.png');
   await writeFile(path, bytes);
@@ -73,7 +73,7 @@ describe('LocalImages', () => {
   });
 
   it('loads images from a temp folder outside the workspace', async () => {
-    const root = await realpath(await mkdtemp(join(tmpdir(), 'varro-local-temp-')));
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'opencode-local-temp-')));
     roots.push(root);
     const path = join(root, 'shot.png');
     await writeFile(path, png);
@@ -88,8 +88,8 @@ describe('LocalImages', () => {
   });
 
   it('rejects temp symlinks that escape the temp folder and relative temp paths', async () => {
-    const temp = await realpath(await mkdtemp(join(tmpdir(), 'varro-local-temp-')));
-    const outside = await realpath(await mkdtemp(join(tmpdir(), 'varro-local-outside-')));
+    const temp = await realpath(await mkdtemp(join(tmpdir(), 'opencode-local-temp-')));
+    const outside = await realpath(await mkdtemp(join(tmpdir(), 'opencode-local-outside-')));
     roots.push(temp, outside);
     await writeFile(join(outside, 'secret.png'), png);
     await symlink(

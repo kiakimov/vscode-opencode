@@ -92,8 +92,11 @@ describe('ModelPreferencesStore', () => {
 
     const updated = { ...preferences, pinnedModels: ['openai:gpt-5.5'] };
     await store.update(preferences, updated);
-    expect(persistence.set).toHaveBeenCalledWith('varro.modelPreferences.hostMigration.v1', true);
-    expect(persistence.set).toHaveBeenLastCalledWith('varro.modelPreferences', updated);
+    expect(persistence.set).toHaveBeenCalledWith(
+      'opencode.modelPreferences.hostMigration.v1',
+      true
+    );
+    expect(persistence.set).toHaveBeenLastCalledWith('opencode.modelPreferences', updated);
     expect(store.get()).toEqual(updated);
 
     await store.update(updated, { ...updated, providerOrder: [], modelOrder: [] });
@@ -135,7 +138,7 @@ describe('ModelPreferencesStore', () => {
 
   it('ignores an orphaned migration base after a failed snapshot write', async () => {
     const { storage, persistence } = createMemoryPersistence();
-    storage.set('varro.modelPreferences.hostMigrationBase.v1', preferences);
+    storage.set('opencode.modelPreferences.hostMigrationBase.v1', preferences);
     const store = new ModelPreferencesStore(persistence);
     vi.spyOn(persistence, 'set').mockRejectedValueOnce(new Error('write failed'));
     await expect(store.update(preferences, { ...preferences, pinnedModels: [] })).rejects.toThrow(
@@ -177,7 +180,7 @@ describe('ModelPreferencesStore', () => {
 
   it('does not publish or persist a failed change through the next update', async () => {
     const { persistence, storage } = createMemoryPersistence();
-    storage.set('varro.modelPreferences.hostMigration.v1', true);
+    storage.set('opencode.modelPreferences.hostMigration.v1', true);
     const store = new ModelPreferencesStore(persistence);
     const base = store.get();
     vi.spyOn(persistence, 'set').mockRejectedValueOnce(new Error('write failed'));
@@ -193,7 +196,7 @@ describe('ModelPreferencesStore', () => {
     const persistence: Persistence = {
       // SAFETY: The fixture handles the two persistence keys read by ModelPreferencesStore.
       get: vi.fn((key: string) =>
-        key === 'varro.modelPreferences.hostMigration.v1' ? true : null
+        key === 'opencode.modelPreferences.hostMigration.v1' ? true : null
       ) as Persistence['get'],
       set: vi.fn(() => Promise.resolve()),
       remove: vi.fn(() => Promise.resolve()),
@@ -221,7 +224,7 @@ describe('ModelPreferencesStore', () => {
     const persistence: Persistence = {
       // SAFETY: The fixture implements the generic persistence lookup for these known keys.
       get: vi.fn((key: string) =>
-        key === 'varro.modelPreferences'
+        key === 'opencode.modelPreferences'
           ? { ...preferences, pinnedModels: ['openai:gpt-5.6-sol', 42] }
           : true
       ) as Persistence['get'],
@@ -239,16 +242,16 @@ describe('ModelPreferencesStore', () => {
     const { persistence: globalPersistence, storage: globalStorage } = createMemoryPersistence();
     const { persistence: workspacePersistence, storage: workspaceStorage } =
       createMemoryPersistence();
-    workspaceStorage.set('varro.modelPreferences', preferences);
-    workspaceStorage.set('varro.modelPreferences.hostMigration.v1', true);
+    workspaceStorage.set('opencode.modelPreferences', preferences);
+    workspaceStorage.set('opencode.modelPreferences.hostMigration.v1', true);
 
     const store = new ModelPreferencesStore(globalPersistence, workspacePersistence);
 
     expect(store.needsMigration()).toBe(false);
     expect(store.get()).toEqual(preferences);
     await store.dispose();
-    expect(globalStorage.get('varro.modelPreferences')).toEqual(preferences);
-    expect(globalStorage.get('varro.modelPreferences.hostMigration.v1')).toBe(true);
+    expect(globalStorage.get('opencode.modelPreferences')).toEqual(preferences);
+    expect(globalStorage.get('opencode.modelPreferences.hostMigration.v1')).toBe(true);
   });
 
   it('prefers existing global preferences over legacy workspace storage', () => {
@@ -256,10 +259,10 @@ describe('ModelPreferencesStore', () => {
     const { persistence: workspacePersistence, storage: workspaceStorage } =
       createMemoryPersistence();
     const globalPreferences = { ...preferences, pinnedModels: ['global/model'] };
-    globalStorage.set('varro.modelPreferences', globalPreferences);
-    globalStorage.set('varro.modelPreferences.hostMigration.v1', true);
-    workspaceStorage.set('varro.modelPreferences', preferences);
-    workspaceStorage.set('varro.modelPreferences.hostMigration.v1', true);
+    globalStorage.set('opencode.modelPreferences', globalPreferences);
+    globalStorage.set('opencode.modelPreferences.hostMigration.v1', true);
+    workspaceStorage.set('opencode.modelPreferences', preferences);
+    workspaceStorage.set('opencode.modelPreferences.hostMigration.v1', true);
 
     const store = new ModelPreferencesStore(globalPersistence, workspacePersistence);
 

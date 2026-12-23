@@ -1,6 +1,6 @@
-# Permissions in Varro
+# Permissions in the extension
 
-Varro uses OpenCode permissions to control what an agent can do in a session. Choose a mode from the shield menu below the composer. The selected mode applies to that session and its child sessions unless a child has its own selection.
+The extension uses OpenCode permissions to control what an agent can do in a session. Choose a mode from the shield menu below the composer. The selected mode applies to that session and its child sessions unless a child has its own selection.
 
 Permission checks happen before an action runs. A tool shown as waiting or running may still be waiting for your response.
 
@@ -8,17 +8,17 @@ Permission checks happen before an action runs. A tool shown as waiting or runni
 
 | Mode | Behavior | Good fit |
 | --- | --- | --- |
-| `Default` | Uses your OpenCode global, project, and agent permission rules, with direct `todowrite` and `question` allowances. Varro shows other requests that OpenCode decides to ask about. | You manage permissions in OpenCode configuration. |
-| `Auto approve` | Approves known safe actions with local rules and, on v2, shell, MCP, and custom-tool requests that both your OpenCode config and the requesting agent's rules explicitly allow. Varro can ask a model to review other requests and shows a prompt when it cannot make a safe decision. | You want routine work to continue with a manual fallback. |
+| `Default` | Uses your OpenCode global, project, and agent permission rules, with direct `todowrite` and `question` allowances. The extension shows other requests that OpenCode decides to ask about. | You manage permissions in OpenCode configuration. |
+| `Auto approve` | Approves known safe actions with local rules and, on v2, shell, MCP, and custom-tool requests that both your OpenCode config and the requesting agent's rules explicitly allow. The extension can ask a model to review other requests and shows a prompt when it cannot make a safe decision. | You want routine work to continue with a manual fallback. |
 | `Full access` | Allows every permission without prompting, including commands, unknown tools, and MCP tools. This mode overrides restrictive agent rules for the session. | You trust the task, instructions, tools, and workspace. |
 
-Changing modes affects pending requests as well as later actions. Switching to `Default` removes Varro's mode rules and returns permission evaluation to OpenCode configuration. Varro still answers `todowrite` and `question` asks once without installing session rules. Switching to `Full access` approves requests that are already waiting.
+Changing modes affects pending requests as well as later actions. Switching to `Default` removes the extension's mode rules and returns permission evaluation to OpenCode configuration. The extension still answers `todowrite` and `question` asks once without installing session rules. Switching to `Full access` approves requests that are already waiting.
 
 `Full access` removes the permission checkpoint. Review prompts and repository instructions before selecting it, especially when a session can run shell commands or use third-party MCP tools.
 
 ## Manual requests
 
-When OpenCode asks for permission, Varro places the request beside the action that needs it. A standalone prompt appears if that action is not currently visible.
+When OpenCode asks for permission, the extension places the request beside the action that needs it. A standalone prompt appears if that action is not currently visible.
 
 - `Once` approves only the current request.
 - `Always` opens a scope menu. `For this session` adds a session rule and approves the request once.
@@ -30,7 +30,7 @@ When OpenCode asks for permission, Varro places the request beside the action th
   what the agent should do instead, then press Enter or `Reject & send`. The agent receives your
   instructions as the rejection reason. `Cancel` or Escape returns to the buttons without replying.
 
-Rejecting a request lets the agent continue without that action. Varro's session guidance instructs
+Rejecting a request lets the agent continue without that action. The extension's session guidance instructs
 the agent not to retry or bypass the rejection, to continue permitted work, and to explain when
 the denied action blocks completion. Use Stop to end the run. OpenCode may also reject other pending
 requests in the same session. Skipping a question likewise lets the agent continue.
@@ -42,7 +42,7 @@ Read the command, path, URL, or tool details before responding. `Always` can cov
 
 ## How automatic review works
 
-In `Auto approve`, OpenCode runs file reads and searches, subagent launches, todo updates, and questions without asking. Varro decides every other request in this order and stops at the first decision:
+In `Auto approve`, OpenCode runs file reads and searches, subagent launches, todo updates, and questions without asking. The extension decides every other request in this order and stops at the first decision:
 
 1. A request that OpenCode marks as requiring confirmation, such as one from a managed policy, asks you.
 2. On v2, shell commands, MCP tools, and custom tools from plugins are checked against the `permissions` rules in your global and project OpenCode config, including rules converted from the singular `permission` format. The last matching rule decides each requested resource, as in OpenCode:
@@ -50,13 +50,13 @@ In `Auto approve`, OpenCode runs file reads and searches, subagent launches, tod
    - An `ask` that overrides an earlier `allow` asks you.
    - The config allows the request when every resource is allowed by a rule that names the tool, an MCP server prefix such as `tinyticket_*`, or a shell command pattern such as `git *`.
    - Grants that cover everything still go to review: an action made only of wildcards, such as `*`, `*_*`, or `"permission": "allow"`, and a shell rule that matches every command. Unmatched resources and ordinary ask-by-default rules also continue.
-   - If Varro cannot read the config within 2 seconds, it asks you.
+   - If the extension cannot read the config within 2 seconds, it asks you.
 
-   OpenCode applies an agent's own rules after your config, so a request the config allows is then checked against the rules of the agent that made it. Varro finds that agent from the request's message, including a subagent in a child session:
+   OpenCode applies an agent's own rules after your config, so a request the config allows is then checked against the rules of the agent that made it. The extension finds that agent from the request's message, including a subagent in a child session:
    - The request is approved only when that agent's rules also allow every resource.
    - An agent `deny` rejects the request, and an agent `ask` asks you.
-   - When Varro cannot tell which agent made the request, it approves only if no agent restricts it, and asks you otherwise. Varro's built-in Ask agent denies these tools, so such requests usually ask.
-   - If Varro cannot read the agents within 2 seconds, or the agent is no longer listed, it asks you.
+   - When the extension cannot tell which agent made the request, it approves only if no agent restricts it, and asks you otherwise. The extension's built-in Ask agent denies these tools, so such requests usually ask.
+   - If the extension cannot read the agents within 2 seconds, or the agent is no longer listed, it asks you.
 
    Agent rules only narrow a config allowance. An agent rule that allows something never approves it here, and a config `deny` or `ask` still applies even when the agent's rules would allow the request. Requests for other built-in actions, such as edits, file and directory access, web fetches, subagents, browser control, artifact publishing, machine port forwarding, and secret requests, skip this step, so their configured rules neither approve nor reject them here.
 
@@ -65,17 +65,17 @@ In `Auto approve`, OpenCode runs file reads and searches, subagent launches, tod
 4. External-directory access is decided locally. It is approved only when scopes you previously approved with `Always` cover every requested path, and asks you otherwise. It is never sent to a reviewer.
 5. A request without enough detail to judge asks you.
 
-If none of these steps decides, a decision model reviews the request when `varro.permissions.decisionModel` selects one: TypeSafe's Jev (turned on with its toggle in the Models view, which sets `typesafe/jev-latest`) or an OpenCode-hosted decision model. There is no separate Jev setting. When no decision model is set, or it fails or times out, Varro creates a temporary hidden OpenCode session with the chat model judge. Every reviewer receives the action details and relevant prior permission decisions, including the instructions you gave when you rejected an earlier request. The chat judge cannot use tools other than structured output. The result has three possible effects:
+If none of these steps decides, a decision model reviews the request when `opencode.permissions.decisionModel` selects one: TypeSafe's Jev (turned on with its toggle in the Models view, which sets `typesafe/jev-latest`) or an OpenCode-hosted decision model. There is no separate Jev setting. When no decision model is set, or it fails or times out, the extension creates a temporary hidden OpenCode session with the chat model judge. Every reviewer receives the action details and relevant prior permission decisions, including the instructions you gave when you rejected an earlier request. The chat judge cannot use tools other than structured output. The result has three possible effects:
 
 - Approve this request once
 - Reject a request that retries an action you rejected
 - Ask you to decide
 
-A rejection blocks retrying the same action, not a different approach. If you reject an action and ask for another way, that alternative is reviewed on its own merits: it is approved only if it would be approved anyway, and when it is unclear whether you want it you are asked instead of it being rejected. Your rejection instructions can show what you want, but they never approve an action by themselves, so destructive, external, credential, or publishing actions still ask you. Reviewers apply this rule whatever `varro.permissions.onReject` is set to.
+A rejection blocks retrying the same action, not a different approach. If you reject an action and ask for another way, that alternative is reviewed on its own merits: it is approved only if it would be approved anyway, and when it is unclear whether you want it you are asked instead of it being rejected. Your rejection instructions can show what you want, but they never approve an action by themselves, so destructive, external, credential, or publishing actions still ask you. Reviewers apply this rule whatever `opencode.permissions.onReject` is set to.
 
 An error or timeout of the chat judge falls back to a manual prompt. Automatic approval never creates an `Always` rule.
 
-You can choose the chat reviewer model with `varro.permissions.approveModel` or from the Models view. If you do not choose one, Varro follows its model fallback order, starting with the project's OpenCode `small_model` when configured and then compatible helper or session models.
+You can choose the chat reviewer model with `opencode.permissions.approveModel` or from the Models view. If you do not choose one, the extension follows its model fallback order, starting with the project's OpenCode `small_model` when configured and then compatible helper or session models.
 
 Commands, paths, URLs, tool metadata, and prior decisions, including rejection instructions, may be sent to the selected reviewer model or to TypeSafe. Choose a provider that is appropriate for your code and data.
 
@@ -99,7 +99,7 @@ See [OpenCode permissions](https://opencode.ai/v2/docs/permissions/) for the ord
 
 ## Session behavior
 
-- New chats use the saved workspace selection, then `varro.permissions.defaultMode`. A workspace setting can select a stricter default than your user setting, never a more permissive one.
+- New chats use the saved workspace selection, then `opencode.permissions.defaultMode`. A workspace setting can select a stricter default than your user setting, never a more permissive one.
 - Existing sessions keep their selected mode.
 - Child sessions inherit the nearest selected mode in their session tree.
 - Forked sessions copy the source session's non-default mode.
@@ -107,13 +107,13 @@ See [OpenCode permissions](https://opencode.ai/v2/docs/permissions/) for the ord
 
 ## If a session is waiting
 
-Look for a permission prompt in the transcript or a `Needs attention` session in the session list. Varro also reports waiting sessions in the VS Code status bar and can show a notification when the view is hidden.
+Look for a permission prompt in the transcript or a `Needs attention` session in the session list. The extension also reports waiting sessions in the VS Code status bar and can show a notification when the view is hidden.
 
 If no prompt is visible:
 
 1. Open the affected root session and check its child-session activity.
 2. Confirm the permission mode shown below the composer.
 3. Wait for an automatic review to finish. A failed or timed-out review should return to a manual prompt.
-4. Run `Varro: Reconnect to OpenCode` if the OpenCode connection is stale. If the configuration is stale, let active work stop, restart the OpenCode server with its own tools, then reconnect.
+4. Run `OpenCode: Reconnect to OpenCode` if the OpenCode connection is stale. If the configuration is stale, let active work stop, restart the OpenCode server with its own tools, then reconnect.
 
-Do not switch to `Full access` only to clear a stuck request unless you accept unrestricted execution for that session. If changing to `Full access` immediately unblocks it, report the missing prompt as a Varro issue with the session export and OpenCode version when possible.
+Do not switch to `Full access` only to clear a stuck request unless you accept unrestricted execution for that session. If changing to `Full access` immediately unblocks it, report the missing prompt as an OpenCode issue with the session export and OpenCode version when possible.

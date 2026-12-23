@@ -22,19 +22,19 @@ test('restores the main chat in a folder after a month away', async ({ page }) =
         // SAFETY: The isolated harness exposes its composer state on the page window.
         (
           window as Window & {
-            __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+            __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
           }
-        ).__varroE2E?.getComposerState?.().activeSessionId
+        ).__openCodeE2E?.getComposerState?.().activeSessionId
     );
   await expect.poll(activeSessionId).toBe('session-search-beta');
 
   await page.evaluate(() => {
     localStorage.setItem(
-      'varro.lastOpenedView:/workspace/varro',
+      'opencode.lastOpenedView:/workspace/opencode',
       JSON.stringify({
         type: 'session',
         sessionId: 'session-search-beta',
-        directory: '/workspace/varro',
+        directory: '/workspace/opencode',
         timestamp: Date.now() - 30 * 24 * 60 * 60 * 1000,
       })
     );
@@ -68,10 +68,10 @@ test('keeps selected model, agent, MCP, and permission mode after reload', async
   await expect
     .poll(() =>
       getE2EState(page, () => ({
-        sessionSelectedAgents: localStorage.getItem('varro.sessionSelectedAgents'),
-        sessionSelectedModels: localStorage.getItem('varro.sessionSelectedModels'),
-        sessionPermissionModes: localStorage.getItem('varro.sessionPermissionModes'),
-        sessionSelectedMcps: localStorage.getItem('varro.sessionSelectedMcps'),
+        sessionSelectedAgents: localStorage.getItem('opencode.sessionSelectedAgents'),
+        sessionSelectedModels: localStorage.getItem('opencode.sessionSelectedModels'),
+        sessionPermissionModes: localStorage.getItem('opencode.sessionPermissionModes'),
+        sessionSelectedMcps: localStorage.getItem('opencode.sessionSelectedMcps'),
       }))
     )
     .toMatchObject({
@@ -105,7 +105,7 @@ test('keeps composer text and attached files after reload', async ({ page }) => 
     type: 'files/dropped',
     payload: [
       {
-        path: '/workspace/varro/src/persisted.ts',
+        path: '/workspace/opencode/src/persisted.ts',
         relativePath: 'src/persisted.ts',
         type: 'file',
       },

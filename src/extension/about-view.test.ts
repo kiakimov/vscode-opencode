@@ -4,10 +4,10 @@ import { renderAboutHtml } from './about-view';
 import type { AboutViewData } from './about-view';
 
 const data: AboutViewData = {
-  name: 'Varro',
+  name: 'OpenCode',
   description: 'OpenCode workbench',
   logoUri: 'webview:/icon.png',
-  varroVersion: '0.31.0',
+  openCodeVersion: '0.31.0',
   cliVersion: '2.1.4',
   installMethod: 'bun',
   installedOn: 'Oct 1, 2026, 9:45:12 AM',
@@ -60,18 +60,21 @@ function openPage(hiddenInitially = false) {
 describe('About page', () => {
   it('shows the escaped version beside the title instead of beneath the logo', () => {
     const root = document.createElement('div');
-    const name = 'Varro: OpenCode Workbench';
-    const varroVersion = '0.33.27<beta>';
-    root.innerHTML = renderAboutHtml({ ...data, name, varroVersion }, 'vscode-webview-resource:');
+    const name = 'OpenCode: OpenCode Workbench';
+    const openCodeVersion = '0.33.27<beta>';
+    root.innerHTML = renderAboutHtml(
+      { ...data, name, openCodeVersion },
+      'vscode-webview-resource:'
+    );
 
     const title = root.querySelector('.hero-title')!;
     expect(title.querySelector('h1')?.textContent).toBe(name);
-    expect(title.querySelector('h1')?.nextElementSibling?.textContent).toBe(`(${varroVersion})`);
-    expect(title.textContent?.trim().replace(/\s+/g, ' ')).toBe(`${name} (${varroVersion})`);
+    expect(title.querySelector('h1')?.nextElementSibling?.textContent).toBe(`(${openCodeVersion})`);
+    expect(title.textContent?.trim().replace(/\s+/g, ' ')).toBe(`${name} (${openCodeVersion})`);
     expect(root.querySelectorAll('.hero-version')).toHaveLength(1);
     expect(title.querySelector('.hero-version')?.children).toHaveLength(0);
     expect(root.querySelector('.brand-mark')?.children).toHaveLength(1);
-    expect(root.querySelector('.brand-mark img')?.getAttribute('alt')).toBe('Varro');
+    expect(root.querySelector('.brand-mark img')?.getAttribute('alt')).toBe('OpenCode');
   });
 
   it('shows the escaped connection kind without database, ownership, or update controls', () => {

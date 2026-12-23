@@ -23,7 +23,7 @@ test('hidden chat keeps its dialog and receives only its own background response
   const send = (type: string, id: string, value = '') =>
     page.evaluate((data) => window.postMessage(data, window.origin), { type, id, value, nonce });
   const html = `<body><input><output></output><script nonce="${nonce}">
-    window.frameElement.varroApi.initialize();
+    window.frameElement.openCodeApi.initialize();
     window.onmessage = e => document.querySelector('output').textContent = e.data;
     </script></body>`;
   await send('render', 'a', html);
@@ -49,7 +49,7 @@ test('hidden chat keeps its dialog and receives only its own background response
   await expect(page.locator('iframe')).toHaveCount(1);
 
   const chat = `<body><div id="root"></div>
-    <script nonce="${nonce}">window.frameElement.varroApi.initialize();</script>
+    <script nonce="${nonce}">window.frameElement.openCodeApi.initialize();</script>
     <script type="module" src="/e2e/harness/main.ts"></script></body>`;
   await send('render', 'a', chat);
   await send('show', 'a');
@@ -87,8 +87,8 @@ test('reports chat state to the extension and starts a woken chat from it', asyn
     const posted: PostedMessage[] = [];
     const states: ContainerState[] = [];
     Object.assign(window, {
-      varroPosted: posted,
-      varroContainerStates: states,
+      openCodePosted: posted,
+      openCodeContainerStates: states,
       acquireVsCodeApi: () => ({
         postMessage: (message: PostedMessage) => posted.push(message),
         setState: (state: ContainerState) => states.push(state),
@@ -103,10 +103,10 @@ test('reports chat state to the extension and starts a woken chat from it', asyn
   );
   await page.goto('/index.html?id=host&scenario=sleeping-chat');
   const html = `<body><output></output><script nonce="${nonce}">
-    const api = window.frameElement.varroApi;
+    const api = window.frameElement.openCodeApi;
     api.initialize();
     document.querySelector('output').textContent = JSON.stringify(api.getState() ?? null);
-    api.setState({ draft: 'edited', 'varro.queuedMessages': [{ id: 'queued' }] });
+    api.setState({ draft: 'edited', 'opencode.queuedMessages': [{ id: 'queued' }] });
     </script></body>`;
   await page.evaluate(
     (data) => window.postMessage(data, window.origin),
@@ -118,8 +118,8 @@ test('reports chat state to the extension and starts a woken chat from it', asyn
   await expect
     .poll(() =>
       page.evaluate(() =>
-        // SAFETY: The init script above installs varroPosted before the container loads.
-        (window as { varroPosted?: PostedMessage[] }).varroPosted?.filter(
+        // SAFETY: The init script above installs openCodePosted before the container loads.
+        (window as { openCodePosted?: PostedMessage[] }).openCodePosted?.filter(
           (message) => message.type === 'frame-state'
         )
       )
@@ -129,10 +129,10 @@ test('reports chat state to the extension and starts a woken chat from it', asyn
   // The restored container is recognized by its own marker; chat state never replaces it.
   expect(
     await page.evaluate(
-      // SAFETY: The init script above installs varroContainerStates before the container loads.
-      () => (window as { varroContainerStates?: ContainerState[] }).varroContainerStates
+      // SAFETY: The init script above installs openCodeContainerStates before the container loads.
+      () => (window as { openCodeContainerStates?: ContainerState[] }).openCodeContainerStates
     )
-  ).toEqual([{ 'varro.singleChatContainer': true }]);
+  ).toEqual([{ 'opencode.singleChatContainer': true }]);
 });
 
 test('shows a chat without taking the focus when the extension keeps it elsewhere', async ({
@@ -154,7 +154,7 @@ test('shows a chat without taking the focus when the extension keeps it elsewher
   const send = (type: string, id: string, value = '') =>
     page.evaluate((data) => window.postMessage(data, window.origin), { type, id, value, nonce });
   const html = `<body><script nonce="${nonce}">
-    window.frameElement.varroApi.initialize();
+    window.frameElement.openCodeApi.initialize();
     </script></body>`;
   const focusedFrame = () =>
     page.evaluate(() =>

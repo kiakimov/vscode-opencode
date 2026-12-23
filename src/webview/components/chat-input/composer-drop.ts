@@ -96,7 +96,7 @@ export function createComposerDrop(options: DropOptions) {
 
   function isInternalDrag(event: DragEvent) {
     return Array.from(event.dataTransfer?.types ?? []).some(
-      (type) => type === QUEUED_MESSAGE_DRAG_TYPE || type.startsWith('application/x-varro-')
+      (type) => type === QUEUED_MESSAGE_DRAG_TYPE || type.startsWith('application/x-opencode-')
     );
   }
 

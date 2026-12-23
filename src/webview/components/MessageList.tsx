@@ -9548,17 +9548,17 @@ export function MessageList(props: { quotaResetSection?: QuotaResetSection | nul
     // oxlint-disable-next-line anti-slop/no-runtime-typeof -- Test renderers may omit the browser Performance Timeline API.
     if (typeof performance.mark !== 'function' || typeof performance.measure !== 'function') return;
     if (hydrating && !measuredHydration) {
-      performance.clearMarks('varro.transcript.hydration-start');
-      performance.clearMarks('varro.transcript.ready');
-      performance.clearMeasures('varro.transcript.hydration');
-      performance.mark('varro.transcript.hydration-start');
+      performance.clearMarks('opencode.transcript.hydration-start');
+      performance.clearMarks('opencode.transcript.ready');
+      performance.clearMeasures('opencode.transcript.hydration');
+      performance.mark('opencode.transcript.hydration-start');
       measuredHydration = true;
     } else if (!hydrating && measuredHydration) {
-      performance.mark('varro.transcript.ready');
+      performance.mark('opencode.transcript.ready');
       performance.measure(
-        'varro.transcript.hydration',
-        'varro.transcript.hydration-start',
-        'varro.transcript.ready'
+        'opencode.transcript.hydration',
+        'opencode.transcript.hydration-start',
+        'opencode.transcript.ready'
       );
       measuredHydration = false;
     }

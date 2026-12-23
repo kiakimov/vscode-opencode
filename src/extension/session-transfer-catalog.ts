@@ -11,7 +11,7 @@ type TransferEntry = {
   hiddenOrigins?: string[];
   session: Session;
 };
-const STORAGE_KEY = 'varro.sessionTransfers';
+const STORAGE_KEY = 'opencode.sessionTransfers';
 const MAX_TRANSFERS = 512;
 
 export class SessionTransferCatalog {

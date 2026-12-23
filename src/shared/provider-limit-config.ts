@@ -7,7 +7,7 @@ export const PROVIDER_LIMIT_STALE_RETENTION_MS = 15 * 60_000;
 /** Z.ai quota polls fail often, so its labelled last known value outlives every retry cooldown. */
 export const ZAI_LIMIT_STALE_RETENTION_MS = 24 * 60 * 60_000;
 export const DEFAULT_RESET_WARNING_DAYS = 5;
-/** Mirrors the contributed default of `varro.chat.cacheWarningTokens`. */
+/** Mirrors the contributed default of `opencode.chat.cacheWarningTokens`. */
 export const DEFAULT_PROMPT_CACHE_WARNING_TOKENS = 300_000;
 
 export type ExtensionConfigState = {

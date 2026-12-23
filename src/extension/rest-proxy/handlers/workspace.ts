@@ -1,7 +1,7 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- REST payloads are untrusted and validated against endpoint contracts before use. */
 import * as vscode from 'vscode';
 import { getSelectionRangesFromEditorContext } from '../../../shared/context-files';
-import { isSafePersistedSessionId, VARRO_API_ENDPOINTS } from '../../../shared/protocol';
+import { isSafePersistedSessionId, OC_VSCODE_API_ENDPOINTS } from '../../../shared/protocol';
 import type { WorkspaceFilePick } from '../../../shared/protocol';
 import { getWorkspaceProblems } from '../../workspace-problems';
 import { asRecord } from '../../sidebar-provider-utils';
@@ -103,11 +103,11 @@ export function matchCitation(
 ): RouteHandler | undefined {
   if (
     method === 'POST' &&
-    (requestPathname === VARRO_API_ENDPOINTS.citationPaths ||
-      requestPathname === VARRO_API_ENDPOINTS.citationSymbols)
+    (requestPathname === OC_VSCODE_API_ENDPOINTS.citationPaths ||
+      requestPathname === OC_VSCODE_API_ENDPOINTS.citationSymbols)
   )
     return async () => {
-      const symbolRequest = requestPathname === VARRO_API_ENDPOINTS.citationSymbols;
+      const symbolRequest = requestPathname === OC_VSCODE_API_ENDPOINTS.citationSymbols;
       const body = asRecord(payload.body);
       const paths = symbolRequest ? body?.symbols : body?.paths;
       if (
@@ -172,7 +172,7 @@ export function matchWorkspace(
   // workspace - the extension host must not be a read primitive for
   // arbitrary local files.
   const workspaceFileRequest = parseWorkspaceFileRequest(method, payload.path);
-  if (method === 'GET' && payload.path === VARRO_API_ENDPOINTS.workspaceProblems)
+  if (method === 'GET' && payload.path === OC_VSCODE_API_ENDPOINTS.workspaceProblems)
     return () => {
       const data = getWorkspaceProblems(catalog.getCurrentWorkspaceResolutionRoot());
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
@@ -197,7 +197,7 @@ export function matchWorkspace(
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 
-  if (method === 'POST' && payload.path === VARRO_API_ENDPOINTS.copiedSelectionMatch)
+  if (method === 'POST' && payload.path === OC_VSCODE_API_ENDPOINTS.copiedSelectionMatch)
     return () => {
       const body = asRecord(payload.body);
       const text = body?.text;
@@ -214,7 +214,7 @@ export function matchWorkspace(
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 
-  if (method === 'POST' && requestPathname === VARRO_API_ENDPOINTS.sessionTransferHide)
+  if (method === 'POST' && requestPathname === OC_VSCODE_API_ENDPOINTS.sessionTransferHide)
     return async () => {
       const sessionID = asRecord(payload.body)?.sessionID;
       if (!isSafePersistedSessionId(sessionID)) throw new Error('Invalid session ID');

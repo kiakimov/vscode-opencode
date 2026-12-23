@@ -9,7 +9,7 @@ import { getListDistanceFromBottom, getScrollMetrics, waitForAnimationFrames } f
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 type HarnessWindow = typeof window & {
-  __varroE2E: {
+  __openCodeE2E: {
     replayServerEvent(event: ServerEvent): void;
     getSessionMessages(sessionId: string): MessageEntry[];
   };
@@ -67,7 +67,7 @@ test('a new step after held-thumb drags through a shrunken cold range keeps rows
   const samples = await list.evaluate(
     async (element, args) => {
       // SAFETY: The isolated E2E harness installs the production-event replay helper.
-      const harness = (window as HarnessWindow).__varroE2E;
+      const harness = (window as HarnessWindow).__openCodeE2E;
       const messages = harness.getSessionMessages(args.sessionId);
       const previous = messages.findLast((entry) => entry.info.role === 'assistant');
       if (!previous || previous.info.role !== 'assistant') throw new Error('Missing assistant');

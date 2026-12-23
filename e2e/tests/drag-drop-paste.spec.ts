@@ -88,17 +88,17 @@ test('does not show the drop overlay while dragging a chat link out of the webvi
 for (const { name, value, resource, icon } of [
   {
     name: 'README.md',
-    value: '/workspace/varro/README.md',
-    resource: 'file:///workspace/varro/README.md',
+    value: '/workspace/opencode/README.md',
+    resource: 'file:///workspace/opencode/README.md',
     icon: false,
   },
   {
     name: 'README.md',
-    value: '/workspace/varro/README.md',
-    resource: 'file:///workspace/varro/README.md',
+    value: '/workspace/opencode/README.md',
+    resource: 'file:///workspace/opencode/README.md',
     icon: true,
   },
-  { name: 'release notes', value: 'https://example.com/varro/releases', resource: '', icon: false },
+  { name: 'release notes', value: 'https://example.com/opencode/releases', resource: '', icon: false },
 ]) {
   test(`drags ${name}${icon ? ' icon' : ''} into an external text target as its value`, async ({
     page,
@@ -361,8 +361,8 @@ test('displays files received from files/dropped in the attachment strip', async
   await postWebviewMessage(page, {
     type: 'files/dropped',
     payload: [
-      { path: '/workspace/varro/src/index.ts', relativePath: 'src/index.ts', type: 'file' },
-      { path: '/workspace/varro/src/lib', relativePath: 'src/lib', type: 'directory' },
+      { path: '/workspace/opencode/src/index.ts', relativePath: 'src/index.ts', type: 'file' },
+      { path: '/workspace/opencode/src/lib', relativePath: 'src/lib', type: 'directory' },
     ],
   });
 
@@ -378,8 +378,8 @@ test('removes only the host-removed file from the attachment strip', async ({ pa
   await postWebviewMessage(page, {
     type: 'files/dropped',
     payload: [
-      { path: '/workspace/varro/src/a.ts', relativePath: 'src/a.ts', type: 'file' },
-      { path: '/workspace/varro/src/b.ts', relativePath: 'src/b.ts', type: 'file' },
+      { path: '/workspace/opencode/src/a.ts', relativePath: 'src/a.ts', type: 'file' },
+      { path: '/workspace/opencode/src/b.ts', relativePath: 'src/b.ts', type: 'file' },
     ],
   });
 
@@ -387,7 +387,7 @@ test('removes only the host-removed file from the attachment strip', async ({ pa
 
   await postWebviewMessage(page, {
     type: 'files/removed',
-    payload: { path: '/workspace/varro/src/a.ts' },
+    payload: { path: '/workspace/opencode/src/a.ts' },
   });
 
   await expect(page.locator('.chat-attachment-chip')).toHaveCount(1);
@@ -403,7 +403,7 @@ test('includes dropped file references in the prompt body', async ({ page }) => 
   await postWebviewMessage(page, {
     type: 'files/dropped',
     payload: [
-      { path: '/workspace/varro/src/utils.ts', relativePath: 'src/utils.ts', type: 'file' },
+      { path: '/workspace/opencode/src/utils.ts', relativePath: 'src/utils.ts', type: 'file' },
     ],
   });
 
@@ -828,9 +828,9 @@ test('reloads and inline-edits an image prompt without losing its attachment', a
   const readHarnessMessages = () =>
     page.evaluate((id) => {
       const harness = window as Window & {
-        __varroE2E?: { getSessionMessages?: (sessionId: string) => unknown };
+        __openCodeE2E?: { getSessionMessages?: (sessionId: string) => unknown };
       };
-      return harness.__varroE2E?.getSessionMessages?.(id) as HarnessMessage[] | undefined;
+      return harness.__openCodeE2E?.getSessionMessages?.(id) as HarnessMessage[] | undefined;
     }, sessionId);
 
   await page.goto('/e2e/harness/index.html?scenario=reload-persistence');
@@ -912,21 +912,21 @@ test('reloads and inline-edits an image prompt without losing its attachment', a
 
   const editRequests = await page.evaluate(() => {
     const harness = window as Window & {
-      __varroE2E?: { requests: Array<{ method: string; path: string }> };
+      __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
     };
-    return (harness.__varroE2E?.requests ?? [])
+    return (harness.__openCodeE2E?.requests ?? [])
       .filter(
         (request) =>
           (request.method === 'DELETE' && request.path.includes('/message/')) ||
           (request.method === 'POST' &&
-            new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async'))
+            new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async'))
       )
       .map((request) => `${request.method} ${request.path}`);
   });
   expect(editRequests).toEqual([
-    `DELETE /session/${sessionId}/message/${initialAssistant!.info.id}?directory=%2Fworkspace%2Fvarro`,
-    `DELETE /session/${sessionId}/message/${initialUser!.info.id}?directory=%2Fworkspace%2Fvarro`,
-    `POST /session/${sessionId}/prompt_async?directory=%2Fworkspace%2Fvarro`,
+    `DELETE /session/${sessionId}/message/${initialAssistant!.info.id}?directory=%2Fworkspace%2Fopencode`,
+    `DELETE /session/${sessionId}/message/${initialUser!.info.id}?directory=%2Fworkspace%2Fopencode`,
+    `POST /session/${sessionId}/prompt_async?directory=%2Fworkspace%2Fopencode`,
   ]);
 
   const editedMessages = await readHarnessMessages();
@@ -960,8 +960,8 @@ test('removes individual dropped files via the chip remove button', async ({ pag
   await postWebviewMessage(page, {
     type: 'files/dropped',
     payload: [
-      { path: '/workspace/varro/src/a.ts', relativePath: 'src/a.ts', type: 'file' },
-      { path: '/workspace/varro/src/b.ts', relativePath: 'src/b.ts', type: 'file' },
+      { path: '/workspace/opencode/src/a.ts', relativePath: 'src/a.ts', type: 'file' },
+      { path: '/workspace/opencode/src/b.ts', relativePath: 'src/b.ts', type: 'file' },
     ],
   });
 

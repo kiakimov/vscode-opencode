@@ -193,7 +193,7 @@ export function createComposerSend(options: SendOptions) {
     void handleSend(mode).catch((err) => logError('Failed to send message', err));
   }
 
-  /** Plain Enter and the send button use `varro.chat.busySendMode`; Cmd/Ctrl+Enter inverts it. */
+  /** Plain Enter and the send button use `opencode.chat.busySendMode`; Cmd/Ctrl+Enter inverts it. */
   function sendWithBusyDefault(invert = false) {
     // An unsteered busy send queues; handleSend also queues steers for a queue-only selection.
     if ((state.busySendMode === 'steer') !== invert && canSteerFromComposer()) {

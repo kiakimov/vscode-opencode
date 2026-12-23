@@ -35,8 +35,8 @@ test('shows both editor drafts and replaces the submitted one with its session',
     page.evaluate(() => {
       // SAFETY: The browser harness exposes the draft reveal requests it receives.
       const harness = (
-        window as typeof window & { __varroE2E?: { revealedDraftViewIds: string[] } }
-      ).__varroE2E;
+        window as typeof window & { __openCodeE2E?: { revealedDraftViewIds: string[] } }
+      ).__openCodeE2E;
       return harness?.revealedDraftViewIds;
     });
   await first.click({ position: { x: 2, y: 2 } });
@@ -53,12 +53,12 @@ test('shows both editor drafts and replaces the submitted one with its session',
     type: 'server/event',
     payload: {
       type: 'session.created',
-      workspaceDirectory: '/workspace/varro',
+      workspaceDirectory: '/workspace/opencode',
       properties: {
         info: {
           id: 'ses_submitted',
-          projectID: 'project-varro',
-          directory: '/workspace/varro',
+          projectID: 'project-opencode',
+          directory: '/workspace/opencode',
           title: 'New Chat',
           version: '2',
           time: { created: time, updated: time },
@@ -165,8 +165,8 @@ test('closes an unsent draft from its row menu and lists it under Active', async
   const closedDrafts = () =>
     page.evaluate(() => {
       // SAFETY: The browser harness exposes the draft close requests it receives.
-      const harness = (window as typeof window & { __varroE2E?: { closedDraftViewIds: string[] } })
-        .__varroE2E;
+      const harness = (window as typeof window & { __openCodeE2E?: { closedDraftViewIds: string[] } })
+        .__openCodeE2E;
       return harness?.closedDraftViewIds;
     });
   await expect.poll(closedDrafts).toEqual(['editor-1']);
@@ -212,7 +212,7 @@ test('opens rows in a narrow grouped list and reveals groups in batches', async 
     workingSessionIds: ['session-0'],
   };
   await page.addInitScript((state) => {
-    Reflect.set(window, 'varroInitialStateOverrides', state);
+    Reflect.set(window, 'openCodeInitialStateOverrides', state);
   }, settings);
   await page.goto('/e2e/harness/index.html?scenario=session-playback&surface=sidebar');
   await expect(page.locator('.session-list-custom-groups > .session-list-section')).toHaveCount(10);
@@ -272,7 +272,7 @@ test('marks active sessions and toggles them from the button over the age', asyn
   });
   const settings: Partial<InitialWebviewState> = { workingSessionIds: ['active'] };
   await page.addInitScript((state) => {
-    Reflect.set(window, 'varroInitialStateOverrides', state);
+    Reflect.set(window, 'openCodeInitialStateOverrides', state);
   }, settings);
   await page.goto('/e2e/harness/index.html?scenario=session-playback');
   await showSessionList(page);
@@ -357,21 +357,21 @@ type HarnessView =
   | { surface: 'editor'; route: { type: 'session'; sessionId: string } | { type: 'new-session' } };
 
 type HarnessViewWindow = Window & {
-  __varroE2E?: { getView?: () => HarnessView };
-  varroKeptPageMarker?: boolean;
+  __openCodeE2E?: { getView?: () => HarnessView };
+  openCodeKeptPageMarker?: boolean;
 };
 
 /** Returns the VS Code view that the harness page currently emulates. */
 function harnessView(page: Page) {
   // SAFETY: The isolated harness exposes its view state on the page window.
-  return page.evaluate(() => (window as HarnessViewWindow).__varroE2E?.getView?.());
+  return page.evaluate(() => (window as HarnessViewWindow).__openCodeE2E?.getView?.());
 }
 
 /** Marks the current page document, so a later check can detect a harness reload. */
 function markPage(page: Page) {
   return page.evaluate(() => {
     // SAFETY: Only this spec reads the marker on the isolated harness window.
-    (window as HarnessViewWindow).varroKeptPageMarker = true;
+    (window as HarnessViewWindow).openCodeKeptPageMarker = true;
   });
 }
 
@@ -381,6 +381,6 @@ function keptMarkedPage(page: Page) {
     await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
     // SAFETY: `markPage` sets this optional marker on the isolated harness window.
-    return (window as HarnessViewWindow).varroKeptPageMarker === true;
+    return (window as HarnessViewWindow).openCodeKeptPageMarker === true;
   });
 }

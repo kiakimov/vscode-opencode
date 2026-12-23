@@ -1,4 +1,4 @@
-import { VARRO_API_ENDPOINTS } from '../../shared/protocol';
+import { OC_VSCODE_API_ENDPOINTS } from '../../shared/protocol';
 import { CITATION_SYMBOL_PENDING } from '../../shared/citation-symbol';
 import type { CitationSymbolTarget } from '../../shared/citation-symbol';
 import { apiCall } from './bridge';
@@ -28,7 +28,7 @@ const citationSymbolChecks = new CitationChecks<SymbolCheckValue>(
   async ({ paths, ...scope }, signal) => {
     const values = await apiCall<unknown>(
       'POST',
-      VARRO_API_ENDPOINTS.citationSymbols,
+      OC_VSCODE_API_ENDPOINTS.citationSymbols,
       { ...scope, symbols: paths },
       { signal, retries: 0, timeoutMs: 3_000 }
     );

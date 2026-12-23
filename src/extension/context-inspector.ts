@@ -83,7 +83,7 @@ export class ContextInspector {
       return;
     }
     const panel = vscode.window.createWebviewPanel(
-      'varro.contextInspector',
+      'opencode.contextInspector',
       'Context inspector',
       vscode.ViewColumn.Active,
       { enableScripts: true, localResourceRoots: [] }

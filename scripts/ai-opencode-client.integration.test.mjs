@@ -15,7 +15,7 @@ import { CdpController } from './ai-fuzzy-live.mjs';
 import { cleanupOwnedHost } from './ai-streaming.mjs';
 import { reloadVscodeWindow } from './vscode-launch-process.mjs';
 
-const binary = process.env.VARRO_OPENCODE_TEST_BINARY;
+const binary = process.env.OC_VSCODE_OPENCODE_TEST_BINARY;
 function pdfTransportHash(value) {
   return createHash('sha256').update(value).digest('hex');
 }
@@ -345,7 +345,7 @@ test(
         );
         t.diagnostic(`PDF fixture-provider evidence: ${root}/pdf-compatibility.json`);
       }
-      if (process.env.VARRO_AI_TEST_EDITOR === '1') {
+      if (process.env.OC_VSCODE_AI_TEST_EDITOR === '1') {
         const { stdout } = await promisify(execFile)(
           process.execPath,
           ['scripts/launch-ai-vscode.mjs'],
@@ -353,9 +353,9 @@ test(
             cwd: path.resolve('.'),
             env: {
               ...process.env,
-              VARRO_AI_SERVER_URL: url,
-              VARRO_AI_WORKSPACE: workspace,
-              VARRO_AI_DATA_DIR: path.join(root, 'data/opencode'),
+              OC_VSCODE_AI_SERVER_URL: url,
+              OC_VSCODE_AI_WORKSPACE: workspace,
+              OC_VSCODE_AI_DATA_DIR: path.join(root, 'data/opencode'),
             },
             timeout: 60000,
           }
@@ -391,6 +391,13 @@ test(
           const opened = await cdp.snapshot();
           await writeFile(path.join(root, 'editor-open.json'), JSON.stringify(opened, null, 2));
           assert.ok(sessionIsOpen(opened), JSON.stringify(opened));
+          // A new editor tab stays hidden until its first layout settles.
+          const composerDeadline = Date.now() + 10000;
+          while (
+            Date.now() < composerDeadline &&
+            !(await cdp.point('[aria-label="Message composer"]'))
+          )
+            await delay(250);
           assert.ok(await cdp.click('[aria-label="Message composer"]'));
           await cdp.call('Input.insertText', {
             text: 'VFZ-UI-FOLLOWUP. Reply with the fixture response. Do not use tools.',
@@ -508,6 +515,10 @@ test(
               await cdp.evaluate(`document.querySelector('${customSelection}').checked`),
               false
             );
+            // The restored editor tab stays hidden until its first layout settles.
+            const visibleDeadline = Date.now() + 10000;
+            while (Date.now() < visibleDeadline && !(await cdp.point(customSelection)))
+              await delay(250);
             assert.ok(await cdp.click(customSelection));
             assert.equal(
               await cdp.evaluate(`document.querySelector('${customSelection}').checked`),

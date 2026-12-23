@@ -123,34 +123,34 @@ export class BrowserPersistence implements Persistence {
   }
 }
 
-const LOCAL_STORAGE_FAILURES_STATE_KEY = '__varroLocalStorageFailures';
+const LOCAL_STORAGE_FAILURES_STATE_KEY = '__openCodeLocalStorageFailures';
 
 const EDITOR_INSTANCE_KEYS = new Set([
-  'varro.inputDraft',
-  'varro.nativeFormDrafts.v1',
-  'varro.inputDraftFiles',
-  'varro.inputDraftProblems',
-  'varro.messageEditDraftText',
-  'varro.messageEditDraftFiles',
-  'varro.queuedMessageEdit',
-  'varro.queuedMessages',
-  'varro.editorViewId',
-  'varro.workspacePath',
-  'varro.manualWorkspaceSelection',
-  'varro.lastActiveSessionId',
-  'varro.lastOpenedView',
+  'opencode.inputDraft',
+  'opencode.nativeFormDrafts.v1',
+  'opencode.inputDraftFiles',
+  'opencode.inputDraftProblems',
+  'opencode.messageEditDraftText',
+  'opencode.messageEditDraftFiles',
+  'opencode.queuedMessageEdit',
+  'opencode.queuedMessages',
+  'opencode.editorViewId',
+  'opencode.workspacePath',
+  'opencode.manualWorkspaceSelection',
+  'opencode.lastActiveSessionId',
+  'opencode.lastOpenedView',
 ]);
 
 const WEBVIEW_INSTANCE_KEYS = new Set([
-  'varro.rejectedToolCalls.v1',
-  'varro.inputDraft',
-  'varro.nativeFormDrafts.v1',
-  'varro.inputDraftFiles',
-  'varro.inputDraftProblems',
-  'varro.messageEditDraftText',
-  'varro.messageEditDraftFiles',
-  'varro.queuedMessageEdit',
-  'varro.queuedMessages',
+  'opencode.rejectedToolCalls.v1',
+  'opencode.inputDraft',
+  'opencode.nativeFormDrafts.v1',
+  'opencode.inputDraftFiles',
+  'opencode.inputDraftProblems',
+  'opencode.messageEditDraftText',
+  'opencode.messageEditDraftFiles',
+  'opencode.queuedMessageEdit',
+  'opencode.queuedMessages',
 ]);
 
 function shouldUseLocalStorage(key: string): boolean {
@@ -160,13 +160,13 @@ function shouldUseLocalStorage(key: string): boolean {
   // VS Code saves sidebar view state with the workspace, independently of the webview origin.
   if (
     contextRecord?.surface === 'sidebar' &&
-    (key.startsWith('varro.lastOpenedView:') || key.startsWith('varro.lastActiveSessionId:'))
+    (key.startsWith('opencode.lastOpenedView:') || key.startsWith('opencode.lastActiveSessionId:'))
   ) {
     return false;
   }
   if (
     contextRecord?.surface &&
-    (WEBVIEW_INSTANCE_KEYS.has(key) || key.startsWith('varro.inputDraft:'))
+    (WEBVIEW_INSTANCE_KEYS.has(key) || key.startsWith('opencode.inputDraft:'))
   )
     return false;
   return !(contextRecord?.surface === 'editor' && EDITOR_INSTANCE_KEYS.has(key));

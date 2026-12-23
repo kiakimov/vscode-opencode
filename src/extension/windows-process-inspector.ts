@@ -26,7 +26,7 @@ using System.Runtime.InteropServices;
 using System.Security.Principal;
 using System.Text;
 
-public class VarroProcessDetails {
+public class OpenCodeProcessDetails {
   public string executable;
   public string birthIdentity;
   public string listenerSid;
@@ -34,7 +34,7 @@ public class VarroProcessDetails {
   public string hostBirthIdentity;
   public int ancestorPid;
 }
-public static class VarroProcessInspection {
+public static class OpenCodeProcessInspection {
   [DllImport("iphlpapi.dll", SetLastError=true)]
   static extern uint GetExtendedTcpTable(IntPtr table, ref int size, bool order,
     int family, int tableClass, uint reserved);
@@ -130,7 +130,7 @@ public static class VarroProcessInspection {
     owners.CopyTo(result);
     return result;
   }
-  public static VarroProcessDetails Read(int pid, int hostPid, int ancestorPid) {
+  public static OpenCodeProcessDetails Read(int pid, int hostPid, int ancestorPid) {
     IntPtr process = OpenProcess(ancestorPid == 0 ? 0x1000u : 0x1400u, false, pid);
     if (process == IntPtr.Zero) throw new Win32Exception(Marshal.GetLastWin32Error());
     var ancestors = new List<IntPtr>();
@@ -188,7 +188,7 @@ public static class VarroProcessInspection {
       }
       VerifyAlive(process, created);
       // Existing leases use CIM's microsecond precision. Preserve their identity.
-      return new VarroProcessDetails {
+      return new OpenCodeProcessDetails {
         executable = name.ToString(),
         birthIdentity = Birth(created),
         listenerSid = listenerSid,
@@ -216,7 +216,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     if (-not [int]::TryParse($fields[0], [ref]$id) -or
         -not [int]::TryParse($fields[2], [ref]$portNumber)) { exit 1 }
     try {
-      $response = @{ id = $id; listeners = @([VarroProcessInspection]::Listeners($portNumber)) }
+      $response = @{ id = $id; listeners = @([OpenCodeProcessInspection]::Listeners($portNumber)) }
     } catch { $response = @{ id = $id; error = $_.Exception.Message } }
     [Console]::Out.WriteLine(($response | ConvertTo-Json -Compress -Depth 3))
     [Console]::Out.Flush()
@@ -228,7 +228,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
       -not [int]::TryParse($fields[2], [ref]$hostId) -or
       -not [int]::TryParse($fields[3], [ref]$ancestorId)) { exit 1 }
   try {
-    $details = [VarroProcessInspection]::Read($processId, $hostId, $ancestorId)
+    $details = [OpenCodeProcessInspection]::Read($processId, $hostId, $ancestorId)
     $response = @{ id = $id; details = $details }
   } catch { $response = @{ id = $id; error = $_.Exception.Message } }
   [Console]::Out.WriteLine(($response | ConvertTo-Json -Compress -Depth 3))

@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const assets = join(root, 'assets/notifications');
-const archivePath = join(assets, 'varro-notifier.zip');
-const manifestPath = join(assets, 'varro-notifier.json');
+const archivePath = join(assets, 'opencode-notifier.zip');
+const manifestPath = join(assets, 'opencode-notifier.json');
 const inputs = [
   'native/macos-notifications/main.m',
   'native/macos-notifications/Info.plist',
@@ -46,12 +46,12 @@ async function buildMacOSNotifier() {
     throw new Error(
       'Building the notification helper requires macOS with Apple Command Line Tools.'
     );
-  const temporary = await mkdtemp(join(tmpdir(), 'varro-notifier-build-'));
+  const temporary = await mkdtemp(join(tmpdir(), 'opencode-notifier-build-'));
   const run = (file, args) => execFileSync(file, args, { stdio: 'pipe' });
   try {
-    const app = join(temporary, 'Varro.app');
+    const app = join(temporary, 'OpenCode.app');
     const contents = join(app, 'Contents');
-    const executable = join(contents, 'MacOS/varro-notifier');
+    const executable = join(contents, 'MacOS/opencode-notifier');
     await mkdir(dirname(executable), { recursive: true });
     await mkdir(join(contents, 'Resources'), { recursive: true });
     await copyFile(
@@ -91,7 +91,7 @@ async function buildMacOSNotifier() {
       await readFile(require.resolve('@imagemagick/magick-wasm/magick.wasm'))
     );
     const original = await readFile(join(root, 'assets/icon.png'));
-    const iconset = join(temporary, 'Varro.iconset');
+    const iconset = join(temporary, 'OpenCode.iconset');
     await mkdir(iconset);
     for (const size of [16, 32, 128, 256, 512]) {
       for (const scale of [1, 2]) {
@@ -105,11 +105,11 @@ async function buildMacOSNotifier() {
         await writeFile(join(iconset, `icon_${size}x${size}${scale === 2 ? '@2x' : ''}.png`), icon);
       }
     }
-    run('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', join(contents, 'Resources/Varro.icns')]);
+    run('/usr/bin/iconutil', ['-c', 'icns', iconset, '-o', join(contents, 'Resources/OpenCode.icns')]);
     run('/usr/bin/codesign', ['--force', '--sign', '-', '--timestamp=none', app]);
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app]);
     const version = JSON.parse(run(executable, ['--version']).toString('utf8'));
-    if (version.name !== 'Varro' || version.bundleId !== 'com.koltyakov.varro.notifications')
+    if (version.name !== 'OpenCode' || version.bundleId !== 'com.kiakimov.opencode.notifications')
       throw new Error('Notification helper identity smoke check failed');
     await mkdir(assets, { recursive: true });
     run('/usr/bin/ditto', ['-c', '-k', '--norsrc', '--keepParent', app, archivePath]);
@@ -120,7 +120,7 @@ async function buildMacOSNotifier() {
     };
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
     // oxlint-disable-next-line no-console -- Maintainer command reports its generated first-party artifact.
-    console.log(`Built Varro notification helper: ${archivePath}\nSHA-256: ${manifest.sha256}`);
+    console.log(`Built OpenCode notification helper: ${archivePath}\nSHA-256: ${manifest.sha256}`);
   } finally {
     await rm(temporary, { recursive: true, force: true });
   }

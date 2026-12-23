@@ -67,10 +67,10 @@ test.describe('Android virtual history', () => {
       const mounts = compact ? await observeCompactToolMounts(list) : null;
       const positions = await list.evaluateHandle((element, id) => {
         // SAFETY: The windowed E2E fixture supplies the deferred history transport.
-        const { __varroE2E } = window as Window & {
-          __varroE2E?: { releaseNextHistoryRequest(): boolean };
+        const { __openCodeE2E } = window as Window & {
+          __openCodeE2E?: { releaseNextHistoryRequest(): boolean };
         };
-        if (!__varroE2E?.releaseNextHistoryRequest()) throw new Error('No pending tool history');
+        if (!__openCodeE2E?.releaseNextHistoryRequest()) throw new Error('No pending tool history');
         const samples: Array<number | null> = [];
         let frame = 0;
         const sample = () => {

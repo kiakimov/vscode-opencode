@@ -1,5 +1,5 @@
 import type { RemoteImageResponse } from '../../shared/remote-images';
-import { VARRO_API_ENDPOINTS } from '../../shared/protocol';
+import { OC_VSCODE_API_ENDPOINTS } from '../../shared/protocol';
 import { apiCall } from './bridge';
 
 type ImageRequest = {
@@ -24,7 +24,7 @@ export class RemoteImageRequests {
     private readonly request: (input: ImageRequest) => Promise<RemoteImageResponse> = (input) =>
       apiCall<RemoteImageResponse>(
         'POST',
-        VARRO_API_ENDPOINTS.remoteImage,
+        OC_VSCODE_API_ENDPOINTS.remoteImage,
         input.automatic ? { url: input.source, automatic: true } : { url: input.source },
         { signal: input.signal, retries: 0, timeoutMs: 20_000 }
       )

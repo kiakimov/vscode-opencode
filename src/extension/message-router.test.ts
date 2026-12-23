@@ -281,9 +281,9 @@ const DISPATCH_VARIANTS: Array<{
   },
   {
     title: 'dispatches vscode/open-settings with query',
-    message: { type: 'vscode/open-settings', payload: { query: 'varro' } },
+    message: { type: 'vscode/open-settings', payload: { query: 'opencode' } },
     callback: 'openSettings',
-    args: ['varro'],
+    args: ['opencode'],
   },
   {
     title: 'dispatches files/search with optional limit',
@@ -545,7 +545,7 @@ const DISPATCH_EXPECTATIONS = {
   'session/export': [{ callback: 'exportSession', args: ['session-1'] }],
   'usage/report': [{ callback: 'generateUsageReport', args: [true] }],
   'usage/session-report': [{ callback: 'generateSessionUsageReport', args: ['session-1'] }],
-  'vscode/open-settings': [{ callback: 'openSettings', args: ['varro.server'] }],
+  'vscode/open-settings': [{ callback: 'openSettings', args: ['opencode.server'] }],
   'vscode/open-mermaid': [{ callback: 'openMermaidDiagram', args: ['<svg></svg>', '#1e1e1e'] }],
   'server/restart': [{ callback: 'restartServer', args: [] }],
   'files/drop': [{ callback: 'handleDroppedPaths', args: [['/workspace/a.ts']] }],

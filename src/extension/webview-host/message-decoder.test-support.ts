@@ -147,7 +147,7 @@ export const VALID_WEBVIEW_MESSAGES = {
   'session/export': { type: 'session/export', payload: { sessionId: 'session-1' } },
   'usage/report': { type: 'usage/report', payload: { includeAllTime: true } },
   'usage/session-report': { type: 'usage/session-report', payload: { sessionId: 'session-1' } },
-  'vscode/open-settings': { type: 'vscode/open-settings', payload: { query: 'varro.server' } },
+  'vscode/open-settings': { type: 'vscode/open-settings', payload: { query: 'opencode.server' } },
   'vscode/open-mermaid': {
     type: 'vscode/open-mermaid',
     payload: { svg: '<svg></svg>', background: '#1e1e1e' },

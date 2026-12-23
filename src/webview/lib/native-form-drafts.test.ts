@@ -2,7 +2,7 @@ import { flush as flushSolid } from 'solid-js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { QuestionRequest } from '../types';
 
-const storageKey = 'varro.nativeFormDrafts.v1';
+const storageKey = 'opencode.nativeFormDrafts.v1';
 beforeEach(() => {
   vi.resetModules();
   flushSolid();

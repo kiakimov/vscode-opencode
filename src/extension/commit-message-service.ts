@@ -135,10 +135,10 @@ export class CommitMessageService {
       generation.rootUri.toString()
     );
     void Promise.all([
-      vscode.commands.executeCommand('setContext', 'varro:commitMessageGenerationRoots', roots),
+      vscode.commands.executeCommand('setContext', 'opencode:commitMessageGenerationRoots', roots),
       vscode.commands.executeCommand(
         'setContext',
-        'varro:generatingCommitMessage',
+        'opencode:generatingCommitMessage',
         roots.length > 0
       ),
     ]).catch((error: unknown) => {
@@ -187,7 +187,7 @@ export class CommitMessageService {
         logger.warn(err.message);
         await vscode.window.showErrorMessage(
           err.phase === 'preparation'
-            ? 'Preparing commit message timed out. Check the Varro connection.'
+            ? 'Preparing commit message timed out. Check the OpenCode connection.'
             : 'Generating commit message timed out.'
         );
         return;

@@ -87,8 +87,8 @@ export function runDiffEditBurst(list: Locator, toggleDiffs: boolean) {
     const sessionID = 'session-diff-preview-large-transcript';
     const messageID = 'message-diff-preview-burst';
     // SAFETY: The large-transcript fixture installs these store updates before the test runs.
-    const { __varroE2E: harness } = window as typeof window & {
-      __varroE2E: {
+    const { __openCodeE2E: harness } = window as typeof window & {
+      __openCodeE2E: {
         getSessionMessages(id: string): MessageEntry[];
         updateMessageInfo(info: MessageEntry['info']): void;
         updateMessagePart(part: MessageEntry['parts'][number]): void;

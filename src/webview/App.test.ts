@@ -315,7 +315,7 @@ describe('AppRoot', () => {
   it('shows the animated logo, then loading, then the restored chat', () => {
     setState(storePath('serverStatus', { state: 'stopped' }));
     flushSolid();
-    setState(storePath('emptyStateLogoUri', 'https://example.test/varro.png'));
+    setState(storePath('emptyStateLogoUri', 'https://example.test/opencode.png'));
     flushSolid();
     mountAppRoot();
     flushSolid();
@@ -343,7 +343,7 @@ describe('AppRoot', () => {
     expect(appMocks.chatMountCount).toBe(1);
   });
 
-  it.each([null, '/varro/scratch'])(
+  it.each([null, '/opencode/scratch'])(
     'shows chat with no open folder and working directory %s',
     (workspacePath) => {
       setState(storePath('serverStatus', { state: 'running', url: 'http://127.0.0.1:4096' }));
@@ -362,7 +362,7 @@ describe('AppRoot', () => {
       mountAppRoot();
       flushSolid();
 
-      expect(container?.textContent).not.toContain('Open a folder to use Varro');
+      expect(container?.textContent).not.toContain('Open a folder to use the extension');
       expect(container?.textContent).toContain('New Chat');
       expect(appMocks.chatMountCount).toBe(1);
       setState(
@@ -378,8 +378,8 @@ describe('AppRoot', () => {
       setState(
         storePath('editorContext', {
           ...state.editorContext,
-          workspacePath: '/varro/scratch',
-          workspaceDirectory: '/varro/scratch',
+          workspacePath: '/opencode/scratch',
+          workspaceDirectory: '/opencode/scratch',
           workspaceFolders: [],
         })
       );
@@ -393,8 +393,8 @@ describe('AppRoot', () => {
     setState(
       storePath('editorContext', {
         ...state.editorContext,
-        workspacePath: '/varro/scratch',
-        workspaceDirectory: '/varro/scratch',
+        workspacePath: '/opencode/scratch',
+        workspaceDirectory: '/opencode/scratch',
         workspaceFolders: [],
       })
     );

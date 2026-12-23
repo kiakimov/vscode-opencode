@@ -39,7 +39,7 @@ export async function tracePrompt(
     !sessionID && input.directory && isAbsoluteWorkspacePath(input.directory)
       ? normalizeWorkspaceIdentity(input.directory)
       : null;
-  return `VARRO_TRACE_V1 ${JSON.stringify({
+  return `OC_VSCODE_TRACE_V1 ${JSON.stringify({
     purpose: input.purpose,
     sessionID,
     rootSessionID,

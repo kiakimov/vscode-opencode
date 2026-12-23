@@ -16,7 +16,7 @@ describe('RestProxy providers', () => {
       providerLimitService: { get: vi.fn(() => Promise.resolve(limitStatus)) } as never,
     });
     await proxy.handleRequest(
-      makePayload(8, 'GET', '/varro/provider-limit?providerID=openai&modelID=gpt-4')
+      makePayload(8, 'GET', '/opencode/provider-limit?providerID=openai&modelID=gpt-4')
     );
     expect(callbacks.providerLimitService.get).toHaveBeenCalledWith('openai', 'gpt-4', '/repo');
     expectApiResponse(callbacks, { id: 8, data: limitStatus });
@@ -32,7 +32,7 @@ describe('RestProxy providers', () => {
     const { proxy, callbacks } = createProxy({
       server: callbackPart('server', { request }),
     });
-    await proxy.handleRequest(makePayload(80, 'GET', '/varro/startup-diagnostics'));
+    await proxy.handleRequest(makePayload(80, 'GET', '/opencode/startup-diagnostics'));
     expect(request).toHaveBeenCalledWith('GET', '/api/mcp', undefined, {
       directory: '/repo',
       signal: expect.any(AbortSignal),
@@ -107,7 +107,7 @@ describe('RestProxy providers', () => {
     );
     const { proxy, callbacks } = createProxy();
     await proxy.handleRequest(
-      makePayload(25, 'GET', '/varro/model-pricing?providerID=openai&modelID=gpt-6-astra')
+      makePayload(25, 'GET', '/opencode/model-pricing?providerID=openai&modelID=gpt-6-astra')
     );
     expectApiResponse(callbacks, { id: 25, data: { input: 10, output: 50 } });
     expect(callbacks.server.request).not.toHaveBeenCalled();

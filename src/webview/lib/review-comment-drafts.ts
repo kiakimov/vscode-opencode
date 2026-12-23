@@ -37,7 +37,7 @@ export function holdSendingReviewComments(files: FileNames): () => void {
   };
 }
 
-/** OpenCode had accepted a queued message whose send Varro lost track of. */
+/** OpenCode had accepted a queued message whose send the extension lost track of. */
 export function reportSentReviewComments(files: FileNames) {
   const comments = reviewCommentEntries(files);
   if (comments.length > 0) postMessage({ type: 'review-comments/sent', payload: { comments } });

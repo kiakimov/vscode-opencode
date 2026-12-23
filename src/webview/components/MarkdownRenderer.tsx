@@ -224,7 +224,7 @@ const ALLOWED_HTML_ATTRIBUTES = [
   'data-mermaid-source',
   'data-remote-image',
   'data-local-image',
-  'data-varro-generated',
+  'data-opencode-generated',
   'd',
   'fill',
   'height',
@@ -363,7 +363,7 @@ const INLINE_MATH_RE = new RegExp(
 const MAX_COPY_TEXT_LENGTH = 20_000;
 const MAX_MERMAID_SOURCE_LENGTH = 100_000;
 const MERMAID_SVG_CACHE_LIMIT = 20;
-const TRUSTED_RENDERER_ATTRIBUTE = 'data-varro-generated';
+const TRUSTED_RENDERER_ATTRIBUTE = 'data-opencode-generated';
 const PRIVATE_RENDERER_ATTRIBUTES = [
   'data-remote-image',
   'data-local-image',
@@ -878,7 +878,7 @@ const TRAILING_BARE_PATH_CANDIDATE_RE = new RegExp(`(?:^|[\\s(])(${TRAILING_PATH
 const TRAILING_BARE_FILE_CANDIDATE_RE = /(?:^|[\s(])((?:[\w@+-]+\.)+[A-Za-z0-9]+)$/;
 const TRAILING_BARE_URL_CANDIDATE_RE = /(?:^|[\s(])((?:https?:\/\/|www\.)[^\s<]*)$/i;
 const TRAILING_ANGLE_URL_CANDIDATE_RE = /(?:^|\s)(<https?:\/\/[^>\s]*)$/i;
-const STREAMING_MARKDOWN_PENDING_MARKER = 'VARROPENDINGMARKDOWNPLACEHOLDER';
+const STREAMING_MARKDOWN_PENDING_MARKER = 'OPENCODEPENDINGMARKDOWNPLACEHOLDER';
 const SPECIAL_FILE_NAMES = new Set([
   '.gitignore',
   '.npmrc',
@@ -2464,7 +2464,7 @@ export async function renderMermaidWithColdRetryForTests(
   await waitForMermaidLayoutReady();
   mermaid.initialize(config);
   try {
-    return await mermaid.render(`varro-mermaid-${++mermaidRenderSequence}`, source);
+    return await mermaid.render(`opencode-mermaid-${++mermaidRenderSequence}`, source);
   } catch (firstError) {
     mermaid.initialize(config);
     try {
@@ -2474,7 +2474,7 @@ export async function renderMermaidWithColdRetryForTests(
     }
     await waitForMermaidLayoutReady();
     mermaid.initialize(config);
-    return mermaid.render(`varro-mermaid-${++mermaidRenderSequence}`, source);
+    return mermaid.render(`opencode-mermaid-${++mermaidRenderSequence}`, source);
   }
 }
 
@@ -3316,7 +3316,7 @@ export function MarkdownRenderer(props: MarkdownProps) {
       e.preventDefault();
       e.stopPropagation();
       if (sessionLink.dataset.sessionExternal === 'true') {
-        void client.varro.session
+        void client.opencode.session
           .openReference(sessionLink.dataset.sessionId)
           .catch(() => showSessionActionFeedback('Could not open the project window', 'warning'));
         return;

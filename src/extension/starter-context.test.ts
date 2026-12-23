@@ -52,7 +52,7 @@ vi.mock('vscode', () => ({
 }));
 
 it('watches only an open root and follows a nonstandard remote HEAD and local changes', async () => {
-  const path = await mkdtemp(join(tmpdir(), 'varro-starters-'));
+  const path = await mkdtemp(join(tmpdir(), 'opencode-starters-'));
   host.uri.fsPath = path;
   const updates: StarterContext[] = [];
   const post = (context: StarterContext) => updates.push(context);

@@ -32,7 +32,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('../lib/client', () => ({
   client: {
     skill: { list: mocks.list },
-    varro: {
+    opencode: {
       openCodePermissionConfig: mocks.projectConfig,
       openCodeGlobalPermissionConfig: mocks.globalConfig,
       saveOpenCodePermissionConfig: mocks.saveProject,
@@ -253,7 +253,7 @@ describe('SkillSettingsPanel', () => {
     hideDisabledToggle().querySelector('input')!.click();
     flushSolid();
     expect(listedSkills()).toEqual(['review']);
-    expect(localStorage.getItem('varro.skillSettingsHideDisabled')).toBe('true');
+    expect(localStorage.getItem('opencode.skillSettingsHideDisabled')).toBe('true');
 
     checkbox('review').click();
     await flush();
@@ -271,11 +271,11 @@ describe('SkillSettingsPanel', () => {
     hideDisabledToggle().querySelector('input')!.click();
     flushSolid();
     expect(listedSkills()).toEqual(['legacy', 'review']);
-    expect(localStorage.getItem('varro.skillSettingsHideDisabled')).toBeNull();
+    expect(localStorage.getItem('opencode.skillSettingsHideDisabled')).toBeNull();
   });
 
   it('restores the saved Hide disabled choice', async () => {
-    localStorage.setItem('varro.skillSettingsHideDisabled', 'true');
+    localStorage.setItem('opencode.skillSettingsHideDisabled', 'true');
     await renderPanel();
 
     expect(hideDisabledToggle().querySelector('input')!.checked).toBe(true);

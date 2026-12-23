@@ -18,7 +18,7 @@ import {
   terminateCliProcessTree,
 } from './process-inspection';
 import { buildServerEnv, getServerPathEntries } from './util/server-path';
-import { getVarroStateDirectory } from './varro-state-paths';
+import { getOpenCodeStateDirectory } from './opencode-state-paths';
 
 const CLI_OUTPUT_MAX_CHARS = 1024 * 1024;
 const CLI_OUTPUT_TRUNCATED_MARKER = '[earlier output truncated]\n';
@@ -70,7 +70,7 @@ function validateServerPort(value: unknown): number {
     value > MAX_SERVER_PORT
   ) {
     throw new Error(
-      `Invalid varro.server.port value (${String(value)}). Set varro.server.port to an integer between 1 and ${MAX_SERVER_PORT}, or clear it to use port ${DEFAULT_SERVER_PORT}.`
+      `Invalid opencode.server.port value (${String(value)}). Set opencode.server.port to an integer between 1 and ${MAX_SERVER_PORT}, or clear it to use port ${DEFAULT_SERVER_PORT}.`
     );
   }
   return value;
@@ -101,7 +101,7 @@ async function readJsonFile<T>(
 }
 
 /**
- * The endpoint Varro connects to and the local OpenCode CLI. Varro never launches, stops, or
+ * The endpoint the extension connects to and the local OpenCode CLI. The extension never launches, stops, or
  * updates an OpenCode server: `local` attaches to the user's own OpenCode service and `remote`
  * attaches to a server on a loopback port.
  */
@@ -173,7 +173,7 @@ export class OpenCodeProcess {
     this.credentialUrl = undefined;
     const registration = await readJsonFile(this.localServiceFile, asRecord);
     const unavailable =
-      'No verified local OpenCode V2 service. Run "opencode service start", then reconnect Varro.';
+      'No verified local OpenCode V2 service. Run "opencode service start", then reconnect the extension.';
     signal.throwIfAborted();
     if (typeof registration?.version === 'string' && openCodeApiVersion(registration.version) !== 2)
       throw new Error('The registered OpenCode service is unsupported. OpenCode V2 is required.');
@@ -516,7 +516,7 @@ export class OpenCodeProcess {
     const folders = vscode.workspace.workspaceFolders;
     return folders && folders.length > 0
       ? folders[0]!.uri.fsPath
-      : getVarroStateDirectory('scratch');
+      : getOpenCodeStateDirectory('scratch');
   }
 
   private getResolvedCommandCacheKey() {

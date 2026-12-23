@@ -1,5 +1,5 @@
 /** Hides a new editor tab's root until its first host layout settles. */
-export const EDITOR_LAYOUT_PENDING_CLASS = 'varro-editor-layout-pending';
+export const EDITOR_LAYOUT_PENDING_CLASS = 'opencode-editor-layout-pending';
 
 /**
  * Runs `action` once the root is visible. A hidden root cannot take focus, so focus requests

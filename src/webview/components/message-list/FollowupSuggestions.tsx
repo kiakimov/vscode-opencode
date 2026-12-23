@@ -142,9 +142,11 @@ export function FollowupSuggestions(props: {
   }
 
   function persistDismissal(value: ReadyFollowups) {
-    void client.varro.dismissFollowups(value.sessionId, value.source, value.directory).catch(() => {
-      logWarn('Could not persist follow-up dismissal');
-    });
+    void client.opencode
+      .dismissFollowups(value.sessionId, value.source, value.directory)
+      .catch(() => {
+        logWarn('Could not persist follow-up dismissal');
+      });
   }
 
   function dismiss() {
@@ -185,7 +187,7 @@ export function FollowupSuggestions(props: {
       });
     };
     const validateBeforeSend = async () => {
-      const latest = await client.varro.followups(value.sessionId, value.source, {
+      const latest = await client.opencode.followups(value.sessionId, value.source, {
         signal: AbortSignal.timeout(5_000),
         directory: value.directory,
         allowGenerate: false,
@@ -252,7 +254,7 @@ export function FollowupSuggestions(props: {
             });
           try {
             if (
-              !(await client.varro.linkFollowupSession(
+              !(await client.opencode.linkFollowupSession(
                 value.sessionId,
                 value.source,
                 linkedAction,
@@ -435,7 +437,7 @@ export function FollowupSuggestions(props: {
             releaseRestore();
           });
           try {
-            const cached = await client.varro.followups(sessionId, source, {
+            const cached = await client.opencode.followups(sessionId, source, {
               signal: AbortSignal.any([controller.signal, cacheController.signal]),
               directory,
               allowGenerate: false,
@@ -451,7 +453,7 @@ export function FollowupSuggestions(props: {
           }
         }
         if (controller.signal.aborted) return;
-        const suggestions = await client.varro.followups(sessionId, source, {
+        const suggestions = await client.opencode.followups(sessionId, source, {
           signal: controller.signal,
           directory,
           allowGenerate,
@@ -462,7 +464,7 @@ export function FollowupSuggestions(props: {
       void load().catch(() => {
         // Optional inference must not change chat completion or log conversation text.
         if (!controller.signal.aborted)
-          logWarn('Follow-ups request failed; check Varro output for generation diagnostics');
+          logWarn('Follow-ups request failed; check OpenCode output for generation diagnostics');
       });
 
       return () => {

@@ -24,7 +24,7 @@ import { wheelStepTiles } from './ai-native-paint-oracles.mjs';
 import { startPaintTrace } from './ai-native-paint-trace.mjs';
 
 // The pixel oracle needs unscaled 1:1 native frames, also on a HiDPI display.
-process.env.VARRO_AI_DEVICE_SCALE_FACTOR ??= '1';
+process.env.OC_VSCODE_AI_DEVICE_SCALE_FACTOR ??= '1';
 
 // Upward through the inline diffs into text history, then back down. Every step is <= 800 px.
 const DELTAS = [-120, -400, -800, -800, -800, -800, -800, -800, -800, 800, 800, 800, 800, 400, 120];
@@ -180,7 +180,7 @@ function installWheelProbe(hint) {
       previews: list.querySelectorAll('.file-change-inline-diffs').length,
     };
   };
-  // A capture listener at the target runs before Varro's scroll handler mounts rows.
+  // A capture listener at the target runs before the extension's scroll handler mounts rows.
   list.addEventListener(
     'scroll',
     () => {
@@ -260,7 +260,7 @@ try {
       returnByValue: true,
     })
   ).result.value;
-  assert.equal(result.host.length, 1, 'Expected one Varro webview host frame');
+  assert.equal(result.host.length, 1, 'Expected one OpenCode webview host frame');
   result.host = result.host[0];
   result.runtime = await workbench.call('Browser.getVersion');
   await main(`(${installWheelProbe.toString()})(${JSON.stringify(scrollHint)})`);
@@ -278,8 +278,8 @@ try {
     await workbench.call('Page.bringToFront');
     await executeVscodeCommand(
       launch.remoteDebuggingPort,
-      show ? 'Varro: Show File Diffs' : 'Varro: Hide File Diffs',
-      { alreadySelectedCommand: show ? 'Varro: Hide File Diffs' : 'Varro: Show File Diffs' }
+      show ? 'OpenCode: Show File Diffs' : 'OpenCode: Hide File Diffs',
+      { alreadySelectedCommand: show ? 'OpenCode: Hide File Diffs' : 'OpenCode: Show File Diffs' }
     );
     await sleep(700);
     await latest();

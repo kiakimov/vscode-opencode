@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from 'vite';
 const projectRoot = dirname(fileURLToPath(import.meta.url));
 
 const webviewAssetVersionPlugin: Plugin = {
-  name: 'varro-webview-asset-version',
+  name: 'opencode-webview-asset-version',
   generateBundle(_options, bundle) {
     const imports = new Set<string>();
     const visitImports = (fileName: string) => {
@@ -50,7 +50,7 @@ export default defineConfig(({ mode }) => ({
   // Independent E2E servers must not invalidate each other's optimized module URLs.
   cacheDir:
     mode === 'e2e'
-      ? resolve(projectRoot, 'node_modules/.vite-e2e', process.env.VARRO_E2E_PORT ?? '4174')
+      ? resolve(projectRoot, 'node_modules/.vite-e2e', process.env.OC_VSCODE_E2E_PORT ?? '4174')
       : undefined,
   plugins: [
     // Solid's Performance panel tracks record every recomputation. In E2E they took most of the

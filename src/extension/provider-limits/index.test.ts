@@ -7,9 +7,9 @@ describe('provider limit adapters', () => {
   it('prefers the OpenCode Claude adapter for its exact provider descriptor', () => {
     const adapter = findProviderLimitAdapter(
       {
-        id: 'varro-claude',
+        id: 'opencode-claude',
         options: {
-          'varro-claude': {
+          'opencode-claude': {
             providerLimits: {
               schemaVersion: 1,
               transport: 'http',
@@ -23,7 +23,7 @@ describe('provider limit adapters', () => {
       {}
     );
 
-    expect(adapter?.id).toBe('varro-claude');
+    expect(adapter?.id).toBe('opencode-claude');
     expect(adapter?.capabilities).toEqual({ localIpc: true });
   });
 

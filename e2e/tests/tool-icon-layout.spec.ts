@@ -28,9 +28,9 @@ for (const state of states) {
     await page.evaluate((updatedPart) => {
       // SAFETY: The controlled E2E harness exposes this fixture update method.
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (part: ToolPart) => void };
+        __openCodeE2E?: { updateMessagePart?: (part: ToolPart) => void };
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(updatedPart);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(updatedPart);
       const message: ExtensionMessage = {
         type: 'server/event',
         payload: { type: 'message.part.updated', properties: { part: updatedPart } },

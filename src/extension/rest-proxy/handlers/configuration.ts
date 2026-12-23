@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-runtime-typeof -- REST payloads are untrusted and validated against endpoint contracts before use. */
 import * as vscode from 'vscode';
-import { isSafePersistedSessionId, VARRO_API_ENDPOINTS } from '../../../shared/protocol';
+import { isSafePersistedSessionId, OC_VSCODE_API_ENDPOINTS } from '../../../shared/protocol';
 import {
   readFollowupModel,
   readFollowupsEnabled,
@@ -43,7 +43,7 @@ export function matchConfiguration(
   promptCompletion: PromptCompletionService,
   isDisposed: () => boolean
 ): RouteHandler | undefined {
-  if (method === 'POST' && payload.path === VARRO_API_ENDPOINTS.openCodeConfigDisableProvider)
+  if (method === 'POST' && payload.path === OC_VSCODE_API_ENDPOINTS.openCodeConfigDisableProvider)
     return async () => {
       const providerID = asRecord(payload.body)?.providerID;
       if (typeof providerID !== 'string' || !['ollama', 'lmstudio', 'vllm'].includes(providerID)) {
@@ -56,7 +56,7 @@ export function matchConfiguration(
   const openCodeConfigRequest = parseOpenCodeConfigRequest(method, payload.path, payload.body);
   if (
     method === 'POST' &&
-    /^\/varro\/session\/[^/]+\/followups(?:\/(?:dismiss|session))?$/.test(requestPathname)
+    /^\/opencode\/session\/[^/]+\/followups(?:\/(?:dismiss|session))?$/.test(requestPathname)
   )
     return async () => {
       const modelRef = readFollowupModel();
@@ -122,7 +122,7 @@ export function matchConfiguration(
           : EMPTY_FOLLOWUP_SUGGESTIONS;
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
-  if (method === 'POST' && requestPathname === VARRO_API_ENDPOINTS.promptCompletionTest)
+  if (method === 'POST' && requestPathname === OC_VSCODE_API_ENDPOINTS.promptCompletionTest)
     return async () => {
       const model = parsePromptCompletionTestRequest(payload.body);
       const data = await promptCompletion.test(
@@ -146,7 +146,7 @@ export function matchConfiguration(
       }
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
-  if (method === 'POST' && requestPathname === VARRO_API_ENDPOINTS.promptCompletion)
+  if (method === 'POST' && requestPathname === OC_VSCODE_API_ENDPOINTS.promptCompletion)
     return async () => {
       const model = parseModelRoute(readPromptCompletionModel());
       const data = model
@@ -160,15 +160,15 @@ export function matchConfiguration(
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
   if (
-    requestPathname === VARRO_API_ENDPOINTS.mcpConfig ||
-    requestPathname === VARRO_API_ENDPOINTS.mcpConfigOpen
+    requestPathname === OC_VSCODE_API_ENDPOINTS.mcpConfig ||
+    requestPathname === OC_VSCODE_API_ENDPOINTS.mcpConfigOpen
   )
     return async () => {
       const body = asRecord(payload.body);
       if (method !== 'POST' || (body?.scope !== 'global' && body?.scope !== 'project'))
         throw new Error('Choose Global or This project for the MCP configuration.');
       let data;
-      if (requestPathname === VARRO_API_ENDPOINTS.mcpConfigOpen) {
+      if (requestPathname === OC_VSCODE_API_ENDPOINTS.mcpConfigOpen) {
         await openCodeConfig.openMcpConfig(body.scope);
         data = true;
       } else {
@@ -181,7 +181,7 @@ export function matchConfiguration(
       }
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
-  if (requestPathname === VARRO_API_ENDPOINTS.mcpDefaults)
+  if (requestPathname === OC_VSCODE_API_ENDPOINTS.mcpDefaults)
     return async () => {
       let data;
       if (method === 'GET') data = await openCodeConfig.readMcpDefaults();
@@ -221,7 +221,7 @@ export function matchConfiguration(
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 
-  if (method === 'GET' && requestPathname === VARRO_API_ENDPOINTS.promptCompletionModels)
+  if (method === 'GET' && requestPathname === OC_VSCODE_API_ENDPOINTS.promptCompletionModels)
     return async () => {
       const data = await promptCompletion.availability(
         catalog.getCurrentWorkspacePath(),

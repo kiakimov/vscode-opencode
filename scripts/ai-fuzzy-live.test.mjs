@@ -34,7 +34,7 @@ import {
   queueHandoffMatches,
   recordLivePreparationResult,
   returnEditorToParent,
-  selectVarroTargetDescriptor,
+  selectOpenCodeTargetDescriptor,
   sendComposerPromptWithRetry,
   SESSION_LIST_TARGET,
   shouldRetryAi08WithFreshStream,
@@ -356,7 +356,7 @@ function editorStateController(state) {
 
 test('live snapshots identify the editor chat by its route, not a header title', async () => {
   const controller = editorStateController({
-    'varro.lastOpenedView': { type: 'session', sessionId: 'wanted', directory: '/repo' },
+    'opencode.lastOpenedView': { type: 'session', sessionId: 'wanted', directory: '/repo' },
   });
   controller.evaluate = async () => ({ virtualized: true });
   const snapshot = await controller.snapshot();
@@ -367,7 +367,7 @@ test('live snapshots identify the editor chat by its route, not a header title',
 
 test('action samples name the transcript session from the editor route', async () => {
   const controller = editorStateController({
-    'varro.lastOpenedView': { type: 'session', sessionId: 'root' },
+    'opencode.lastOpenedView': { type: 'session', sessionId: 'root' },
   });
   controller.evaluate = async () => ({ transcript: { sessionId: null, scrollTop: 0 } });
   assert.equal((await controller.captureActionState()).transcript.sessionId, 'root');
@@ -382,7 +382,7 @@ test('reads the queue a view holds from its persisted state, defaulting to the s
     { id: 'q2', sessionId: 'root', text: '[Q2]', ownerViewId: 'editor-1' },
   ];
   assert.deepEqual(
-    await editorStateController({ 'varro.queuedMessages': items }).readOwnedQueue(),
+    await editorStateController({ 'opencode.queuedMessages': items }).readOwnedQueue(),
     [
       { id: 'q1', ownerViewId: 'sidebar', sessionId: 'root', paused: true, text: '[Q1] edit' },
       { id: 'q2', ownerViewId: 'editor-1', sessionId: 'root', paused: false, text: '[Q2]' },
@@ -391,7 +391,7 @@ test('reads the queue a view holds from its persisted state, defaulting to the s
   assert.deepEqual(
     (
       await editorStateController({
-        'varro.queuedMessages': JSON.stringify(items.slice(1)),
+        'opencode.queuedMessages': JSON.stringify(items.slice(1)),
       }).readOwnedQueue()
     ).map((item) => item.id),
     ['q2']
@@ -1901,7 +1901,7 @@ test('checks the exact canonical provider and model for each marked turn', () =>
   );
 });
 
-test('selects Varro targets by surface, stable viewId, and session route', () => {
+test('selects the extension targets by surface, stable viewId, and session route', () => {
   const targets = [
     {
       id: 'sidebar-target',
@@ -1921,7 +1921,7 @@ test('selects Varro targets by surface, stable viewId, and session route', () =>
   ];
 
   assert.equal(
-    selectVarroTargetDescriptor(targets, {
+    selectOpenCodeTargetDescriptor(targets, {
       surface: 'editor',
       viewId: 'editor-b',
       sessionId: 'child',
@@ -1929,17 +1929,17 @@ test('selects Varro targets by surface, stable viewId, and session route', () =>
     'editor-b-target'
   );
   assert.throws(
-    () => selectVarroTargetDescriptor(targets, { surface: 'editor' }),
+    () => selectOpenCodeTargetDescriptor(targets, { surface: 'editor' }),
     /ambiguous.*editor-a.*editor-b/i
   );
   assert.throws(
     () =>
-      selectVarroTargetDescriptor(targets, {
+      selectOpenCodeTargetDescriptor(targets, {
         surface: 'editor',
         viewId: 'editor-b',
         sessionId: 'other',
       }),
-    /No Varro iframe matched.*session=other/i
+    /No OpenCode iframe matched.*session=other/i
   );
 });
 
@@ -1952,7 +1952,7 @@ test('the session list target is the sidebar view, never an editor chat', () => 
       route: { type: 'session', sessionId: 'root' },
     },
   ];
-  assert.equal(selectVarroTargetDescriptor(targets, SESSION_LIST_TARGET).id, 'list');
+  assert.equal(selectOpenCodeTargetDescriptor(targets, SESSION_LIST_TARGET).id, 'list');
 });
 
 /** A session list that records its inputs; `rowVisible` reports whether the row is on screen. */
@@ -2142,7 +2142,7 @@ test('switches the editor chat away with Next Session and back through session h
   const result = await withFakeClock(t, () =>
     switchAwayAndBack(cdp, 'root', 9229, async (port, command) => {
       commands.push([port, command]);
-      route = command === 'Varro: Next Session' ? 'other' : 'root';
+      route = command === 'OpenCode: Next Session' ? 'other' : 'root';
     })
   );
   assert.deepEqual(result, {
@@ -2152,8 +2152,8 @@ test('switches the editor chat away with Next Session and back through session h
     awaySessionId: 'other',
   });
   assert.deepEqual(commands, [
-    [9229, 'Varro: Next Session'],
-    [9229, 'Varro: Go Back in Session History'],
+    [9229, 'OpenCode: Next Session'],
+    [9229, 'OpenCode: Go Back in Session History'],
   ]);
   assert.deepEqual(
     verifyActionEffect({ action: 'switch session away and back' }, null, null, {
@@ -2176,13 +2176,13 @@ test('does not claim a session switch the editor route never showed', async (t) 
     awaySessionId: 'root',
   });
   // No history step without a switch: going back would leave the original session.
-  assert.deepEqual(commands, ['Varro: Next Session']);
+  assert.deepEqual(commands, ['OpenCode: Next Session']);
   assert.equal(
     verifyActionEffect({ action: 'switch session away and back' }, null, null, stayed).verified,
     false
   );
   const unavailable = await switchAwayAndBack(cdp, 'root', 9229, async () => {
-    throw new Error('VS Code command could not be selected: Varro: Next Session');
+    throw new Error('VS Code command could not be selected: OpenCode: Next Session');
   });
   assert.equal(unavailable.dispatched, false);
   assert.match(unavailable.error, /could not be selected/);

@@ -90,7 +90,7 @@ describe('RemoteMarkdownImage', () => {
     flushSolid();
     expect(bridge.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/remote-image',
+      '/opencode/remote-image',
       { url: 'https://images.test/chart.png' },
       { signal: expect.any(AbortSignal), retries: 0, timeoutMs: 20_000 }
     );
@@ -280,7 +280,7 @@ describe('RemoteMarkdownImage', () => {
     flushSolid();
     expect(bridge.apiCall).toHaveBeenCalledWith(
       'POST',
-      '/varro/remote-image',
+      '/opencode/remote-image',
       { url: 'https://images.test/chart.png', automatic: true },
       expect.any(Object)
     );
@@ -339,8 +339,8 @@ describe('RemoteMarkdownImage', () => {
     const link = container.querySelector<HTMLAnchorElement>('.remote-markdown-image-url');
     expect(link?.textContent).toBe(source);
     expect(JSON.parse(link?.getAttribute('data-vscode-context') ?? '{}')).toMatchObject({
-      varroLinkUrl: source,
-      varroLinkText: source,
+      openCodeLinkUrl: source,
+      openCodeLinkText: source,
     });
     link?.click();
     flushSolid();

@@ -79,7 +79,7 @@ export async function recordSessionPause(sessionId: string): Promise<void> {
   const message = messages.at(-1);
   if (!message) return;
   const metadata = asRecord(session.metadata) ?? {};
-  const varro = asRecord(metadata.varro) ?? {};
+  const opencode = asRecord(metadata.opencode) ?? {};
   const pauses = readSessionPauses(session.metadata);
   if (pauses.some((pause) => pause.messageId === message.info.id)) return;
   const updated = await client.session.update(
@@ -87,8 +87,8 @@ export async function recordSessionPause(sessionId: string): Promise<void> {
     {
       metadata: {
         ...metadata,
-        varro: {
-          ...varro,
+        opencode: {
+          ...opencode,
           pauses: [...pauses, { messageId: message.info.id, pausedAt }],
         },
       },

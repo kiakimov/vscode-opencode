@@ -39,8 +39,8 @@ const WAITING_ON_SHELL = {
 
 let stateDirectory: string;
 beforeEach(async () => {
-  stateDirectory = await mkdtemp(join(tmpdir(), 'varro-background-test-'));
-  vi.stubEnv('VARRO_TEST_STATE_ROOT', stateDirectory);
+  stateDirectory = await mkdtemp(join(tmpdir(), 'opencode-background-test-'));
+  vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', stateDirectory);
 });
 afterEach(async () => {
   vi.useRealTimers();

@@ -338,7 +338,7 @@ export function createContextUsage(options: UsageOptions) {
     tokenBreakdownLoading = true;
     try {
       const directory = sessionsById().get(rootId)?.directory;
-      const summary = await client.varro.session.diffSummary(rootId, undefined, { directory });
+      const summary = await client.opencode.session.diffSummary(rootId, undefined, { directory });
       if (
         requestId !== tokenBreakdownRequestId ||
         tokenBreakdownReloadPending ||

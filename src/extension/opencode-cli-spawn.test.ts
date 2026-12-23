@@ -23,13 +23,13 @@ describe('describeWindowsCommandRejection', () => {
     'The command cannot contain double quotes on Windows, pass its path without quotes',
     'The command cannot contain line breaks on Windows',
     'The command cannot end with a dot or whitespace on Windows',
-  ])('points %s at varro.server.command', (reason) => {
+  ])('points %s at opencode.server.command', (reason) => {
     const original = invalidValueError(reason);
 
     const mapped = describeWindowsCommandRejection(original, COMMAND);
 
     expect(mapped?.message).toBe(
-      `Cannot start OpenCode from ${COMMAND}: ${reason}. Set varro.server.command in user or remote settings to the full path of an OpenCode executable whose path has no ^, %, double quotes, line breaks, or trailing dot or space.`
+      `Cannot start OpenCode from ${COMMAND}: ${reason}. Set opencode.server.command in user or remote settings to the full path of an OpenCode executable whose path has no ^, %, double quotes, line breaks, or trailing dot or space.`
     );
     expect(mapped?.cause).toBe(original);
   });
@@ -73,7 +73,7 @@ describe('spawnOpenCodeCli', () => {
     expect(mocks.spawn).toHaveBeenCalledWith('opencode', ['--version'], { windowsHide: true });
   });
 
-  it('rethrows a Windows path rejection with the varro.server.command guidance', () => {
+  it('rethrows a Windows path rejection with the opencode.server.command guidance', () => {
     mocks.spawn.mockImplementation(() => {
       throw invalidValueError(
         'The command and the file it resolves to cannot contain ^ or % on Windows'
@@ -81,7 +81,7 @@ describe('spawnOpenCodeCli', () => {
     });
 
     expect(() => spawnOpenCodeCli(COMMAND, ['serve'], {})).toThrow(
-      `Cannot start OpenCode from ${COMMAND}: The command and the file it resolves to cannot contain ^ or % on Windows. Set varro.server.command`
+      `Cannot start OpenCode from ${COMMAND}: The command and the file it resolves to cannot contain ^ or % on Windows. Set opencode.server.command`
     );
   });
 
@@ -101,7 +101,7 @@ describe('spawnOpenCodeCli', () => {
     async () => {
       const actual = await vi.importActual<typeof CrossSpawn>('cross-spawn');
       mocks.spawn.mockImplementation(actual.spawn);
-      const root = await mkdtemp(join(tmpdir(), 'varro-cli-spawn-'));
+      const root = await mkdtemp(join(tmpdir(), 'opencode-cli-spawn-'));
       try {
         const directory = join(root, 'OpenCode 100%');
         await mkdir(directory);
@@ -109,7 +109,7 @@ describe('spawnOpenCodeCli', () => {
         await writeFile(launcher, '@exit /b 0\r\n');
 
         expect(() => spawnOpenCodeCli(launcher, ['--version'], { windowsHide: true })).toThrow(
-          `Cannot start OpenCode from ${launcher}: The command and the file it resolves to cannot contain ^ or % on Windows. Set varro.server.command`
+          `Cannot start OpenCode from ${launcher}: The command and the file it resolves to cannot contain ^ or % on Windows. Set opencode.server.command`
         );
       } finally {
         await rm(root, { recursive: true, force: true });

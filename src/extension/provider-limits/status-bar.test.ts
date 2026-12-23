@@ -124,7 +124,7 @@ describe('pinned provider limit status bar', () => {
     await settle(() =>
       expect(mocks.item.text).toBe('Work: 5h 50%, w 78% · Anthropic: 5h 50%, w 78%')
     );
-    expect(mocks.createStatusBarItem).toHaveBeenCalledWith('varro.provider-limits', 2, 1001);
+    expect(mocks.createStatusBarItem).toHaveBeenCalledWith('opencode.provider-limits', 2, 1001);
     expect(get).toHaveBeenCalledTimes(2);
     expect(get).toHaveBeenCalledWith('openai', null, '/repo');
     expect(get).not.toHaveBeenCalledWith('google', expect.anything(), expect.anything());

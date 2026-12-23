@@ -6,8 +6,8 @@ import type { MessageEntry, QuestionRequest, Session } from '../../../src/webvie
 test('copied Windows question history stays stationary after virtual remounts', async ({
   page,
 }) => {
-  const file = process.env.VARRO_INCIDENT_FILE;
-  if (!file) throw new Error('Set VARRO_INCIDENT_FILE to the read-only projected session copy');
+  const file = process.env.OC_VSCODE_INCIDENT_FILE;
+  if (!file) throw new Error('Set OC_VSCODE_INCIDENT_FILE to the read-only projected session copy');
   // SAFETY: The local diagnostic projector writes this fixture from the requested session.
   const fixture = JSON.parse(readFileSync(file, 'utf8')) as {
     session: Session;
@@ -20,7 +20,7 @@ test('copied Windows question history stays stationary after virtual remounts', 
   page.on('pageerror', (error) => errors.push(error.message));
   await page.addInitScript((capture) => {
     // SAFETY: The controlled playback harness reads this fixture before mounting.
-    (window as typeof window & { varroPlaybackCapture: typeof capture }).varroPlaybackCapture =
+    (window as typeof window & { openCodePlaybackCapture: typeof capture }).openCodePlaybackCapture =
       capture;
   }, fixture);
   await page.goto('/e2e/harness/index.html?scenario=session-playback');
@@ -30,9 +30,9 @@ test('copied Windows question history stays stationary after virtual remounts', 
     // SAFETY: This is the isolated browser harness, not the source session.
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent(event: ServerEvent): void };
+        __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     harness.replayServerEvent({ type: 'question.asked', properties: question });
   }, fixture.question);
   await expect(list.locator('.question-prompt')).toBeVisible();

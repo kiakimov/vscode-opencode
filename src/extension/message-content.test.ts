@@ -28,7 +28,7 @@ describe('deferred history content', () => {
     );
     expect(projected.annotation?.selectedText).toHaveLength(1200);
     expect(projected.annotation?.sourceSessionId).toBe('session-source');
-    expect(projected.url).toMatch(/^varro-content:/);
+    expect(projected.url).toMatch(/^opencode-content:/);
     expect(JSON.stringify(projected).length).toBeLessThan(3000);
     expect(part.annotation).toBeUndefined();
     expect(part.url).toMatch(/^data:text\/plain/);
@@ -72,7 +72,7 @@ describe('deferred history content', () => {
       const file = { ...identity, type: 'file', url: 'data:image/png;base64,original' };
       expect(projectDeferredPart(file, directory)).toEqual({
         ...file,
-        url: `varro-content:${reference}`,
+        url: `opencode-content:${reference}`,
       });
       expect(file.url).toBe('data:image/png;base64,original');
 
@@ -147,7 +147,7 @@ describe('deferred history content', () => {
           attachments: [
             {
               ...file,
-              url: 'varro-content:/session/session-1/message/message-1/part/part-1?directory=%2Fwork%20space',
+              url: 'opencode-content:/session/session-1/message/message-1/part/part-1?directory=%2Fwork%20space',
             },
             text,
             null,
@@ -278,7 +278,7 @@ describe('deferred history content', () => {
       url: `data:image/png;base64,${'a'.repeat(100_000)}`,
     };
     const projected = projectDeferredPart(original, '/workspace');
-    expect(projected.url).toMatch(/^varro-content:/);
+    expect(projected.url).toMatch(/^opencode-content:/);
     expect(projected.filename).toBe(original.filename);
     expect(JSON.stringify(projected).length).toBeLessThan(1000);
     expect(original.url.length).toBeGreaterThan(100_000);

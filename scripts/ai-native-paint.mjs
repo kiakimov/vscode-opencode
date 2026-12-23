@@ -27,7 +27,7 @@ import {
 } from './ai-native-paint-oracles.mjs';
 
 // The pixel oracle needs unscaled 1:1 native frames, also on a HiDPI display.
-process.env.VARRO_AI_DEVICE_SCALE_FACTOR ??= '1';
+process.env.OC_VSCODE_AI_DEVICE_SCALE_FACTOR ??= '1';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
@@ -294,8 +294,8 @@ try {
     await cdp.click(selector, scope);
     await sleep(250);
   }
-  await executeVscodeCommand(result.launch.remoteDebuggingPort, 'Varro: Show File Diffs', {
-    alreadySelectedCommand: 'Varro: Hide File Diffs',
+  await executeVscodeCommand(result.launch.remoteDebuggingPort, 'OpenCode: Show File Diffs', {
+    alreadySelectedCommand: 'OpenCode: Hide File Diffs',
   });
   await sleep(700);
   await goToLatest(cdp, { sessionId: paused.sessionID, messageId: delivered.at(-1).info.id });

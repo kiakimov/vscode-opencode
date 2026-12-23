@@ -82,9 +82,9 @@ for (const expandable of [false, true]) {
       // SAFETY: This page owns the isolated E2E event transport.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       for (const event of batch) harness.replayServerEvent(event);
     }, events);
 

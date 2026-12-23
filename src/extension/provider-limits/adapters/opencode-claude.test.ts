@@ -10,10 +10,10 @@ const fetchStatus = (overrides: Partial<Parameters<typeof adapter.fetch>[0]> = {
 
 function createProvider(url: string, token: string): ProviderMetadata {
   return {
-    id: 'varro-claude',
+    id: 'opencode-claude',
     models: {},
     options: {
-      'varro-claude': {
+      'opencode-claude': {
         providerLimits: {
           schemaVersion: 1,
           transport: 'http',
@@ -29,7 +29,7 @@ function availableResponse() {
   return {
     schemaVersion: 1,
     providerLimit: {
-      providerID: 'varro-claude',
+      providerID: 'opencode-claude',
       modelID: null,
       status: 'available',
       source: 'provider',
@@ -108,14 +108,14 @@ describe('createOpenCodeClaudeAdapter', () => {
       expect(adapter.matches(createProvider(url, 'secret'), {})).toBe(false);
     }
     expect(adapter.matches(createProvider('http://127.0.0.1/provider-limit', ''), {})).toBe(false);
-    expect(adapter.matches({ ...provider, id: 'varro-claude-copy' }, {})).toBe(false);
+    expect(adapter.matches({ ...provider, id: 'opencode-claude-copy' }, {})).toBe(false);
     expect(adapter.matches({ ...provider, id: 'claude-code' }, {})).toBe(false);
     expect(
       adapter.matches(
         {
           ...provider,
           options: {
-            'varro-claude': {
+            'opencode-claude': {
               providerLimits: {
                 schemaVersion: 2,
                 transport: 'http',
@@ -148,7 +148,7 @@ describe('createOpenCodeClaudeAdapter', () => {
     );
     expect(status).toEqual({
       ...availableResponse().providerLimit,
-      providerID: 'varro-claude',
+      providerID: 'opencode-claude',
       modelID: 'claude-sonnet-5',
       checkedAt: 1_000,
     });
@@ -159,7 +159,7 @@ describe('createOpenCodeClaudeAdapter', () => {
       Response.json({
         schemaVersion: 1,
         providerLimit: {
-          providerID: 'varro-claude',
+          providerID: 'opencode-claude',
           modelID: null,
           status: 'unsupported',
           source: 'provider',
@@ -170,7 +170,7 @@ describe('createOpenCodeClaudeAdapter', () => {
     );
 
     await expect(fetchStatus({ modelID: 'claude-opus-5', checkedAt: 5_000 })).resolves.toEqual({
-      providerID: 'varro-claude',
+      providerID: 'opencode-claude',
       modelID: 'claude-opus-5',
       status: 'unsupported',
       source: 'provider',
@@ -235,7 +235,7 @@ describe('createOpenCodeClaudeAdapter', () => {
     const status = await fetchStatus({ checkedAt: 5_000 });
 
     expect(status).toEqual({
-      providerID: 'varro-claude',
+      providerID: 'opencode-claude',
       modelID: null,
       status: 'error',
       source: 'provider',

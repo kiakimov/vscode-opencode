@@ -78,7 +78,7 @@ describe('chat annotations', () => {
     };
     expect(readChatAnnotationFilePart(part)).toEqual(annotation);
     expect(
-      readChatAnnotationFilePart({ ...part, url: 'varro-content:/part/annotation', annotation })
+      readChatAnnotationFilePart({ ...part, url: 'opencode-content:/part/annotation', annotation })
     ).toEqual(annotation);
     expect(readChatAnnotationFilePart({ ...part, filename: 'notes.txt' })).toBeNull();
   });

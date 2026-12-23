@@ -248,7 +248,7 @@ describe('session pause dividers', () => {
     setState(
       storePath('sessions', [
         session('session-1', {
-          metadata: { varro: { pauses: [{ messageId: 'paused', pausedAt: 100 }] } },
+          metadata: { opencode: { pauses: [{ messageId: 'paused', pausedAt: 100 }] } },
         }),
       ])
     );
@@ -289,7 +289,7 @@ describe('session pause dividers', () => {
     setState(
       storePath('sessions', [
         session('session-1', {
-          metadata: { varro: { pauses: [{ messageId: 'paused', pausedAt: 100 }] } },
+          metadata: { opencode: { pauses: [{ messageId: 'paused', pausedAt: 100 }] } },
         }),
       ])
     );
@@ -3301,7 +3301,7 @@ describe('MessageList compact activity', () => {
     );
   });
 
-  describe('varro.chat.groupActiveEdits', () => {
+  describe('opencode.chat.groupActiveEdits', () => {
     /** Builds a completed `edit` of src/app.ts that renders one inline diff. */
     function completedEditPart(id: string): ToolPart {
       const edit = toolPart(id, 'assistant-1', `call-${id}`);
@@ -4170,7 +4170,7 @@ describe('MessageList session scoping', () => {
     setSessions([
       session('session-1', { title: 'Root session', time: { created: 0, updated: 10 } }),
       session('child-1', {
-        title: 'Explore Varro codebase structure',
+        title: 'Explore OpenCode codebase structure',
         parentID: 'session-1',
         time: { created: 1, updated: 11 },
       }),
@@ -4197,7 +4197,7 @@ describe('MessageList session scoping', () => {
             sessionID: 'child-1',
             messageID: 'user-child-1',
             type: 'text',
-            text: 'Explore Varro codebase structure',
+            text: 'Explore OpenCode codebase structure',
           },
         ],
       },
@@ -4228,7 +4228,7 @@ describe('MessageList session scoping', () => {
 
     expect(container?.textContent).toContain('Root prompt');
     expect(container?.textContent).toContain('Root response');
-    expect(container?.textContent).not.toContain('Explore Varro codebase structure');
+    expect(container?.textContent).not.toContain('Explore OpenCode codebase structure');
     expect(container?.textContent).not.toContain('Subagent result');
   });
 
@@ -4298,7 +4298,7 @@ describe('MessageList session scoping', () => {
     setSessions([
       session('session-1', { title: 'Root session', time: { created: 0, updated: 10 } }),
       session('child-1', {
-        title: 'Explore Varro codebase structure',
+        title: 'Explore OpenCode codebase structure',
         parentID: 'session-1',
         time: { created: 1, updated: 11 },
       }),
@@ -5004,7 +5004,7 @@ describe('MessageList session scoping', () => {
     setSessions([
       session('session-1', { title: 'Root session', time: { created: 0, updated: 10 } }),
       session('child-1', {
-        title: 'Explore Varro codebase structure',
+        title: 'Explore OpenCode codebase structure',
         parentID: 'session-1',
         time: { created: 1, updated: 11 },
       }),
@@ -5052,7 +5052,7 @@ describe('MessageList session scoping', () => {
     setSessions([
       session('session-1', { title: 'Root session', time: { created: 0, updated: 10 } }),
       session('child-1', {
-        title: 'Explore Varro codebase structure',
+        title: 'Explore OpenCode codebase structure',
         parentID: 'session-1',
         time: { created: 1, updated: 11 },
       }),

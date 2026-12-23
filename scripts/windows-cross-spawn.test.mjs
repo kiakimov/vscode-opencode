@@ -20,15 +20,15 @@ test(
   'cross-spawn preserves Windows cmd paths and arguments with metacharacters',
   { skip: process.platform !== 'win32' },
   async (context) => {
-    const root = await mkdtemp(path.join(tmpdir(), 'varro-cross-spawn-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'opencode-cross-spawn-'));
     context.after(() => rm(root, { recursive: true, force: true }));
     // cross-spawn 8 rejects ^ and % in batch file paths; the rejected-path test below covers them.
     const launcher = await writeLauncher(path.join(root, 'OpenCode !&()'));
 
-    const expected = ['serve', '--label', 'hello & %VARRO_LITERAL% !^()', 'trailing\\'];
+    const expected = ['serve', '--label', 'hello & %OC_VSCODE_LITERAL% !^()', 'trailing\\'];
     const output = await new Promise((resolve, reject) => {
       const child = crossSpawn(launcher, expected, {
-        env: { ...process.env, VARRO_LITERAL: 'expanded' },
+        env: { ...process.env, OC_VSCODE_LITERAL: 'expanded' },
         windowsHide: true,
       });
       let stdout = '';
@@ -54,7 +54,7 @@ test(
   'cross-spawn rejects Windows cmd paths containing ^ or % before spawning',
   { skip: process.platform !== 'win32' },
   async (context) => {
-    const root = await mkdtemp(path.join(tmpdir(), 'varro-cross-spawn-'));
+    const root = await mkdtemp(path.join(tmpdir(), 'opencode-cross-spawn-'));
     context.after(() => rm(root, { recursive: true, force: true }));
     const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === 'PATH') ?? 'Path';
     const rejection = {
@@ -62,7 +62,7 @@ test(
       message: 'The command and the file it resolves to cannot contain ^ or % on Windows',
     };
 
-    for (const name of ['OpenCode %VARRO_LITERAL%', 'OpenCode ^caret']) {
+    for (const name of ['OpenCode %OC_VSCODE_LITERAL%', 'OpenCode ^caret']) {
       const directory = path.join(root, name);
       const launcher = await writeLauncher(directory);
 

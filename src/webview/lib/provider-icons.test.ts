@@ -44,7 +44,7 @@ describe('getProviderIcon', () => {
     ['anthropic', anthropicIcon],
     ['claude-agent', anthropicIcon],
     ['claude-code', claudeIcon],
-    ['varro-claude', claudeIcon],
+    ['opencode-claude', claudeIcon],
     ['openrouter', openrouterIcon],
     ['gemini', geminiIcon],
     ['google', geminiIcon],

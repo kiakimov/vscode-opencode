@@ -19,9 +19,9 @@ function activeSessionId(page: Page) {
       // SAFETY: The isolated harness exposes its read-only composer state on the page window.
       (
         window as Window & {
-          __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+          __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
         }
-      ).__varroE2E?.getComposerState?.().activeSessionId ?? null
+      ).__openCodeE2E?.getComposerState?.().activeSessionId ?? null
   );
 }
 
@@ -44,8 +44,8 @@ for (const source of ['metadata', 'events'] as const) {
               properties: {
                 info: {
                   id: 'session-plan-filter',
-                  projectID: 'project-varro',
-                  directory: '/workspace/varro',
+                  projectID: 'project-opencode',
+                  directory: '/workspace/opencode',
                   title: 'Plan awaiting implementation',
                   version: '1',
                   time: {
@@ -66,9 +66,9 @@ for (const source of ['metadata', 'events'] as const) {
         // SAFETY: The isolated session-list fixture installs this event transport.
         const harness = (
           window as typeof window & {
-            __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+            __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         harness.replayServerEvent(nextEvent);
       }, event);
     };
@@ -136,7 +136,7 @@ test('clears manual compaction activity when the completed action arrives withou
         modelID: 'gpt-4o',
         mode: 'plan',
         agent: 'plan',
-        path: { cwd: '/workspace/varro', root: '/workspace/varro' },
+        path: { cwd: '/workspace/opencode', root: '/workspace/opencode' },
         cost: 0,
         tokens: { input: 100, output: 20, reasoning: 0, cache: { read: 0, write: 0 } },
         finish: 'stop',
@@ -156,12 +156,12 @@ test('clears manual compaction activity when the completed action arrives withou
     // SAFETY: The isolated fixture exposes its backend transcript for setup.
     const harness = (
       window as typeof window & {
-        __varroE2E: {
+        __openCodeE2E: {
           updateMessageInfo(info: MessageEntry['info']): void;
           updateMessagePart(part: MessageEntry['parts'][number]): void;
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     for (const message of messages) {
       harness.updateMessageInfo(message.info);
       for (const part of message.parts) harness.updateMessagePart(part);
@@ -198,11 +198,11 @@ test('clears manual compaction activity when the completed action arrives withou
         // SAFETY: The isolated fixture installs this event and transcript transport.
         const harness = (
           window as typeof window & {
-            __varroE2E: {
+            __openCodeE2E: {
               replayServerEvent(event: ServerEvent, message: MessageEntry): void;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         harness.replayServerEvent(
           {
             type: isComplete ? 'session.next.compaction.ended' : 'session.next.compaction.started',
@@ -262,9 +262,9 @@ test('keeps large-list search, status filtering, and session switching working',
     // SAFETY: The isolated session-list fixture installs this event transport.
     const harness = (
       window as typeof window & {
-        __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+        __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     for (let index = 0; index < 100; index += 1) {
       harness.replayServerEvent({
         type: 'session.status',
@@ -659,7 +659,7 @@ test('restores a persisted active session', async ({ page }) => {
 test('shows the queued message count of a session in the session list', async ({ page }) => {
   // The sidebar holds the queue of a session that no editor tab shows; a paused item stays queued.
   await page.addInitScript(() => {
-    Reflect.set(window, 'varroInitialStateOverrides', {
+    Reflect.set(window, 'openCodeInitialStateOverrides', {
       queuedMessages: [
         {
           id: 'queued-1',

@@ -26,7 +26,7 @@ function createMapWorkspaceState(values: Map<string, unknown>) {
 describe('SidebarProvider session message responses', () => {
   it('hides active sessions the server does not have and forgets confirmed deletions', async () => {
     const stored = ['live', 'gone', 'unreachable', 'route-missing', 'deleted-now'];
-    const values = new Map<string, unknown>([['varro.workingSessionIds', stored]]);
+    const values = new Map<string, unknown>([['opencode.workingSessionIds', stored]]);
     const request = vi.fn(async (_method: string, path: string) => {
       if (path === '/session/gone') throw new Error('404 Session not found');
       if (path === '/session/unreachable') throw new Error('503 Service Unavailable');
@@ -59,14 +59,14 @@ describe('SidebarProvider session message responses', () => {
     // One check per connection, and the hidden session stays stored for other servers.
     expect(request).toHaveBeenCalledTimes(stored.length);
     expect(request).toHaveBeenCalledWith('GET', '/session/gone', undefined, { unscoped: true });
-    expect(values.get('varro.workingSessionIds')).toEqual(stored);
+    expect(values.get('opencode.workingSessionIds')).toEqual(stored);
 
     provider.post({
       type: 'server/event',
       payload: { type: 'session.deleted', properties: { info: { id: 'deleted-now' } } } as never,
     });
     await vi.waitFor(() => {
-      expect(values.get('varro.workingSessionIds')).toEqual([
+      expect(values.get('opencode.workingSessionIds')).toEqual([
         'live',
         'gone',
         'unreachable',
@@ -91,8 +91,8 @@ describe('SidebarProvider session message responses', () => {
       },
     });
     const values = new Map<string, unknown>([
-      ['varro.workingSessionIds', ['moved-gone']],
-      ['varro.sessionTransfers', [moved('moved-gone'), moved('moved-live')]],
+      ['opencode.workingSessionIds', ['moved-gone']],
+      ['opencode.sessionTransfers', [moved('moved-gone'), moved('moved-live')]],
     ]);
     let openedMissing = false;
     const request = vi.fn(async (_method: string, path: string) => {
@@ -106,7 +106,7 @@ describe('SidebarProvider session message responses', () => {
     });
     const { posted } = attachTestView(provider);
     const transferIds = () =>
-      (values.get('varro.sessionTransfers') as Array<{ session: { id: string } }>).map(
+      (values.get('opencode.sessionTransfers') as Array<{ session: { id: string } }>).map(
         (entry) => entry.session.id
       );
 
@@ -114,7 +114,7 @@ describe('SidebarProvider session message responses', () => {
 
     await vi.waitFor(() => {
       expect(transferIds()).toEqual(['moved-live']);
-      expect(values.get('varro.workingSessionIds')).toEqual([]);
+      expect(values.get('opencode.workingSessionIds')).toEqual([]);
     });
     expect(posted).toContainEqual({
       type: 'server/event',
@@ -157,7 +157,7 @@ describe('SidebarProvider session message responses', () => {
         directory: '/repo',
         metadata: {
           custom: 'preserved',
-          varro: { workspaceScope: 'folder' },
+          opencode: { workspaceScope: 'folder' },
         } as Session['metadata'],
       };
       const request = vi.fn(async (method: string, path: string, body?: unknown) => {
@@ -175,7 +175,7 @@ describe('SidebarProvider session message responses', () => {
       ).updateConfirmedPermissionMode(session.id, mode);
       expect(session.metadata).toEqual({
         custom: 'preserved',
-        varro: { schemaVersion: 1, workspaceScope: 'folder', permissionMode: mode },
+        opencode: { schemaVersion: 1, workspaceScope: 'folder', permissionMode: mode },
       });
       expect(request).toHaveBeenCalledWith(
         'PATCH',
@@ -210,7 +210,7 @@ describe('SidebarProvider session message responses', () => {
             ...session,
             metadata: {
               ...session.metadata,
-              varro: { ...asRecord(session.metadata?.varro), permissionMode: changedMode },
+              opencode: { ...asRecord(session.metadata?.opencode), permissionMode: changedMode },
             },
           },
         },
@@ -226,7 +226,7 @@ describe('SidebarProvider session message responses', () => {
     const workspaceState = {
       get: vi.fn(() => undefined),
       update: vi.fn((key: string) =>
-        key === 'varro.sessionPermissionModes'
+        key === 'opencode.sessionPermissionModes'
           ? Promise.reject(new Error('disk full'))
           : Promise.resolve()
       ),
@@ -262,7 +262,7 @@ describe('SidebarProvider session message responses', () => {
     const server = createServer({
       request: vi.fn(async () => ({
         id: 'session-1',
-        metadata: { varro: { schemaVersion: 1, permissionMode: 'auto' } },
+        metadata: { opencode: { schemaVersion: 1, permissionMode: 'auto' } },
       })),
     });
     const { provider } = await createSidebarProviderInstance({ server });
@@ -310,8 +310,8 @@ describe('SidebarProvider session message responses', () => {
 
   it('keeps startup recovery read-only until the user resolves pending rules', async () => {
     const values = new Map<string, unknown>([
-      ['varro.sessionPermissionModes', { 'session-1': 'full' }],
-      ['varro.sessionPermissionModeFallbacks', ['session-1']],
+      ['opencode.sessionPermissionModes', { 'session-1': 'full' }],
+      ['opencode.sessionPermissionModeFallbacks', ['session-1']],
     ]);
     const workspaceState = createMapWorkspaceState(values);
     let permission = [{ permission: '*', pattern: '*', action: 'allow' }];
@@ -352,12 +352,12 @@ describe('SidebarProvider session message responses', () => {
       expect(internals.permissionModeFallbackReconciliation).toBeNull();
     });
 
-    expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual(['session-1']);
+    expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual(['session-1']);
     permission = getSafeDefaultPermissionRules();
     await internals.recoverPendingPermissionModeFallbacks();
     expect(server.request.mock.calls.every(([method]) => method === 'GET')).toBe(true);
 
-    expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual([]);
+    expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual([]);
     expect(posted).toContainEqual({
       type: 'permission-modes/sync',
       payload: { modes: { 'session-1': 'default' } },
@@ -390,12 +390,12 @@ describe('SidebarProvider session message responses', () => {
       'PATCH',
       '/session/fork-1',
       {
-        metadata: { custom: 'preserved', varro: { schemaVersion: 1, permissionMode: 'full' } },
+        metadata: { custom: 'preserved', opencode: { schemaVersion: 1, permissionMode: 'full' } },
       },
       { directory: '/repo' }
     );
-    expect(values.get('varro.sessionPermissionModes')).toEqual({ 'fork-1': 'full' });
-    expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual([]);
+    expect(values.get('opencode.sessionPermissionModes')).toEqual({ 'fork-1': 'full' });
+    expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual([]);
     expect(posted).toContainEqual({
       type: 'permission-modes/sync',
       payload: { modes: { 'fork-1': 'full' } },
@@ -449,14 +449,14 @@ describe('SidebarProvider session message responses', () => {
     releasePatch();
     await Promise.all([newerUpdate, staleAcknowledgement]);
 
-    expect(values.get('varro.sessionPermissionModes')).toEqual({ 'fork-1': 'auto' });
+    expect(values.get('opencode.sessionPermissionModes')).toEqual({ 'fork-1': 'auto' });
     expect(server.request).toHaveBeenCalledTimes(2);
   });
 
   it('clears fallback IDs only after every session catalog is authoritative', async () => {
     const values = new Map<string, unknown>([
-      ['varro.sessionPermissionModes', { missing: 'full' }],
-      ['varro.sessionPermissionModeFallbacks', ['missing']],
+      ['opencode.sessionPermissionModes', { missing: 'full' }],
+      ['opencode.sessionPermissionModeFallbacks', ['missing']],
     ]);
     const workspaceState = createMapWorkspaceState(values);
     let catalogState: 'unavailable' | 'malformed' | 'complete' = 'unavailable';
@@ -480,19 +480,19 @@ describe('SidebarProvider session message responses', () => {
     };
 
     await internals.recoverPendingPermissionModeFallbacks();
-    expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual(['missing']);
-    expect(values.get('varro.sessionPermissionModes')).toEqual({ missing: 'full' });
+    expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual(['missing']);
+    expect(values.get('opencode.sessionPermissionModes')).toEqual({ missing: 'full' });
 
     catalogState = 'malformed';
     await internals.recoverPendingPermissionModeFallbacks();
-    expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual(['missing']);
-    expect(values.get('varro.sessionPermissionModes')).toEqual({ missing: 'full' });
+    expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual(['missing']);
+    expect(values.get('opencode.sessionPermissionModes')).toEqual({ missing: 'full' });
 
     catalogState = 'complete';
     await internals.recoverPendingPermissionModeFallbacks();
 
-    expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual([]);
-    expect(values.get('varro.sessionPermissionModes')).toEqual({});
+    expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual([]);
+    expect(values.get('opencode.sessionPermissionModes')).toEqual({});
   });
 
   it.each([
@@ -514,10 +514,10 @@ describe('SidebarProvider session message responses', () => {
     'recovers an extant $name session from its resolved catalog scope',
     async ({ scope, scopeKey, catalogPath, directory }) => {
       const values = new Map<string, unknown>([
-        ['varro.sessionPermissionModes', { extant: 'full' }],
-        ['varro.sessionPermissionModeFallbacks', ['extant']],
-        ['varro.sessionHistoryScopes', { [scopeKey]: scope }],
-        ['varro.sessionHistoryScopeProjects', { '/repo': scopeKey }],
+        ['opencode.sessionPermissionModes', { extant: 'full' }],
+        ['opencode.sessionPermissionModeFallbacks', ['extant']],
+        ['opencode.sessionHistoryScopes', { [scopeKey]: scope }],
+        ['opencode.sessionHistoryScopeProjects', { '/repo': scopeKey }],
       ]);
       const workspaceState = createMapWorkspaceState(values);
       const server = createServer({
@@ -544,8 +544,8 @@ describe('SidebarProvider session message responses', () => {
 
       await internals.recoverPendingPermissionModeFallbacks();
 
-      expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual([]);
-      expect(values.get('varro.sessionPermissionModes')).toEqual({ extant: 'default' });
+      expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual([]);
+      expect(values.get('opencode.sessionPermissionModes')).toEqual({ extant: 'default' });
       expect(server.request.mock.calls.every(([method]) => method === 'GET')).toBe(true);
     }
   );
@@ -554,8 +554,8 @@ describe('SidebarProvider session message responses', () => {
     vi.useFakeTimers();
     try {
       const values = new Map<string, unknown>([
-        ['varro.sessionPermissionModes', { missing: 'full' }],
-        ['varro.sessionPermissionModeFallbacks', ['missing']],
+        ['opencode.sessionPermissionModes', { missing: 'full' }],
+        ['opencode.sessionPermissionModeFallbacks', ['missing']],
       ]);
       const workspaceState = createMapWorkspaceState(values);
       let catalogAvailable = false;
@@ -596,7 +596,7 @@ describe('SidebarProvider session message responses', () => {
 
       expect(internals.permissionModeFallbackRetryMs).toBe(5_000);
       expect(internals.permissionModeFallbackRetryTimer).toBeNull();
-      expect(values.get('varro.sessionPermissionModeFallbacks')).toEqual([]);
+      expect(values.get('opencode.sessionPermissionModeFallbacks')).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -634,7 +634,7 @@ describe('SidebarProvider session message responses', () => {
       payload: { modes: { 'session-1': 'auto', 'session-legacy': 'default' } },
     });
 
-    expect(values.get('varro.sessionPermissionModes')).toEqual({
+    expect(values.get('opencode.sessionPermissionModes')).toEqual({
       'session-1': 'full',
       'session-legacy': 'default',
     });
@@ -877,8 +877,8 @@ describe('SidebarProvider session message responses', () => {
 
   it('activates a Project catalog session through its authorized directory', async () => {
     const values = new Map<string, unknown>([
-      ['varro.sessionHistoryScopes', { 'project:project-1': 'project' }],
-      ['varro.sessionHistoryScopeProjects', { '/repo': 'project:project-1' }],
+      ['opencode.sessionHistoryScopes', { 'project:project-1': 'project' }],
+      ['opencode.sessionHistoryScopeProjects', { '/repo': 'project:project-1' }],
     ]);
     const workspaceState = {
       get: vi.fn((key: string, fallback?: unknown) => values.get(key) ?? fallback),
@@ -929,7 +929,7 @@ describe('SidebarProvider session message responses', () => {
       payload: {
         id: 302,
         method: 'POST',
-        path: '/varro/session/project-session/activate',
+        path: '/opencode/session/project-session/activate',
         body: { directory: '/worktrees/feature' },
       },
     });

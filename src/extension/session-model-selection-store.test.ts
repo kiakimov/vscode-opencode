@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Persistence } from '../shared/persistence';
 import { SessionModelSelectionStore } from './session-model-selection-store';
 
-const MODELS = 'varro.sessionSelectedModels';
-const MIGRATION = 'varro.sessionSelectedModels.hostMigration.v1';
+const MODELS = 'opencode.sessionSelectedModels';
+const MIGRATION = 'opencode.sessionSelectedModels.hostMigration.v1';
 
 /** Stored selections, including malformed ones the store must drop. */
 type StoredSelections = Record<

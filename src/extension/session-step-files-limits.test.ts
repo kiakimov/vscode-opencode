@@ -213,7 +213,7 @@ function serveOpenCode(options: {
 }
 
 async function createClient() {
-  const directory = mkdtempSync(join(tmpdir(), 'varro-step-limits-'));
+  const directory = mkdtempSync(join(tmpdir(), 'opencode-step-limits-'));
   temporaryDirectories.push(directory);
   const transport = new OpenCodeTransport({
     sessionStateDirectory: directory,
@@ -262,7 +262,7 @@ async function readStepFiles(isHidden: (id: string) => boolean = () => false) {
       postApiResponse,
     })
   );
-  await proxy.handleRequest({ id: 1, method: 'GET', path: '/varro/session/root/step-files' });
+  await proxy.handleRequest({ id: 1, method: 'GET', path: '/opencode/session/root/step-files' });
   // SAFETY: The step-files route posts exactly this response.
   const response = postApiResponse.mock.calls[0]?.[1] as {
     data?: SessionStepFiles;

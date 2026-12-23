@@ -12,9 +12,9 @@ test('context bar keeps a selected line range on one line beside another attachm
   await postWebviewMessage(page, {
     type: 'context/update',
     payload: {
-      workspacePath: '/workspace/varro',
+      workspacePath: '/workspace/opencode',
       activeFile: {
-        path: '/workspace/varro/src/veryLongProductStatusesConfigurationFilename.ts',
+        path: '/workspace/opencode/src/veryLongProductStatusesConfigurationFilename.ts',
         relativePath: 'src/veryLongProductStatusesConfigurationFilename.ts',
         language: 'typescript',
       },
@@ -25,7 +25,7 @@ test('context bar keeps a selected line range on one line beside another attachm
 
   await postWebviewMessage(page, {
     type: 'files/dropped',
-    payload: [{ path: '/workspace/varro/image.png', relativePath: 'image.png', type: 'file' }],
+    payload: [{ path: '/workspace/opencode/image.png', relativePath: 'image.png', type: 'file' }],
   });
 
   const contextChip = page.locator('.chat-attachment-chip[title*="L9-113"]');
@@ -49,9 +49,9 @@ test('prompt body includes selection reference from active editor', async ({ pag
   await postWebviewMessage(page, {
     type: 'context/update',
     payload: {
-      workspacePath: '/workspace/varro',
+      workspacePath: '/workspace/opencode',
       activeFile: {
-        path: '/workspace/varro/src/shared/context-files.ts',
+        path: '/workspace/opencode/src/shared/context-files.ts',
         relativePath: 'src/shared/context-files.ts',
         language: 'typescript',
       },
@@ -118,9 +118,9 @@ test('updating selection range updates the context bar display', async ({ page }
   await postWebviewMessage(page, {
     type: 'context/update',
     payload: {
-      workspacePath: '/workspace/varro',
+      workspacePath: '/workspace/opencode',
       activeFile: {
-        path: '/workspace/varro/src/webview/lib/state.ts',
+        path: '/workspace/opencode/src/webview/lib/state.ts',
         relativePath: 'src/webview/lib/state.ts',
         language: 'typescript',
       },
@@ -134,9 +134,9 @@ test('updating selection range updates the context bar display', async ({ page }
   await postWebviewMessage(page, {
     type: 'context/update',
     payload: {
-      workspacePath: '/workspace/varro',
+      workspacePath: '/workspace/opencode',
       activeFile: {
-        path: '/workspace/varro/src/webview/lib/state.ts',
+        path: '/workspace/opencode/src/webview/lib/state.ts',
         relativePath: 'src/webview/lib/state.ts',
         language: 'typescript',
       },
@@ -156,9 +156,9 @@ test('clearing selection shows active file without line range', async ({ page })
   await postWebviewMessage(page, {
     type: 'context/update',
     payload: {
-      workspacePath: '/workspace/varro',
+      workspacePath: '/workspace/opencode',
       activeFile: {
-        path: '/workspace/varro/src/webview/lib/state.ts',
+        path: '/workspace/opencode/src/webview/lib/state.ts',
         relativePath: 'src/webview/lib/state.ts',
         language: 'typescript',
       },
@@ -172,9 +172,9 @@ test('clearing selection shows active file without line range', async ({ page })
   await postWebviewMessage(page, {
     type: 'context/update',
     payload: {
-      workspacePath: '/workspace/varro',
+      workspacePath: '/workspace/opencode',
       activeFile: {
-        path: '/workspace/varro/src/webview/lib/state.ts',
+        path: '/workspace/opencode/src/webview/lib/state.ts',
         relativePath: 'src/webview/lib/state.ts',
         language: 'typescript',
       },

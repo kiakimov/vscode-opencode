@@ -22,8 +22,8 @@ for (const width of [380, 1280]) {
     await expect(chip).toBeVisible();
     const promptCount = await page.evaluate(() => {
       // SAFETY: This hook is installed by the controlled E2E harness.
-      const harness = window as Window & { __varroE2E?: { requests: Array<{ path: string }> } };
-      return harness.__varroE2E?.requests.filter(({ path }) =>
+      const harness = window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } };
+      return harness.__openCodeE2E?.requests.filter(({ path }) =>
         /\/(prompt_async|prompt)(\?|$)/.test(path)
       ).length;
     });

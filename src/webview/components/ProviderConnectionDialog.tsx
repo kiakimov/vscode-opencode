@@ -877,7 +877,8 @@ export function ProviderConnectionDialog(props: {
               <UiIcon source={lockIcon} width={24} height={24} class="text-vscode-accent" />
               <h2 id="setup-handoff-title">Finish in your browser</h2>
               <p>
-                Sign in with ChatGPT, then come back to Varro. We’ll check for your connection here.
+                Sign in with ChatGPT, then come back to the extension. We’ll check for your
+                connection here.
               </p>
               <div class="setup-card" role="status">
                 <span class="flex items-center gap-2 text-vscode-success">

@@ -37,7 +37,7 @@ static NSURL *notificationURL(id value) {
   BOOL project = [url.host isEqualToString:@"file"] && [url.path hasPrefix:@"/"] && url.path.length > 1 &&
     (!url.query || [url.query isEqualToString:@"windowId=_blank"]) && !url.fragment;
   // Retain support for already-delivered banners from older extension versions.
-  BOOL legacy = [url.host isEqualToString:@"koltyakov.varro"] && [url.path isEqualToString:@"/notification"];
+  BOOL legacy = [url.host isEqualToString:@"kiakimov.opencode"] && [url.path isEqualToString:@"/notification"];
   if (!editorScheme || (!project && !legacy) || url.user || url.password || url.port) return nil;
   // Protect unrelated windows even for project links in already-delivered notifications.
   // VS Code focuses a matching project first and uses a new window only if none exists.
@@ -46,7 +46,7 @@ static NSURL *notificationURL(id value) {
 }
 
 static void dismissNotifications(UNUserNotificationCenter *center, NSArray<NSString *> *identifiers) {
-  // Identifiers belong to the calling editor window. Never remove all Varro notifications.
+  // Identifiers belong to the calling editor window. Never remove all OpenCode notifications.
   [center removePendingNotificationRequestsWithIdentifiers:identifiers];
   [center removeDeliveredNotificationsWithIdentifiers:identifiers];
   // Keep the process alive until Notification Center has processed the preceding removals.
@@ -104,12 +104,12 @@ static void editorWindows(const char *argument) {
   output(@{ @"screens": screens, @"windows": windows }, 0);
 }
 
-@interface VarroNotifications : NSObject <NSApplicationDelegate, UNUserNotificationCenterDelegate>
+@interface OpenCodeNotifications : NSObject <NSApplicationDelegate, UNUserNotificationCenterDelegate>
 @end
 
-@implementation VarroNotifications
+@implementation OpenCodeNotifications
 
-// The installed app lives at <storage>/notifications/<checksum>/Varro.app.
+// The installed app lives at <storage>/notifications/<checksum>/OpenCode.app.
 // Only the opaque key comes from the banner, never a directory or project path.
 - (NSURL *)clickDirectory {
   NSURL *cache = NSBundle.mainBundle.bundleURL.URLByDeletingLastPathComponent.URLByDeletingLastPathComponent;
@@ -119,7 +119,7 @@ static void editorWindows(const char *argument) {
 
 - (BOOL)signalSender:(NSURL *)url {
   NSString *key = url.fragment;
-  if (![url.host isEqualToString:@"koltyakov.varro"] || key.length != 64 ||
+  if (![url.host isEqualToString:@"kiakimov.opencode"] || key.length != 64 ||
       [key rangeOfCharacterFromSet:[NSCharacterSet characterSetWithCharactersInString:@"0123456789abcdef"].invertedSet].location != NSNotFound) return NO;
   NSURL *marker = [[self clickDirectory] URLByAppendingPathComponent:key isDirectory:YES];
   if (!marker || mkdir(marker.fileSystemRepresentation, 0700) != 0) return NO;
@@ -137,14 +137,14 @@ static void editorWindows(const char *argument) {
   (void)notification;
   [UNUserNotificationCenter currentNotificationCenter].delegate = self;
   dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 45 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-    fail(@"Varro notification timed out. Check the macOS permission prompt or System Settings > Notifications > Varro.", 4);
+    fail(@"OpenCode notification timed out. Check the macOS permission prompt or System Settings > Notifications > OpenCode.", 4);
   });
 }
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
   (void)notification;
   NSArray<NSString *> *args = NSProcessInfo.processInfo.arguments;
-  os_log(OS_LOG_DEFAULT, "Varro helper launch: version=7 argumentCount=%{public}lu", (unsigned long)args.count);
+  os_log(OS_LOG_DEFAULT, "OpenCode helper launch: version=7 argumentCount=%{public}lu", (unsigned long)args.count);
   if (args.count == 1) {
     // Notification Center may relaunch the app after its banner is clicked.
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 10 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{ exit(0); });
@@ -152,11 +152,11 @@ static void editorWindows(const char *argument) {
   }
   UNUserNotificationCenter *center = [UNUserNotificationCenter currentNotificationCenter];
   if (args.count == 2 && [args[1] isEqualToString:@"--version"]) {
-    output(@{ @"name": @"Varro", @"version": @"7", @"bundleId": NSBundle.mainBundle.bundleIdentifier }, 0);
+    output(@{ @"name": @"OpenCode", @"version": @"7", @"bundleId": NSBundle.mainBundle.bundleIdentifier }, 0);
   } else if (args.count == 2 && [args[1] isEqualToString:@"--diagnose"]) {
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
       output(@{
-        @"name": @"Varro",
+        @"name": @"OpenCode",
         @"bundleId": NSBundle.mainBundle.bundleIdentifier,
         @"authorization": authorizationName(settings.authorizationStatus),
         @"alertsEnabled": @(settings.alertSetting == UNNotificationSettingEnabled),
@@ -197,14 +197,14 @@ static void editorWindows(const char *argument) {
     if (title.length > 256 || subtitle.length > 256 || body.length > 2000 || identifier.length > 256) {
       fail(@"Notification title, subtitle, body, or identifier exceeds its size limit.", 2);
     }
-    if (url.length && !notificationURL(url)) fail(@"Invalid Varro notification URL.", 2);
+    if (url.length && !notificationURL(url)) fail(@"Invalid OpenCode notification URL.", 2);
     [center getNotificationSettingsWithCompletionHandler:^(UNNotificationSettings *settings) {
       if (settings.authorizationStatus == UNAuthorizationStatusDenied) {
-        fail(@"Allow Varro in System Settings > Notifications and select Banners or Alerts.", 3);
+        fail(@"Allow OpenCode in System Settings > Notifications and select Banners or Alerts.", 3);
       } else if (settings.authorizationStatus == UNAuthorizationStatusNotDetermined) {
         [center requestAuthorizationWithOptions:UNAuthorizationOptionAlert completionHandler:^(BOOL granted, NSError *error) {
-          if (error) fail([@"Could not request Varro notification permission: " stringByAppendingString:error.localizedDescription], 3);
-          if (!granted) fail(@"Allow Varro in System Settings > Notifications and select Banners or Alerts.", 3);
+          if (error) fail([@"Could not request OpenCode notification permission: " stringByAppendingString:error.localizedDescription], 3);
+          if (!granted) fail(@"Allow OpenCode in System Settings > Notifications and select Banners or Alerts.", 3);
           [self deliverTitle:title subtitle:subtitle body:body identifier:identifier url:url];
         }];
       } else {
@@ -212,7 +212,7 @@ static void editorWindows(const char *argument) {
       }
     }];
   } else {
-    fail(@"Usage: varro-notifier --notify PROJECT CHAT DETAILS [ID [URL]] | --dismiss ID... | --windows PID | --diagnose | --delivered ID | --version", 2);
+    fail(@"Usage: opencode-notifier --notify PROJECT CHAT DETAILS [ID [URL]] | --dismiss ID... | --windows PID | --diagnose | --delivered ID | --version", 2);
   }
 }
 
@@ -222,11 +222,11 @@ static void editorWindows(const char *argument) {
   content.subtitle = subtitle;
   content.body = body;
   if (url.length) content.userInfo = @{ @"url": url };
-  // Varro's sound setting is independent; the OS banner must never add a second sound.
+  // the extension's sound setting is independent; the OS banner must never add a second sound.
   content.sound = nil;
   UNNotificationRequest *request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
   [[UNUserNotificationCenter currentNotificationCenter] addNotificationRequest:request withCompletionHandler:^(NSError *error) {
-    if (error) fail([@"Could not deliver Varro notification: " stringByAppendingString:error.localizedDescription], 5);
+    if (error) fail([@"Could not deliver OpenCode notification: " stringByAppendingString:error.localizedDescription], 5);
     output(@{ @"status": @"accepted", @"id": identifier }, 0);
   }];
 }
@@ -245,12 +245,12 @@ didReceiveNotificationResponse:(UNNotificationResponse *)response
   (void)center;
   NSURL *url = notificationURL(response.notification.request.content.userInfo[@"url"]);
   BOOL openWindow = [response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier] && url != nil;
-  os_log(OS_LOG_DEFAULT, "Varro notification response: action=%{public}@ hasURL=%{public}d validURL=%{public}d", response.actionIdentifier, response.notification.request.content.userInfo[@"url"] != nil, url != nil);
+  os_log(OS_LOG_DEFAULT, "OpenCode notification response: action=%{public}@ hasURL=%{public}d validURL=%{public}d", response.actionIdentifier, response.notification.request.content.userInfo[@"url"] != nil, url != nil);
   dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
     BOOL claimed = openWindow && [self signalSender:url];
     dispatch_async(dispatch_get_main_queue(), ^{
       BOOL opened = claimed || (openWindow && [NSWorkspace.sharedWorkspace openURL:url]);
-      os_log(OS_LOG_DEFAULT, "Varro notification handoff: requested=%{public}d claimed=%{public}d opened=%{public}d", openWindow, claimed, opened);
+      os_log(OS_LOG_DEFAULT, "OpenCode notification handoff: requested=%{public}d claimed=%{public}d opened=%{public}d", openWindow, claimed, opened);
       completionHandler();
       if (openWindow && !opened) fail(@"Could not open the project window in VS Code.", 6);
       exit(0);
@@ -263,8 +263,8 @@ int main(int argc, const char *argv[]) {
   @autoreleasepool {
     if (argc == 3 && strcmp(argv[1], "--windows") == 0) editorWindows(argv[2]);
     NSApplication *app = [NSApplication sharedApplication];
-    static VarroNotifications *delegate;
-    delegate = [VarroNotifications new];
+    static OpenCodeNotifications *delegate;
+    delegate = [OpenCodeNotifications new];
     app.delegate = delegate;
     [app run];
   }

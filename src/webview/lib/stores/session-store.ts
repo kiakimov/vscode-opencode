@@ -169,7 +169,7 @@ export const sessionStore = {
     options?: SessionStatusSnapshotOptions
   ) {
     const snapshotStartedAt = options?.snapshotStartedAt;
-    if (typeof window !== 'undefined' && window.varroQueueTrace) {
+    if (typeof window !== 'undefined' && window.openCodeQueueTrace) {
       const id = untrack(() => state.activeSessionId);
       if (id)
         traceQueue('status.snapshot', id, {
@@ -289,7 +289,7 @@ export const sessionStore = {
     if (status.type === 'idle') status = scheduledProviderRetries.get(sessionId) ?? status;
     const prev = state.sessionStatus[sessionId];
     sessionStatusLocalUpdatedAt.set(sessionId, captureSessionStatusSnapshotTime());
-    if (typeof window !== 'undefined' && window.varroQueueTrace) {
+    if (typeof window !== 'undefined' && window.openCodeQueueTrace) {
       traceQueue(
         untrack(() => prev?.type === status.type) ? 'status.refresh' : 'status.change',
         sessionId,

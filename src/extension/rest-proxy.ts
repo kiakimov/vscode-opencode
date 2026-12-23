@@ -1,7 +1,7 @@
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unknown-parameters -- REST payloads are untrusted and validated against endpoint contracts before use. */
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Endpoint assertions follow route-specific runtime validation. */
 import * as vscode from 'vscode';
-import { isSafePersistedSessionId, VARRO_API_ENDPOINTS } from '../shared/protocol';
+import { isSafePersistedSessionId, OC_VSCODE_API_ENDPOINTS } from '../shared/protocol';
 import { contextSnapshot } from '../shared/context-inspector';
 import type { QuotaContinuation, SessionLookup } from '../shared/protocol';
 import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/workspace-path';
@@ -59,7 +59,7 @@ import { matchProviders } from './rest-proxy/handlers/providers';
 import { PermissionRequests } from './rest-proxy/handlers/permissions';
 
 const SESSION_READ_PATH =
-  /^(?:\/session\/[^/]+(?:\/(?:message(?:\/[^/]+(?:\/part\/[^/]+)?)?|diff|todo))?|\/varro\/session\/[^/]+\/(?:diff-summary|location))$/;
+  /^(?:\/session\/[^/]+(?:\/(?:message(?:\/[^/]+(?:\/part\/[^/]+)?)?|diff|todo))?|\/opencode\/session\/[^/]+\/(?:diff-summary|location))$/;
 
 export { scopeOpenCodeRequest, getOpenCodeDirectoryHeaders } from './util/opencode-request';
 
@@ -104,15 +104,15 @@ export class RestProxy {
     this.localImages = new LocalImages(callbacks.contextProvider);
     this.remoteImageConfigSubscription = vscode.workspace.onDidChangeConfiguration?.((event) => {
       if (
-        event.affectsConfiguration('varro.followups.model') ||
-        event.affectsConfiguration('varro.followups.enabled')
+        event.affectsConfiguration('opencode.followups.model') ||
+        event.affectsConfiguration('opencode.followups.enabled')
       )
         FollowupService.forServer(
           callbacks.server,
           callbacks.legacyFollowupPersistence
         ).invalidate();
       if (
-        event.affectsConfiguration('varro.chat.remoteImages') &&
+        event.affectsConfiguration('opencode.chat.remoteImages') &&
         readExtensionConfigState().remoteImages !== 'on'
       )
         this.remoteImages.cancel();
@@ -307,7 +307,7 @@ export class RestProxy {
       this.permissions.assertPermissionAutomationLeaseCurrent(method, payload);
 
       const referenceMatch = new URL(payload.path, 'http://localhost').pathname.match(
-        /^\/varro\/session\/([^/]+)\/reference$/
+        /^\/opencode\/session\/([^/]+)\/reference$/
       );
       if (referenceMatch) {
         const sessionID = decodeURIComponent(referenceMatch[1]!);
@@ -386,19 +386,19 @@ export class RestProxy {
           ? queuedHistoryWorkspaceDirectory.trim() || null
           : null);
       const sessionPermissionAllowRequest = this.permissions.parsePermissionAllowRequest(
-        VARRO_API_ENDPOINTS.permissionSessionAllow,
+        OC_VSCODE_API_ENDPOINTS.permissionSessionAllow,
         method,
         payload.path,
         payload.body
       );
       const projectPermissionAllowRequest = this.permissions.parsePermissionAllowRequest(
-        VARRO_API_ENDPOINTS.permissionProjectAllow,
+        OC_VSCODE_API_ENDPOINTS.permissionProjectAllow,
         method,
         payload.path,
         payload.body
       );
       const globalPermissionAllowRequest = this.permissions.parsePermissionAllowRequest(
-        VARRO_API_ENDPOINTS.permissionGlobalAllow,
+        OC_VSCODE_API_ENDPOINTS.permissionGlobalAllow,
         method,
         payload.path,
         payload.body
@@ -555,8 +555,8 @@ export class RestProxy {
         Boolean(activationRequest || directSessionID || attentionReplyDirectory) ||
         readsWorkspaceRootAgents ||
         requestPathname === '/session' ||
-        requestPathname === VARRO_API_ENDPOINTS.sessionHistoryScope ||
-        requestPathname === VARRO_API_ENDPOINTS.sessionTransferHide ||
+        requestPathname === OC_VSCODE_API_ENDPOINTS.sessionHistoryScope ||
+        requestPathname === OC_VSCODE_API_ENDPOINTS.sessionTransferHide ||
         (method === 'GET' && requestPathname === '/session/status');
       if (
         scopedWorkspaceDirectory &&
@@ -1087,6 +1087,9 @@ export class RestProxy {
             .catch((error) => logger.warn('Could not remember the session folder', error));
         }
         response = this.catalog.withSessionWorkspaceScope(session, sessionCreationScope);
+        // The creation event carries no scope, so share it with the other views now.
+        const created = asRecord(response);
+        if (created) this.callbacks.sessionState.rememberSessionPage([created]);
       }
       const forkParentSessionID = parseForkParentSessionID(method, payload.path);
       if (sessionCreationScope || forkParentSessionID) {

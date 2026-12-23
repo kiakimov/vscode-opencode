@@ -105,7 +105,7 @@ export function matchSessionHistory(
     };
 
   const locationMatch =
-    method === 'GET' && requestPathname.match(/^\/varro\/session\/([^/]+)\/location$/);
+    method === 'GET' && requestPathname.match(/^\/opencode\/session\/([^/]+)\/location$/);
   if (locationMatch)
     return async () => {
       const sessionID = decodeURIComponent(locationMatch[1]!);

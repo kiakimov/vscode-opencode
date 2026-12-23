@@ -377,7 +377,7 @@ export class WebviewSession {
         logger.error(`getHtml failed: ${err instanceof Error ? err.message : String(err)}`);
         this.webviewReady = false;
         this.deps.handleUnavailableSideEffects();
-        webviewView.webview.html = '<p>Failed to load Varro webview. Please reload.</p>';
+        webviewView.webview.html = '<p>Failed to load OpenCode webview. Please reload.</p>';
       });
 
     let wasVisible = webviewView.visible;

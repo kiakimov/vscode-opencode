@@ -11,10 +11,10 @@ import {
 
 type Fetch = typeof fetch;
 
-export const JEV_API_KEY_SECRET = 'varro.typesafe.apiKey';
+export const JEV_API_KEY_SECRET = 'opencode.typesafe.apiKey';
 export const JEV_API_KEY_ENV = 'TYPESAFE_API_KEY';
 export const JEV_DEFAULT_MODEL = 'jev-latest';
-/** The `varro.permissions.decisionModel` value the Models view writes to turn on TypeSafe's Jev. */
+/** The `opencode.permissions.decisionModel` value the Models view writes to turn on TypeSafe's Jev. */
 export const JEV_DIRECT_ROUTE = `${JEV_DECISION_PROVIDER_ID}/${JEV_DEFAULT_MODEL}`;
 const JEV_ENDPOINT = 'https://api.typesafe.ai/v1/systemone';
 
@@ -26,7 +26,7 @@ const RISK_MAX_PROBABILITY = 0.2;
 const REJECT_MIN_PROBABILITY = 0.9;
 
 export type JevSettings = {
-  /** TypeSafe model selected through `varro.permissions.decisionModel`, or `null` when another
+  /** TypeSafe model selected through `opencode.permissions.decisionModel`, or `null` when another
    * decision reviewer or none is selected. */
   model: string | null;
 };
@@ -119,7 +119,7 @@ export class JevClient {
 }
 
 /**
- * Permission decisions delegated to TypeSafe's Jev when `varro.permissions.decisionModel` selects
+ * Permission decisions delegated to TypeSafe's Jev when `opencode.permissions.decisionModel` selects
  * a direct TypeSafe route. Failures surface as errors so the auto-approve judge can fall back to
  * its chat model judge.
  */

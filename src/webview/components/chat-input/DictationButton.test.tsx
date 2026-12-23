@@ -463,7 +463,7 @@ describe('DictationButton', () => {
     expect(button().getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('preserves finish intent if the focus probe discovers cancellation outside Varro', () => {
+  it('preserves finish intent if the focus probe discovers cancellation outside the extension', () => {
     mount();
     flushSolid();
     reply();

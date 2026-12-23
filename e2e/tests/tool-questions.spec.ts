@@ -24,9 +24,9 @@ test('submits answers for linked tool questions', async ({ page }) => {
   const replyRequest = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return (
       value?.requests.find(
         (request) => request.path === '/question/linked-tool-question-1/reply'
@@ -48,9 +48,9 @@ test('skips linked tool questions inline', async ({ page }) => {
   const rejectRequest = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return (
       value?.requests.find(
         (request) => request.path === '/question/linked-tool-question-1/reject'

@@ -31,7 +31,7 @@ afterEach(() => {
 describe('session reference lookups', () => {
   it('coalesces repeated IDs and caches metadata separately from the session list', async () => {
     const fetch = vi
-      .spyOn(client.varro.session, 'reference')
+      .spyOn(client.opencode.session, 'reference')
       .mockImplementation(async (id) => reference(id));
     lookupSessionReferences('See ses_other and session:ses_other');
     await expect(lookupSessionReference('ses_other')).resolves.toEqual(reference('ses_other'));
@@ -44,7 +44,9 @@ describe('session reference lookups', () => {
   });
 
   it('caches misses and leaves unknown IDs as ordinary text', async () => {
-    const fetch = vi.spyOn(client.varro.session, 'reference').mockRejectedValue(new Error('404'));
+    const fetch = vi
+      .spyOn(client.opencode.session, 'reference')
+      .mockRejectedValue(new Error('404'));
     await expect(lookupSessionReference('ses_missing')).resolves.toBeNull();
     flushSolid();
     await expect(lookupSessionReference('ses_missing')).resolves.toBeNull();
@@ -57,7 +59,7 @@ describe('session reference lookups', () => {
     vi.useFakeTimers();
     const id = 'ses_removed';
     const fetch = vi
-      .spyOn(client.varro.session, 'reference')
+      .spyOn(client.opencode.session, 'reference')
       .mockResolvedValueOnce(reference(id))
       .mockRejectedValueOnce(new Error('404 Session not found'));
     await lookupSessionReference(id);
@@ -85,7 +87,7 @@ describe('session reference lookups', () => {
       const original = reference(id);
       const updated = { ...original, title: 'Renamed' };
       const fetch = vi
-        .spyOn(client.varro.session, 'reference')
+        .spyOn(client.opencode.session, 'reference')
         .mockResolvedValueOnce(original)
         .mockRejectedValueOnce(new Error(message))
         .mockResolvedValueOnce(updated);
@@ -113,7 +115,7 @@ describe('session reference lookups', () => {
     const releases: Array<() => void> = [];
     let active = 0;
     let maximum = 0;
-    vi.spyOn(client.varro.session, 'reference').mockImplementation(async (id) => {
+    vi.spyOn(client.opencode.session, 'reference').mockImplementation(async (id) => {
       active += 1;
       maximum = Math.max(maximum, active);
       await new Promise<void>((resolve) => releases.push(resolve));
@@ -137,7 +139,7 @@ describe('session reference lookups', () => {
 
   it('does not publish metadata from a replaced server generation', async () => {
     let release!: (value: SessionLookup) => void;
-    vi.spyOn(client.varro.session, 'reference')
+    vi.spyOn(client.opencode.session, 'reference')
       .mockImplementationOnce(
         () =>
           new Promise<SessionLookup>((resolve) => {
@@ -164,7 +166,7 @@ describe('session reference lookups', () => {
     const local = { ...external, external: false };
     let release!: (value: SessionLookup) => void;
     const fetch = vi
-      .spyOn(client.varro.session, 'reference')
+      .spyOn(client.opencode.session, 'reference')
       .mockImplementationOnce(
         () =>
           new Promise((resolve) => {
@@ -199,7 +201,7 @@ describe('session reference lookups', () => {
   });
 
   it('bounds the metadata cache', async () => {
-    vi.spyOn(client.varro.session, 'reference').mockImplementation(async (id) => reference(id));
+    vi.spyOn(client.opencode.session, 'reference').mockImplementation(async (id) => reference(id));
     for (let i = 0; i < 260; i++) await lookupSessionReference(`ses_${i}`);
     flushSolid();
     expect(Object.keys(state.sessionLookups)).toHaveLength(256);

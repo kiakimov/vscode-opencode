@@ -2,22 +2,24 @@ import { describe, expect, it } from 'vitest';
 import { isAllowedApiRequest } from './api-policy';
 describe('API route policy', () => {
   it('accepts known API routes used by the webview client', () => {
-    expect(isAllowedApiRequest('POST', '/varro/prompt-completion/test')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session/s/followups')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session/s/followups/dismiss')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/prompt-completion/test')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session/s/followups')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session/s/followups/dismiss')).toBe(true);
     expect(
-      isAllowedApiRequest('POST', '/varro/session/s/followups/session?directory=%2Frepo')
+      isAllowedApiRequest('POST', '/opencode/session/s/followups/session?directory=%2Frepo')
     ).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/session/s/followups/session')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/s/followups/session?model=other')).toBe(
+    expect(isAllowedApiRequest('GET', '/opencode/session/s/followups/session')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/s/followups/session?model=other')).toBe(
       false
     );
-    expect(isAllowedApiRequest('GET', '/varro/session/s/followups/dismiss')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/s/followups?directory=%2Frepo')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/session/s/followups')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/s/followups?model=other')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/prompt-completion/test')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/prompt-completion/test?model=other')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/session/s/followups/dismiss')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/s/followups?directory=%2Frepo')).toBe(
+      true
+    );
+    expect(isAllowedApiRequest('GET', '/opencode/session/s/followups')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/s/followups?model=other')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/prompt-completion/test')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/prompt-completion/test?model=other')).toBe(false);
     expect(isAllowedApiRequest('GET', '/command')).toBe(true);
     expect(isAllowedApiRequest('GET', '/skill')).toBe(true);
     expect(isAllowedApiRequest('GET', '/skill?directory=%2Frepo')).toBe(false);
@@ -62,76 +64,82 @@ describe('API route policy', () => {
     expect(isAllowedApiRequest('POST', '/question/request-1/reply')).toBe(true);
     expect(isAllowedApiRequest('GET', '/permission')).toBe(true);
     expect(isAllowedApiRequest('POST', '/permission/request-1/reply')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/provider-limit?providerID=openai')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/workspace-file?path=package.json')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/workspace-path/resolve?path=package.json')).toBe(
+    expect(isAllowedApiRequest('GET', '/opencode/provider-limit?providerID=openai')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/workspace-file?path=package.json')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/workspace-path/resolve?path=package.json')).toBe(
       true
     );
-    expect(isAllowedApiRequest('GET', '/varro/workspace-file/pick')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/opencode-config')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/mcp-config')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/mcp-config/open')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/mcp-config')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/mcp-config/open')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/mcp-config?path=/etc/other.json')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/opencode-config/model-routing')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/opencode-config/permissions')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/opencode-config/permissions')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/permission/session-rules?sessionId=session-1')).toBe(
-      true
-    );
-    expect(isAllowedApiRequest('POST', '/varro/permission/session-rules')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/permission/server-memory?sessionId=session-1')).toBe(
-      true
-    );
-    expect(isAllowedApiRequest('GET', '/varro/permission/server-memory')).toBe(true);
-    expect(isAllowedApiRequest('DELETE', '/varro/permission/server-memory')).toBe(true);
-    expect(isAllowedApiRequest('PATCH', '/varro/permission/server-memory')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/workspace-file/pick')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/opencode-config')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/mcp-config')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/mcp-config/open')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/mcp-config')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/mcp-config/open')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/mcp-config?path=/etc/other.json')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/opencode-config/model-routing')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/opencode-config/permissions')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/opencode-config/permissions')).toBe(true);
+    expect(
+      isAllowedApiRequest('GET', '/opencode/permission/session-rules?sessionId=session-1')
+    ).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/permission/session-rules')).toBe(true);
+    expect(
+      isAllowedApiRequest('GET', '/opencode/permission/server-memory?sessionId=session-1')
+    ).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/permission/server-memory')).toBe(true);
+    expect(isAllowedApiRequest('DELETE', '/opencode/permission/server-memory')).toBe(true);
+    expect(isAllowedApiRequest('PATCH', '/opencode/permission/server-memory')).toBe(true);
     expect(isAllowedApiRequest('PATCH', '/api/permission/saved/saved-1')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/permission/server-memory')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/permission/judge')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/permission/global-allow?directory=%2Frepo-a')).toBe(
-      true
+    expect(isAllowedApiRequest('POST', '/opencode/permission/server-memory')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/permission/judge')).toBe(true);
+    expect(
+      isAllowedApiRequest('POST', '/opencode/permission/global-allow?directory=%2Frepo-a')
+    ).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/opencode-config/global-permissions')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/opencode-config/global-permissions')).toBe(true);
+    expect(isAllowedApiRequest('DELETE', '/opencode/opencode-config/global-permissions')).toBe(
+      false
     );
-    expect(isAllowedApiRequest('GET', '/varro/opencode-config/global-permissions')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/opencode-config/global-permissions')).toBe(true);
-    expect(isAllowedApiRequest('DELETE', '/varro/opencode-config/global-permissions')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/permission/project-allow?directory=%2Frepo-a')).toBe(
-      true
-    );
-    expect(isAllowedApiRequest('POST', '/varro/permission/session-allow?directory=%2Frepo-a')).toBe(
-      true
-    );
+    expect(
+      isAllowedApiRequest('POST', '/opencode/permission/project-allow?directory=%2Frepo-a')
+    ).toBe(true);
+    expect(
+      isAllowedApiRequest('POST', '/opencode/permission/session-allow?directory=%2Frepo-a')
+    ).toBe(true);
     expect(
       isAllowedApiRequest(
         'GET',
-        '/varro/permission/judge/model?providerID=openai&modelID=gpt-5.6&variant=low'
+        '/opencode/permission/judge/model?providerID=openai&modelID=gpt-5.6&variant=low'
       )
     ).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/diff-summary')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/followup-usage')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/step-files')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/diff-summary')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/followup-usage')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/step-files')).toBe(true);
     expect(
-      isAllowedApiRequest('GET', '/varro/session/session-1/followup-usage?directory=%2Frepo')
+      isAllowedApiRequest('GET', '/opencode/session/session-1/followup-usage?directory=%2Frepo')
     ).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/pin')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/todo')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/todo')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/rename-if-untitled')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/reorder-pin')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session-transfer/hide')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session-transfer/hide?directory=%2Frepo')).toBe(
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/pin')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/todo')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/todo')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/rename-if-untitled')).toBe(
       true
     );
-    expect(isAllowedApiRequest('DELETE', '/varro/session-transfer/hide')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/session-transfer/hide')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session-transfer/hide?unexpected=true')).toBe(false);
-    expect(isAllowedApiRequest('DELETE', '/varro/session/session-1/delete')).toBe(true);
-    expect(isAllowedApiRequest('GET', '/varro/session-trash')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/session-trash/session-1/restore')).toBe(true);
-    expect(isAllowedApiRequest('DELETE', '/varro/session-trash/session-1/delete')).toBe(true);
-    expect(isAllowedApiRequest('DELETE', '/varro/session-trash')).toBe(true);
-    expect(isAllowedApiRequest('POST', '/varro/plan/open')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/reorder-pin')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session-transfer/hide')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session-transfer/hide?directory=%2Frepo')).toBe(
+      true
+    );
+    expect(isAllowedApiRequest('DELETE', '/opencode/session-transfer/hide')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/session-transfer/hide')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session-transfer/hide?unexpected=true')).toBe(
+      false
+    );
+    expect(isAllowedApiRequest('DELETE', '/opencode/session/session-1/delete')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/session-trash')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/session-trash/session-1/restore')).toBe(true);
+    expect(isAllowedApiRequest('DELETE', '/opencode/session-trash/session-1/delete')).toBe(true);
+    expect(isAllowedApiRequest('DELETE', '/opencode/session-trash')).toBe(true);
+    expect(isAllowedApiRequest('POST', '/opencode/plan/open')).toBe(true);
     expect(isAllowedApiRequest('GET', '/mcp')).toBe(true);
     expect(isAllowedApiRequest('GET', '/lsp')).toBe(false);
     expect(isAllowedApiRequest('POST', '/mcp/browser-bridge/connect')).toBe(true);
@@ -211,31 +219,35 @@ describe('API route policy', () => {
     expect(isAllowedApiRequest('GET', '/session/abc/message?before=cursor-2')).toBe(false);
     expect(isAllowedApiRequest('POST', '/session/abc/message?limit=5')).toBe(false);
     expect(isAllowedApiRequest('GET', '/session/abc/message/message-1')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/provider-limit?modelID=gpt')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/workspace-file')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/provider-limit?modelID=gpt')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/workspace-file')).toBe(false);
     expect(
-      isAllowedApiRequest('GET', '/varro/workspace-file?path=package.json&directory=%2Frepo')
+      isAllowedApiRequest('GET', '/opencode/workspace-file?path=package.json&directory=%2Frepo')
     ).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/workspace-path/resolve')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/opencode-config')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/opencode-config/model-routing')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/permission/judge')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/diff-summary')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/pin')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/diff-summary?messageID=1')).toBe(
+    expect(isAllowedApiRequest('GET', '/opencode/workspace-path/resolve')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/opencode-config')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/opencode-config/model-routing')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/permission/judge')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/diff-summary')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/pin')).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/diff-summary?messageID=1')).toBe(
       false
     );
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/diff-summary/extra')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/followup-usage')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/step-files')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/followup-usage?revision=1')).toBe(
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/diff-summary/extra')).toBe(
       false
     );
-    expect(isAllowedApiRequest('GET', '/varro/session/session-1/rename-if-untitled')).toBe(false);
-    expect(isAllowedApiRequest('GET', '/varro/plan/open')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session/session-1/delete')).toBe(false);
-    expect(isAllowedApiRequest('POST', '/varro/session-trash/session-1/delete')).toBe(false);
-    expect(isAllowedApiRequest('DELETE', '/varro/session-trash/session-1/restore')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/followup-usage')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/step-files')).toBe(false);
+    expect(
+      isAllowedApiRequest('GET', '/opencode/session/session-1/followup-usage?revision=1')
+    ).toBe(false);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/rename-if-untitled')).toBe(
+      false
+    );
+    expect(isAllowedApiRequest('GET', '/opencode/plan/open')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/delete')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session-trash/session-1/delete')).toBe(false);
+    expect(isAllowedApiRequest('DELETE', '/opencode/session-trash/session-1/restore')).toBe(false);
     expect(isAllowedApiRequest('GET', '/provider/openai/oauth/authorize')).toBe(false);
     expect(isAllowedApiRequest('POST', '/provider')).toBe(false);
     expect(isAllowedApiRequest('POST', '/auth/openai')).toBe(false);

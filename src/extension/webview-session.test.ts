@@ -121,7 +121,7 @@ function createSession(options?: {
     deliver: vi.fn(() => Promise.resolve(true)),
     webviewOptions: vi.fn(() => ({ enableScripts: true, localResourceRoots: [] })),
     renderHtml: vi.fn(
-      options?.renderHtml ?? (() => Promise.resolve('<html><body>Varro</body></html>'))
+      options?.renderHtml ?? (() => Promise.resolve('<html><body>OpenCode</body></html>'))
     ),
     emptyStateLogoUri: vi.fn(() => ''),
   };
@@ -522,10 +522,10 @@ describe('WebviewSession', () => {
 
       await session.resolve(view as never);
 
-      expect(view.webview.html).toContain('class="varro-startup-logo"');
+      expect(view.webview.html).toContain('class="opencode-startup-logo"');
       expect(view.webview.html).toContain('src="vscode-resource://icon"');
       expect(view.webview.html).toContain('img-src vscode-webview-resource: data:;');
-      expect(view.webview.html).not.toContain('class="varro-startup-dots"');
+      expect(view.webview.html).not.toContain('class="opencode-startup-dots"');
       html.resolve('<html>ready</html>');
       await flushMicrotasks();
       expect(view.webview.html).toBe('<html>ready</html>');
@@ -579,7 +579,7 @@ describe('WebviewSession', () => {
     await flushMicrotasks();
 
     expect(deps.handleUnavailableSideEffects).toHaveBeenCalled();
-    expect(view.webview.html).toContain('Failed to load Varro webview');
+    expect(view.webview.html).toContain('Failed to load OpenCode webview');
   });
 
   it('retries interrupted-session delivery once before revoking readiness', async () => {
@@ -665,7 +665,7 @@ describe('WebviewSession', () => {
       await session.resolve(view as never);
       await flushMicrotasks();
 
-      expect(view.webview.html).toBe('<html><body>Varro</body></html>');
+      expect(view.webview.html).toBe('<html><body>OpenCode</body></html>');
       expect(sessionState.consumeRecoverySnapshot).toHaveBeenCalledOnce();
     } finally {
       vi.useRealTimers();
@@ -727,7 +727,7 @@ describe('WebviewSession', () => {
     expect(deps.resetStatusBarCache).toHaveBeenCalledOnce();
     expect(bridge.renderHtml).toHaveBeenCalledTimes(2);
     expect(firstView.webview.html).toContain('aria-label="Loading workspace"');
-    expect(secondView.webview.html).toBe('<html><body>Varro</body></html>');
+    expect(secondView.webview.html).toBe('<html><body>OpenCode</body></html>');
     expect(session.interruptedSessionsForWebview).toEqual([
       { id: 'session-1', title: 'Interrupted' },
     ]);
@@ -1287,7 +1287,7 @@ describe('WebviewSession', () => {
 
     await session.resolve(view as never);
     await vi.waitFor(() => {
-      expect(view.webview.html).toBe('<p>Failed to load Varro webview. Please reload.</p>');
+      expect(view.webview.html).toBe('<p>Failed to load OpenCode webview. Please reload.</p>');
     });
     expect(loggerMock.error).toHaveBeenCalledWith('getHtml failed: boom');
   });

@@ -2,7 +2,7 @@ import type { Persistence } from '../shared/persistence';
 import type { QuotaContinuation, QuotaContinuationUpdate } from '../shared/protocol';
 import { parseQuotaContinuation } from '../shared/quota-continuation';
 
-const KEY = 'varro.quotaContinuations';
+const KEY = 'opencode.quotaContinuations';
 const MAX_TIMER_DELAY = 2_147_483_647;
 const STORAGE_RETRY_MS = 30_000;
 

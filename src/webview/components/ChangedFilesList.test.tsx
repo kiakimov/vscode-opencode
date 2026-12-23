@@ -115,7 +115,7 @@ function coverage(from: number, through: number): SessionStepFiles['covered'] {
   };
 }
 
-const stepFiles = vi.spyOn(client.varro.session, 'stepFiles');
+const stepFiles = vi.spyOn(client.opencode.session, 'stepFiles');
 
 describe('ChangedFilesList', () => {
   beforeEach(() => {

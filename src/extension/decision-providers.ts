@@ -14,7 +14,7 @@ import { logger } from './logger';
 import type { NativeDecisions } from './native-decisions';
 
 /**
- * Owns the TypeSafe credential and the one `varro.permissions.decisionModel` selection, which
+ * Owns the TypeSafe credential and the one `opencode.permissions.decisionModel` selection, which
  * holds either a direct TypeSafe Jev route or an OpenCode-hosted decision model.
  */
 export class DecisionProviders {
@@ -51,7 +51,7 @@ export class DecisionProviders {
         ? {
             ...native,
             visible: vscode.workspace
-              .getConfiguration('varro')
+              .getConfiguration('opencode')
               .get<boolean>('debug.showDecisionModels', false),
           }
         : undefined,
@@ -89,10 +89,10 @@ export class DecisionProviders {
     return this.status();
   }
 
-  /** `varro.permissions.decisionModel` is a user setting; `undefined` removes the user value. */
+  /** `opencode.permissions.decisionModel` is a user setting; `undefined` removes the user value. */
   private async writeDecisionModel(value: string | undefined): Promise<void> {
     await vscode.workspace
-      .getConfiguration('varro')
+      .getConfiguration('opencode')
       .update('permissions.decisionModel', value, vscode.ConfigurationTarget.Global);
   }
 
@@ -109,7 +109,7 @@ export class DecisionProviders {
     const apiKey = (
       await vscode.window.showInputBox({
         title: 'Connect TypeSafe Jev',
-        prompt: 'Paste a TypeSafe API key. Varro stores it in VS Code secret storage.',
+        prompt: 'Paste a TypeSafe API key. The extension stores it in VS Code secret storage.',
         password: true,
         ignoreFocusOut: true,
         validateInput: (value) => (value.trim() ? null : 'Enter an API key'),
@@ -123,7 +123,7 @@ export class DecisionProviders {
         () =>
           this.createClient(apiKey).evaluate(
             this.readSettings().model ?? JEV_DEFAULT_MODEL,
-            'Connection check from Varro.',
+            'Connection check from the extension.',
             { ok: { type: 'noul', instructions: 'Is this a connection check?' } },
             10_000
           )
@@ -138,7 +138,7 @@ export class DecisionProviders {
     await this.secrets.store(JEV_API_KEY_SECRET, apiKey);
     if (this.readSettings().model === null) {
       void vscode.window.showInformationMessage(
-        'TypeSafe Jev connected. Turn on Auto-approve decisions for it in the Varro Models view.'
+        'TypeSafe Jev connected. Turn on Auto-approve decisions for it in the OpenCode Models view.'
       );
     }
     return true;

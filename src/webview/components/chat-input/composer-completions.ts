@@ -597,7 +597,7 @@ export function createComposerCompletions(options: CompletionOptions) {
       generation === getNewChatDraftGeneration() &&
       state.autoAttachProblems;
     try {
-      const snapshot = await client.varro.workspaceProblems({ signal: controller.signal });
+      const snapshot = await client.opencode.workspaceProblems({ signal: controller.signal });
       if (!isCurrent()) return false;
       setWorkspaceProblems(snapshot);
       return true;

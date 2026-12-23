@@ -6,10 +6,10 @@ import type { AssistantMessage, MessageEntry, Part, ToolPart } from '../../src/w
 import { installPlaybackCapture } from './helpers';
 
 // Set to a directory to keep every sampled frame for inspection.
-const PROBE_DIR = process.env.VARRO_GROUP_EDITS_PROBE;
+const PROBE_DIR = process.env.OC_VSCODE_GROUP_EDITS_PROBE;
 // The full settings matrix takes several minutes; the default run keeps both transcript kinds
 // with previews on and thinking collapsed.
-const FULL_MATRIX = !!process.env.VARRO_GROUP_EDITS_MATRIX;
+const FULL_MATRIX = !!process.env.OC_VSCODE_GROUP_EDITS_MATRIX;
 
 const PATCH_TEXT =
   '*** Begin Patch\n*** Update File: /workspace/src/bom.ts\n@@\n-const a = 1;\n+const a = 2;\n*** End Patch';
@@ -251,8 +251,8 @@ for (const { backendEdit, context, settings } of combos) {
       async ({ events, marker }) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         const list = document.querySelector<HTMLElement>('.interactive-list')!;
         const painted = (element: Element) => {
           const rect = element.getBoundingClientRect();
@@ -500,8 +500,8 @@ for (const burstTool of ['apply_patch', 'edit'] as const) {
         const samples = await page.evaluate(async (steps) => {
           // SAFETY: The isolated E2E page installs this fixture-only transport.
           const harness = (
-            window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-          ).__varroE2E!;
+            window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+          ).__openCodeE2E!;
           const marker = document.querySelector<HTMLElement>('[data-msg-id="context-39"]')!;
           const list = document.querySelector<HTMLElement>('.interactive-list')!;
           const blockIds = new WeakMap<Element, number>();
@@ -747,8 +747,8 @@ test('shows a multi-file patch as one tool row with its file count', async ({ pa
     async ({ events, completed }) => {
       // SAFETY: The isolated E2E page installs this fixture-only transport.
       const harness = (
-        window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-      ).__varroE2E!;
+        window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+      ).__openCodeE2E!;
       for (const event of events) harness.replayServerEvent(event);
       const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
       // Admission uses wall time, so ten frames can finish before the running row enters the tray.
@@ -943,8 +943,8 @@ for (const sameFileTool of ['edit', 'apply_patch'] as const) {
       const samples = await page.evaluate(async (steps) => {
         // SAFETY: The isolated E2E page installs this fixture-only transport.
         const harness = (
-          window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E!;
+          window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E!;
         const marker = document.querySelector<HTMLElement>('[data-msg-id="context-39"]')!;
         const sample = (time: number) => ({
           time: Math.round(time),

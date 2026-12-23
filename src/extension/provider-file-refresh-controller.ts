@@ -57,7 +57,7 @@ type PersistedPendingRefreshState =
     };
 
 export class ProviderFileRefreshController {
-  private static readonly PENDING_STATE_KEY = 'varro.providerRefresh.pending';
+  private static readonly PENDING_STATE_KEY = 'opencode.providerRefresh.pending';
   private static readonly RETRY_MS = 1_000;
   private static readonly BUSY_RETRY_MAX_MS = 30_000;
   private static readonly MAX_RETRIES = 5;
@@ -259,9 +259,9 @@ export class ProviderFileRefreshController {
   }
 
   /**
-   * Refreshes provider state. Varro's own configuration change (`requireSignatureChange` false)
+   * Refreshes provider state. The extension's own configuration change (`requireSignatureChange` false)
    * also reloads the shared service. A watcher-observed edit only refreshes the UI; it continues
-   * a reload Varro already requested but never widens or starts one.
+   * a reload the extension already requested but never widens or starts one.
    */
   async refreshState(generation = ++this.refreshGeneration, requireSignatureChange = false) {
     if (this.disposed || generation !== this.refreshGeneration) return;

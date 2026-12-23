@@ -41,7 +41,7 @@ describe('openMermaidDiagramPanel', () => {
     openMermaidDiagramPanel(svg, '#1e1e1e', { fsPath: '/extension' } as never);
 
     expect(mocks.createWebviewPanel).toHaveBeenCalledWith(
-      'varro.mermaidDiagram',
+      'opencode.mermaidDiagram',
       'Mermaid Diagram',
       { viewColumn: -1, preserveFocus: false },
       { enableScripts: false, localResourceRoots: [] }

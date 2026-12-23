@@ -1,8 +1,8 @@
-# Use Varro with Docker Sandboxes
+# Use the extension with Docker Sandboxes
 
 Run OpenCode V2 inside a Docker Sandbox and connect VS Code through Remote SSH.
 
-This is a suggested setup based on Docker's documented SSH support and Varro's remote-workspace support. It has not yet been verified end to end with Docker Sandboxes.
+This is a suggested setup based on Docker's documented SSH support and the extension's remote-workspace support. It has not yet been verified end to end with Docker Sandboxes.
 
 ## Before you start
 
@@ -82,15 +82,15 @@ Docker documents that mounted workspaces appear at their original absolute paths
 
 Confirm that VS Code's remote indicator shows `my-app-dev.sbx` and the Explorer contains your project. The initial remote folder may be `/home/agent`; select the project explicitly.
 
-## 4. Install Varro in the remote window
+## 4. Install the extension in the remote window
 
 In that VS Code window:
 
 1. Open Extensions.
-2. Find **Varro: OpenCode Workbench**.
+2. Find **OpenCode** (`kiakimov.opencode`).
 3. Install it in **SSH: my-app-dev.sbx**. If it is already installed locally, use the remote installation action.
 
-Varro must run in the sandbox's extension host. Installing it only in the local VS Code environment is not enough.
+The extension must run in the sandbox's extension host. Installing it only in the local VS Code environment is not enough.
 
 ## 5. Check OpenCode inside the sandbox
 
@@ -105,35 +105,35 @@ Verify the project directory and check that `opencode --version` reports a suppo
 
 Install your project's build tools and dependencies inside the sandbox too. The sandbox runs Linux, so host-installed native dependencies may not work there.
 
-## 6. Start the server and connect Varro
+## 6. Start the server and connect the extension
 
-Varro never starts OpenCode. Start the server in a dedicated integrated terminal of the remote VS Code window and keep that terminal open:
+The extension never starts OpenCode. Start the server in a dedicated integrated terminal of the remote VS Code window and keep that terminal open:
 
 ```sh
 opencode serve --hostname 127.0.0.1 --port 4096
 ```
 
-Run **Preferences: Open Remote Settings (JSON)** in the Command Palette and merge these settings into the existing file. Remote Settings override local User settings, and Varro ignores workspace values for the mode.
+Run **Preferences: Open Remote Settings (JSON)** in the Command Palette and merge these settings into the existing file. Remote Settings override local User settings, and the extension ignores workspace values for the mode.
 
 ```json
 {
-  "varro.server.mode": "remote",
-  "varro.server.port": 4096,
-  "varro.server.command": ""
+  "opencode.server.mode": "remote",
+  "opencode.server.port": 4096,
+  "opencode.server.command": ""
 }
 ```
 
-Run **Developer: Reload Window** so the new mode takes effect. Open Varro. It attaches to the server inside the sandbox. Confirm the connected version in Varro's status bar.
+Run **Developer: Reload Window** so the new mode takes effect. Open the extension. It attaches to the server inside the sandbox. Confirm the connected version in the extension's status bar.
 
-You do not need to publish a Docker port or create an SSH port forward for this setup. Varro and OpenCode share the sandbox's localhost network. Remote mode is [attach-only](docker-server.md#feature-availability-in-attach-only-mode): Varro uses only the server API.
+You do not need to publish a Docker port or create an SSH port forward for this setup. The extension and OpenCode share the sandbox's localhost network. Remote mode is [attach-only](docker-server.md#feature-availability-in-attach-only-mode): The extension uses only the server API.
 
 Alternatively, keep the default `local` mode and run `opencode service start` in the remote terminal. A verified local service also enables the features that need OpenCode files, such as configuration editing and terminal provider login. This guide does not verify the OpenCode service inside a Docker sandbox.
 
-If the server stops, start it again. Varro reattaches when the port accepts connections again, or run **Varro: Reconnect to OpenCode**. If `varro.server.command` selects another installation, run `command -v opencode` in the remote terminal and put the resulting absolute path in `varro.server.command`. Varro uses this executable for version checks and terminal actions.
+If the server stops, start it again. The extension reattaches when the port accepts connections again, or run **OpenCode: Reconnect to OpenCode**. If `opencode.server.command` selects another installation, run `command -v opencode` in the remote terminal and put the resulting absolute path in `opencode.server.command`. The extension uses this executable for version checks and terminal actions.
 
 ## 7. Connect a provider and send a first message
 
-Use Varro's provider connection flow to sign in or supply an API key, then choose an available model. Host OpenCode credentials and user-level configuration are not automatically available inside the sandbox.
+Use the extension's provider connection flow to sign in or supply an API key, then choose an available model. Host OpenCode credentials and user-level configuration are not automatically available inside the sandbox.
 
 If you prefer Docker's provider-secret integration, configure it using the [Docker OpenCode guide](https://docs.docker.com/ai/sandboxes/agents/opencode/). For a first setup, choose one authentication method and complete it before testing chat.
 
@@ -144,7 +144,7 @@ Tell me the current working directory and summarize the top-level project files.
 Do not modify any files.
 ```
 
-Check that the response refers to the project you opened and that Varro shows a connected server. This confirms folder context and a working provider request.
+Check that the response refers to the project you opened and that the extension shows a connected server. This confirms folder context and a working provider request.
 
 ## Daily use
 
@@ -170,7 +170,7 @@ sbx create --name workspace-dev opencode \
   /Users/alex/projects/shared-library
 ```
 
-Connect to `workspace-dev.sbx`, open the first folder, and use **File > Add Folder to Workspace...** for the second. Select the intended folder in Varro when creating a session. Varro sends that folder as OpenCode's session context.
+Connect to `workspace-dev.sbx`, open the first folder, and use **File > Add Folder to Workspace...** for the second. Select the intended folder in the extension when creating a session. The extension sends that folder as OpenCode's session context.
 
 ## Use V2 instead
 
@@ -186,13 +186,13 @@ printf '%s\n' "$HOME/.local/opencode-v2/bin/opencode"
 
 If Node.js or npm is unavailable, install a supported Node.js release inside the sandbox first. See the [OpenCode installation guide](usage.md#choose-and-update-opencode).
 
-The OpenCode version must start with `2.`. Run **Preferences: Open Remote Settings (JSON)** and set `varro.server.command` to the absolute path printed by the last command, normally:
+The OpenCode version must start with `2.`. Run **Preferences: Open Remote Settings (JSON)** and set `opencode.server.command` to the absolute path printed by the last command, normally:
 
 ```json
 {
-  "varro.server.mode": "remote",
-  "varro.server.port": 4096,
-  "varro.server.command": "/home/agent/.local/opencode-v2/bin/opencode"
+  "opencode.server.mode": "remote",
+  "opencode.server.port": 4096,
+  "opencode.server.command": "/home/agent/.local/opencode-v2/bin/opencode"
 }
 ```
 
@@ -204,7 +204,7 @@ Finish active work. Stop the running server with `Ctrl+C` in its terminal, then 
 "$HOME/.local/opencode-v2/bin/opencode" serve --hostname 127.0.0.1 --port 4096
 ```
 
-Run **Varro: Reconnect to OpenCode**. Verify that the status bar shows OpenCode `2.x`.
+Run **OpenCode: Reconnect to OpenCode**. Verify that the status bar shows OpenCode `2.x`.
 
 ## Troubleshooting
 
@@ -213,16 +213,16 @@ Run **Varro: Reconnect to OpenCode**. Verify that the status bar shows OpenCode 
 | Sandbox is missing from the SSH picker | Enter `my-app-dev.sbx` manually. The wildcard SSH configuration does not list individual sandboxes. |
 | SSH cannot connect | Run `sbx ls`, then try `ssh my-app-dev.sbx` from the host terminal. Confirm Docker sign-in and rerun `sbx setup ssh` if needed. |
 | VS Code repeatedly reconnects on macOS | Set `"remote.SSH.useLocalServer": false` in local VS Code user settings, as recommended by Docker. |
-| Varro cannot connect to OpenCode | Check that `opencode serve` still runs in its terminal and listens on the port in `varro.server.port`. Check `opencode --version` and `command -v opencode` in the remote terminal and set the absolute executable path if needed. |
-| Varro opens the wrong project | Check the remote Explorer and selected session folder. Open the mounted project rather than `/home/agent`. |
+| The extension cannot connect to OpenCode | Check that `opencode serve` still runs in its terminal and listens on the port in `opencode.server.port`. Check `opencode --version` and `command -v opencode` in the remote terminal and set the absolute executable path if needed. |
+| The extension opens the wrong project | Check the remote Explorer and selected session folder. Open the mounted project rather than `/home/agent`. |
 | Provider or model is unavailable | Configure authentication inside the sandbox. Check sandbox network rules if provider requests fail. |
 | A build fails despite working on the host | Install the required Linux toolchain and dependencies inside the sandbox. |
 
-## Why this setup fits Varro
+## Why this setup fits the extension
 
-VS Code runs the Varro extension inside the sandbox, alongside OpenCode. Both see the same project files at the same paths, so Varro can pass the selected remote folder to the OpenCode API without port forwarding or path mapping. Your desktop displays the UI through VS Code's SSH connection.
+VS Code runs the OpenCode extension inside the sandbox, alongside OpenCode. Both see the same project files at the same paths, so the extension can pass the selected remote folder to the OpenCode API without port forwarding or path mapping. Your desktop displays the UI through VS Code's SSH connection.
 
-Keeping Varro on the host and forwarding only the OpenCode server adds a port forward and needs matching workspace paths. See [Docker and remote servers](docker-server.md) if you specifically need that setup.
+Keeping the extension on the host and forwarding only the OpenCode server adds a port forward and needs matching workspace paths. See [Docker and remote servers](docker-server.md) if you specifically need that setup.
 
 ## References
 
@@ -230,4 +230,4 @@ Keeping Varro on the host and forwarding only the OpenCode server adds a port fo
 - [Docker's VS Code connection guide](https://docs.docker.com/ai/sandboxes/integrations/vscode/)
 - [Docker workspace and lifecycle commands](https://docs.docker.com/ai/sandboxes/usage/)
 - [OpenCode in Docker Sandboxes](https://docs.docker.com/ai/sandboxes/agents/opencode/)
-- [Varro usage guide](usage.md)
+- [OpenCode usage guide](usage.md)

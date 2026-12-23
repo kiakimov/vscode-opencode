@@ -6,7 +6,8 @@ import { parseSessionGoal } from '../../../shared/session-goal';
 import {
   projectV2Form,
   projectV2Permission,
-  varroAction,
+  projectV2PermissionRules,
+  openCodeAction,
   v2PartId,
   v2ToolOutput,
   projectV2Message,
@@ -23,7 +24,7 @@ export function projectedServerEvent(event: unknown): ServerEvent | undefined {
   return record ? passthroughParses.get(record) : undefined;
 }
 
-/** Translate released v2 events into the existing Varro event vocabulary. */
+/** Translate released v2 events into the existing OpenCode event vocabulary. */
 export function projectV2Event(value: unknown, context: V2MessageContext = {}): unknown[] {
   const event = asRecord(value);
   const data = asRecord(event?.data);
@@ -62,16 +63,20 @@ export function projectV2Event(value: unknown, context: V2MessageContext = {}): 
     if (!sessionID || (data.goal !== null && !goal)) return [];
     return emit('session.goal.updated', { sessionID, goal });
   }
-  if (event.type === 'session.created')
+  if (event.type === 'session.created') {
+    // Like session reads: no server metadata, and rules in the shape helper detection reads.
+    const { metadata: _serverMetadata, permissions, ...info } = data;
     return emit('session.created', {
       info: {
-        ...data,
+        ...info,
+        permission: projectV2PermissionRules(permissions),
         id: sessionID,
         directory: location?.directory,
         time: { created: event.created, updated: event.created },
         title: data.title ?? '',
       },
     });
+  }
   if (event.type === 'session.renamed')
     return emit('session.updated', {
       info: { id: sessionID, title: data.title, time: { updated: event.created } },
@@ -244,7 +249,7 @@ export function projectV2Event(value: unknown, context: V2MessageContext = {}): 
       provider: event.type === 'session.tool.called' ? (data.native ?? data.state) : data.state,
       result:
         event.type === 'session.tool.called' ? data.resultState : (data.native ?? data.resultState),
-      name: isString(data.name) ? varroAction(data.name) : undefined,
+      name: isString(data.name) ? openCodeAction(data.name) : undefined,
       output: v2ToolOutput(data.content),
     });
   }

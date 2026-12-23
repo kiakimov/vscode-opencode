@@ -98,11 +98,11 @@ beforeEach(() => {
     setState(storePath('sessions', [session('session-1'), session('fork-1')]));
     return 'fork-1';
   });
-  vi.spyOn(client.varro, 'followups').mockImplementation(async (_id, _source, options) =>
+  vi.spyOn(client.opencode, 'followups').mockImplementation(async (_id, _source, options) =>
     options.allowGenerate ? suggestions : { summary: '', actions: [] }
   );
-  vi.spyOn(client.varro, 'dismissFollowups').mockResolvedValue(true);
-  vi.spyOn(client.varro, 'linkFollowupSession').mockResolvedValue(true);
+  vi.spyOn(client.opencode, 'dismissFollowups').mockResolvedValue(true);
+  vi.spyOn(client.opencode, 'linkFollowupSession').mockResolvedValue(true);
   vi.spyOn(clipboard, 'writeClipboard').mockResolvedValue(true);
 });
 afterEach(() => {
@@ -222,7 +222,7 @@ function menuItem(text: string) {
 describe('FollowupSuggestions', () => {
   it('runs the selected action in a background fork and replaces only that action with a session link', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     mocks.send.mockImplementationOnce(async (_prompt, options) => {
       expect(await options?.validateBeforeSend?.()).toBe(true);
       return true;
@@ -245,7 +245,7 @@ describe('FollowupSuggestions', () => {
       followupTitle: actions[1]!.title,
       validateBeforeSend: expect.any(Function),
     });
-    expect(client.varro.linkFollowupSession).toHaveBeenCalledExactlyOnceWith(
+    expect(client.opencode.linkFollowupSession).toHaveBeenCalledExactlyOnceWith(
       'session-1',
       expect.objectContaining({ assistantMessageId: 'answer', userMessageId: 'user' }),
       { ...actions[1]!, sessionId: 'fork-1' },
@@ -267,7 +267,7 @@ describe('FollowupSuggestions', () => {
     expect(mocks.select).toHaveBeenCalledExactlyOnceWith('fork-1', { directory: '/workspace' });
     expect(mocks.send).toHaveBeenCalledOnce();
     expect(state.queuedMessages).toHaveLength(0);
-    expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+    expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
     expect(document.querySelector('[role="menu"]')).toBeNull();
   });
 
@@ -280,7 +280,7 @@ describe('FollowupSuggestions', () => {
     setState(storePath('sessions', 0, 'title', originalTitle));
     flushSolid();
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     await openActionMenu();
     flushSolid();
     await runInNewSession();
@@ -290,7 +290,7 @@ describe('FollowupSuggestions', () => {
 
   it('updates the linked session spinner from live busy, retry, and idle status', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     setState(storePath('sessionStatus', 'fork-1', { type: 'busy' }));
     flushSolid();
     await openActionMenu();
@@ -331,8 +331,8 @@ describe('FollowupSuggestions', () => {
     async (type) => {
       await mountCompleted();
       let stored: FollowupSuggestionSet = suggestions;
-      vi.mocked(client.varro.followups).mockImplementation(async () => stored);
-      vi.mocked(client.varro.linkFollowupSession).mockImplementationOnce(
+      vi.mocked(client.opencode.followups).mockImplementation(async () => stored);
+      vi.mocked(client.opencode.linkFollowupSession).mockImplementationOnce(
         async (_id, _source, action) => {
           stored = {
             ...suggestions,
@@ -367,7 +367,7 @@ describe('FollowupSuggestions', () => {
 
   it('restores a session linked in another window instead of forking it again', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue({
+    vi.mocked(client.opencode.followups).mockResolvedValue({
       ...suggestions,
       actions: [{ ...actions[0]!, sessionId: 'other-fork' }, ...actions.slice(1)],
     });
@@ -383,9 +383,9 @@ describe('FollowupSuggestions', () => {
 
   it('clears the linked action on a new prompt even while its persistence is pending', async () => {
     const { setWorking } = await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     let finish!: (saved: boolean) => void;
-    vi.mocked(client.varro.linkFollowupSession).mockImplementationOnce(
+    vi.mocked(client.opencode.linkFollowupSession).mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve))
     );
     await openActionMenu();
@@ -402,8 +402,8 @@ describe('FollowupSuggestions', () => {
 
   it('keeps the live link and reports a save failure without rerunning the action', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
-    vi.mocked(client.varro.linkFollowupSession).mockRejectedValueOnce(
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.linkFollowupSession).mockRejectedValueOnce(
       new Error('Storage unavailable')
     );
     await openActionMenu();
@@ -418,7 +418,7 @@ describe('FollowupSuggestions', () => {
 
   it('keeps other suggestions runnable after a background fork', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     await openActionMenu();
     flushSolid();
     await runInNewSession();
@@ -437,7 +437,7 @@ describe('FollowupSuggestions', () => {
     'keeps the running session link when renaming is %s',
     async (failure) => {
       await mountCompleted();
-      vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+      vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
       if (failure === 'error') mocks.rename.mockRejectedValueOnce(new Error('Unavailable'));
       else mocks.rename.mockResolvedValueOnce(false);
       await openActionMenu();
@@ -454,14 +454,14 @@ describe('FollowupSuggestions', () => {
         'session could not be renamed'
       );
       expect(mocks.send).toHaveBeenCalledOnce();
-      expect(client.varro.linkFollowupSession).toHaveBeenCalledOnce();
+      expect(client.opencode.linkFollowupSession).toHaveBeenCalledOnce();
       expect(state.activeSessionId).toBe('session-1');
     }
   );
 
   it('does not show a rename failure in a different session', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     let finish!: (renamed: boolean) => void;
     mocks.rename.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     await openActionMenu();
@@ -489,7 +489,7 @@ describe('FollowupSuggestions', () => {
   it('ignores fork validation after switching sessions', async () => {
     await mountCompleted();
     let finish!: (value: typeof suggestions) => void;
-    vi.mocked(client.varro.followups).mockImplementationOnce(
+    vi.mocked(client.opencode.followups).mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve))
     );
     await openActionMenu();
@@ -507,7 +507,7 @@ describe('FollowupSuggestions', () => {
 
   it('does not send when navigation supersedes a pending fork', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     let finish!: (id: string) => void;
     mocks.fork.mockImplementationOnce(() => new Promise((resolve) => (finish = resolve)));
     await openActionMenu();
@@ -527,10 +527,10 @@ describe('FollowupSuggestions', () => {
     'revalidates the action before fork send admission after %s',
     async (change) => {
       await mountCompleted();
-      vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+      vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
       mocks.send.mockImplementationOnce(async (_prompt, options) => {
         if (change === 'dismissed')
-          vi.mocked(client.varro.followups).mockResolvedValue({ summary: '', actions: [] });
+          vi.mocked(client.opencode.followups).mockResolvedValue({ summary: '', actions: [] });
         else setState(storePath('activeSessionId', 'session-2'));
         expect(await options?.validateBeforeSend?.()).toBe(false);
         return false;
@@ -538,14 +538,14 @@ describe('FollowupSuggestions', () => {
       await openActionMenu();
       flushSolid();
       await runInNewSession();
-      expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+      expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
       if (change === 'navigation') expect(error()).toBeNull();
     }
   );
 
   it('keeps suggestions available for retry when forking fails', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     mocks.fork.mockResolvedValueOnce(null);
     await openActionMenu();
     flushSolid();
@@ -563,7 +563,7 @@ describe('FollowupSuggestions', () => {
     'reports a %s background send without replacing the action',
     async (failure) => {
       await mountCompleted();
-      vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+      vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
       if (failure === 'error') mocks.send.mockRejectedValueOnce(new Error('Unavailable'));
       else mocks.send.mockResolvedValueOnce(false);
       await openActionMenu();
@@ -573,7 +573,7 @@ describe('FollowupSuggestions', () => {
       expect(container.querySelector('.followup-session-link')).toBeNull();
       expect(container.querySelectorAll('.followup-suggestions-actions button')).toHaveLength(3);
       expect(state.activeSessionId).toBe('session-1');
-      expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+      expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
       expect(mocks.rename).not.toHaveBeenCalled();
     }
   );
@@ -589,12 +589,12 @@ describe('FollowupSuggestions', () => {
     expect(document.activeElement).toBe(button);
     expect(container.querySelector('.followup-suggestions')).not.toBeNull();
     expect(mocks.send).not.toHaveBeenCalled();
-    expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+    expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
   });
 
   it('queues multiple actions paused while keeping the remaining suggestions available', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     for (const index of [0, 1]) {
       await openActionMenu(index);
       flushSolid();
@@ -614,18 +614,18 @@ describe('FollowupSuggestions', () => {
       }))
     );
     expect(new Set(state.queuedMessages.map((item) => item.id)).size).toBe(2);
-    expect(JSON.parse(localStorage.getItem('varro.queuedMessages') ?? '[]')).toMatchObject([
+    expect(JSON.parse(localStorage.getItem('opencode.queuedMessages') ?? '[]')).toMatchObject([
       { text: actions[0]!.prompt, followupTitle: actions[0]!.title, paused: true },
       { text: actions[1]!.prompt, followupTitle: actions[1]!.title, paused: true },
     ]);
     expect(container.querySelectorAll('.followup-suggestions-actions button')).toHaveLength(3);
     expect(mocks.send).not.toHaveBeenCalled();
-    expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+    expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
   });
 
   it('keeps queue pointer input inside the menu until the click activates it', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     const button = await openActionMenu();
     flushSolid();
     const item = menuItem('Add to queue (paused)');
@@ -677,7 +677,7 @@ describe('FollowupSuggestions', () => {
   it('ignores a queue validation result after switching sessions', async () => {
     await mountCompleted();
     let finish!: (value: typeof suggestions) => void;
-    vi.mocked(client.varro.followups).mockImplementationOnce(
+    vi.mocked(client.opencode.followups).mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve))
     );
     await openActionMenu();
@@ -727,7 +727,7 @@ describe('FollowupSuggestions', () => {
   });
 
   it('renders backticked text in the summary and actions as inline code', async () => {
-    vi.mocked(client.varro.followups).mockResolvedValue({
+    vi.mocked(client.opencode.followups).mockResolvedValue({
       summary: 'The `parseToken` helper still fails.',
       actions: [{ title: 'Fix `parseToken`', prompt: 'Fix the `parseToken` helper.' }],
     });
@@ -744,22 +744,22 @@ describe('FollowupSuggestions', () => {
   it('does not send an action dismissed in another window', async () => {
     await mountCompleted();
     expect(container.querySelector('.followup-suggestions')).not.toBeNull();
-    vi.mocked(client.varro.followups).mockResolvedValue({ summary: '', actions: [] });
+    vi.mocked(client.opencode.followups).mockResolvedValue({ summary: '', actions: [] });
     container.querySelector<HTMLButtonElement>('.followup-suggestions-actions button')!.click();
     flushSolid();
     await flush();
     flushSolid();
     expect(mocks.send).not.toHaveBeenCalled();
     expect(container.querySelector('.followup-suggestions')).toBeNull();
-    expect(vi.mocked(client.varro.followups).mock.lastCall?.[2].allowGenerate).toBe(false);
+    expect(vi.mocked(client.opencode.followups).mock.lastCall?.[2].allowGenerate).toBe(false);
   });
 
   it('rejects an action dismissed while send preparation is in progress', async () => {
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     let admitted = false;
     mocks.send.mockImplementationOnce(async (_prompt, options) => {
-      vi.mocked(client.varro.followups).mockResolvedValue({ summary: '', actions: [] });
+      vi.mocked(client.opencode.followups).mockResolvedValue({ summary: '', actions: [] });
       admitted = (await options?.validateBeforeSend?.()) === true;
       return admitted;
     });
@@ -776,14 +776,16 @@ describe('FollowupSuggestions', () => {
     'admits an unread opening only when the answer completed after the prior seen marker %s',
     async (seenAt) => {
       const onRestoreStart = vi.fn<() => (() => void) | undefined>();
-      vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+      vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
       setState(storePath('followupOpening', { sessionId: 'session-1', seenAt }));
       flushSolid();
       mount(false, 'build', onRestoreStart);
       flushSolid();
       await flush();
       flushSolid();
-      expect(vi.mocked(client.varro.followups).mock.calls[0]?.[2].allowGenerate).toBe(seenAt < 2);
+      expect(vi.mocked(client.opencode.followups).mock.calls[0]?.[2].allowGenerate).toBe(
+        seenAt < 2
+      );
       expect(onRestoreStart).toHaveBeenCalledOnce();
     }
   );
@@ -803,7 +805,7 @@ describe('FollowupSuggestions', () => {
     flushSolid();
     expect(
       vi
-        .mocked(client.varro.followups)
+        .mocked(client.opencode.followups)
         .mock.calls.every(([, , options]) => options.allowGenerate === false)
     ).toBe(true);
   });
@@ -816,17 +818,17 @@ describe('FollowupSuggestions', () => {
       expect(container.querySelector('.followup-suggestions')).toBeNull();
       return finishRestore;
     });
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     mount(false, 'build', onRestoreStart);
     flushSolid();
     await flush();
     flushSolid();
     expect(onRestoreStart).toHaveBeenCalledOnce();
     expect(finishRestore).toHaveBeenCalledOnce();
-    expect(client.varro.followups).toHaveBeenCalledOnce();
+    expect(client.opencode.followups).toHaveBeenCalledOnce();
     expect(container.querySelector('.followup-suggestions')).not.toBeNull();
-    expect(vi.mocked(client.varro.followups).mock.calls[0]?.[2].allowGenerate).toBe(false);
-    expect(vi.mocked(client.varro.followups).mock.calls[0]?.[2].cacheOnly).toBe(true);
+    expect(vi.mocked(client.opencode.followups).mock.calls[0]?.[2].allowGenerate).toBe(false);
+    expect(vi.mocked(client.opencode.followups).mock.calls[0]?.[2].cacheOnly).toBe(true);
   });
 
   it('does not hold or cache-probe fresh live-turn suggestions', async () => {
@@ -839,13 +841,13 @@ describe('FollowupSuggestions', () => {
     flushSolid();
     expect(container.querySelector('.followup-suggestions')).not.toBeNull();
     expect(onRestoreStart).not.toHaveBeenCalled();
-    expect(client.varro.followups).toHaveBeenCalledOnce();
-    expect(vi.mocked(client.varro.followups).mock.calls[0]?.[2].cacheOnly).toBeUndefined();
+    expect(client.opencode.followups).toHaveBeenCalledOnce();
+    expect(vi.mocked(client.opencode.followups).mock.calls[0]?.[2].cacheOnly).toBeUndefined();
   });
 
   it('holds initial reveal until a delayed cached card has mounted', async () => {
     let finish!: (value: typeof suggestions) => void;
-    vi.mocked(client.varro.followups).mockImplementationOnce(
+    vi.mocked(client.opencode.followups).mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve))
     );
     const finishRestore = vi.fn();
@@ -866,10 +868,11 @@ describe('FollowupSuggestions', () => {
     'releases initial reveal after a cache %s without waiting for generation',
     async (result) => {
       if (result === 'miss')
-        vi.mocked(client.varro.followups).mockResolvedValueOnce({ summary: '', actions: [] });
-      else vi.mocked(client.varro.followups).mockRejectedValueOnce(new Error('Cache unavailable'));
+        vi.mocked(client.opencode.followups).mockResolvedValueOnce({ summary: '', actions: [] });
+      else
+        vi.mocked(client.opencode.followups).mockRejectedValueOnce(new Error('Cache unavailable'));
       let finish!: (value: typeof suggestions) => void;
-      vi.mocked(client.varro.followups).mockImplementationOnce(
+      vi.mocked(client.opencode.followups).mockImplementationOnce(
         () => new Promise((resolve) => (finish = resolve))
       );
       const finishRestore = vi.fn();
@@ -882,7 +885,7 @@ describe('FollowupSuggestions', () => {
       expect(finishRestore).toHaveBeenCalledOnce();
       expect(container.querySelector('.followup-suggestions')).toBeNull();
       expect(
-        vi.mocked(client.varro.followups).mock.calls.map(([, , options]) => ({
+        vi.mocked(client.opencode.followups).mock.calls.map(([, , options]) => ({
           cacheOnly: options.cacheOnly === true,
           allowGenerate: options.allowGenerate,
         }))
@@ -900,13 +903,13 @@ describe('FollowupSuggestions', () => {
   it('bounds the initial cache hold and ignores a cache result arriving after its deadline', async () => {
     vi.useFakeTimers();
     let finish!: (value: typeof suggestions) => void;
-    vi.mocked(client.varro.followups).mockImplementationOnce(
+    vi.mocked(client.opencode.followups).mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve))
     );
     const finishRestore = vi.fn();
     mount(false, 'build', () => finishRestore);
     flushSolid();
-    const signal = vi.mocked(client.varro.followups).mock.calls[0]![2].signal;
+    const signal = vi.mocked(client.opencode.followups).mock.calls[0]![2].signal;
     await vi.advanceTimersByTimeAsync(2_001);
     flushSolid();
     expect(signal.aborted).toBe(true);
@@ -920,13 +923,13 @@ describe('FollowupSuggestions', () => {
 
   it('releases an obsolete cache hold on session replacement and ignores its late result', async () => {
     let finish!: (value: typeof suggestions) => void;
-    vi.mocked(client.varro.followups).mockImplementationOnce(
+    vi.mocked(client.opencode.followups).mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve))
     );
     const finishRestore = vi.fn();
     mount(false, 'build', () => finishRestore);
     flushSolid();
-    const signal = vi.mocked(client.varro.followups).mock.calls[0]![2].signal;
+    const signal = vi.mocked(client.opencode.followups).mock.calls[0]![2].signal;
     setState(storePath('activeSessionId', 'session-2'));
     flushSolid();
     expect(signal.aborted).toBe(true);
@@ -939,10 +942,10 @@ describe('FollowupSuggestions', () => {
 
   it('persists explicit dismissal without sending a prompt', async () => {
     await mountCompleted();
-    expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+    expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
     container.querySelector<HTMLButtonElement>('[aria-label="Dismiss follow-ups"]')!.click();
     flushSolid();
-    expect(client.varro.dismissFollowups).toHaveBeenCalledTimes(1);
+    expect(client.opencode.dismissFollowups).toHaveBeenCalledTimes(1);
     expect(mocks.send).not.toHaveBeenCalled();
   });
   it.each(['ask', 'plan', 'review', 'custom'])(
@@ -954,7 +957,7 @@ describe('FollowupSuggestions', () => {
       flushSolid();
       await flush();
       flushSolid();
-      expect(client.varro.followups).not.toHaveBeenCalled();
+      expect(client.opencode.followups).not.toHaveBeenCalled();
       expect(container.querySelector('.followup-suggestions')).toBeNull();
     }
   );
@@ -968,16 +971,18 @@ describe('FollowupSuggestions', () => {
     await flush();
     flushSolid();
     expect(
-      vi.mocked(client.varro.followups).mock.calls.every(([, , options]) => !options.allowGenerate)
+      vi
+        .mocked(client.opencode.followups)
+        .mock.calls.every(([, , options]) => !options.allowGenerate)
     ).toBe(true);
   });
   it.each(['empty', 'error', 'dismissed'])(
     'does not retry %s suggestions during the same turn',
     async (result) => {
       if (result === 'empty')
-        vi.mocked(client.varro.followups).mockResolvedValueOnce({ summary: '', actions: [] });
+        vi.mocked(client.opencode.followups).mockResolvedValueOnce({ summary: '', actions: [] });
       if (result === 'error')
-        vi.mocked(client.varro.followups).mockRejectedValueOnce(new Error('Unavailable'));
+        vi.mocked(client.opencode.followups).mockRejectedValueOnce(new Error('Unavailable'));
       const { setWorking, setBlocked } = mount();
       flushSolid();
       setWorking(false);
@@ -998,7 +1003,7 @@ describe('FollowupSuggestions', () => {
       flushSolid();
       await flush();
       flushSolid();
-      expect(client.varro.followups).toHaveBeenCalledTimes(1);
+      expect(client.opencode.followups).toHaveBeenCalledTimes(1);
       expect(container.querySelector('.followup-suggestions')).toBeNull();
     }
   );
@@ -1008,15 +1013,15 @@ describe('FollowupSuggestions', () => {
     flushSolid();
     await flush();
     flushSolid();
-    expect(client.varro.followups).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(client.varro.followups).mock.calls[0]?.[2].allowGenerate).toBe(false);
+    expect(client.opencode.followups).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(client.opencode.followups).mock.calls[0]?.[2].allowGenerate).toBe(false);
     dispose?.();
     flushSolid();
-    vi.mocked(client.varro.followups).mockClear();
+    vi.mocked(client.opencode.followups).mockClear();
     setState(storePath('followupsEnabled', false));
     flushSolid();
     await mountCompleted();
-    expect(client.varro.followups).not.toHaveBeenCalled();
+    expect(client.opencode.followups).not.toHaveBeenCalled();
   });
 
   it.each(['high', undefined])(
@@ -1037,7 +1042,7 @@ describe('FollowupSuggestions', () => {
       );
       flushSolid();
       await mountCompleted();
-      expect(client.varro.followups).toHaveBeenCalledExactlyOnceWith(
+      expect(client.opencode.followups).toHaveBeenCalledExactlyOnceWith(
         'session-1',
         expect.any(Object),
         expect.objectContaining({
@@ -1051,14 +1056,14 @@ describe('FollowupSuggestions', () => {
 
   it('cancels pending suggestions when opted out and ignores the late result', async () => {
     let finish!: (value: typeof suggestions) => void;
-    vi.mocked(client.varro.followups).mockImplementationOnce(
+    vi.mocked(client.opencode.followups).mockImplementationOnce(
       () => new Promise((resolve) => (finish = resolve))
     );
     const { setWorking } = mount();
     flushSolid();
     setWorking(false);
     flushSolid();
-    const signal = vi.mocked(client.varro.followups).mock.calls[0]![2].signal;
+    const signal = vi.mocked(client.opencode.followups).mock.calls[0]![2].signal;
     setState(storePath('followupsEnabled', false));
     flushSolid();
     expect(signal.aborted).toBe(true);
@@ -1066,7 +1071,7 @@ describe('FollowupSuggestions', () => {
     await flush();
     flushSolid();
     expect(container.querySelector('.followup-suggestions')).toBeNull();
-    expect(client.varro.followups).toHaveBeenCalledTimes(1);
+    expect(client.opencode.followups).toHaveBeenCalledTimes(1);
   });
 
   it.each(['model', 'variant'] as const)(
@@ -1081,20 +1086,20 @@ describe('FollowupSuggestions', () => {
       await flush();
       flushSolid();
       expect(container.querySelector('.followup-suggestions')).toBeNull();
-      expect(client.varro.followups).toHaveBeenCalledTimes(2);
-      expect(vi.mocked(client.varro.followups).mock.calls[1]?.[2].allowGenerate).toBe(false);
+      expect(client.opencode.followups).toHaveBeenCalledTimes(2);
+      expect(vi.mocked(client.opencode.followups).mock.calls[1]?.[2].allowGenerate).toBe(false);
     }
   );
 
   it('sends an action immediately on click, without a dialog or duplicate sends', async () => {
     const { setWorking } = mount();
     flushSolid();
-    expect(client.varro.followups).not.toHaveBeenCalled();
+    expect(client.opencode.followups).not.toHaveBeenCalled();
     setWorking(false);
     flushSolid();
     await flush();
     flushSolid();
-    expect(client.varro.followups).toHaveBeenCalledTimes(1);
+    expect(client.opencode.followups).toHaveBeenCalledTimes(1);
     expect(container.querySelectorAll('.followup-suggestions-actions button')).toHaveLength(3);
     expect(container.querySelector('.followup-suggestions-summary')?.textContent).toBe(summary);
     const close = container.querySelector('[aria-label="Dismiss follow-ups"]');
@@ -1107,7 +1112,7 @@ describe('FollowupSuggestions', () => {
     const button = container.querySelector<HTMLButtonElement>(
       '.followup-suggestions-actions button'
     )!;
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     button.click();
     flushSolid();
     button.click();
@@ -1126,7 +1131,7 @@ describe('FollowupSuggestions', () => {
     await flush();
     flushSolid();
     expect(container.querySelector('.followup-suggestions')).toBeNull();
-    expect(client.varro.dismissFollowups).toHaveBeenCalledTimes(1);
+    expect(client.opencode.dismissFollowups).toHaveBeenCalledTimes(1);
   });
 
   describe('combined All action', () => {
@@ -1137,11 +1142,11 @@ describe('FollowupSuggestions', () => {
     ].join('\n\n');
 
     async function mountCombinable(set: FollowupSuggestionSet = combinable) {
-      vi.mocked(client.varro.followups).mockImplementation(async (_id, _source, options) =>
+      vi.mocked(client.opencode.followups).mockImplementation(async (_id, _source, options) =>
         options.allowGenerate ? set : { summary: '', actions: [] }
       );
       await mountCompleted();
-      vi.mocked(client.varro.followups).mockResolvedValue(set);
+      vi.mocked(client.opencode.followups).mockResolvedValue(set);
     }
 
     it('hides All when the generator does not mark actions as compatible', async () => {
@@ -1222,7 +1227,7 @@ describe('FollowupSuggestions', () => {
 
     it('does not send All when the latest suggestions are no longer compatible', async () => {
       await mountCombinable();
-      vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+      vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
       container.querySelector<HTMLButtonElement>('.followup-all')!.click();
       flushSolid();
       await flush();
@@ -1241,24 +1246,24 @@ describe('FollowupSuggestions', () => {
       });
     });
     await mountCompleted();
-    vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+    vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
     container.querySelector<HTMLButtonElement>('.followup-suggestions-actions button')!.click();
     flushSolid();
     await flush();
     flushSolid();
     expect(container.querySelector('.followup-suggestions')).toBeNull();
-    expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+    expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
     finish(true);
     await flush();
     flushSolid();
-    expect(client.varro.dismissFollowups).toHaveBeenCalledTimes(1);
+    expect(client.opencode.dismissFollowups).toHaveBeenCalledTimes(1);
   });
 
   it.each(['rejected', 'error'])(
     'retains the card for retry after a %s send and optimistic busy transition',
     async (failure) => {
       const { setWorking } = await mountCompleted();
-      vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+      vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
       mocks.send.mockImplementationOnce(async (_prompt, options) => {
         options?.onOptimisticPublish?.();
         flushSolid();
@@ -1276,14 +1281,14 @@ describe('FollowupSuggestions', () => {
       expect(container.querySelector('.followup-suggestions')).not.toBeNull();
       expect(container.querySelectorAll('button:disabled')).toHaveLength(0);
       expect(document.querySelector('[role="alert"]')?.textContent).toContain('Could not send');
-      expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+      expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
       container.querySelector<HTMLButtonElement>('.followup-suggestions-actions button')!.click();
       flushSolid();
       await flush();
       flushSolid();
       expect(mocks.send).toHaveBeenCalledTimes(2);
       expect(container.querySelector('.followup-suggestions')).toBeNull();
-      expect(client.varro.dismissFollowups).toHaveBeenCalledTimes(1);
+      expect(client.opencode.dismissFollowups).toHaveBeenCalledTimes(1);
     }
   );
 
@@ -1313,11 +1318,11 @@ describe('FollowupSuggestions', () => {
       flushSolid();
       expect(container.querySelector('.followup-suggestions')).toBeNull();
       expect(document.querySelector('[role="dialog"]')).toBeNull();
-      expect(client.varro.followups).toHaveBeenCalledTimes(change === 'model' ? 2 : 1);
+      expect(client.opencode.followups).toHaveBeenCalledTimes(change === 'model' ? 2 : 1);
       if (change === 'model')
-        expect(vi.mocked(client.varro.followups).mock.calls[1]?.[2].allowGenerate).toBe(false);
+        expect(vi.mocked(client.opencode.followups).mock.calls[1]?.[2].allowGenerate).toBe(false);
       expect(mocks.send).not.toHaveBeenCalled();
-      expect(client.varro.dismissFollowups).not.toHaveBeenCalled();
+      expect(client.opencode.dismissFollowups).not.toHaveBeenCalled();
     }
   );
 
@@ -1333,7 +1338,7 @@ describe('FollowupSuggestions', () => {
           })
       );
       await mountCompleted();
-      vi.mocked(client.varro.followups).mockResolvedValue(suggestions);
+      vi.mocked(client.opencode.followups).mockResolvedValue(suggestions);
       container.querySelector<HTMLButtonElement>('.followup-suggestions-actions button')!.click();
       flushSolid();
       await flush();
@@ -1345,15 +1350,15 @@ describe('FollowupSuggestions', () => {
       flushSolid();
       expect(container.querySelector('.followup-suggestions')).toBeNull();
       expect(container.querySelector('[role="alert"]')).toBeNull();
-      expect(client.varro.dismissFollowups).toHaveBeenCalledTimes(accepted ? 1 : 0);
+      expect(client.opencode.dismissFollowups).toHaveBeenCalledTimes(accepted ? 1 : 0);
       if (accepted)
-        expect(vi.mocked(client.varro.dismissFollowups).mock.calls[0]?.[0]).toBe('session-1');
+        expect(vi.mocked(client.opencode.dismissFollowups).mock.calls[0]?.[0]).toBe('session-1');
     }
   );
 
   it('ignores a late result after session switch and never retries empty results', async () => {
     let finish!: (value: typeof suggestions) => void;
-    vi.mocked(client.varro.followups).mockImplementationOnce(
+    vi.mocked(client.opencode.followups).mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           finish = resolve;
@@ -1377,7 +1382,7 @@ describe('FollowupSuggestions', () => {
     flushSolid();
     await flush();
     flushSolid();
-    expect(client.varro.followups).toHaveBeenCalledTimes(2);
-    expect(vi.mocked(client.varro.followups).mock.calls[1]?.[2].allowGenerate).toBe(false);
+    expect(client.opencode.followups).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(client.opencode.followups).mock.calls[1]?.[2].allowGenerate).toBe(false);
   });
 });

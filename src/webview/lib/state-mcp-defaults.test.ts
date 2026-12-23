@@ -40,11 +40,11 @@ describe('MCP default selections', () => {
     expect(getSelectedMcpsForSession('existing')).toEqual(['docs']);
     expect(getSelectedMcpsForSession(null)).toEqual(['docs']);
     setMcpStatus({
-      'varro-vscode': { status: 'connected', editorBridge: true },
+      'opencode-vscode': { status: 'connected', editorBridge: true },
       vscode: { status: 'disabled' },
     });
     flushSolid();
-    expect(state.editorMcpName).toBe('varro-vscode');
+    expect(state.editorMcpName).toBe('opencode-vscode');
     expect(getAvailableMcpNames()).toEqual(['docs', 'vscode']);
     setMcpStatus({});
     flushSolid();

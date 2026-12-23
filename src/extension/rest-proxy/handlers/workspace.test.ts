@@ -24,7 +24,7 @@ describe('RestProxy workspace', () => {
     try {
       const callbacks = createCallbacks();
       const proxy = new RestProxy(callbacks);
-      await proxy.handleRequest(makePayload(990, 'GET', '/varro/workspace-problems'));
+      await proxy.handleRequest(makePayload(990, 'GET', '/opencode/workspace-problems'));
       expect(collect).toHaveBeenCalledWith('/repo');
       expect(callbacks.postApiResponse).toHaveBeenCalledWith(expect.any(Number), {
         id: 990,
@@ -42,7 +42,7 @@ describe('RestProxy workspace', () => {
     const { proxy } = createProxy();
 
     await proxy.handleRequest(
-      makePayload(1, 'POST', '/varro/plan/open', { content: '# Plan\n\n1. Ship it' })
+      makePayload(1, 'POST', '/opencode/plan/open', { content: '# Plan\n\n1. Ship it' })
     );
 
     expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledWith(
@@ -61,7 +61,7 @@ describe('RestProxy workspace', () => {
         readFile: vi.fn(() => Promise.resolve(fileContent)),
       }),
     });
-    await proxy.handleRequest(makePayload(6, 'GET', '/varro/workspace-file?path=src/foo.ts'));
+    await proxy.handleRequest(makePayload(6, 'GET', '/opencode/workspace-file?path=src/foo.ts'));
     expect(callbacks.contextProvider.readFile).toHaveBeenCalledWith('src/foo.ts', {
       restrictToWorkspace: true,
       workspaceDirectory: '/repo',
@@ -82,7 +82,7 @@ describe('RestProxy workspace', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(61, 'GET', '/varro/workspace-path/resolve?path=src/foo.ts')
+      makePayload(61, 'GET', '/opencode/workspace-path/resolve?path=src/foo.ts')
     );
 
     expect(callbacks.contextProvider.resolvePath).toHaveBeenCalledWith('src/foo.ts', {
@@ -101,7 +101,7 @@ describe('RestProxy workspace', () => {
       null,
     ]);
     await proxy.handleRequest(
-      makePayload(62, 'POST', '/varro/citation-paths', {
+      makePayload(62, 'POST', '/opencode/citation-paths', {
         paths: ['src/app.ts', '/outside/app.ts', 'missing.ts'],
         directory: '/repo',
       })
@@ -121,7 +121,7 @@ describe('RestProxy workspace', () => {
     const targets = [{ path: '/repo/loss.py', line: 12 }, null];
     vi.mocked(callbacks.contextProvider.resolveCitationSymbols).mockResolvedValue(targets);
     await proxy.handleRequest(
-      makePayload(62, 'POST', '/varro/citation-symbols', {
+      makePayload(62, 'POST', '/opencode/citation-symbols', {
         symbols: ['loss_weights()', 'CustomMultiTaskRLBenchEnv'],
         directory: '/repo',
       })
@@ -141,7 +141,7 @@ describe('RestProxy workspace', () => {
       const { proxy, callbacks } = createProxy();
       const authorize = vi.spyOn(proxy, 'authorizeSessionDirectory').mockResolvedValue(authorized);
       await proxy.handleRequest(
-        makePayload(63, 'POST', '/varro/citation-symbols', {
+        makePayload(63, 'POST', '/opencode/citation-symbols', {
           symbols: ['loss_weights()'],
           directory: '/repo/packages/app',
           sessionID: 'session-1',
@@ -160,7 +160,7 @@ describe('RestProxy workspace', () => {
     Array.from({ length: 33 }, () => 'f()'),
   ])('rejects malformed or oversized symbol batches', async (symbols) => {
     const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(makePayload(64, 'POST', '/varro/citation-symbols', { symbols }));
+    await proxy.handleRequest(makePayload(64, 'POST', '/opencode/citation-symbols', { symbols }));
     expect(callbacks.contextProvider.resolveCitationSymbols).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 64, error: 'Invalid citation symbols' });
   });
@@ -171,7 +171,7 @@ describe('RestProxy workspace', () => {
       const { proxy, callbacks } = createProxy();
       const authorize = vi.spyOn(proxy, 'authorizeSessionDirectory').mockResolvedValue(authorized);
       await proxy.handleRequest(
-        makePayload(63, 'POST', '/varro/citation-paths', {
+        makePayload(63, 'POST', '/opencode/citation-paths', {
           paths: ['src/app.ts'],
           directory: '/repo/packages/app',
           sessionID: 'session-1',
@@ -195,7 +195,7 @@ describe('RestProxy workspace', () => {
     'rejects malformed or oversized citation batches',
     async (paths) => {
       const { proxy, callbacks } = createProxy();
-      await proxy.handleRequest(makePayload(64, 'POST', '/varro/citation-paths', { paths }));
+      await proxy.handleRequest(makePayload(64, 'POST', '/opencode/citation-paths', { paths }));
       expect(callbacks.contextProvider.validateCitationPaths).not.toHaveBeenCalled();
       expectApiResponse(callbacks, { id: 64, error: 'Invalid citation paths' });
     }
@@ -225,7 +225,7 @@ describe('RestProxy workspace', () => {
     const { proxy, callbacks } = createProxy();
     try {
       await proxy.handleRequest(
-        makePayload(62, 'POST', '/varro/copied-selection/match', { text: 'selected code' })
+        makePayload(62, 'POST', '/opencode/copied-selection/match', { text: 'selected code' })
       );
       expectApiResponse(callbacks, {
         id: 62,
@@ -253,7 +253,7 @@ describe('RestProxy workspace', () => {
     });
     try {
       await proxy.handleRequest(
-        makePayload(62, 'POST', '/varro/copied-selection/match', {
+        makePayload(62, 'POST', '/opencode/copied-selection/match', {
           text: 'selected code',
           plainTextOnly: true,
         })
@@ -277,7 +277,7 @@ describe('RestProxy workspace', () => {
     const { proxy, callbacks } = createProxy();
     try {
       await proxy.handleRequest(
-        makePayload(63, 'POST', '/varro/copied-selection/match', { text: 'fooBar = 1;\nend' })
+        makePayload(63, 'POST', '/opencode/copied-selection/match', { text: 'fooBar = 1;\nend' })
       );
       expectApiResponse(callbacks, {
         id: 63,
@@ -299,19 +299,19 @@ describe('RestProxy workspace', () => {
       contextProvider: callbackPart('contextProvider', { findTerminalText }),
     });
     await proxy.handleRequest(
-      makePayload(64, 'POST', '/varro/copied-selection/match', {
+      makePayload(64, 'POST', '/opencode/copied-selection/match', {
         text: 'terminal output',
         plainTextOnly: true,
       })
     );
     await proxy.handleRequest(
-      makePayload(65, 'POST', '/varro/copied-selection/match', {
+      makePayload(65, 'POST', '/opencode/copied-selection/match', {
         text: 'different output',
         plainTextOnly: true,
       })
     );
     await proxy.handleRequest(
-      makePayload(66, 'POST', '/varro/copied-selection/match', {
+      makePayload(66, 'POST', '/opencode/copied-selection/match', {
         text: 'terminal output',
         plainTextOnly: false,
       })
@@ -335,7 +335,7 @@ describe('RestProxy workspace', () => {
     mocks.vscode.workspace.asRelativePath.mockReturnValueOnce('docs/RALPH.md');
     const { proxy, callbacks } = createProxy();
 
-    await proxy.handleRequest(makePayload(62, 'GET', '/varro/workspace-file/pick'));
+    await proxy.handleRequest(makePayload(62, 'GET', '/opencode/workspace-file/pick'));
 
     expectApiResponse(callbacks, {
       id: 62,
@@ -349,7 +349,7 @@ describe('RestProxy workspace', () => {
     mocks.vscode.workspace.getWorkspaceFolder.mockReturnValueOnce(undefined);
     const { proxy, callbacks } = createProxy();
 
-    await proxy.handleRequest(makePayload(63, 'GET', '/varro/workspace-file/pick'));
+    await proxy.handleRequest(makePayload(63, 'GET', '/opencode/workspace-file/pick'));
 
     expectApiResponse(callbacks, {
       id: 63,
@@ -359,7 +359,7 @@ describe('RestProxy workspace', () => {
 
   it('returns error for workspace file request without path', async () => {
     const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(makePayload(7, 'GET', '/varro/workspace-file'));
+    await proxy.handleRequest(makePayload(7, 'GET', '/opencode/workspace-file'));
     expectApiResponse(callbacks, { id: 7, error: 'Unsupported API request' });
   });
 });

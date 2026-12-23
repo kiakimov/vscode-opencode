@@ -31,12 +31,12 @@ function getHarnessChat(page: Page) {
   return page.evaluate(() => {
     const harness = (
       window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getView?: () => HarnessView;
           getComposerState?: () => { activeSessionId: string | null };
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return {
       view: harness?.getView?.(),
       activeSessionId: harness?.getComposerState?.().activeSessionId,
@@ -92,7 +92,7 @@ test('quiet chat logo is ready on the first frame from sessions even when image 
     await expect(
       page.getByText('Still working through the requested refactor steps.', { exact: true })
     ).toBeVisible();
-    await page.evaluate(() => localStorage.setItem('varro.starterHintsDismissed', 'true'));
+    await page.evaluate(() => localStorage.setItem('opencode.starterHintsDismissed', 'true'));
 
     await openNewChatFromList(page);
     await expect(page.locator('body')).toHaveAttribute('data-new-chat-logo-first-frame', 'true', {
@@ -179,14 +179,14 @@ test('message typed in the draft after + goes to a new session, not the busy one
       page.evaluate(() => {
         const value = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ method: string; path: string }> };
+            __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (
           value?.requests.filter(
             (request) =>
               request.method === 'POST' &&
-              new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+              new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
           ).length ?? 0
         );
       })
@@ -196,19 +196,19 @@ test('message typed in the draft after + goes to a new session, not the busy one
   const requests = await page.evaluate(() => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return value?.requests || [];
   });
 
   const promptRequests = requests.filter(
     (request) =>
       request.method === 'POST' &&
-      new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+      new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
   );
   expect(promptRequests).toHaveLength(1);
-  const promptPath = new URL(promptRequests[0]!.path, 'http://varro.test').pathname;
+  const promptPath = new URL(promptRequests[0]!.path, 'http://opencode.test').pathname;
   const promptSessionId = promptPath.match(/^\/session\/([^/]+)\/prompt_async$/)?.[1];
   if (!promptSessionId) throw new Error(`Unexpected prompt path: ${promptPath}`);
   const decodedPromptSessionId = decodeURIComponent(promptSessionId);
@@ -216,11 +216,11 @@ test('message typed in the draft after + goes to a new session, not the busy one
 
   const deliveredToPromptSession = await page.evaluate((sessionId) => {
     const harness = window as Window & {
-      __varroE2E?: {
+      __openCodeE2E?: {
         getSessionMessages?: (id: string) => Array<{ parts: Array<{ text?: string }> }>;
       };
     };
-    return !!harness.__varroE2E
+    return !!harness.__openCodeE2E
       ?.getSessionMessages?.(sessionId)
       .some((message) => message.parts.some((part) => part.text === 'Hello from the draft chat.'));
   }, decodedPromptSessionId);

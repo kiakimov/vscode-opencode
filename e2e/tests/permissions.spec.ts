@@ -135,9 +135,9 @@ test('renders a child permission in its active parent and completes child work a
         () =>
           (
             window as Window & {
-              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+              __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
             }
-          ).__varroE2E?.getComposerState?.().activeSessionId
+          ).__openCodeE2E?.getComposerState?.().activeSessionId
       )
     )
     .toBe('session-parent-permissions');
@@ -154,7 +154,7 @@ test('renders a child permission in its active parent and completes child work a
       getE2EState(page, () => {
         const state = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{
                 sessionId: string;
                 permissionId: string;
@@ -166,7 +166,7 @@ test('renders a child permission in its active parent and completes child work a
               }>;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         const child = state?.getSessionMessages?.('session-child-permissions')[1];
         return {
           response: state?.permissionResponses[0] || null,
@@ -211,9 +211,9 @@ test('responds to a pending permission request', async ({ page }) => {
       page.evaluate(() => {
         const value = (
           window as Window & {
-            __varroE2E?: { permissionResponses: Array<{ response: string }> };
+            __openCodeE2E?: { permissionResponses: Array<{ response: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.permissionResponses[0]?.response || null;
       })
     )
@@ -234,9 +234,9 @@ test('rejects a pending permission request', async ({ page }) => {
       page.evaluate(() => {
         const value = (
           window as Window & {
-            __varroE2E?: { permissionResponses: Array<{ response: string }> };
+            __openCodeE2E?: { permissionResponses: Array<{ response: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.permissionResponses[0]?.response || null;
       })
     )
@@ -268,7 +268,7 @@ test('restores a linked permission to full flow after its tool starts compacting
   await page.waitForTimeout(2_100);
   await page.getByRole('button', { name: 'Allow once' }).click();
   await expect(page.locator('.permission-prompt-text')).toHaveText('Run command');
-  await expect(page.locator('.permission-meta-value')).toHaveText('rm -rf /tmp/varro-sandbox');
+  await expect(page.locator('.permission-meta-value')).toHaveText('rm -rf /tmp/opencode-sandbox');
   await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
 
   const geometry = await page.locator('.permission-prompt').evaluate((prompt) => {
@@ -313,7 +313,7 @@ test('keeps a linked permission visible when its tool row is hidden in chat', as
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{
                 sessionId: string;
                 permissionId: string;
@@ -321,7 +321,7 @@ test('keeps a linked permission visible when its tool row is hidden in chat', as
               }>;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return value?.permissionResponses[0] || null;
       })
     )
@@ -371,13 +371,13 @@ test('default permissions defer to OpenCode and surface its bash request', async
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
+            __openCodeE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         const createRequest = value?.requests.find(
           (request) =>
             request.method === 'POST' &&
-            new URL(request.path, 'http://varro.test').pathname === '/session'
+            new URL(request.path, 'http://opencode.test').pathname === '/session'
         );
         return createRequest?.body || null;
       })
@@ -387,13 +387,13 @@ test('default permissions defer to OpenCode and surface its bash request', async
   const permissionCreateBody = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
+        __openCodeE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return value?.requests.find(
       (request) =>
         request.method === 'POST' &&
-        new URL(request.path, 'http://varro.test').pathname === '/session'
+        new URL(request.path, 'http://opencode.test').pathname === '/session'
     )?.body as
       | { permission?: Array<{ permission: string; action: string; pattern: string }> }
       | undefined;
@@ -404,11 +404,11 @@ test('default permissions defer to OpenCode and surface its bash request', async
   const promptBody = await getE2EState(page, () => {
     const value = (
       window as Window & {
-        __varroE2E?: { requests: Array<{ path: string; body?: unknown }> };
+        __openCodeE2E?: { requests: Array<{ path: string; body?: unknown }> };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return value?.requests.find((request) =>
-      new URL(request.path, 'http://varro.test').pathname.endsWith('/prompt_async')
+      new URL(request.path, 'http://opencode.test').pathname.endsWith('/prompt_async')
     )?.body as { agent?: string; model?: { providerID: string; modelID: string } } | undefined;
   });
 
@@ -436,11 +436,11 @@ test('keeps a grouped permission prompt visible after a one-time approval', asyn
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{ permissionId: string; response: string }>;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (value?.permissionResponses || []).map(({ permissionId, response }) => ({
           permissionId,
           response,
@@ -462,11 +462,11 @@ test('keeps grouped permission prompts bundled when rejecting them', async ({ pa
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{ permissionId: string; response: string }>;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (value?.permissionResponses || []).map(({ permissionId, response }) => ({
           permissionId,
           response,
@@ -495,12 +495,12 @@ test('keeps other pending requests actionable after saving a session rule', asyn
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{ permissionId: string; response: string }>;
               getPendingPermissions?: () => unknown[];
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return {
           pending: value?.getPendingPermissions?.().length ?? -1,
           responses: (value?.permissionResponses || []).map(({ permissionId, response }) => ({
@@ -572,11 +572,11 @@ test('shows distinct permission requests one at a time', async ({ page }) => {
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               permissionResponses: Array<{ permissionId: string; response: string }>;
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (value?.permissionResponses || []).map(({ permissionId, response }) => ({
           permissionId,
           response,

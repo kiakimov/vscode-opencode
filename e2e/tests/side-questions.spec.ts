@@ -258,16 +258,16 @@ for (const width of [390, 1100]) {
         {
           type: 'context/update',
           payload: {
-            workspacePath: '/workspace/varro',
+            workspacePath: '/workspace/opencode',
             activeFile: {
-              path: '/workspace/varro/src/chosen.ts',
+              path: '/workspace/opencode/src/chosen.ts',
               relativePath: 'src/chosen.ts',
               language: 'typescript',
             },
             selection: { startLine: 2, endLine: 3 },
             editorText: {
               kind: 'selection',
-              path: '/workspace/varro/src/chosen.ts',
+              path: '/workspace/opencode/src/chosen.ts',
               relativePath: 'src/chosen.ts',
               language: 'typescript',
               range: { startLine: 2, endLine: 3 },
@@ -280,7 +280,7 @@ for (const width of [390, 1100]) {
         {
           type: 'files/dropped',
           payload: [
-            { path: '/workspace/varro/src/extra.ts', relativePath: 'src/extra.ts', type: 'file' },
+            { path: '/workspace/opencode/src/extra.ts', relativePath: 'src/extra.ts', type: 'file' },
           ],
         },
       ];
@@ -348,16 +348,16 @@ for (const width of [390, 1100]) {
           data: {
             type: 'context/update',
             payload: {
-              workspacePath: '/workspace/varro',
+              workspacePath: '/workspace/opencode',
               activeFile: {
-                path: '/workspace/varro/src/big.ts',
+                path: '/workspace/opencode/src/big.ts',
                 relativePath: 'src/big.ts',
                 language: 'typescript',
               },
               selection: null,
               editorText: {
                 kind: 'dirty-buffer',
-                path: '/workspace/varro/src/big.ts',
+                path: '/workspace/opencode/src/big.ts',
                 relativePath: 'src/big.ts',
                 language: 'typescript',
                 range: { startLine: 1, endLine: 300 },
@@ -556,7 +556,7 @@ for (const width of [390, 1100]) {
     await expect(question).toContainText('Last line');
     for (const fontSize of ['13px', '18px']) {
       await dialog.evaluate(
-        (element, size) => element.style.setProperty('--varro-chat-font-size', size),
+        (element, size) => element.style.setProperty('--opencode-chat-font-size', size),
         fontSize
       );
       await expectTwoLineQuestionBubble(question);
@@ -564,7 +564,7 @@ for (const width of [390, 1100]) {
         mainMaxHeight
       );
     }
-    await dialog.evaluate((element) => element.style.removeProperty('--varro-chat-font-size'));
+    await dialog.evaluate((element) => element.style.removeProperty('--opencode-chat-font-size'));
     const textScroll = question.locator('.user-message-card > .rendered-markdown');
     await textScroll.hover();
     await page.mouse.wheel(0, 80);
@@ -827,14 +827,14 @@ for (const width of [390, 1100]) {
     await expect(waves).toHaveCSS('display', 'none');
     expect(await logoWavePixels(waves)).toBe(0);
     await page.emulateMedia({ reducedMotion: 'no-preference' });
-    await dialog.evaluate((element) => element.style.setProperty('--varro-chat-font-size', '18px'));
+    await dialog.evaluate((element) => element.style.setProperty('--opencode-chat-font-size', '18px'));
     welcomeHeight = (await dialog.boundingBox())!.height;
     await dialog.getByLabel('Question', { exact: true }).fill('Why did that fail?');
     await expect(welcome).toBeVisible();
     await expectCompactComposer(dialog);
     await dialog.getByRole('button', { name: 'Send (Enter)', exact: true }).click();
     await expect(welcome).toHaveCount(0);
-    await dialog.evaluate((element) => element.style.removeProperty('--varro-chat-font-size'));
+    await dialog.evaluate((element) => element.style.removeProperty('--opencode-chat-font-size'));
     await expect(dialog.getByRole('status')).toContainText('Thinking');
     await expect(dialog.locator('.shimmer-progress .chat-animated-ellipsis')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Stop', exact: true })).toHaveCount(0);
@@ -937,9 +937,9 @@ for (const width of [390, 1100]) {
     expect(bounds.x).toBeGreaterThanOrEqual(0);
     expect(bounds.x + bounds.width).toBeLessThanOrEqual(width);
     await expectFixedLineComposer(dialog);
-    await dialog.evaluate((element) => element.style.setProperty('--varro-chat-font-size', '18px'));
+    await dialog.evaluate((element) => element.style.setProperty('--opencode-chat-font-size', '18px'));
     await expectFixedLineComposer(dialog);
-    await dialog.evaluate((element) => element.style.removeProperty('--varro-chat-font-size'));
+    await dialog.evaluate((element) => element.style.removeProperty('--opencode-chat-font-size'));
     await fillMultilineDraft(
       dialog.getByLabel('Follow-up question'),
       'First line\nSecond line\nThird line'

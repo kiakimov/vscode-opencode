@@ -4,9 +4,9 @@ Read this before changing startup, health probes, transport authorization, crede
 restoration, or webview bootstrap. These notes complement [restart continuity](restart-recovery.md),
 [permission lifecycle](permission-lifecycle.md), and [message-list virtualization](message-list-virtualization.md).
 
-Varro never starts, stops, updates, or restarts OpenCode. In `local` mode it attaches to the
+The extension never starts, stops, updates, or restarts OpenCode. In `local` mode it attaches to the
 user's registered OpenCode V2 service. In `remote` mode it attaches to a loopback port. The
-checks below decide only whether Varro may attach and send requests.
+checks below decide only whether the extension may attach and send requests.
 
 ## Why Windows needs an explicit contract
 
@@ -89,7 +89,7 @@ Routine listener inspection of confirmed same-user connections runs every thirty
 seconds in the background. Missing or timed-out evidence does not revoke prior
 confirmation, block REST, or become a server failure. Endpoint/registration changes,
 observed process exit, PID/birth/account changes, reset, and reconnect require fresh
-admission. Attachment confirmation grants no lifecycle rights. Varro has no stop,
+admission. Attachment confirmation grants no lifecycle rights. The extension has no stop,
 restart, or update path for OpenCode.
 
 An empty listener observation while the connected PID is alive is inconclusive,
@@ -108,7 +108,7 @@ after the server rejects authentication with the environment credentials
 are bound to the endpoint URL. Never send local registration credentials to another URL.
 
 Credential reads and writes have a five-second deadline and honor startup cancellation.
-Varro saves entered credentials only after authenticated health succeeds, and saves
+The extension saves entered credentials only after authenticated health succeeds, and saves
 them in the background. A failed save is logged and does not change the connection.
 Background healing reads saved credentials but never opens a credential prompt or a consent
 dialog. It keeps consent for an identified different-user listener when the port closes and
@@ -127,8 +127,8 @@ webview stayed behind a full-screen loader after the server was already running.
      `http://127.0.0.1:<port>` origin. Inspect that port. The listener must belong to
      the same OS user, have a complete PID/birth/account identity, and have the
      registered PID. Otherwise report `No verified local OpenCode V2 service. Run
-     "opencode service start", then reconnect Varro.` Never fall back to another port.
-   - `remote`: use `http://127.0.0.1:<varro.server.port>`, or port 4096 when the
+     "opencode service start", then reconnect the extension.` Never fall back to another port.
+   - `remote`: use `http://127.0.0.1:<opencode.server.port>`, or port 4096 when the
      setting is empty.
 2. Select credentials. Local mode uses the registration password for that URL only.
    Remote mode uses the environment credentials. After an authentication rejection,
@@ -176,7 +176,7 @@ the session picker. The missing directory is not an empty transcript. Other hist
 failures still block initialization and offer retry.
 
 Essential snapshot readiness is separate from permission automation completion.
-V2 interrupted execution is owned by OpenCode's native recovery, not a Varro
+V2 interrupted execution is owned by OpenCode's native recovery, not an OpenCode
 resubmission. An empty process-local active snapshot is not proof that no durable
 claim exists. The host skips automatic V2 restart-continuation prompts; explicit
 sends retain their existing admission checks.
@@ -240,7 +240,7 @@ catalogs and credential discovery. Expired reads abandon only their own cached s
 so a later refresh can retry; late adapter results cannot replace the returned fallback.
 Codex HTTP calls combine that cancellation with their existing request deadlines.
 
-Varro reloads the shared service (`/global/dispose`) only after its own configuration
+The extension reloads the shared service (`/global/dispose`) only after its own configuration
 changes, and only when no session is busy or waiting. Keep these global busy/attention
 checks fail-closed, including inaccessible loaded Windows/UNC locations; a path error is
 not proof that a pending request is resolved or that reloading is safe. The check uses
@@ -297,8 +297,8 @@ summary log with UI readiness or blame antivirus without measuring it.
 Host diagnostic exports retain redacted `startup-phase` durations with attempt and
 generation IDs, platform, architecture, and runtime version. Webview startup phases
 are logged separately using the renderer's clock. Renderer performance entries
-`varro.transcript.hydration-start`, `varro.transcript.ready`, and
-`varro.transcript.hydration` observe the existing transcript-positioning hold. They
+`opencode.transcript.hydration-start`, `opencode.transcript.ready`, and
+`opencode.transcript.hydration` observe the existing transcript-positioning hold. They
 do not shorten that hold or prove OS-displayed paint; retain native visual checks.
 
 Status-bar version and provider checks request server info with

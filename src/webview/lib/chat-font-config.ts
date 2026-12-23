@@ -1,11 +1,11 @@
 import type { ExtensionConfigSnapshot } from '../../shared/provider-limit-config';
 
-const CHAT_FONT_SIZE_PROPERTY = '--varro-chat-font-size';
-const CHAT_PROSE_FONT_SIZE_OFFSET_PROPERTY = '--varro-chat-prose-font-size-offset';
-const CHAT_EDITOR_FONT_SIZE_PROPERTY = '--varro-chat-editor-font-size';
-const CHAT_FONT_FAMILY_PROPERTY = '--varro-chat-font-family';
-const USER_CHIP_ALIGN_PROPERTY = '--varro-user-chip-vertical-align';
-const ATTACHMENT_LABEL_LINE_HEIGHT_PROPERTY = '--varro-attachment-label-line-height';
+const CHAT_FONT_SIZE_PROPERTY = '--opencode-chat-font-size';
+const CHAT_PROSE_FONT_SIZE_OFFSET_PROPERTY = '--opencode-chat-prose-font-size-offset';
+const CHAT_EDITOR_FONT_SIZE_PROPERTY = '--opencode-chat-editor-font-size';
+const CHAT_FONT_FAMILY_PROPERTY = '--opencode-chat-font-family';
+const USER_CHIP_ALIGN_PROPERTY = '--opencode-user-chip-vertical-align';
+const ATTACHMENT_LABEL_LINE_HEIGHT_PROPERTY = '--opencode-attachment-label-line-height';
 const beforeChangeListeners = new Set<() => void>();
 const afterChangeListeners = new Set<() => void>();
 

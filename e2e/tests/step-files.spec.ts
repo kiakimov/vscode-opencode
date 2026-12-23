@@ -69,7 +69,7 @@ function capture(options: { busy: boolean }) {
       sessionID: SESSION_ID,
       type: 'tool',
       callID: 'assistant-1:step-files',
-      tool: 'varro_step_files',
+      tool: 'opencode_step_files',
       state: {
         status: 'completed',
         input: {},
@@ -155,7 +155,7 @@ async function open(page: Page, busy: boolean) {
 }
 
 async function screenshot(page: Page, name: string) {
-  const directory = process.env.VARRO_STEP_FILES_SCREENSHOTS;
+  const directory = process.env.OC_VSCODE_STEP_FILES_SCREENSHOTS;
   if (!directory) return;
   // Let disclosure fade-ins reach their final frame.
   await page.evaluate(

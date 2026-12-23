@@ -36,9 +36,9 @@ for (const width of [360, 900]) {
       // SAFETY: This transport and session belong to the isolated E2E fixture.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       harness.replayServerEvent({
         type: 'session.status',
         properties: { sessionID: 'session-busy-stop-send', status: { type: 'idle' } },

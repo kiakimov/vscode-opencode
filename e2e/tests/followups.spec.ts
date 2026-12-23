@@ -150,8 +150,8 @@ for (const width of [480, 1280]) {
           (capture) => {
             // SAFETY: Only the isolated playback harness consumes this generated fixture.
             (
-              window as typeof window & { varroPlaybackCapture: typeof capture }
-            ).varroPlaybackCapture = capture;
+              window as typeof window & { openCodePlaybackCapture: typeof capture }
+            ).openCodePlaybackCapture = capture;
             const frames: Array<{
               visible: boolean;
               card: boolean;
@@ -364,8 +364,8 @@ for (const width of [480, 1280]) {
       await page.evaluate(() => {
         // SAFETY: Replay status events update only the generated fixture.
         const harness = (
-          window as typeof window & { __varroE2E: { replayServerEvent(event: ServerEvent): void } }
-        ).__varroE2E;
+          window as typeof window & { __openCodeE2E: { replayServerEvent(event: ServerEvent): void } }
+        ).__openCodeE2E;
         harness.replayServerEvent({
           type: 'session.status',
           properties: { sessionID: 'followups-fixture', status: { type: 'busy' } },
@@ -379,9 +379,9 @@ for (const width of [480, 1280]) {
           // SAFETY: Settle the observed live turn in the fake backend, without running any model.
           const harness = (
             window as typeof window & {
-              __varroE2E: { replayServerEvent(event: ServerEvent): void };
+              __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           harness.replayServerEvent({ type: 'message.updated', properties: { info } });
           harness.replayServerEvent({
             type: 'session.status',

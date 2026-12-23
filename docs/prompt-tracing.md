@@ -1,10 +1,10 @@
 # Auxiliary inference prompt tracing
 
-Set `varro.promptTracing.enabled` to `true` in VS Code user settings to include tracing metadata in Varro's auxiliary inference prompts. The default is `false`; workspace settings cannot enable it. This replaces the experimental `varro.chat.followupTrace` setting. The old setting does not enable the broader feature automatically.
+Set `opencode.promptTracing.enabled` to `true` in VS Code user settings to include tracing metadata in the extension's auxiliary inference prompts. The default is `false`; workspace settings cannot enable it. This replaces the experimental `opencode.chat.followupTrace` setting. The old setting does not enable the broader feature automatically.
 
 ```json
 {
-  "varro.promptTracing.enabled": true
+  "opencode.promptTracing.enabled": true
 }
 ```
 
@@ -12,42 +12,42 @@ This is a workaround for proxies that cannot obtain source-session attribution f
 
 ## Route audit and coverage
 
-The following describes the routes in the current Varro implementation, based on source inspection. Live gateway accounting has not been verified.
+The following describes the routes in the current OpenCode implementation, based on source inspection. Live gateway accounting has not been verified.
 
 | Purpose | Route | Attribution added and reason |
 | --- | --- | --- |
 | `followup` | OpenCode V2 stateless text generation | Source session and verified root. Stateless calls do not invoke the session `model.request` hook. |
-| `permission-judge` | Temporary hidden chat helper | Permission owner's session and verified root, permission request ID, and helper session ID. The helper is not the source conversation. V2 compatibility ancestry can live in Varro annotations rather than a native parent relationship visible to plugins. |
+| `permission-judge` | Temporary hidden chat helper | Permission owner's session and verified root, permission request ID, and helper session ID. The helper is not the source conversation. V2 compatibility ancestry can live in the extension annotations rather than a native parent relationship visible to plugins. |
 | `permission-judge` | OpenCode native stateless decisions endpoint | Source session and verified root when available, plus permission request ID. The marker prefixes the existing text input; questions, probability thresholds, and response gates are unchanged. |
 | `commit-message` | Stateless text generation or hidden-helper fallback | Hashed workspace ID and helper ID when applicable. SCM generation is repository-wide and has no trustworthy source conversation, even when an active chat provides the fallback model. |
-| `session-title` | Varro's stateless title generation or hidden-helper fallback | Source session and verified root, plus helper ID when applicable. Does not cover OpenCode's own automatic title requests. |
+| `session-title` | The extension's stateless title generation or hidden-helper fallback | Source session and verified root, plus helper ID when applicable. Does not cover OpenCode's own automatic title requests. |
 | `side-question` | Existing V2 session `/generate` endpoint | Source session, verified root, and a purpose marker. Session hooks already have identity; the marker distinguishes a side question from other transient generation. |
 | `background-process-judge` | Stateless text generation | Shell owner's session and verified root, plus shell ID as `requestID`. This classification request is not an agent turn or a permission approval. |
 | `walkthrough` | Stateless text generation | Purpose and hashed workspace ID when available. A walkthrough explains a Git diff and does not run in any conversation. |
-| `prompt-completion` | Direct provider Chat Completions, Responses, or Messages API | Purpose and hashed workspace ID when available. The completion boundary has a draft and recent text but no source session ID, so Varro does not infer one from active UI state. Model-picker tests may have purpose-only attribution. |
+| `prompt-completion` | Direct provider Chat Completions, Responses, or Messages API | Purpose and hashed workspace ID when available. The completion boundary has a draft and recent text but no source session ID, so the extension does not infer one from active UI state. Model-picker tests may have purpose-only attribution. |
 
 Ordinary chat sends, commands, tools, subagents, compaction, and OpenCode-owned title generation are unchanged. Their session identity belongs to OpenCode's request hooks.
 
-The direct TypeSafe Jev reviewer (a `typesafe/<model>` value in `varro.permissions.decisionModel`) is also unchanged. It sends structured `state` and questions to a fixed TypeSafe endpoint, not a text prompt through the configured OpenCode provider. Adding a prompt marker there would change its state contract without solving this proxy-attribution problem. Native decision models selected through OpenCode are covered separately above.
+The direct TypeSafe Jev reviewer (a `typesafe/<model>` value in `opencode.permissions.decisionModel`) is also unchanged. It sends structured `state` and questions to a fixed TypeSafe endpoint, not a text prompt through the configured OpenCode provider. Adding a prompt marker there would change its state contract without solving this proxy-attribution problem. Native decision models selected through OpenCode are covered separately above.
 
 ## Wire format
 
-The designated Varro-owned prompt text starts with the exact ASCII prefix `VARRO_TRACE_V1 `, one compact JSON object, and one LF newline. The remaining text is unchanged.
+The designated OpenCode-owned prompt text starts with the exact ASCII prefix `OC_VSCODE_TRACE_V1 `, one compact JSON object, and one LF newline. The remaining text is unchanged.
 
 Examples:
 
 ```text
-VARRO_TRACE_V1 {"purpose":"followup","sessionID":"ses_child","rootSessionID":"ses_root"}
+OC_VSCODE_TRACE_V1 {"purpose":"followup","sessionID":"ses_child","rootSessionID":"ses_root"}
 Suggest optional next tasks after a coding assistant response. You cannot use tools or perform work.
 ```
 
 ```text
-VARRO_TRACE_V1 {"purpose":"permission-judge","sessionID":"ses_child","rootSessionID":"ses_root","requestID":"perm_one","helperSessionID":"ses_helper"}
+OC_VSCODE_TRACE_V1 {"purpose":"permission-judge","sessionID":"ses_child","rootSessionID":"ses_root","requestID":"perm_one","helperSessionID":"ses_helper"}
 <original judge instructions>
 ```
 
 ```text
-VARRO_TRACE_V1 {"purpose":"commit-message","workspaceID":"<64 lowercase hex characters>"}
+OC_VSCODE_TRACE_V1 {"purpose":"commit-message","workspaceID":"<64 lowercase hex characters>"}
 <original commit-generation instructions>
 ```
 
@@ -69,7 +69,7 @@ Identifier fields other than `workspaceID` use `^[A-Za-z0-9_-]{1,200}$`. `worksp
 ### Placement depends on the route
 
 - Stateless text generation and side questions put the marker at the beginning of their generated prompt.
-- Hidden-helper requests put it at the beginning of Varro's system instructions. V2 combines these instructions and user text into a transient generation prompt, so the marker remains its first line.
+- Hidden-helper requests put it at the beginning of the extension's system instructions. V2 combines these instructions and user text into a transient generation prompt, so the marker remains its first line.
 - Native decisions prefix the existing text input, before its JSON evidence.
 - Direct prompt completion prefixes the JSON context in the user message or Responses `input`; system instructions stay unchanged.
 
@@ -79,13 +79,13 @@ A parser must inspect only the supported, designated request boundaries for that
 
 Source-session tracing uses read-only lookups with identity checks, cycle detection, at most 16 session reads, a shared two-second lookup deadline, and a 64 KiB response limit per read. It has no cross-request ancestry cache, so a stale root from another conversation or server cannot leak into a later request.
 
-When lookup fails, times out, or reaches the depth limit, Varro still sends the known source ID but omits `rootSessionID`. Absence means unresolved, not proof that the source has no parent. Lookup failure does not block inference. Caller cancellation still propagates.
+When lookup fails, times out, or reaches the depth limit, the extension still sends the known source ID but omits `rootSessionID`. Absence means unresolved, not proof that the source has no parent. Lookup failure does not block inference. Caller cancellation still propagates.
 
 Requests without a source session perform no ancestry lookups. With tracing disabled, prompts remain byte-for-byte unchanged and no tracing-related session reads occur. The setting is read when preparing each inference request. Changing it does not retract an already submitted request or regenerate cached suggestions and verdicts.
 
 ## Gateway or proxy hook integration plan
 
-Varro does not install a gateway hook. This convention can be used by any LLM gateway or proxy that supports inspecting and modifying requests before inference and attaching accounting metadata. Implement it through the deployment's supported pre-call hook or equivalent middleware.
+The extension does not install a gateway hook. This convention can be used by any LLM gateway or proxy that supports inspecting and modifying requests before inference and attaching accounting metadata. Implement it through the deployment's supported pre-call hook or equivalent middleware.
 
 1. **Verify request representations.** Capture disposable requests using the installed OpenCode and gateway versions. Confirm where Chat Completions messages, Responses input, Messages content blocks, and native decision text input appear in the pre-call data. Do not assume every request uses `messages[0].content`. Leave unsupported or ambiguous shapes unchanged.
 2. **Parse only supported boundaries.** Require the exact marker at offset zero of the designated text. Bound the first line to 1 KiB and require its terminating LF before JSON parsing. Reject duplicate JSON keys, wrong types, unknown fields, unsupported purposes or versions, and invalid identifiers. A root requires a source session. A workspace-only record must not be treated as a session. Reject ambiguous multiple candidate markers. Do not recognize the format by instruction text or model name alone.

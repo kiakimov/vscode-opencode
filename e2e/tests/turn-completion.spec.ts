@@ -11,7 +11,7 @@ import {
 } from './helpers';
 
 type CompletionHarness = Window & {
-  __varroE2E?: {
+  __openCodeE2E?: {
     getSessionMessages(sessionId: string): MessageEntry[];
     replayServerEvent(event: ServerEvent): void;
   };
@@ -407,7 +407,7 @@ for (const scenario of ['rapid-streaming-jitter', 'large-transcript']) {
     const sessionId = `session-${scenario}`;
     const responseId = await page.evaluate((sessionID) => {
       // SAFETY: The isolated E2E page installs the production-event replay transport.
-      const harness = (window as CompletionHarness).__varroE2E;
+      const harness = (window as CompletionHarness).__openCodeE2E;
       const info = harness?.getSessionMessages(sessionID).at(-1)?.info;
       if (!harness || info?.role !== 'assistant')
         throw new Error('Missing assistant completion fixture');
@@ -432,7 +432,7 @@ for (const scenario of ['rapid-streaming-jitter', 'large-transcript']) {
       page.evaluate(
         async ({ sessionID, responseID, status }) => {
           // SAFETY: The isolated E2E page installs the production-event replay transport.
-          const harness = (window as CompletionHarness).__varroE2E;
+          const harness = (window as CompletionHarness).__openCodeE2E;
           if (!harness) throw new Error('Missing completion replay transport');
           // The replay transport posts a message task, and a frame callback can
           // run before that task. Wait for delivery so samples cover only paints
@@ -501,7 +501,7 @@ for (const scenario of ['rapid-streaming-jitter', 'large-transcript']) {
 
       await page.evaluate((sessionID) => {
         // SAFETY: The isolated E2E page installs the production-event replay transport.
-        const harness = (window as CompletionHarness).__varroE2E;
+        const harness = (window as CompletionHarness).__openCodeE2E;
         if (!harness) throw new Error('Missing completion replay transport');
         harness.replayServerEvent({
           type: 'session.status',

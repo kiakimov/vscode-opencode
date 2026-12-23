@@ -21,7 +21,7 @@ import {
   readBoundedResponseJson,
   unsupportedProviderStatus,
   providerErrorStatus,
-  VARRO_USER_AGENT,
+  OC_VSCODE_USER_AGENT,
   OPENCODE_OAUTH_DUMMY_KEY,
 } from '../adapter-utils';
 
@@ -62,7 +62,7 @@ export function createZaiAdapter(): ProviderLimitAdapter {
           headers: {
             Accept: 'application/json',
             Authorization: token,
-            'User-Agent': VARRO_USER_AGENT,
+            'User-Agent': OC_VSCODE_USER_AGENT,
           },
           signal: AbortSignal.timeout(ZAI_QUOTA_TIMEOUT_MS),
         });
@@ -140,7 +140,7 @@ async function fetchZaiResetCredits(token: string): Promise<ZaiResetCreditsResul
         Accept: 'application/json',
         Authorization: token,
         'Content-Type': 'application/json',
-        'User-Agent': VARRO_USER_AGENT,
+        'User-Agent': OC_VSCODE_USER_AGENT,
       },
       signal: AbortSignal.timeout(ZAI_RESET_CARDS_TIMEOUT_MS),
     });

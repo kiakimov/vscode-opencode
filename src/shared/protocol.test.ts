@@ -52,10 +52,12 @@ describe('protocol parsers', () => {
   it('round-trips namespaced session workspace metadata', () => {
     const metadata = createSessionWorkspaceMetadata('workspace');
     expect(metadata).toEqual({
-      varro: { workspaceScope: 'workspace', schemaVersion: 1 },
+      opencode: { workspaceScope: 'workspace', schemaVersion: 1 },
     });
     expect(getSessionWorkspaceScopeFromMetadata(metadata)).toBe('workspace');
-    expect(getSessionWorkspaceScopeFromMetadata({ varro: { workspaceScope: 'other' } })).toBeNull();
+    expect(
+      getSessionWorkspaceScopeFromMetadata({ opencode: { workspaceScope: 'other' } })
+    ).toBeNull();
     expect(getSessionWorkspaceScopeFromMetadata(null)).toBeNull();
   });
 
@@ -280,7 +282,7 @@ describe('protocol parsers', () => {
     });
   });
 
-  it('preserves Varro sequence-only event upgrades', () => {
+  it('preserves the extension sequence-only event upgrades', () => {
     expectEventUnchanged({
       id: 'event-1',
       type: 'session.updated',

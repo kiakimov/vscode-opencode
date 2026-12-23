@@ -141,7 +141,7 @@ function createActionFixture() {
   const deps = {
     dictationIntegration: new DictationIntegration(),
     contextProvider: contextProvider as unknown as SidebarProviderActionDeps['contextProvider'],
-    extensionId: 'koltyakov.varro',
+    extensionId: 'kiakimov.opencode',
     webviewSession,
     contextFilesState:
       contextFilesState as unknown as SidebarProviderActionDeps['contextFilesState'],
@@ -473,7 +473,7 @@ describe('createSidebarProviderActions', () => {
   it('opens generated Markdown directly in the preview editor', async () => {
     const { actions, deps } = createActionFixture();
     const uri = {
-      scheme: 'varro-tool-output',
+      scheme: 'opencode-tool-output',
       path: '/id/Review implementation (task_result).md',
     } as vscode.Uri;
     deps.toolOutputProvider.open.mockResolvedValueOnce(uri);
@@ -709,7 +709,7 @@ describe('createSidebarProviderActions', () => {
     await actions.restartServer();
 
     expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledExactlyOnceWith(
-      'varro.server.restart'
+      'opencode.server.restart'
     );
   });
 
@@ -718,7 +718,7 @@ describe('createSidebarProviderActions', () => {
 
     await actions.openSchedules();
 
-    expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledWith('varro.schedules.open', {
+    expect(mocks.vscode.commands.executeCommand).toHaveBeenCalledWith('opencode.schedules.open', {
       directory: '/repo',
     });
   });
@@ -838,7 +838,7 @@ describe('createSidebarProviderActions', () => {
     expect(mocks.vscode.commands.executeCommand).toHaveBeenNthCalledWith(
       2,
       'workbench.action.openSettings',
-      '@ext:koltyakov.varro'
+      '@ext:kiakimov.opencode'
     );
   });
 
@@ -1046,7 +1046,7 @@ describe('createSidebarProviderActions', () => {
     await actions.updateConfig({ grouping: 'ticket' });
 
     expect(mocks.vscode.window.showErrorMessage).toHaveBeenCalledWith(
-      'Varro could not change session grouping: storage is read-only'
+      'The extension could not change session grouping: storage is read-only'
     );
     expect(deps.postConfigState).not.toHaveBeenCalled();
   });

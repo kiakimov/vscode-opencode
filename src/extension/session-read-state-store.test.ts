@@ -25,12 +25,12 @@ function storage() {
 
 describe('SessionReadStateStore', () => {
   it('keeps the previous read markers available without overwriting a damaged file', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'varro-seen-'));
+    const directory = await mkdtemp(join(tmpdir(), 'opencode-seen-'));
     try {
       const file = join(directory, 'session-read-state.json');
       await writeFile(file, '{');
       const { persistence, values } = storage();
-      values.set('varro.sessionReadState', { old: 5 });
+      values.set('opencode.sessionReadState', { old: 5 });
       const store = new SessionReadStateStore(persistence, directory);
       expect(store.list()).toEqual({ old: 5 });
       await expect(store.set('new', 8)).rejects.toThrow();
@@ -40,7 +40,7 @@ describe('SessionReadStateStore', () => {
     }
   });
   it('merges parallel batches across independent hosts and restores the maximum on restart', async () => {
-    const directory = await mkdtemp(join(tmpdir(), 'varro-seen-'));
+    const directory = await mkdtemp(join(tmpdir(), 'opencode-seen-'));
     try {
       const a = new SessionReadStateStore(storage().persistence, directory);
       const b = new SessionReadStateStore(storage().persistence, directory);
@@ -96,7 +96,7 @@ describe('SessionReadStateStore', () => {
 
   it('validates saved timestamps and continues after a failed write', async () => {
     const { persistence, values } = storage();
-    values.set('varro.sessionReadState', {
+    values.set('opencode.sessionReadState', {
       valid: 0,
       negative: -1,
       invalid: '100',

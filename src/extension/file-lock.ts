@@ -8,7 +8,7 @@ import { asRecord } from '../shared/type-utils';
 export async function acquireFileLock(
   lock: string,
   signal?: AbortSignal,
-  timeoutMessage = 'Timed out waiting for Varro state lock'
+  timeoutMessage = 'Timed out waiting for OpenCode state lock'
 ): Promise<() => Promise<void>> {
   const owner = `${process.pid}-${randomUUID()}`;
   const candidate = `${lock}.${owner}`;

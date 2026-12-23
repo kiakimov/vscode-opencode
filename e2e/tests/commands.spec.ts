@@ -16,7 +16,7 @@ type HarnessView =
     };
 
 type HarnessStateWindow = Window & {
-  __varroE2E?: {
+  __openCodeE2E?: {
     getView?: () => HarnessView;
     getComposerState?: () => { activeSessionId: string | null };
   };
@@ -24,13 +24,13 @@ type HarnessStateWindow = Window & {
 
 function getHarnessView(page: Page) {
   // SAFETY: The isolated harness exposes its view state on the page window.
-  return page.evaluate(() => (window as HarnessStateWindow).__varroE2E?.getView?.());
+  return page.evaluate(() => (window as HarnessStateWindow).__openCodeE2E?.getView?.());
 }
 
 function getActiveSessionId(page: Page) {
   return page.evaluate(
     // SAFETY: The isolated harness exposes its composer state on the page window.
-    () => (window as HarnessStateWindow).__varroE2E?.getComposerState?.().activeSessionId
+    () => (window as HarnessStateWindow).__openCodeE2E?.getComposerState?.().activeSessionId
   );
 }
 

@@ -7,7 +7,7 @@ import {
   unsupportedProviderStatus,
   providerErrorStatus,
   resolveProviderAuthToken,
-  VARRO_USER_AGENT,
+  OC_VSCODE_USER_AGENT,
 } from '../adapter-utils';
 
 const OLLAMA_CLOUD_USAGE_ENDPOINT = 'https://ollama.com/api/usage';
@@ -36,7 +36,7 @@ export function createOllamaCloudAdapter(): ProviderLimitAdapter {
           headers: {
             Accept: 'application/json',
             Authorization: `Bearer ${apiKey}`,
-            'User-Agent': VARRO_USER_AGENT,
+            'User-Agent': OC_VSCODE_USER_AGENT,
           },
           signal: AbortSignal.timeout(10_000),
         });

@@ -47,7 +47,7 @@ export function v2Action(action: string): string {
   return action;
 }
 
-export function varroAction(action: string): string {
+export function openCodeAction(action: string): string {
   if (action === 'shell') return 'bash';
   if (action === 'subagent') return 'task';
   return action;
@@ -70,18 +70,28 @@ export function v2Rules(value: unknown): UnknownRecord[] {
   });
 }
 
+/** Native V2 permission rules in the action/resource/effect shape, as permission/pattern/action. */
+export function projectV2PermissionRules(rules: unknown): UnknownRecord[] | undefined {
+  if (!Array.isArray(rules)) return undefined;
+  return rules.flatMap((value) => {
+    const rule = asRecord(value);
+    return rule && isString(rule.action)
+      ? [{ permission: openCodeAction(rule.action), pattern: rule.resource, action: rule.effect }]
+      : [];
+  });
+}
+
 export function projectV2Session(session: SessionInfo): UnknownRecord {
+  // Only local annotations supply metadata. Server metadata comes from any client, so it must not
+  // select permission modes or mark sessions as internal helpers.
+  const { metadata: _serverMetadata, ...native } = session;
   return {
-    ...session,
+    ...native,
     // Native v2 omits the legacy version field required by recycle-bin snapshots.
     version: '2',
     title: session.title ?? '',
     directory: session.location.directory,
-    permission: session.permissions?.map((rule) => ({
-      permission: varroAction(rule.action),
-      pattern: rule.resource,
-      action: rule.effect,
-    })),
+    permission: projectV2PermissionRules(session.permissions),
     model: session.model ? { ...session.model, modelID: session.model.id } : undefined,
     revert: session.revert,
   };
@@ -91,7 +101,7 @@ export function projectV2Permission(request: PermissionRequest): UnknownRecord {
   const source = asRecord(request.source);
   return {
     ...request,
-    permission: varroAction(request.action),
+    permission: openCodeAction(request.action),
     patterns: request.resources,
     always: request.save ?? [],
     metadata: request.metadata ?? {},
@@ -109,7 +119,7 @@ export function projectV2Agent(agent: AgentInfo): UnknownRecord {
       : undefined,
     variant: agent.model?.variant,
     permission: agent.permissions.map((rule) => ({
-      permission: varroAction(rule.action),
+      permission: openCodeAction(rule.action),
       pattern: rule.resource,
       action: rule.effect,
     })),
@@ -172,7 +182,7 @@ function projectTool(
     sessionID,
     messageID,
     type: 'tool',
-    tool: varroAction(tool.name),
+    tool: openCodeAction(tool.name),
   };
   const state = tool.state;
   const time = {
@@ -558,7 +568,7 @@ export function projectV2Form(form: FormInfo): UnknownRecord {
       {
         header: form.title,
         question:
-          'This form needs an updated Varro view. Reload the view or answer in another OpenCode client.',
+          'This form needs an updated OpenCode view. Reload the view or answer in another OpenCode client.',
         options: [],
         custom: false,
       },

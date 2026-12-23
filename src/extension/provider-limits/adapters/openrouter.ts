@@ -9,7 +9,7 @@ import {
   unsupportedProviderStatus,
   providerErrorStatus,
   resolveProviderAuthToken,
-  VARRO_USER_AGENT,
+  OC_VSCODE_USER_AGENT,
 } from '../adapter-utils';
 
 const OPENROUTER_AUTH_KEY_ENDPOINT = 'https://openrouter.ai/api/v1/auth/key';
@@ -43,7 +43,7 @@ export function createOpenRouterAdapter(): ProviderLimitAdapter {
             headers: {
               Accept: 'application/json',
               Authorization: `Bearer ${token}`,
-              'User-Agent': VARRO_USER_AGENT,
+              'User-Agent': OC_VSCODE_USER_AGENT,
             },
             signal: AbortSignal.timeout(10_000),
           });

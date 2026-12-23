@@ -4,7 +4,7 @@ import { isLoading, state } from './app-state';
 declare global {
   interface Window {
     /** Set to [] in the target webview to arm a short, in-memory queue trace. */
-    varroQueueTrace?: unknown[];
+    openCodeQueueTrace?: unknown[];
   }
 }
 
@@ -14,7 +14,7 @@ export function traceQueue(
   sessionId?: string | null,
   details?: Record<string, string | number | boolean | null | undefined>
 ) {
-  const trace = typeof window !== 'undefined' && window.varroQueueTrace;
+  const trace = typeof window !== 'undefined' && window.openCodeQueueTrace;
   if (!Array.isArray(trace) || trace.length >= 4096) return;
   untrack(() => {
     const id = sessionId ?? state.activeSessionId;

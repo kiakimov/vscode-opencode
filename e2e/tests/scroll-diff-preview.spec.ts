@@ -48,7 +48,7 @@ const READER_ANCHOR_VIEWPORT = { width: 486, height: 757 };
 
 type LateDiffStepWindow = typeof window & {
   __sendToExtension: (message: WebviewMessage) => void;
-  __varroE2E: {
+  __openCodeE2E: {
     getSessionMessages: (sessionId: string) => Array<{ info: { id: string } }>;
     updateMessageInfo: (info: unknown) => void;
     updateMessagePart: (part: unknown) => void;
@@ -158,9 +158,9 @@ async function updateDiffPreviewWithPatch(
         },
       };
       const harnessWindow = window as typeof window & {
-        __varroE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
+        __openCodeE2E?: { updateMessagePart?: (updatedPart: unknown) => void };
       };
-      harnessWindow.__varroE2E?.updateMessagePart?.(nextPart);
+      harnessWindow.__openCodeE2E?.updateMessagePart?.(nextPart);
       window.postMessage(
         {
           type: 'server/event',
@@ -191,7 +191,7 @@ async function installPartialDiffTail(
       const sessionID = 'session-diff-preview-large-transcript';
       const host = window as PartialDiffWindow & {
         __sendToExtension: (message: WebviewMessage) => void;
-        __varroE2E: {
+        __openCodeE2E: {
           getSessionMessages: (id: string) => Array<{ info: Record<string, unknown> }>;
           updateMessageInfo: (info: Record<string, unknown>) => void;
           updateMessagePart: (part: unknown) => void;
@@ -264,13 +264,13 @@ async function installPartialDiffTail(
       list.addEventListener('scroll', (event) => {
         if (probe.gate) probe.record('scroll', undefined, event.isTrusted);
       });
-      const template = host.__varroE2E.getSessionMessages(sessionID).at(-1)!.info;
+      const template = host.__openCodeE2E.getSessionMessages(sessionID).at(-1)!.info;
       const emit = (type: string, properties: Record<string, unknown>) =>
         window.postMessage({ type: 'server/event', payload: { type, properties } }, '*');
       for (let step = 0; step < steps; step++) {
         const messageID = `message-partial-diff-${step}`;
         const info = { ...template, id: messageID, time: { created: Date.now() + step } };
-        host.__varroE2E.updateMessageInfo(info);
+        host.__openCodeE2E.updateMessageInfo(info);
         emit('message.updated', { info });
         const parts: unknown[] = [
           {
@@ -325,7 +325,7 @@ async function installPartialDiffTail(
           });
         }
         for (const part of parts) {
-          host.__varroE2E.updateMessagePart(part);
+          host.__openCodeE2E.updateMessagePart(part);
           emit('message.part.updated', { part });
         }
       }
@@ -377,11 +377,11 @@ test.describe('diff preview anchoring', () => {
     const frames = await page.evaluate(async () => {
       const host = window as PartialDiffWindow & LateDiffStepWindow;
       const list = document.querySelector<HTMLElement>('.interactive-list')!;
-      const source = host.__varroE2E
+      const source = host.__openCodeE2E
         .getSessionMessages('session-diff-preview-large-transcript')
         .at(-1)!.info;
       const info = { ...source, id: 'empty-next-step', time: { created: Date.now() } };
-      host.__varroE2E.updateMessageInfo(info);
+      host.__openCodeE2E.updateMessageInfo(info);
       window.postMessage(
         { type: 'server/event', payload: { type: 'message.updated', properties: { info } } },
         '*'
@@ -1124,7 +1124,7 @@ test.describe('diff preview anchoring', () => {
           diffTailPending: number;
           diffTailGate: boolean;
           releaseDiffTailResponses: () => void;
-          __varroE2E: {
+          __openCodeE2E: {
             getSessionMessages: (id: string) => Array<{ info: Record<string, unknown> }>;
             updateMessageInfo: (info: Record<string, unknown>) => void;
             updateMessagePart: (part: unknown) => void;
@@ -1160,13 +1160,13 @@ test.describe('diff preview anchoring', () => {
             else respond();
           }, detail.delay);
         };
-        const template = host.__varroE2E.getSessionMessages(sessionID).at(-1)!.info;
+        const template = host.__openCodeE2E.getSessionMessages(sessionID).at(-1)!.info;
         const emit = (type: string, properties: Record<string, unknown>) =>
           window.postMessage({ type: 'server/event', payload: { type, properties } }, '*');
         for (let step = 0; step < (extraTail ? 5 : 4); step++) {
           const messageID = `message-diff-tail-step-${step}`;
           const info = { ...template, id: messageID, time: { created: Date.now() + step } };
-          host.__varroE2E.updateMessageInfo(info);
+          host.__openCodeE2E.updateMessageInfo(info);
           emit('message.updated', { info });
           const text = {
             id: `${messageID}-text`,
@@ -1222,7 +1222,7 @@ test.describe('diff preview anchoring', () => {
             },
           };
           for (const part of [text, summary]) {
-            host.__varroE2E.updateMessagePart(part);
+            host.__openCodeE2E.updateMessagePart(part);
             emit('message.part.updated', { part });
           }
         }
@@ -1580,20 +1580,20 @@ test.describe('diff preview anchoring', () => {
     await page.evaluate((messageID) => {
       const sessionID = 'session-diff-preview-large-transcript';
       const host = window as typeof window & {
-        __varroE2E: {
+        __openCodeE2E: {
           getSessionMessages: (id: string) => Array<{ info: Record<string, unknown> }>;
           updateMessageInfo: (info: Record<string, unknown>) => void;
           updateSessionStatus: (id: string, status: { type: 'busy' }) => void;
         };
       };
       const info = {
-        ...host.__varroE2E.getSessionMessages(sessionID).at(-1)!.info,
+        ...host.__openCodeE2E.getSessionMessages(sessionID).at(-1)!.info,
         id: messageID,
         finish: undefined,
         time: { created: Date.now() },
       };
-      host.__varroE2E.updateMessageInfo(info);
-      host.__varroE2E.updateSessionStatus(sessionID, { type: 'busy' });
+      host.__openCodeE2E.updateMessageInfo(info);
+      host.__openCodeE2E.updateSessionStatus(sessionID, { type: 'busy' });
       for (const payload of [
         { type: 'message.updated', properties: { info } },
         { type: 'session.status', properties: { sessionID, status: { type: 'busy' } } },
@@ -1621,7 +1621,7 @@ test.describe('diff preview anchoring', () => {
       async ({ messageID, partial }) => {
         const host = window as typeof window & {
           __sendToExtension: (message: WebviewMessage) => void;
-          __varroE2E: { updateMessagePart: (part: unknown) => void };
+          __openCodeE2E: { updateMessagePart: (part: unknown) => void };
         };
         const selector = `[data-msg-id="${messageID}"] .file-change-inline-diffs`;
         const originalNode = [...document.querySelectorAll(selector)].at(-1)!;
@@ -1710,7 +1710,7 @@ test.describe('diff preview anchoring', () => {
               }
             : part.state,
         };
-        host.__varroE2E.updateMessagePart(summary);
+        host.__openCodeE2E.updateMessagePart(summary);
         const startedAt = performance.now();
         window.postMessage(
           {
@@ -1770,7 +1770,7 @@ test.describe('diff preview anchoring', () => {
     await page.evaluate(() => {
       const host = window as typeof window & {
         __sendToExtension: (message: WebviewMessage) => void;
-        __varroE2E: {
+        __openCodeE2E: {
           updateMessagePart: (part: unknown) => void;
           updateMessageInfo: (info: Record<string, unknown>) => void;
           getSessionMessages: (id: string) => Array<{ info: Record<string, unknown> }>;
@@ -1778,7 +1778,7 @@ test.describe('diff preview anchoring', () => {
       };
       const original = host.__sendToExtension;
       const details = new Map<string, unknown>();
-      const template = host.__varroE2E
+      const template = host.__openCodeE2E
         .getSessionMessages('session-diff-preview-large-transcript')
         .at(-1)!.info;
       host.__sendToExtension = (rawMessage: unknown) => {
@@ -1802,7 +1802,7 @@ test.describe('diff preview anchoring', () => {
           id: messageID,
           time: { created: Date.now() + index, completed: Date.now() + index + 1 },
         };
-        host.__varroE2E.updateMessageInfo(info);
+        host.__openCodeE2E.updateMessageInfo(info);
         window.postMessage(
           { type: 'server/event', payload: { type: 'message.updated', properties: { info } } },
           '*'
@@ -1851,7 +1851,7 @@ test.describe('diff preview anchoring', () => {
             metadata: {},
           },
         });
-        host.__varroE2E.updateMessagePart({ ...part, deferred });
+        host.__openCodeE2E.updateMessagePart({ ...part, deferred });
         window.postMessage(
           {
             type: 'server/event',
@@ -1942,7 +1942,7 @@ test.describe('diff preview anchoring', () => {
     await page.evaluate((messageId) => {
       const host = window as typeof window & {
         __sendToExtension: (message: WebviewMessage) => void;
-        __varroE2E: { updateMessagePart: (part: unknown) => void };
+        __openCodeE2E: { updateMessagePart: (part: unknown) => void };
         releaseDiffDetails?: () => void;
       };
       const original = host.__sendToExtension;
@@ -2010,7 +2010,7 @@ test.describe('diff preview anchoring', () => {
             '*'
           );
       };
-      host.__varroE2E.updateMessagePart(part);
+      host.__openCodeE2E.updateMessagePart(part);
     }, id);
     await expect(page.locator(`[data-msg-id="${id}"] .file-change-card`)).toHaveCount(12);
     await waitForAnimationFrames(page, 12);
@@ -2085,11 +2085,11 @@ test.describe('diff preview anchoring', () => {
       await page.evaluate(() => {
         const host = window as LateDiffStepWindow;
         const sessionID = 'session-diff-preview-large-transcript';
-        const source = host.__varroE2E.getSessionMessages(sessionID).at(-1)!.info;
+        const source = host.__openCodeE2E.getSessionMessages(sessionID).at(-1)!.info;
         const event = (type: string, properties: unknown) =>
           window.postMessage({ type: 'server/event', payload: { type, properties } }, '*');
         const addPart = (part: unknown) => {
-          host.__varroE2E.updateMessagePart(part);
+          host.__openCodeE2E.updateMessagePart(part);
           event('message.part.updated', { part });
         };
         const patch = (n: number) => ({
@@ -2155,7 +2155,7 @@ test.describe('diff preview anchoring', () => {
           release: () => pending.splice(0).forEach((deliver) => deliver()),
           addStep: (id, rowsDelayMs = 0) => {
             const info = { ...source, id, time: { created: Date.now() } };
-            host.__varroE2E.updateMessageInfo(info);
+            host.__openCodeE2E.updateMessageInfo(info);
             event('message.updated', { info });
             const addRows = () => {
               for (const n of [1, 2, 3])
@@ -2314,11 +2314,11 @@ test.describe('diff preview anchoring', () => {
       await page.evaluate((siblingId) => {
         const host = window as LiveEditDetailWindow;
         const sessionID = 'session-diff-preview-large-transcript';
-        const source = host.__varroE2E.getSessionMessages(sessionID).at(-1)!.info;
+        const source = host.__openCodeE2E.getSessionMessages(sessionID).at(-1)!.info;
         const event = (type: string, properties: unknown) =>
           window.postMessage({ type: 'server/event', payload: { type, properties } }, '*');
         const addPart = (part: unknown) => {
-          host.__varroE2E.updateMessagePart(part);
+          host.__openCodeE2E.updateMessagePart(part);
           event('message.part.updated', { part });
         };
         const added = Array.from(
@@ -2402,7 +2402,7 @@ test.describe('diff preview anchoring', () => {
               .forEach((deliver) => deliver()),
           start: (id) => {
             const info = { ...source, id, time: { created: Date.now() } };
-            host.__varroE2E.updateMessageInfo(info);
+            host.__openCodeE2E.updateMessageInfo(info);
             event('message.updated', { info });
             addPart({
               id: `${id}-text`,
@@ -2745,14 +2745,14 @@ test.describe('diff preview anchoring', () => {
             const sessionID = 'session-diff-preview-large-transcript';
             const harness = (
               window as typeof window & {
-                __varroE2E: {
+                __openCodeE2E: {
                   getSessionMessages: (id: string) => Array<{ info: Record<string, unknown> }>;
                   updateMessageInfo: (info: Record<string, unknown>) => void;
                   updateMessagePart: (part: unknown) => void;
                   updateSessionStatus: (id: string, status: { type: 'busy' }) => void;
                 };
               }
-            ).__varroE2E;
+            ).__openCodeE2E;
             const info = harness
               .getSessionMessages(sessionID)
               .find((entry) => entry.info.id === 'message-diff-preview-assistant-59')!.info;
@@ -2969,19 +2969,19 @@ test.describe('diff preview anchoring', () => {
       const sessionId = 'session-diff-preview-large-transcript';
       const finalMessageId = 'message-diff-preview-active-step-7';
       const harnessWindow = window as typeof window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages?: (id: string) => Array<{ info: Record<string, unknown> }>;
           updateMessageInfo?: (info: Record<string, unknown>) => void;
           updateSessionStatus?: (id: string, status: { type: 'idle' }) => void;
         };
       };
-      const info = harnessWindow.__varroE2E
+      const info = harnessWindow.__openCodeE2E
         ?.getSessionMessages?.(sessionId)
         .find((message) => message.info.id === finalMessageId)?.info;
       if (!info) throw new Error('Active turn final assistant is missing');
       info.time = { ...(info.time as Record<string, unknown>), completed: Date.now() };
-      harnessWindow.__varroE2E?.updateMessageInfo?.(info);
-      harnessWindow.__varroE2E?.updateSessionStatus?.(sessionId, { type: 'idle' });
+      harnessWindow.__openCodeE2E?.updateMessageInfo?.(info);
+      harnessWindow.__openCodeE2E?.updateSessionStatus?.(sessionId, { type: 'idle' });
       window.postMessage(
         {
           type: 'server/event',
@@ -3669,9 +3669,9 @@ test.describe('diff preview anchoring', () => {
       .poll(() =>
         page.evaluate(() => {
           const harness = window as Window & {
-            __varroE2E?: { pendingHistoryRequestCount?: () => number };
+            __openCodeE2E?: { pendingHistoryRequestCount?: () => number };
           };
-          return harness.__varroE2E?.pendingHistoryRequestCount?.() ?? 0;
+          return harness.__openCodeE2E?.pendingHistoryRequestCount?.() ?? 0;
         })
       )
       .toBe(1);
@@ -3699,9 +3699,9 @@ test.describe('diff preview anchoring', () => {
 
     const released = await page.evaluate(() => {
       const harness = window as Window & {
-        __varroE2E?: { releaseNextHistoryRequest?: () => boolean };
+        __openCodeE2E?: { releaseNextHistoryRequest?: () => boolean };
       };
-      return harness.__varroE2E?.releaseNextHistoryRequest?.() ?? false;
+      return harness.__openCodeE2E?.releaseNextHistoryRequest?.() ?? false;
     });
     expect(released).toBe(true);
 
@@ -3774,9 +3774,9 @@ test.describe('diff preview anchoring', () => {
       .poll(() =>
         page.evaluate(() => {
           const host = window as typeof window & {
-            __varroE2E: { pendingHistoryRequestCount(): number };
+            __openCodeE2E: { pendingHistoryRequestCount(): number };
           };
-          return host.__varroE2E.pendingHistoryRequestCount();
+          return host.__openCodeE2E.pendingHistoryRequestCount();
         })
       )
       .toBeGreaterThan(0);
@@ -3785,8 +3785,8 @@ test.describe('diff preview anchoring', () => {
       'Loading…'
     );
     await page.evaluate(() => {
-      const host = window as typeof window & { __varroE2E: { releaseHistoryRequests(): void } };
-      host.__varroE2E.releaseHistoryRequests();
+      const host = window as typeof window & { __openCodeE2E: { releaseHistoryRequests(): void } };
+      host.__openCodeE2E.releaseHistoryRequests();
     });
 
     await expect(targetCard).toBeAttached();

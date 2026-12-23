@@ -8,7 +8,7 @@ import {
   createCdpRequestClient,
   executeVscodeCommand,
   getVscodeSidebarGeometry,
-  hasRecreatedVarroTarget,
+  hasRecreatedOpenCodeTarget,
   reserveLoopbackPort,
   vscodeLaunchCommandMatches,
   waitForVscodeProcess,
@@ -136,13 +136,13 @@ test('activates the workbench and retries F1 once when the palette misses focus'
 for (const scenario of [
   {
     name: 'opens the cold OpenCode tab when its focus command is unavailable',
-    label: 'Varro: Focus Chat',
+    label: 'OpenCode: Focus Chat',
     point: { x: 1230, y: 50 },
     clicks: true,
   },
   {
     name: 'rejects a missing or ambiguous cold OpenCode tab',
-    label: 'Varro: Focus Chat',
+    label: 'OpenCode: Focus Chat',
     point: null,
     clicks: false,
   },
@@ -196,7 +196,7 @@ for (const alreadyEnabled of [false, true]) {
   test(`file-diff setup handles an ${alreadyEnabled ? 'enabled' : 'disabled'} setting without guessing from mounted previews`, async (t) => {
     let now = 0;
     t.mock.method(Date, 'now', () => (now += 1_000));
-    const visibleCommand = alreadyEnabled ? 'Varro: Hide File Diffs' : 'Varro: Show File Diffs';
+    const visibleCommand = alreadyEnabled ? 'OpenCode: Hide File Diffs' : 'OpenCode: Show File Diffs';
     let search = '';
     const sent = mockWorkbench(t, (request) => {
       if (request.method === 'Input.insertText') search = request.params.text;
@@ -207,8 +207,8 @@ for (const alreadyEnabled of [false, true]) {
           expression.includes(visibleCommand));
       return request.method === 'Runtime.evaluate' ? { result: { value: available } } : {};
     });
-    const result = await executeVscodeCommand(12345, 'Varro: Show File Diffs', {
-      alreadySelectedCommand: 'Varro: Hide File Diffs',
+    const result = await executeVscodeCommand(12345, 'OpenCode: Show File Diffs', {
+      alreadySelectedCommand: 'OpenCode: Hide File Diffs',
     });
     assert.equal(result?.alreadySelected === true, alreadyEnabled);
     assert.equal(
@@ -254,20 +254,20 @@ function fakeWorkbenchDocument({ iframes, sidebars, sashes }) {
   };
 }
 
-test('accepts a changed Varro target without requiring an unavailable polling frame', () => {
-  assert.equal(hasRecreatedVarroTarget('old', 'new', false), true);
-  assert.equal(hasRecreatedVarroTarget('same', 'same', true), false);
-  assert.equal(hasRecreatedVarroTarget(undefined, 'new', false), false);
-  assert.equal(hasRecreatedVarroTarget(undefined, 'new', true), true);
+test('accepts a changed OpenCode target without requiring an unavailable polling frame', () => {
+  assert.equal(hasRecreatedOpenCodeTarget('old', 'new', false), true);
+  assert.equal(hasRecreatedOpenCodeTarget('same', 'same', true), false);
+  assert.equal(hasRecreatedOpenCodeTarget(undefined, 'new', false), false);
+  assert.equal(hasRecreatedOpenCodeTarget(undefined, 'new', true), true);
 });
 
-test('locates a detached Varro webview overlay by its sidebar geometry', () => {
+test('locates a detached OpenCode webview overlay by its sidebar geometry', () => {
   const geometry = getVscodeSidebarGeometry(
     fakeWorkbenchDocument({
       iframes: [
         fakeElement(
           { x: 1141, y: 68, width: 289, height: 790 },
-          { src: 'vscode-webview://varro/?extensionId=koltyakov.varro' }
+          { src: 'vscode-webview://opencode/?extensionId=kiakimov.opencode' }
         ),
       ],
       sidebars: [
@@ -290,13 +290,13 @@ test('locates a detached Varro webview overlay by its sidebar geometry', () => {
   });
 });
 
-test('does not treat a detached Varro webview outside the sidebars as visible there', () => {
+test('does not treat a detached OpenCode webview outside the sidebars as visible there', () => {
   const geometry = getVscodeSidebarGeometry(
     fakeWorkbenchDocument({
       iframes: [
         fakeElement(
           { x: 400, y: 68, width: 600, height: 790 },
-          { src: 'vscode-webview://varro/?extensionId=koltyakov.varro' }
+          { src: 'vscode-webview://opencode/?extensionId=kiakimov.opencode' }
         ),
       ],
       sidebars: [fakeElement({ x: 1140, y: 35, width: 292, height: 829 })],
@@ -306,7 +306,7 @@ test('does not treat a detached Varro webview outside the sidebars as visible th
   );
 
   assert.deepEqual(geometry, {
-    error: 'expected one visible Varro sidebar iframe, found 0',
+    error: 'expected one visible OpenCode sidebar iframe, found 0',
   });
 });
 
@@ -369,7 +369,7 @@ test(
   { skip: process.platform === 'win32' },
   async () => {
     await assert.rejects(
-      waitForVscodeProcess(process.execPath, '/tmp/varro-profile-that-does-not-exist', 1),
+      waitForVscodeProcess(process.execPath, '/tmp/opencode-profile-that-does-not-exist', 1),
       /Could not find the VS Code process/
     );
   }

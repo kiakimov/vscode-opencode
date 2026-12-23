@@ -594,7 +594,7 @@ describe('resolveCheckout', () => {
 
 describe('combineSessionStepFiles', { timeout: 30_000 }, () => {
   function createSnapshots(
-    data = mkdtempSync(join(tmpdir(), 'varro-step-snapshots-')),
+    data = mkdtempSync(join(tmpdir(), 'opencode-step-snapshots-')),
     name = 'repo'
   ) {
     temporaryDirectories.push(data);
@@ -1244,7 +1244,7 @@ describe('rewound history', { timeout: 30_000 }, () => {
   function copyHistory(name: string, build: (store: SnapshotStore) => StoredSession[]) {
     let template = templates.get(name);
     if (!template) {
-      const data = mkdtempSync(join(tmpdir(), 'varro-step-rewind-'));
+      const data = mkdtempSync(join(tmpdir(), 'opencode-step-rewind-'));
       templateDirectories.push(data);
       mkdirSync(join(data, 'repo'));
       const store = openSnapshotStore(data);
@@ -1253,7 +1253,7 @@ describe('rewound history', { timeout: 30_000 }, () => {
       template = { data, gitDirectory: store.gitDirectory, sessions: build(store) };
       templates.set(name, template);
     }
-    const data = mkdtempSync(join(tmpdir(), 'varro-step-rewind-'));
+    const data = mkdtempSync(join(tmpdir(), 'opencode-step-rewind-'));
     temporaryDirectories.push(data);
     cpSync(template.data, data, { recursive: true });
     const store = openSnapshotStore(data);

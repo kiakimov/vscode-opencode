@@ -53,7 +53,7 @@ vi.mock('vscode', () => ({
 
 vi.mock('./logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
-const binary = process.env.VARRO_OPENCODE_TEST_BINARY;
+const binary = process.env.OC_VSCODE_OPENCODE_TEST_BINARY;
 
 function createAdapterFixture() {
   let childTree: IsolatedProcessTree | undefined;
@@ -255,7 +255,7 @@ function createAdapterFixture() {
       '---\ndescription: Icon fixture\nmode: subagent\nicon: eye\n---\nDescribe images.\n'
     );
     version =
-      process.env.VARRO_OPENCODE_TEST_VERSION ??
+      process.env.OC_VSCODE_OPENCODE_TEST_VERSION ??
       spawnSync(binary!, ['--version'], { encoding: 'utf8', timeout: 10000 }).stdout.trim();
     {
       await writeFile(
@@ -382,9 +382,9 @@ function createAdapterFixture() {
     await vi.waitFor(async () => expect((await transport.readHealthInfo()).healthy).toBe(true), {
       timeout: 20000,
     });
-    if (process.env.VARRO_OPENCODE_TEST_VERSION)
+    if (process.env.OC_VSCODE_OPENCODE_TEST_VERSION)
       expect((await transport.readHealthInfo()).version).toBe(
-        process.env.VARRO_OPENCODE_TEST_VERSION
+        process.env.OC_VSCODE_OPENCODE_TEST_VERSION
       );
     const eventCount = events.length;
     void transport.startEventStream();
@@ -632,9 +632,9 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
       ['init', '--quiet', '--template='],
       [
         '-c',
-        'user.name=Varro test',
+        'user.name=OpenCode test',
         '-c',
-        'user.email=varro-test@example.invalid',
+        'user.email=opencode-test@example.invalid',
         '-c',
         `core.hooksPath=${hooks}`,
         '-c',
@@ -913,7 +913,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
       });
       await vi.waitFor(
         async () => {
-          // SAFETY: The real adapter returns the canonical Varro message-entry contract.
+          // SAFETY: The real adapter returns the canonical the extension message-entry contract.
           const messages = (await transport.request(
             'GET',
             `/session/${id}/message`
@@ -1082,10 +1082,10 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
 
   it('loads bootstrap catalogs', async () => {
     // Exercise the webview's public health route, not only the process startup probe.
-    const health = parseHealthResponse(await transport.request('GET', '/varro/health'));
+    const health = parseHealthResponse(await transport.request('GET', '/opencode/health'));
     expect(health?.healthy).toBe(true);
-    if (process.env.VARRO_OPENCODE_TEST_VERSION)
-      expect(health?.version).toBe(process.env.VARRO_OPENCODE_TEST_VERSION);
+    if (process.env.OC_VSCODE_OPENCODE_TEST_VERSION)
+      expect(health?.version).toBe(process.env.OC_VSCODE_OPENCODE_TEST_VERSION);
     const agents = await transport.request('GET', '/agent');
     expect(Array.isArray(agents)).toBe(true);
     // Native plugin activation and registry updates are asynchronous.
@@ -1330,7 +1330,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     const session = asRecord(
       await transport.request('POST', '/session', {
         title: 'Adapter fixture',
-        metadata: { varro: { permissionMode: 'default' } },
+        metadata: { opencode: { permissionMode: 'default' } },
       })
     );
     expect(session?.directory).toBe(join(root, 'workspace'));
@@ -1338,12 +1338,12 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     const updated = asRecord(
       await transport.request('PATCH', `/session/${sessionID}`, {
         title: 'Adapter renamed',
-        metadata: { varro: { permissionMode: 'full' } },
+        metadata: { opencode: { permissionMode: 'full' } },
         permission: [{ permission: '*', pattern: '*', action: 'allow' }],
       })
     );
     expect(updated?.title).toBe('Adapter renamed');
-    expect(updated?.metadata).toEqual({ varro: { permissionMode: 'full' } });
+    expect(updated?.metadata).toEqual({ opencode: { permissionMode: 'full' } });
     expect(updated?.permission).toEqual([{ permission: '*', pattern: '*', action: 'allow' }]);
   }, 30000);
 
@@ -1663,7 +1663,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   }, 30000);
 
-  it('displays and revokes untracked saved approvals through the authenticated Varro host path', async () => {
+  it('displays and revokes untracked saved approvals through the authenticated OpenCode host path', async () => {
     expect(authorization).toBeTruthy();
     expect((await fetch(`${url}/api/permission/saved`)).status).toBe(401);
     const created = asRecord(
@@ -1675,7 +1675,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     if (!isString(created?.id)) throw new Error('Missing isolated saved-approval session');
     const id = created.id;
     const directory = join(root, 'workspace');
-    const resource = 'printf varro-untracked-approval *';
+    const resource = 'printf opencode-untracked-approval *';
     const ask = () =>
       transport.request('POST', `/api/session/${id}/permission`, {
         action: 'shell',
@@ -1780,7 +1780,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     );
     if (!isString(created?.id)) throw new Error('Missing isolated saved-permission fixture');
     const id = created.id;
-    const resources = ['varro saved edit fixture one', 'varro saved edit fixture two'];
+    const resources = ['opencode saved edit fixture one', 'opencode saved edit fixture two'];
     const savedIDs: string[] = [];
     try {
       for (const resource of resources) {
@@ -1812,10 +1812,14 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
         savedIDs.push(rule.id);
       }
       const response = await transport.request('PATCH', `/api/permission/saved/${savedIDs[0]}`, {
-        resource: 'varro saved edit fixture narrowed',
+        resource: 'opencode saved edit fixture narrowed',
       });
       expect(response).toMatchObject({
-        data: { id: savedIDs[0], action: 'shell', resource: 'varro saved edit fixture narrowed' },
+        data: {
+          id: savedIDs[0],
+          action: 'shell',
+          resource: 'opencode saved edit fixture narrowed',
+        },
       });
       await expect(
         transport.request('PATCH', `/api/permission/saved/${savedIDs[0]}`, {
@@ -2831,7 +2835,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract with isolated turn 
   it('streams and reconciles an actual tool execution in the fixture', async () => {
     const id = await turn.createSession('Tool execution fixture');
     await turn.request('PATCH', `/session/${id}`, {
-      metadata: { varro: { permissionMode: 'full' } },
+      metadata: { opencode: { permissionMode: 'full' } },
       permission: [{ permission: '*', pattern: '*', action: 'allow' }],
     });
     await turn.request('POST', `/session/${id}/prompt_async`, {
@@ -2922,7 +2926,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract with isolated turn 
     if (compareVersions(health.version ?? '0', '2.4.0') < 0) return context.skip();
     const id = await turn.createSession('Background process fixture');
     await turn.request('PATCH', `/session/${id}`, {
-      metadata: { varro: { permissionMode: 'full' } },
+      metadata: { opencode: { permissionMode: 'full' } },
       permission: [{ permission: '*', pattern: '*', action: 'allow' }],
     });
     await turn.request('POST', `/session/${id}/prompt_async`, {

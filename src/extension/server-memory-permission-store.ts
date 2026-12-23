@@ -4,7 +4,7 @@ import type { Persistence } from '../shared/persistence';
 import { asRecord } from '../shared/type-utils';
 import { logger } from './logger';
 
-const STORAGE_KEY = 'varro.serverMemoryPermissions';
+const STORAGE_KEY = 'opencode.serverMemoryPermissions';
 type Entry = { server: string; rule: OpenCodeServerMemoryPermission };
 
 /** Stored entries keep the API family prefix that earlier releases wrote, so saved rules survive. */

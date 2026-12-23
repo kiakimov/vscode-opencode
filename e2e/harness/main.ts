@@ -13,7 +13,7 @@ import type {
   WebviewRoute,
   WebviewThemeKind,
 } from '../../src/shared/protocol';
-import { isPermissionMode, VARRO_API_ENDPOINTS } from '../../src/shared/protocol';
+import { isPermissionMode, OC_VSCODE_API_ENDPOINTS } from '../../src/shared/protocol';
 import { parseMcpConfigSnippet } from '../../src/shared/mcp-config';
 import { BACKGROUND_OUTPUT_CHUNK_BYTES } from '../../src/shared/background-process';
 import type { BackgroundProcess } from '../../src/shared/background-process';
@@ -232,7 +232,7 @@ export type HarnessComposerState = {
 };
 
 type HarnessWindow = Window & {
-  varroBackgroundProcessFixture?: {
+  openCodeBackgroundProcessFixture?: {
     sessionID: string;
     processes: BackgroundProcess[];
     output: Record<string, string>;
@@ -240,9 +240,9 @@ type HarnessWindow = Window & {
   __initialTheme?: string;
   __initialWebviewState?: InitialWebviewState;
   /** Spec-provided initial webview state, such as settings and queued messages. */
-  varroInitialStateOverrides?: Partial<InitialWebviewState>;
+  openCodeInitialStateOverrides?: Partial<InitialWebviewState>;
   __sendToExtension?: (message: WebviewMessage) => void | Promise<void>;
-  varroPlaybackCapture?: {
+  openCodePlaybackCapture?: {
     session: Session;
     initialMessages: MessageEntry[];
     pendingPermissions?: ScenarioState['pendingPermissions'];
@@ -252,7 +252,7 @@ type HarnessWindow = Window & {
     /** Child sessions, such as running subagents, with their statuses and optional history. */
     childSessions?: { session: Session; status: SessionStatus; messages?: MessageEntry[] }[];
   };
-  __varroE2E?: {
+  __openCodeE2E?: {
     starterWatchId?: number;
     requests: RequestLog[];
     permissionResponses: PermissionResponse[];
@@ -293,13 +293,13 @@ type HarnessWindow = Window & {
 const NO_PROJECT = new URLSearchParams(window.location.search).get('noProject') === '1';
 // Milliseconds before a deferred part's details load. Enables the extension's history projection.
 const DEFER_PARTS_MS = new URLSearchParams(window.location.search).get('deferParts');
-const WORKSPACE_PATH = NO_PROJECT ? '/varro/scratch' : '/workspace/varro';
-const TMP_WORKSPACE_PATH = '/workspace/varro/tmp/e2e-workspace';
+const WORKSPACE_PATH = NO_PROJECT ? '/opencode/scratch' : '/workspace/opencode';
+const TMP_WORKSPACE_PATH = '/workspace/opencode/tmp/e2e-workspace';
 const BASE_TIME = Date.now();
 const loggedOutMcpNames = new Set<string>();
 const THEME = getThemeKind();
 const deferredHistoryRequestResolves: Array<() => void> = [];
-const PERSISTED_MESSAGE_STATE_KEY = 'varro.e2ePersistedMessageState';
+const PERSISTED_MESSAGE_STATE_KEY = 'opencode.e2ePersistedMessageState';
 
 function getThemeKind(): WebviewThemeKind {
   const value = new URLSearchParams(window.location.search).get('theme');
@@ -613,7 +613,7 @@ function nextTimestamp(state: ScenarioState) {
 function makeSession(id: string, title: string, updatedAt: number): Session {
   return {
     id,
-    projectID: 'project-varro',
+    projectID: 'project-opencode',
     directory: WORKSPACE_PATH,
     title,
     version: '1',
@@ -1071,7 +1071,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
   };
 
   if (name === 'session-playback') {
-    const capture = (window as HarnessWindow).varroPlaybackCapture;
+    const capture = (window as HarnessWindow).openCodePlaybackCapture;
     if (!capture?.session?.id) throw new Error('Session playback capture was not injected');
     state.workspacePath = capture.session.directory;
     state.sessions = [structuredClone(capture.session)];
@@ -1356,7 +1356,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         tool: 'bash',
         state: {
           status: 'running',
-          input: { command: 'rm -rf /tmp/varro-sandbox' },
+          input: { command: 'rm -rf /tmp/opencode-sandbox' },
           title: 'Remove temporary sandbox',
           metadata: {},
           time: { start: BASE_TIME - 4_000 },
@@ -1390,7 +1390,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         permission: 'external_directory',
         sessionID: session.id,
         title: 'Allow access to the temporary sandbox?',
-        metadata: { path: '/tmp/varro-sandbox' },
+        metadata: { path: '/tmp/opencode-sandbox' },
         tool: { messageID: assistant.info.id, callID: 'returning-permission-call-1' },
         time: { created: BASE_TIME - 3_900 },
       },
@@ -2070,7 +2070,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
               status: 'completed',
               input:
                 index % 2 === 0
-                  ? { file_path: `/workspace/varro/src/activity-${index}.ts` }
+                  ? { file_path: `/workspace/opencode/src/activity-${index}.ts` }
                   : { command: `npm run activity-${index}` },
               output: 'Completed',
               title: `Activity ${index + 1}`,
@@ -2855,7 +2855,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
     state.readyStatus = {
       state: 'error',
       message:
-        'No verified local OpenCode V2 service. Run "opencode service start", then reconnect Varro.',
+        'No verified local OpenCode V2 service. Run "opencode service start", then reconnect the extension.',
     } as const;
     state.providers = [];
     state.providerDefaults = {};
@@ -3152,7 +3152,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
             tool: 'read',
             state: {
               status: 'completed',
-              input: { filePath: '/workspace/varro/package.json' },
+              input: { filePath: '/workspace/opencode/package.json' },
               output: 'Read package metadata.',
               title: 'Read package metadata',
               metadata: {},
@@ -3265,7 +3265,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         tool: 'read',
         state: {
           status: 'completed',
-          input: { file_path: '/workspace/varro/src/index.ts', offset: 1, limit: 20 },
+          input: { file_path: '/workspace/opencode/src/index.ts', offset: 1, limit: 20 },
           output: '<type>file</type>\n<content>export const value = 1;</content>',
           title: 'Read file',
           metadata: {},
@@ -3282,11 +3282,11 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         state: {
           status: 'completed',
           input: {
-            file_path: '/workspace/varro/src/index.ts',
+            file_path: '/workspace/opencode/src/index.ts',
             old_string: 'value = 1',
             new_string: 'value = 2',
           },
-          output: 'Updated /workspace/varro/src/index.ts',
+          output: 'Updated /workspace/opencode/src/index.ts',
           title: 'Edit file',
           metadata: {
             files: [
@@ -3445,7 +3445,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
               state: {
                 status: 'completed',
                 input: {
-                  file_path: `/workspace/varro/src/tool-${index}.ts`,
+                  file_path: `/workspace/opencode/src/tool-${index}.ts`,
                   offset: index + 1,
                   limit: 20,
                 },
@@ -3465,11 +3465,11 @@ function createScenarioState(name: ScenarioName): ScenarioState {
               state: {
                 status: 'completed',
                 input: {
-                  file_path: `/workspace/varro/src/tool-${index}.ts`,
+                  file_path: `/workspace/opencode/src/tool-${index}.ts`,
                   old_string: 'stable = false',
                   new_string: 'stable = true',
                 },
-                output: `Updated /workspace/varro/src/tool-${index}.ts`,
+                output: `Updated /workspace/opencode/src/tool-${index}.ts`,
                 title: `Edit tool-${index}.ts`,
                 metadata: { additions: 1, deletions: 1 },
                 time: { start: createdAt + 1, end: createdAt + 2 },
@@ -3845,7 +3845,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         tool: 'read',
         state: {
           status: 'error',
-          input: { file_path: '/workspace/varro/src/missing.ts' },
+          input: { file_path: '/workspace/opencode/src/missing.ts' },
           error: 'aborted',
           metadata: {},
           time: { start: BASE_TIME - 4_000, end: BASE_TIME - 3_900 },
@@ -3967,7 +3967,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         tool: 'read',
         state: {
           status: 'completed',
-          input: { file_path: '/workspace/varro/src/components/App.tsx', offset: 1, limit: 20 },
+          input: { file_path: '/workspace/opencode/src/components/App.tsx', offset: 1, limit: 20 },
           output: '<type>file</type>\n<content>export function App() {}</content>',
           title: 'Read file',
           metadata: {},
@@ -3983,7 +3983,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
         tool: 'read',
         state: {
           status: 'completed',
-          input: { file_path: '/workspace/varro/src/components' },
+          input: { file_path: '/workspace/opencode/src/components' },
           output: '<type>directory</type>\n<entries>App.tsx</entries>',
           title: 'Read directory',
           metadata: {},
@@ -4015,7 +4015,7 @@ function createScenarioState(name: ScenarioName): ScenarioState {
       [
         'This answer verifies rich assistant message controls across a realistic response.',
         '',
-        'Use the [release notes](https://example.com/varro/releases) for the rollout checklist.',
+        'Use the [release notes](https://example.com/opencode/releases) for the rollout checklist.',
         '',
         '```ts',
         "export const useful = 'e2e coverage';",
@@ -5497,9 +5497,9 @@ function getSessionTodos(state: ScenarioState, id: string): Todo[] {
   return [];
 }
 
-const HARNESS_NAVIGATION_KEY = 'varro.e2eNavigation';
-const HARNESS_SNAPSHOT_KEY = 'varro.e2eSnapshot';
-const HARNESS_VIEW_STATE_KEY = 'varro.e2eViewState';
+const HARNESS_NAVIGATION_KEY = 'opencode.e2eNavigation';
+const HARNESS_SNAPSHOT_KEY = 'opencode.e2eSnapshot';
+const HARNESS_VIEW_STATE_KEY = 'opencode.e2eViewState';
 const HARNESS_EDITOR_VIEW_ID = 'e2e-editor';
 let harnessView: HarnessView = { surface: 'sidebar' };
 
@@ -5831,7 +5831,7 @@ function buildBaseInitialState(state: ScenarioState): InitialWebviewState {
       harnessView.surface === 'sidebar'
         ? { viewId: 'sidebar', surface: 'sidebar', initialRoute: { type: 'new-session' } }
         : { viewId: HARNESS_EDITOR_VIEW_ID, surface: 'editor', initialRoute: harnessView.route },
-    ...(window as HarnessWindow).varroInitialStateOverrides,
+    ...(window as HarnessWindow).openCodeInitialStateOverrides,
   };
 }
 
@@ -5843,7 +5843,7 @@ function dispatchToWebview(message: unknown) {
   if (typed) {
     const dispatchedMessage: DispatchedMessage = { type: typed.type };
     if (typed.payload !== undefined) dispatchedMessage.payload = typed.payload;
-    (window as HarnessWindow).__varroE2E?.dispatchedMessages?.push(dispatchedMessage);
+    (window as HarnessWindow).__openCodeE2E?.dispatchedMessages?.push(dispatchedMessage);
   }
   window.postMessage(message, '*');
 }
@@ -5970,7 +5970,7 @@ function sendApiResponse(id: number, payload: { data?: unknown; error?: string }
 // The harness plays the extension host's role for Ralph orchestration: this
 // localStorage key emulates the host's Memento persistence (the webview no
 // longer reads it directly - it only mirrors `ralph/state` broadcasts).
-const RALPH_RUNS_KEY = 'varro.ralph.runs';
+const RALPH_RUNS_KEY = 'opencode.ralph.runs';
 
 type HarnessRalphRun = {
   config: {
@@ -6074,7 +6074,7 @@ async function handleApiRequest(
   rawPath: string,
   body: unknown
 ) {
-  const url = new URL(rawPath, 'http://varro.test');
+  const url = new URL(rawPath, 'http://opencode.test');
   const path = url.pathname;
   if (
     new URLSearchParams(window.location.search).has('sessionMoves') &&
@@ -6089,7 +6089,7 @@ async function handleApiRequest(
 
   if (
     method === 'GET' &&
-    /^\/varro\/session\/[^/]+\/diff-summary$/.test(path) &&
+    /^\/opencode\/session\/[^/]+\/diff-summary$/.test(path) &&
     new URLSearchParams(window.location.search).has('locationAlignment')
   ) {
     return {
@@ -6104,7 +6104,7 @@ async function handleApiRequest(
 
   // Summaries for context usage: normal, warning, and error for the active sessions, then
   // the same fill for an inactive idle session and a running one.
-  const contextUsageMatch = path.match(/^\/varro\/session\/([^/]+)\/diff-summary$/);
+  const contextUsageMatch = path.match(/^\/opencode\/session\/([^/]+)\/diff-summary$/);
   if (
     method === 'GET' &&
     contextUsageMatch &&
@@ -6132,7 +6132,7 @@ async function handleApiRequest(
     return summary;
   }
 
-  if (method === 'POST' && /^\/varro\/session\/[^/]+\/followups$/.test(path) && state.followups) {
+  if (method === 'POST' && /^\/opencode\/session\/[^/]+\/followups$/.test(path) && state.followups) {
     const fixture = state.followups;
     const cacheOnly = asRecord(body).cacheOnly === true;
     const delayMs = cacheOnly ? fixture.cacheDelayMs : (fixture.generationDelayMs ?? 0);
@@ -6140,7 +6140,7 @@ async function handleApiRequest(
     return cacheOnly ? fixture.cached : (fixture.generated ?? fixture.cached);
   }
 
-  if (method === 'POST' && path === '/varro/citation-symbols') {
+  if (method === 'POST' && path === '/opencode/citation-symbols') {
     const request = asRecord(body);
     if (!Array.isArray(request.symbols)) throw new Error('Missing citation symbols');
     const delayMs = Number(new URLSearchParams(window.location.search).get('citationCheckDelayMs'));
@@ -6156,7 +6156,7 @@ async function handleApiRequest(
     );
   }
 
-  if (method === 'POST' && path === '/varro/citation-paths') {
+  if (method === 'POST' && path === '/opencode/citation-paths') {
     const request = asRecord(body);
     const paths = request.paths;
     if (!Array.isArray(paths)) throw new Error('Missing citation paths');
@@ -6198,13 +6198,13 @@ async function handleApiRequest(
     /^\/session\/([^/]+)\/background-process(?:\/([^/]+)\/output)?$/
   );
   if (method === 'GET' && /^\/session\/[^/]+\/goal$/.test(path)) {
-    const capture = (window as HarnessWindow).varroPlaybackCapture;
+    const capture = (window as HarnessWindow).openCodePlaybackCapture;
     return capture?.session.id === decodeURIComponent(path.split('/')[2]!)
       ? (capture.goal ?? null)
       : null;
   }
   if (method === 'GET' && backgroundRoute) {
-    const fixture = (window as HarnessWindow).varroBackgroundProcessFixture;
+    const fixture = (window as HarnessWindow).openCodeBackgroundProcessFixture;
     if (!fixture || fixture.sessionID !== decodeURIComponent(backgroundRoute[1]!)) return [];
     if (!backgroundRoute[2]) return structuredClone(fixture.processes);
     const id = decodeURIComponent(backgroundRoute[2]);
@@ -6224,7 +6224,7 @@ async function handleApiRequest(
 
   const backgroundMutation = path.match(/^\/session\/([^/]+)\/background-process\/([^/]+)$/);
   if (backgroundMutation && (method === 'PATCH' || method === 'DELETE')) {
-    const fixture = (window as HarnessWindow).varroBackgroundProcessFixture;
+    const fixture = (window as HarnessWindow).openCodeBackgroundProcessFixture;
     const id = decodeURIComponent(backgroundMutation[2]!);
     const process = fixture?.processes.find((candidate) => candidate.id === id);
     if (!fixture || fixture.sessionID !== decodeURIComponent(backgroundMutation[1]!) || !process)
@@ -6267,7 +6267,7 @@ async function handleApiRequest(
   if (
     startupOptions.has('startupBackgroundPending') &&
     method === 'GET' &&
-    ['/mcp', '/provider/auth', '/experimental/workspace/status', '/varro/session-trash'].includes(
+    ['/mcp', '/provider/auth', '/experimental/workspace/status', '/opencode/session-trash'].includes(
       path
     )
   ) {
@@ -6275,10 +6275,10 @@ async function handleApiRequest(
     return new Promise<never>(() => {});
   }
 
-  if (method === 'GET' && path === '/varro/health') {
+  if (method === 'GET' && path === '/opencode/health') {
     if (
       startupOptions.has('startupHealthRetry') &&
-      state.requests.filter((request) => request.path === '/varro/health').length === 1
+      state.requests.filter((request) => request.path === '/opencode/health').length === 1
     )
       return { healthy: false };
     if (state.healthFailuresRemaining > 0) {
@@ -6306,11 +6306,11 @@ async function handleApiRequest(
     return sessions;
   }
 
-  if (method === 'GET' && path === '/varro/session-trash') {
+  if (method === 'GET' && path === '/opencode/session-trash') {
     return state.recycleBinEntries;
   }
 
-  if (method === 'POST' && path === '/varro/local-image') {
+  if (method === 'POST' && path === '/opencode/local-image') {
     // Deterministic local media response; never read the host filesystem in the harness.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 350));
     const canvas = document.createElement('canvas');
@@ -6328,7 +6328,7 @@ async function handleApiRequest(
     };
   }
 
-  if (method === 'POST' && path === '/varro/remote-image') {
+  if (method === 'POST' && path === '/opencode/remote-image') {
     // Deterministic host response only. This fixture never contacts the supplied URL.
     await new Promise<void>((resolve) => window.setTimeout(resolve, 300));
     const canvas = document.createElement('canvas');
@@ -6341,7 +6341,7 @@ async function handleApiRequest(
     return { url: canvas.toDataURL('image/webp'), hostname: 'images.example' };
   }
 
-  if (method === 'GET' && path === '/varro/workspace-problems') {
+  if (method === 'GET' && path === '/opencode/workspace-problems') {
     return {
       total: 2,
       diagnostics: [
@@ -6361,12 +6361,12 @@ async function handleApiRequest(
     };
   }
 
-  if (method === 'GET' && path === '/varro/session-history-scope') {
+  if (method === 'GET' && path === '/opencode/session-history-scope') {
     return { scope: 'directory', git: true };
   }
 
   if (method === 'GET' && path === '/session/status') {
-    const fixture = (window as HarnessWindow).varroBackgroundProcessFixture;
+    const fixture = (window as HarnessWindow).openCodeBackgroundProcessFixture;
     const count =
       fixture?.processes.filter((process) => process.service && process.status === 'running')
         .length ?? 0;
@@ -6450,7 +6450,7 @@ async function handleApiRequest(
 
   if (
     method === 'GET' &&
-    path === '/varro/opencode-config' &&
+    path === '/opencode/opencode-config' &&
     new URLSearchParams(window.location.search).get('commitModel') === '1'
   ) {
     return {
@@ -6494,7 +6494,7 @@ async function handleApiRequest(
         location: `/home/user/.config/opencode/skills/${name}/SKILL.md`,
       }));
     }
-    if (method === 'GET' && path === VARRO_API_ENDPOINTS.openCodeConfigPermissions) {
+    if (method === 'GET' && path === OC_VSCODE_API_ENDPOINTS.openCodeConfigPermissions) {
       return {
         targetPath: '/workspace/opencode.json',
         projectRules: [],
@@ -6502,7 +6502,7 @@ async function handleApiRequest(
         effectiveRules: globalRules,
       };
     }
-    if (method === 'GET' && path === VARRO_API_ENDPOINTS.openCodeGlobalPermissions) {
+    if (method === 'GET' && path === OC_VSCODE_API_ENDPOINTS.openCodeGlobalPermissions) {
       return { targetPath: globalPath, rules: globalRules, supportsPatterns: false };
     }
   }
@@ -6531,8 +6531,8 @@ async function handleApiRequest(
       : started;
   }
 
-  if (path === VARRO_API_ENDPOINTS.mcpConfigOpen && method === 'POST') return true;
-  if (path === VARRO_API_ENDPOINTS.mcpConfig && method === 'POST') {
+  if (path === OC_VSCODE_API_ENDPOINTS.mcpConfigOpen && method === 'POST') return true;
+  if (path === OC_VSCODE_API_ENDPOINTS.mcpConfig && method === 'POST') {
     const bodyRecord = asRecord(body);
     if (
       !state.mcpDefaults ||
@@ -6554,7 +6554,7 @@ async function handleApiRequest(
     state.mcpDefaults.effective = { ...state.mcpDefaults.global, ...state.mcpDefaults.project };
     return structuredClone(state.mcpDefaults);
   }
-  if (path === VARRO_API_ENDPOINTS.mcpDefaults) {
+  if (path === OC_VSCODE_API_ENDPOINTS.mcpDefaults) {
     if (!state.mcpDefaults) {
       const global = Object.fromEntries(
         Object.entries(state.mcpStatus).map(([name, status]) => [
@@ -6598,15 +6598,15 @@ async function handleApiRequest(
 
   if (
     method === 'POST' &&
-    (path === '/varro/permission/session-allow' ||
-      path === '/varro/permission/project-allow' ||
-      path === '/varro/permission/global-allow')
+    (path === '/opencode/permission/session-allow' ||
+      path === '/opencode/permission/project-allow' ||
+      path === '/opencode/permission/global-allow')
   ) {
     // The rule is saved; the prompt itself is answered by the following reply.
     return null;
   }
 
-  if (method === 'POST' && path === '/varro/permission/judge') {
+  if (method === 'POST' && path === '/opencode/permission/judge') {
     const decision =
       new URLSearchParams(window.location.search).get('judge') === 'ask' ? 'ask' : 'allow';
     return { decision, reason: `Harness judge returned ${decision}.` };
@@ -6639,7 +6639,7 @@ async function handleApiRequest(
     return true;
   }
 
-  if (method === 'GET' && path === '/varro/provider-limit') {
+  if (method === 'GET' && path === '/opencode/provider-limit') {
     if (state.persistedActiveSessionId === 'session-usage-limit') {
       return {
         providerID: url.searchParams.get('providerID') || 'openai',
@@ -6683,7 +6683,7 @@ async function handleApiRequest(
     };
   }
 
-  if (method === 'POST' && path === '/varro/plan/open') {
+  if (method === 'POST' && path === '/opencode/plan/open') {
     const payload = asRecord(body);
     if (typeof payload.content === 'string') {
       state.planOpenRequests.push(payload.content);
@@ -6701,7 +6701,7 @@ async function handleApiRequest(
         : `Mock Session ${state.sessions.length + 1}`;
     const session: Session = {
       id: sessionId,
-      projectID: 'project-varro',
+      projectID: 'project-opencode',
       directory: state.workspacePath,
       title,
       parentID: typeof payload.parentID === 'string' ? payload.parentID : undefined,
@@ -6722,7 +6722,7 @@ async function handleApiRequest(
 
   const commandMatch = path.match(/^\/session\/([^/]+)\/command$/);
   if (commandMatch && method === 'POST') {
-    const capture = (window as HarnessWindow).varroPlaybackCapture;
+    const capture = (window as HarnessWindow).openCodePlaybackCapture;
     const payload = asRecord(body);
     const sessionID = decodeURIComponent(commandMatch[1]!);
     if (capture?.goal && capture.session.id === sessionID && payload.command === 'goal') {
@@ -6744,12 +6744,12 @@ async function handleApiRequest(
       return undefined;
     }
   }
-  const activationMatch = path.match(/^\/varro\/session\/([^/]+)\/activate$/);
+  const activationMatch = path.match(/^\/opencode\/session\/([^/]+)\/activate$/);
   if (activationMatch && method === 'POST') {
     return getSession(state, decodeURIComponent(activationMatch[1]!));
   }
 
-  const permissionModeMatch = path.match(/^\/varro\/session\/([^/]+)\/permission-mode$/);
+  const permissionModeMatch = path.match(/^\/opencode\/session\/([^/]+)\/permission-mode$/);
   if (permissionModeMatch && method === 'POST') {
     const sessionId = decodeURIComponent(permissionModeMatch[1]!);
     const mode = asRecord(body).mode;
@@ -6797,8 +6797,8 @@ async function handleApiRequest(
     return true;
   }
 
-  if (method === 'POST' && path.match(/^\/varro\/session-trash\/[^/]+\/restore$/)) {
-    const match = path.match(/^\/varro\/session-trash\/([^/]+)\/restore$/);
+  if (method === 'POST' && path.match(/^\/opencode\/session-trash\/[^/]+\/restore$/)) {
+    const match = path.match(/^\/opencode\/session-trash\/([^/]+)\/restore$/);
     const rootID = match ? decodeURIComponent(match[1]!) : null;
     const entry = rootID ? state.recycleBinEntries.find((item) => item.rootID === rootID) : null;
     if (!entry) return false;
@@ -6810,8 +6810,8 @@ async function handleApiRequest(
     return true;
   }
 
-  if (method === 'DELETE' && path.match(/^\/varro\/session-trash\/[^/]+\/delete$/)) {
-    const match = path.match(/^\/varro\/session-trash\/([^/]+)\/delete$/);
+  if (method === 'DELETE' && path.match(/^\/opencode\/session-trash\/[^/]+\/delete$/)) {
+    const match = path.match(/^\/opencode\/session-trash\/([^/]+)\/delete$/);
     const rootID = match ? decodeURIComponent(match[1]!) : null;
     const entry = rootID ? state.recycleBinEntries.find((item) => item.rootID === rootID) : null;
     if (!entry) return false;
@@ -6823,7 +6823,7 @@ async function handleApiRequest(
     return true;
   }
 
-  if (method === 'DELETE' && path === '/varro/session-trash') {
+  if (method === 'DELETE' && path === '/opencode/session-trash') {
     for (const entry of state.recycleBinEntries) {
       for (const session of entry.sessions) {
         delete state.messagesBySessionId[session.id];
@@ -7230,8 +7230,8 @@ async function handleApiRequest(
           permission: 'bash',
           sessionID: sessionId,
           title: 'Allow removing the temporary sandbox?',
-          metadata: { command: 'rm -rf /tmp/varro-sandbox' },
-          always: ['rm -rf /tmp/varro-sandbox'],
+          metadata: { command: 'rm -rf /tmp/opencode-sandbox' },
+          always: ['rm -rf /tmp/opencode-sandbox'],
           time: { created: BASE_TIME - 3_800 },
         };
         state.pendingPermissions = [permission];
@@ -7305,7 +7305,7 @@ function installBridge(state: ScenarioState) {
     switch (webviewMessage.type) {
       case 'starters/watch': {
         const { path, watchId } = webviewMessage.payload;
-        if (harnessWindow.__varroE2E) harnessWindow.__varroE2E.starterWatchId = watchId;
+        if (harnessWindow.__openCodeE2E) harnessWindow.__openCodeE2E.starterWatchId = watchId;
         if (path && !new URLSearchParams(window.location.search).has('deferStarters')) {
           dispatchToWebview({
             type: 'starters/update',
@@ -7371,7 +7371,7 @@ function installBridge(state: ScenarioState) {
             state.scenarioName === 'dispose-during-start' &&
             new URLSearchParams(window.location.search).has('holdStartup')
           ) {
-            harnessWindow.__varroE2E!.releaseStartup = dispatch;
+            harnessWindow.__openCodeE2E!.releaseStartup = dispatch;
           } else {
             dispatch();
           }
@@ -7400,22 +7400,22 @@ function installBridge(state: ScenarioState) {
             command: webviewMessage.payload.command,
           };
           if (webviewMessage.payload.title) terminalCommand.title = webviewMessage.payload.title;
-          harnessWindow.__varroE2E?.terminalCommands?.push(terminalCommand);
+          harnessWindow.__openCodeE2E?.terminalCommands?.push(terminalCommand);
         }
         return;
       case 'vscode/open-settings':
-        harnessWindow.__varroE2E?.settingsQueries?.push(webviewMessage.payload.query || '');
+        harnessWindow.__openCodeE2E?.settingsQueries?.push(webviewMessage.payload.query || '');
         return;
       case 'server/restart':
-        if (harnessWindow.__varroE2E) {
-          harnessWindow.__varroE2E.serverRestartCount =
-            (harnessWindow.__varroE2E.serverRestartCount || 0) + 1;
+        if (harnessWindow.__openCodeE2E) {
+          harnessWindow.__openCodeE2E.serverRestartCount =
+            (harnessWindow.__openCodeE2E.serverRestartCount || 0) + 1;
         }
         return;
       case 'files/pick':
-        if (harnessWindow.__varroE2E) {
-          harnessWindow.__varroE2E.filePickCount =
-            (harnessWindow.__varroE2E.filePickCount || 0) + 1;
+        if (harnessWindow.__openCodeE2E) {
+          harnessWindow.__openCodeE2E.filePickCount =
+            (harnessWindow.__openCodeE2E.filePickCount || 0) + 1;
         }
         return;
       case 'files/search': {
@@ -7497,10 +7497,10 @@ function installBridge(state: ScenarioState) {
         });
         return;
       case 'session/export':
-        harnessWindow.__varroE2E?.exportSessionIds?.push(webviewMessage.payload.sessionId);
+        harnessWindow.__openCodeE2E?.exportSessionIds?.push(webviewMessage.payload.sessionId);
         return;
       case 'chat/reveal-draft':
-        harnessWindow.__varroE2E?.revealedDraftViewIds?.push(webviewMessage.payload.viewId);
+        harnessWindow.__openCodeE2E?.revealedDraftViewIds?.push(webviewMessage.payload.viewId);
         return;
       // The session list opens chats in editor tabs; the harness page becomes that tab.
       case 'session/open-in-editor': {
@@ -7526,7 +7526,7 @@ function installBridge(state: ScenarioState) {
         rememberEditorRoute(state, webviewMessage.payload.route);
         return;
       case 'chat/close-draft':
-        harnessWindow.__varroE2E?.closedDraftViewIds?.push(webviewMessage.payload.viewId);
+        harnessWindow.__openCodeE2E?.closedDraftViewIds?.push(webviewMessage.payload.viewId);
         return;
       case 'vscode/open':
         {
@@ -7539,7 +7539,7 @@ function installBridge(state: ScenarioState) {
           if (typeof webviewMessage.payload.kind === 'string') {
             openTarget.kind = webviewMessage.payload.kind;
           }
-          harnessWindow.__varroE2E?.openTargets?.push(openTarget);
+          harnessWindow.__openCodeE2E?.openTargets?.push(openTarget);
         }
         if (typeof webviewMessage.payload.requestId === 'number') {
           const status = /(?:^|[/\\])missing-file\.ts$/.test(webviewMessage.payload.path)
@@ -7581,7 +7581,7 @@ function setUpHarness() {
   const scenarioName = getScenarioName();
   const scenarioState = createScenarioState(scenarioName);
   const harnessWindow = window as HarnessWindow;
-  const previousScenarioName = window.sessionStorage.getItem('varro.e2eScenario');
+  const previousScenarioName = window.sessionStorage.getItem('opencode.e2eScenario');
   const shouldResetStorage = previousScenarioName !== scenarioName;
   const workspaceIdentity = normalizeWorkspaceIdentity(scenarioState.workspacePath);
   const viewStorageSuffix = workspaceIdentity ? `:${workspaceIdentity}` : '';
@@ -7594,49 +7594,49 @@ function setUpHarness() {
     }
     if (scenarioState.persistedActiveSessionId) {
       window.localStorage.setItem(
-        `varro.lastActiveSessionId${viewStorageSuffix}`,
+        `opencode.lastActiveSessionId${viewStorageSuffix}`,
         JSON.stringify(scenarioState.persistedActiveSessionId)
       );
     }
     if (scenarioState.storedState.sessionSelectedAgents) {
       window.localStorage.setItem(
-        'varro.sessionSelectedAgents',
+        'opencode.sessionSelectedAgents',
         JSON.stringify(scenarioState.storedState.sessionSelectedAgents)
       );
     }
     if (scenarioState.storedState.sessionSelectedMcps) {
       window.localStorage.setItem(
-        'varro.sessionSelectedMcps',
+        'opencode.sessionSelectedMcps',
         JSON.stringify(scenarioState.storedState.sessionSelectedMcps)
       );
     }
     if (scenarioState.storedState.sessionPermissionModes) {
       window.localStorage.setItem(
-        'varro.sessionPermissionModes',
+        'opencode.sessionPermissionModes',
         JSON.stringify(scenarioState.storedState.sessionPermissionModes)
       );
     }
     if (scenarioState.storedState.completedSessionResponses) {
       window.localStorage.setItem(
-        'varro.completedSessionResponses',
+        'opencode.completedSessionResponses',
         JSON.stringify(scenarioState.storedState.completedSessionResponses)
       );
     }
     if (scenarioState.storedState.lastSeenSessions) {
       window.localStorage.setItem(
-        'varro.lastSeenSessions',
+        'opencode.lastSeenSessions',
         JSON.stringify(scenarioState.storedState.lastSeenSessions)
       );
     }
     if (scenarioState.storedState.lastOpenedView) {
       window.localStorage.setItem(
-        `varro.lastOpenedView${viewStorageSuffix}`,
+        `opencode.lastOpenedView${viewStorageSuffix}`,
         JSON.stringify(scenarioState.storedState.lastOpenedView)
       );
     }
     if (scenarioState.storedState.ralphRuns) {
       window.localStorage.setItem(
-        'varro.ralph.runs',
+        'opencode.ralph.runs',
         JSON.stringify(scenarioState.storedState.ralphRuns)
       );
     }
@@ -7670,10 +7670,10 @@ function setUpHarness() {
         window.sessionStorage.setItem(viewStateKey, JSON.stringify(value)),
     });
   }
-  window.sessionStorage.setItem('varro.e2eScenario', scenarioName);
+  window.sessionStorage.setItem('opencode.e2eScenario', scenarioName);
   harnessWindow.__initialTheme = THEME;
   harnessWindow.__initialWebviewState = buildInitialState(scenarioState);
-  harnessWindow.__varroE2E = {
+  harnessWindow.__openCodeE2E = {
     requests: scenarioState.requests,
     permissionResponses: scenarioState.permissionResponses,
     externalUrls: scenarioState.externalUrls,
@@ -7759,11 +7759,11 @@ const {
   inputText,
   state: appState,
 } = await import('../../src/webview/lib/app-state');
-(window as HarnessWindow).__varroE2E!.getStartupState = () => ({
+(window as HarnessWindow).__openCodeE2E!.getStartupState = () => ({
   initialized: connectionInitialized(),
   loading: appState.messagesLoading,
 });
-(window as HarnessWindow).__varroE2E!.getComposerState = () => ({
+(window as HarnessWindow).__openCodeE2E!.getComposerState = () => ({
   initialized: connectionInitialized(),
   messagesLoading: appState.messagesLoading,
   workspaceCatalogReloadPending: appState.workspaceCatalogReloadPending,

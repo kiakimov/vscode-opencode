@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderMetadata } from '../types';
 import { createOllamaCloudAdapter } from './ollama-cloud';
-import { VARRO_USER_AGENT } from '../adapter-utils';
+import { OC_VSCODE_USER_AGENT } from '../adapter-utils';
 
 const adapter = createOllamaCloudAdapter();
 const provider: ProviderMetadata = {
@@ -56,7 +56,7 @@ describe('createOllamaCloudAdapter', () => {
         headers: {
           Accept: 'application/json',
           Authorization: 'Bearer ollama-api-key',
-          'User-Agent': VARRO_USER_AGENT,
+          'User-Agent': OC_VSCODE_USER_AGENT,
         },
       })
     );

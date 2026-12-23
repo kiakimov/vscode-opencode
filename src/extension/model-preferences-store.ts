@@ -3,9 +3,9 @@ import type { ModelPreferences } from '../shared/protocol';
 import { parseModelPreferences, parseRequiredModelPreferences } from '../shared/model-preferences';
 import { asRecord } from '../shared/type-utils';
 
-const MODEL_PREFERENCES_KEY = 'varro.modelPreferences';
-const MODEL_PREFERENCES_MIGRATION_KEY = 'varro.modelPreferences.hostMigration.v1';
-const MODEL_PREFERENCES_MIGRATION_BASE_KEY = 'varro.modelPreferences.hostMigrationBase.v1';
+const MODEL_PREFERENCES_KEY = 'opencode.modelPreferences';
+const MODEL_PREFERENCES_MIGRATION_KEY = 'opencode.modelPreferences.hostMigration.v1';
+const MODEL_PREFERENCES_MIGRATION_BASE_KEY = 'opencode.modelPreferences.hostMigrationBase.v1';
 
 export class ModelPreferencesStore {
   private preferences: ModelPreferences;

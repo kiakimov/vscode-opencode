@@ -56,13 +56,13 @@ describe('VS Code install helper', () => {
 
   it('packages once for only the requested editors, overriding the single-editor environment', () => {
     const plan = createVscodeInstallPlan({
-      projectRoot: '/src/varro',
-      packageName: 'varro',
+      projectRoot: '/src/opencode',
+      packageName: 'opencode',
       packageVersion: '0.33.2',
       platform: 'darwin',
       nodePath: '/usr/bin/node',
       npmExecPath: '/npm-cli.js',
-      env: { VARRO_VSCODE_CLI: 'cursor' },
+      env: { OC_VSCODE_VSCODE_CLI: 'cursor' },
       targets: ['code', 'codium', 'code'],
     });
     expect(plan.packageCommand.args).toEqual(['/npm-cli.js', 'run', 'package']);
@@ -70,7 +70,7 @@ describe('VS Code install helper', () => {
     for (const command of plan.installCommands) {
       expect(command.args).toEqual([
         '--install-extension',
-        '/src/varro/varro-0.33.2.vsix',
+        '/src/opencode/opencode-0.33.2.vsix',
         '--force',
       ]);
       expect(command.shell).toBe(false);
@@ -79,8 +79,8 @@ describe('VS Code install helper', () => {
 
   it('defaults to code alone without editor discovery', () => {
     const plan = createVscodeInstallPlan({
-      projectRoot: '/src/varro',
-      packageName: 'varro',
+      projectRoot: '/src/opencode',
+      packageName: 'opencode',
       packageVersion: '0.33.2',
       platform: 'linux',
       nodePath: '/usr/bin/node',
@@ -90,7 +90,7 @@ describe('VS Code install helper', () => {
     expect(plan.installCommands).toHaveLength(1);
     expect(plan.installCommands[0]).toMatchObject({
       command: 'code',
-      args: ['--install-extension', '/src/varro/varro-0.33.2.vsix', '--force'],
+      args: ['--install-extension', '/src/opencode/opencode-0.33.2.vsix', '--force'],
       shell: false,
     });
   });
@@ -98,8 +98,8 @@ describe('VS Code install helper', () => {
   it('accepts explicit --force while keeping force installation for every target', () => {
     const parsed = parseInstallArgs(['--force', '--target', 'code', '--target', 'codium']);
     const plan = createVscodeInstallPlan({
-      projectRoot: '/src/varro',
-      packageName: 'varro',
+      projectRoot: '/src/opencode',
+      packageName: 'opencode',
       packageVersion: '0.33.2',
       platform: 'linux',
       nodePath: '/usr/bin/node',
@@ -113,8 +113,8 @@ describe('VS Code install helper', () => {
 
   it('normalizes bare Windows CLI targets without splitting paths or installing duplicates', () => {
     const plan = createVscodeInstallPlan({
-      projectRoot: 'C:\\src\\varro',
-      packageName: 'varro',
+      projectRoot: 'C:\\src\\opencode',
+      packageName: 'opencode',
       packageVersion: '0.33.2',
       platform: 'win32',
       nodePath: 'node.exe',
@@ -136,16 +136,21 @@ describe('VS Code install helper', () => {
   it('selects only stale VSIX files for this package', () => {
     expect(
       selectStaleVsixFiles(
-        ['varro-0.23.4.vsix', 'varro-0.23.5.vsix', 'other-1.0.0.vsix', 'varro-not-vsix.txt'],
-        'varro'
+        [
+          'opencode-0.23.4.vsix',
+          'opencode-0.23.5.vsix',
+          'other-1.0.0.vsix',
+          'opencode-not-vsix.txt',
+        ],
+        'opencode'
       )
-    ).toEqual(['varro-0.23.4.vsix', 'varro-0.23.5.vsix']);
+    ).toEqual(['opencode-0.23.4.vsix', 'opencode-0.23.5.vsix']);
   });
 
   it('builds a Windows-safe plan without POSIX shell syntax or globbing', () => {
     const plan = createVscodeInstallPlan({
-      projectRoot: 'C:\\src\\varro',
-      packageName: 'varro',
+      projectRoot: 'C:\\src\\opencode',
+      packageName: 'opencode',
       packageVersion: '0.23.5',
       platform: 'win32',
       nodePath: 'C:\\Program Files\\nodejs\\node.exe',
@@ -160,7 +165,7 @@ describe('VS Code install helper', () => {
     });
     expect(plan.installCommands[0]).toMatchObject({
       command: 'code.cmd',
-      args: ['--install-extension', 'C:\\src\\varro\\varro-0.23.5.vsix', '--force'],
+      args: ['--install-extension', 'C:\\src\\opencode\\opencode-0.23.5.vsix', '--force'],
       shell: false,
       env: expect.objectContaining({ NODE_NO_WARNINGS: '1' }),
     });
@@ -174,21 +179,21 @@ describe('VS Code install helper', () => {
     ['parentheses', 'work(trees)'],
     ['quotes', 'work"trees'],
   ])('preserves Windows paths containing %s as single non-shell arguments', (_label, segment) => {
-    const projectRoot = `C:\\${segment}\\varro`;
+    const projectRoot = `C:\\${segment}\\opencode`;
     const vscodeCli = `C:\\${segment}\\VS Code\\bin\\code.cmd`;
     const plan = createVscodeInstallPlan({
       projectRoot,
-      packageName: 'varro',
+      packageName: 'opencode',
       packageVersion: '0.23.5',
       platform: 'win32',
       nodePath: 'C:\\Program Files\\nodejs\\node.exe',
       npmExecPath: 'C:\\Program Files\\nodejs\\node_modules\\npm\\bin\\npm-cli.js',
-      env: { VARRO_VSCODE_CLI: vscodeCli },
+      env: { OC_VSCODE_VSCODE_CLI: vscodeCli },
     });
 
     expect(plan.installCommands[0]).toMatchObject({
       command: vscodeCli,
-      args: ['--install-extension', `${projectRoot}\\varro-0.23.5.vsix`, '--force'],
+      args: ['--install-extension', `${projectRoot}\\opencode-0.23.5.vsix`, '--force'],
       shell: false,
     });
   });

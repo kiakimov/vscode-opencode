@@ -61,7 +61,7 @@ int main(int argc, const char *argv[]) {
     TestResponse *response = [TestResponse new];
     response.notification = notification;
     response.actionIdentifier = strcmp(argv[1], "default") == 0 ? UNNotificationDefaultActionIdentifier : UNNotificationDismissActionIdentifier;
-    VarroNotifications *delegate = [VarroNotifications new];
+    OpenCodeNotifications *delegate = [OpenCodeNotifications new];
     [delegate userNotificationCenter:nil didReceiveNotificationResponse:(UNNotificationResponse *)response withCompletionHandler:^{
       [events addObject:@"complete"];
     }];

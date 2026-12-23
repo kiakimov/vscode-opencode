@@ -55,7 +55,7 @@ type RenameAttempt = {
 };
 
 const RENAME_TIMEOUT_MS = 30_000;
-const TITLE_SESSION_PREFIX = 'Varro session title fallback';
+const TITLE_SESSION_PREFIX = 'OpenCode session title fallback';
 const MAX_PROMPT_CHARS = 8_000;
 // Five 5 MiB images expand to over 33 MiB in base64, before the rest of the turn.
 const TITLE_HISTORY_MAX_BYTES = 40 * 1024 * 1024;

@@ -1,22 +1,22 @@
 # OpenCode V2 support
 
-Varro requires OpenCode V2, starting at 2.0.6. The tested version is 2.5.1.
+The extension requires OpenCode V2, starting at 2.0.6. The tested version is 2.5.1.
 
 See the [usage guide](usage.md#choose-and-update-opencode) for installation and updates.
 
-Since 2.0.0, Varro never starts, stops, updates, or restarts OpenCode, and it talks to OpenCode only through the HTTP API. `local` mode attaches to the user's registered OpenCode V2 service, and `remote` mode attaches to a loopback port. Compatibility reviews below that mention managed `serve` or upgrade arguments, launch ownership, runtime config injection, or database reads describe the managed mode and local-database features that 2.0.0 removed.
+Since 2.0.0, the extension never starts, stops, updates, or restarts OpenCode, and it talks to OpenCode only through the HTTP API. `local` mode attaches to the user's registered OpenCode V2 service, and `remote` mode attaches to a loopback port. Compatibility reviews below that mention managed `serve` or upgrade arguments, launch ownership, runtime config injection, or database reads describe the managed mode and local-database features that 2.0.0 removed.
 
 ## Implementation and verification
 
 - `src/extension/opencode-connection.ts` accepts only V2 version strings and removes startup credentials before logging, including credentials split across process-output chunks.
 - `open-code-process.ts` reads the registered local service (`$XDG_STATE_HOME/opencode/service.json`), verifies its loopback URL, password, listener account, and PID, and keeps its credentials bound to that URL. It also resolves the local CLI for version checks and terminal actions.
 - `open-code-transport.ts` authenticates health, REST, and SSE requests and selects the adapter from validated server responses.
-- `opencode/v2/adapter.ts`, `opencode/v2/projection.ts`, and `opencode/v2/events.ts` translate requests, transcript records, catalogs, permissions, forms, and events into the existing Varro contracts.
-- `opencode/v2/session-state.ts` persists Varro-owned metadata and legacy timestamp overrides under `~/Library/Application Support/Varro/opencode-v2/` on macOS, `%LOCALAPPDATA%\Varro\opencode-v2\` on Windows, and `$XDG_STATE_HOME/varro/opencode-v2/` (default `~/.local/state`) on Linux. When a legacy `$XDG_STATE_HOME/varro/opencode-v2/` directory exists at a different path, Varro links the new path to it and keeps using the existing files. Native metadata updates are available from 2.0.15, but Varro still uses local metadata annotations. Archive changes use the native API when the server advertises its archive field; older servers retain local archive annotations.
-- Varro preserves existing configuration keys accepted by the supported server.
+- `opencode/v2/adapter.ts`, `opencode/v2/projection.ts`, and `opencode/v2/events.ts` translate requests, transcript records, catalogs, permissions, forms, and events into the existing OpenCode contracts.
+- `opencode/v2/session-state.ts` persists the extension's session metadata, prompt delivery and follow-up titles, and legacy timestamp overrides under `~/Library/Application Support/OpenCode for VS Code/opencode-v2/` on macOS, `%LOCALAPPDATA%\OpenCode for VS Code\opencode-v2\` on Windows, and `$XDG_STATE_HOME/opencode-vscode/opencode-v2/` (default `~/.local/state`) on Linux. Native metadata updates are available from 2.0.15, but the extension still uses local metadata annotations. Archive changes use the native API when the server advertises its archive field; older servers retain local archive annotations.
+- The extension preserves existing configuration keys accepted by the supported server.
 
 Session-info statistics, step files, and the session catalog come from the OpenCode API.
-Varro does not read the OpenCode SQLite database.
+The extension does not read the OpenCode SQLite database.
 
 Annotation updates and deletions share a per-session queue within each store instance. A failed
 update does not block later deletion. Cancelled updates check their signal before reading, after
@@ -32,7 +32,7 @@ V2 control records such as agent/model selection are excluded from the transcrip
 Run the v2 editor check after building:
 
 ```sh
-VARRO_SANDBOX_V2_COMMAND=/absolute/path/to/opencode2 node scripts/vscode-sandbox/run.mjs v2-first-run
+OC_VSCODE_SANDBOX_V2_COMMAND=/absolute/path/to/opencode2 node scripts/vscode-sandbox/run.mjs v2-first-run
 ```
 
 The editor profile is disposable, and its OpenCode database is isolated under `artifacts/ai-test-data/`.
@@ -44,7 +44,7 @@ OpenCode V2 does not expose session sharing or arbitrary message deletion. Inlin
 On OpenCode 2.4.0 and later, **Stop process** checks shell ownership, finds the running
 job with the same session and shell IDs, and calls `POST /api/experimental/job/{id}/cancel`.
 This works for services too. It leaves other jobs and the session itself running.
-OpenCode 2.5.1 can wake the agent with a `cancelled` shell result. Varro's session
+OpenCode 2.5.1 can wake the agent with a `cancelled` shell result. The extension's session
 instructions tell the agent to leave the process stopped unless the user asks otherwise.
 
 Older servers, missing job routes (404), and shells without a running job use
@@ -57,7 +57,7 @@ services, and interrupts the session after cancelling its work.
 ### Background-job reconciliation
 
 On v2.2.6+, status snapshots use `/api/experimental/job` for shell, subagent,
-and image jobs. The server-wide list includes descendant-owned jobs; Varro loads
+and image jobs. The server-wide list includes descendant-owned jobs; the extension loads
 their native ancestry once per snapshot and scopes each owner and ancestor to
 the requested workspace. Running jobs and completed/error results still awaiting
 consumption keep idle sessions waiting. Cancelled jobs and shells marked as
@@ -73,7 +73,7 @@ status tracking, not the available cancellation APIs or permission handling.
 
 Project configuration reads now follow v2's documented discovery order through the filesystem
 root, followed by `.opencode` files from farthest to nearest. When an inherited `.opencode`
-config would override a direct local edit, Varro writes the override inside the workspace's
+config would override a direct local edit, the extension writes the override inside the workspace's
 `.opencode` directory. New model-routing overrides retain the inherited native `agents` format.
 Released server fixtures verify
 the ancestor and `.opencode` precedence described in the [v2 configuration guide](https://opencode.ai/v2/docs/config).
@@ -123,7 +123,7 @@ and preservation of Windows separators and casing.
 
 Usage reports include native `session.usage.recorded.1`
 records from each V2 session log. `generate` covers side questions
-and any cache warming from earlier Varro releases that remains in history; title
+and any cache warming from earlier OpenCode releases that remains in history; title
 and compaction records are included separately. The event
 timestamp controls date windows independently of the unchanged session update time.
 Only the owning session's events contribute, without counting step events twice.
@@ -166,7 +166,7 @@ available in v2.0.6. V2.0.5 could not reload that configuration on an attached
 server.
 
 The focused v2.0.6 check changed a provider name in isolated global configuration
-and verified that OpenCode served the new name after Varro requested a reload,
+and verified that OpenCode served the new name after the extension requested a reload,
 with the same server PID. This check is separate from the stream-timeout test,
 which still requires v2.0.20.
 
@@ -180,55 +180,55 @@ The `v2.5.1` tag keeps all 170 HTTP paths from `v2.5.0` and adds an experimental
 secrets endpoint and an `env_secret.updated` event. Existing session, message,
 permission, and form schemas are unchanged. The config patch accepts more
 agent keys, and provider and model metadata gained optional experimental fields.
-Varro displays the new `interrupted` status for nested Code Mode calls using
-its existing stopped-tool styling. On revert commit, Varro already reloads
+The extension displays the new `interrupted` status for nested Code Mode calls using
+its existing stopped-tool styling. On revert commit, the extension already reloads
 message history from the server.
 
 ### 2.5.0 compatibility review
 
 The `v2.5.0` tag keeps all 168 HTTP paths from `v2.4.6` and adds two experimental
-MCP App endpoints. The session, event, permission, and form schemas Varro reads
+MCP App endpoints. The session, event, permission, and form schemas the extension reads
 are unchanged. Code Mode can attach metadata to individual tool calls, and still
-reports file changes in `metadata.files`, where Varro reads them.
+reports file changes in `metadata.files`, where the extension reads them.
 
 ### 2.4.6 compatibility review
 
 Between the `v2.4.5` and `v2.4.6` tags (`891bb1ba27` to `9f37636147`), OpenCode
 kept all 166 HTTP paths and added two experimental endpoints for inspecting a
 session's context. The changes to artifact providers, remote pairing, and the
-removal of `Model.Info.experimental.speed` do not affect requests or fields Varro
-uses. The session, message, permission, form, and event schemas Varro consumes
+removal of `Model.Info.experimental.speed` do not affect requests or fields the extension
+uses. The session, message, permission, form, and event schemas the extension consumes
 are unchanged.
 
 ### 2.4.5 compatibility review
 
 With the experimental `full_codemode` flag enabled, OpenCode emits
 `session.tool.durable` when it saves the data needed to resume a tool call.
-Varro counts the event in the session sequence without changing the tool row.
+The extension counts the event in the session sequence without changing the tool row.
 Running-tool history also omits the server's resume data. A unit test covers
 the event projection; the published-server matrix did not exercise it live.
 
-History can now return text before its matching stream event arrives. Varro
+History can now return text before its matching stream event arrives. The extension
 tracks how much of the displayed part the stream has delivered, so late deltas
 don't duplicate the history text and later repetitions still append.
 
 ### 2.4.4 compatibility review
 
 From `4e517ca498` to `5b84793fac`, OpenCode added managed policies for manual approval
-and saving permission rules. Varro now leaves requests marked `metadata.required: true`
+and saving permission rules. The extension now leaves requests marked `metadata.required: true`
 for the user in every mode. A v2 request without `save` patterns no longer offers a
 standing approval. OpenCode also stopped implicitly unarchiving sessions on prompt
-and changed the experimental blob API, which Varro does not call.
+and changed the experimental blob API, which the extension does not call.
 
 All 763 focused adapter and permission tests passed. Lint, formatting, the TypeScript
 suggestion check, and the build passed. The main typecheck reported 12 nullability
 errors in `src/webview/components/MarkdownRenderer.tsx`; the same errors reproduced
-on clean Varro commit `0959fa3e` with the previous lockfile.
+on clean OpenCode commit `0959fa3e` with the previous lockfile.
 
 ### 2.4.3 compatibility review
 
 From `fc31a48531` to `4e517ca498`, OpenCode kept every HTTP path and added seven
-experimental paths for spaces, feature flags, and browser tunnels. Varro does not
+experimental paths for spaces, feature flags, and browser tunnels. The extension does not
 read the changed experimental machine-status response or subscribe to space events.
 It recognizes `server.connected` by event type, so the new `data.stream` field
 needs no adapter change. Filesystem, PTY, and session shell routes can now return
@@ -268,10 +268,10 @@ bump's verification.
 ### 2.4.0 compatibility review
 
 The new native `video` job kind required validation and waiting-status support.
-Varro now accepts its output path, prefers its native title, and preserves
+The extension now accepts its output path, prefers its native title, and preserves
 descendant ownership and completion/error notification handoff. Cancelled jobs
 remain settled. Subagent notifications now use
-`<background-result kind="subagent">` instead of `<subagent>`. Varro recognizes
+`<background-result kind="subagent">` instead of `<subagent>`. The extension recognizes
 both envelopes for pending child work and strips both from displayed result text,
 while retaining native metadata as the sole source of child attribution. Shell
 notices use the new wrapper too; their command, completion/failure label, and
@@ -282,7 +282,7 @@ Session Stop now uses the new `experimental.job.cancel` route on 2.4.0 and later
 the background-process notes above. The new `experimental.job.updated` SSE event is ephemeral; the existing snapshot
 reconciliation remains valid without subscribing to it. Code Mode file changes
 use the existing `metadata.files` contract. Assistant part rows are now the default;
-Varro's existing local-summary API fallback already handles them.
+the extension's existing local-summary API fallback already handles them.
 
 Other changes remain server-owned: automations are enabled by default and use the
 top-level `automations` setting, replacing `experimental.automations` and
@@ -291,7 +291,7 @@ Video generation is available by default, media tools are renamed to
 `generate_image` and `generate_video`, MCP negotiation defaults to `auto`, and
 ChatGPT subscription model lists follow models.dev. Optional machine, home-memory,
 project-overlay, full Code Mode, and session-search behavior does not require
-Varro UI changes. No user configuration is migrated by this bump.
+OpenCode UI changes. No user configuration is migrated by this bump.
 
 All 1,175 focused adapter, transport, protocol, transcript, local-summary,
 development-compatibility, and component tests pass. The 47 published-server
@@ -300,7 +300,7 @@ adapter matrix. `npm run lint`, `npm run fmt`, `npm run fmt:check`,
 `npm run lint:check`, `npm run typecheck`, `npm run typecheck:suggestions`, and
 `npm run build` pass, with no lint warnings or suggestion diagnostics.
 Evidence uses the `artifacts/opencode-2.4.0-` prefix. The lockfile also synchronizes
-the user's existing Varro `0.36.3` manifest version. npm audit reports zero
+the user's existing the extension `0.36.3` manifest version. npm audit reports zero
 vulnerabilities.
 
 The first published-server matrix passed 161 checks, failed one, and skipped 66
@@ -315,7 +315,7 @@ The fixture now waits up to five seconds for the exact configured model in the
 base configuration directory's native catalog, then submits generation once.
 That focused check passes, preserving the one-provider-call and no-helper-session
 assertions. No production generation retry or readiness workaround was added.
-Cold stateless generation can still use Varro's existing helper fallback after an
+Cold stateless generation can still use the extension's existing helper fallback after an
 explicit model-unavailable response. Keep that fallback and the base-catalog
 precondition rather than retrying admitted inference.
 
@@ -333,9 +333,9 @@ compatibility-summary tests passed afterward. Final evidence is
 ### 2.3.2 compatibility review
 
 V2 replaces four experimental schedule paths with automation paths and adds
-video-generation and blob endpoints. Varro consumes none of those routes.
+video-generation and blob endpoints. The extension consumes none of those routes.
 The remaining 135 paths retain their operations; only the experimental job
-route changes its schema, adding the `codemode` job kind. Varro now validates
+route changes its schema, adding the `codemode` job kind. The extension now validates
 that kind and uses its native title or "Code Mode script" in waiting status.
 Six regression cases failed before the fix. They cover reopening, descendant
 ownership, titles, completion/error handoff, and cancellation.
@@ -343,7 +343,7 @@ ownership, titles, completion/error handoff, and cancellation.
 Consumed SSE names and payloads, session/message/inbox records, permission/form
 schemas, and managed serve/upgrade arguments remain compatible. Nested Code Mode
 permission sources now point to their parent tool row on the server, and denial
-only settles sibling requests for the same source message. No Varro permission
+only settles sibling requests for the same source message. No OpenCode permission
 change is needed.
 
 All 615 focused adapter, transport, event, protocol, and development-compatibility
@@ -366,7 +366,7 @@ dependencies; dependency-security remediation is separate from this bump.
 ### 2.3.0 compatibility review
 
 The new durable `session.step.first-token` event exposed a sequence-accounting
-gap: Varro's broad step-event projection emitted an unknown event name, which
+gap: The extension's broad step-event projection emitted an unknown event name, which
 the event bridge dropped. The next event could then trigger missed-event
 reconciliation. Step projection now handles only its supported event names;
 other durable step events use the existing sequence-only fallback without UI
@@ -378,10 +378,10 @@ Other additions are server-owned: experimental MCP events, provider client
 certificates, freeform model tool inputs, timed-out foreground shells moving to
 the background, shell output retention on interruption, and durable child-session
 reports/recovery. Tool execution still receives object inputs, file edits retain
-their `metadata.files` diffs, and shell metadata retains the fields Varro consumes.
+their `metadata.files` diffs, and shell metadata retains the fields the extension consumes.
 Desktop/TUI, client-store, localization, and site changes require no adaptation.
 
-The dependency install also synchronized the user's existing Varro version,
+The dependency install also synchronized the user's existing OpenCode version,
 `@vscode/vsce`, and `jsdom` manifest edits into the lockfile. npm reported a
 blocked `@vscode/vsce-sign@2.1.1` postinstall because the existing allowlist pins
 `2.1.0`; this bump does not expand install-script permissions.
@@ -417,7 +417,7 @@ unchanged. The script-test phase did not run after the unit failure. Evidence is
 
 ### 2.2.7 compatibility review
 
-Some catalogs no longer wait for plugin activation. Varro subscribes before
+Some catalogs no longer wait for plugin activation. The extension subscribes before
 bootstrap and refreshes routing catalogs on native `agent.updated`,
 `integration.updated`, `command.updated`, and `skill.updated` events. Model and
 provider endpoints still wait where managed policy applies. The expanded
@@ -451,13 +451,13 @@ Original evidence remains in `artifacts/opencode-2.2.7-adapters.log`,
 
 Functionality review:
 
-- Copilot Auto is a server-provided chat-model catalog entry. Varro's existing
+- Copilot Auto is a server-provided chat-model catalog entry. The extension's existing
   picker and model submission can use it without a special routing UI; the server
   owns routing, fallback, and the discount. Signed-in Copilot Auto is not verified
   by fixture-only compatibility checks.
 - Session generation, including side questions and cache-warming pings, now records
   `session.usage.recorded` with `source: "generate"` and updates native session
-  totals. The release review identified a reporting gap because Varro aggregated
+  totals. The release review identified a reporting gap because the extension aggregated
   assistant-message records only. The auxiliary usage implementation above now
   includes these records without inventing messages or model attribution.
 - Console event watches can wake sessions for external changes, but require the
@@ -468,14 +468,14 @@ Functionality review:
   reviewer requests remain valid; revising judge criteria is optional policy work.
 - Manual read/unread controls and side-panel tab shortcuts are app/TUI parity
   choices. ACP steering and direct `@opencode/ai` embedding/image API changes do
-  not affect Varro's HTTP integration.
+  not affect the extension's HTTP integration.
 
 Server-owned fixes cover MCP OAuth refresh locking and transient failures,
 Copilot billing and endpoint refresh, Claude Agent compaction/tool continuity,
 legacy configuration/model capabilities, file tail reads, shell exit/timeout
 messages, and cache-warming timing. These do not require local reimplementation.
 
-The lockfile also synchronizes the pre-existing manifest edits for Varro's version,
+The lockfile also synchronizes the pre-existing manifest edits for the extension's version,
 marked, oxfmt, oxlint, Vite, and the minimatch override. `npm install` reports zero
 vulnerabilities.
 
@@ -526,14 +526,14 @@ OAuth redirect-URL pasting, `websearch.use` policies, and the experimental Code 
 VM. `opencode run` adds `--worktree` and `--archived`, waits for background jobs,
 and cancels sessions/jobs on SIGTERM. Long-lived jobs now keep scripted runs open,
 so CI callers should set a timeout. GUI-plugin themes, code-block registries,
-mobile composer changes, and TUI scroll-on-send settings are not Varro UI changes.
+mobile composer changes, and TUI scroll-on-send settings are not OpenCode UI changes.
 
 Server-owned fixes bound Console config requests to five seconds and MCP startup
 waits before model calls to two seconds, preserve partially specified legacy model
 limits, support Microsoft Store PowerShell, and restore npm upgrade install scripts.
 File/media responses are sandboxed downloads and cross-site API requests are
-restricted. Varro makes these requests in the extension host, not the webview.
-The opt-in `experimental.part_rows` write path remains compatible with Varro's
+restricted. The extension makes these requests in the extension host, not the webview.
+The opt-in `experimental.part_rows` write path remains compatible with the extension's
 existing API fallback for local summaries and separately stored transcript parts.
 
 The lockfile also synchronizes the pre-existing `@azure/msal-node` override to
@@ -557,14 +557,14 @@ compatibility-summary tests passed afterward. Evidence is
 
 Optional additions include artifact APIs/tools and `artifact.updated`, persistent
 terminal renaming with `userTitle` and `persistent-pty.updated`, and percentage
-`compaction.buffer` values. Varro does not consume the changed persistent-PTY
+`compaction.buffer` values. The extension does not consume the changed persistent-PTY
 contract. The direct `@opencode/ai` API refactor does not affect its HTTP client.
 App/TUI, desktop terminal, quote-popup, and styling changes are optional parity work.
 
 Server-owned changes move background-job markers into a SQLite `job` table,
 cancel jobs when deleting their session, coordinate opt-in schedules under `serve`,
 allow local overrides of Console-supplied providers, and bypass environment proxies
-for CLI loopback requests. Varro does not read the old job markers. MCP framing and
+for CLI loopback requests. The extension does not read the old job markers. MCP framing and
 shutdown, compaction limits, reasoning replay, tool diagnostics, and the `bash` to
 `shell` fallback also remain server-owned behavior.
 
@@ -573,7 +573,7 @@ pass, along with 120 local-summary, usage-database, background-work, and native
 decision tests. `npm run lint`, `npm run fmt`, `npm run lint:check`, `npm run typecheck`,
 `npm run typecheck:suggestions`, and `npm run build` pass, with zero suggestion
 diagnostics. Evidence uses the `artifacts/opencode-2.2.5-` prefix. The lockfile
-also synchronizes the existing Varro `0.33.31` manifest version change.
+also synchronizes the existing the extension `0.33.31` manifest version change.
 
 `npm audit` reports two moderate findings in the unchanged development-tool
 chain, `@vscode/vsce` and its `minimatch` dependency, with no automatic fix available.
@@ -591,7 +591,7 @@ compatibility-summary tests passed afterward. Evidence is
 Managed policy adds `integration.connect`, `mcp.use`, `skill.use`, and `plugin.use`.
 Legacy prefixed `integration.use` rules migrate upstream; bare rules now cover
 integration accounts only. Credential creation and connection can return a policy
-denial, which Varro's existing error handling preserves. The new Claude Agent
+denial, which the extension's existing error handling preserves. The new Claude Agent
 provider uses the existing external-authentication contract and requires a separate
 Claude Code installation and login. These are server-owned changes, not local
 configuration migrations.
@@ -601,7 +601,7 @@ and keeps nested tool progress from replacing parent call rows. The portable she
 permission scanner is now always enabled. Schedule Code Mode conditions and the
 opt-in client media-reference helper are optional additions. Breaking direct
 `@opencode/ai` tool/media exports and OpenTUI 0.8 plugin requirements do not affect
-Varro's HTTP client. App/TUI, desktop, and streaming-renderer changes are optional
+the extension's HTTP client. App/TUI, desktop, and streaming-renderer changes are optional
 parity work.
 
 All 301 focused adapter, transcript, transport, and authentication tests pass.
@@ -657,14 +657,14 @@ unrelated lint diagnostic before requiring a repository-wide lint pass.
 ### 2.2.1 compatibility review
 
 The generated client groups experimental methods under `client.experimental`
-and retains deprecated aliases. Varro uses HTTP paths directly, so this regrouping
+and retains deprecated aliases. The extension uses HTTP paths directly, so this regrouping
 does not affect its requests. The native-decision request type now uses the new
 `ExperimentalGenerateDecisionsInput` name instead of its deprecated alias.
 Configuration adds schedules, image generation, and a timezone; model variants
 no longer override prompt-cache settings.
 Provider catalog/authentication, context sizing, throttling, snapshot, and
 Code Mode fixes remain server-owned behavior. Direct `@opencode/ai` provider
-removals do not affect Varro's client dependency. Goal controls, schedules,
+removals do not affect the extension's client dependency. Goal controls, schedules,
 image-generation UI, and app/TUI changes are optional parity work.
 
 The 486 focused adapter/transport/form/decision tests and 603 process/server unit
@@ -685,7 +685,7 @@ No further compatibility fixes are indicated by these checks.
 ### Changed-port credential preparation investigation
 
 The follow-up investigation reproduced the v2.0.5 failure deterministically. This
-was a Varro connection race, not a v2.0.5 contract change or merely a flaky assertion.
+was an OpenCode connection race, not a v2.0.5 contract change or merely a flaky assertion.
 After credential-only discovery followed the replacement to a new port, background
 `prepareForHealthyExistingServer()` called `refreshStartupRegistration()`. Its
 saved-connection probe temporarily assigned the retired record's port to the shared
@@ -733,9 +733,9 @@ invariant and the deterministic overlap test when changing credential preparatio
 The OpenAPI document grows from 124 to 130 paths. It adds optional SSE type
 filtering, chat-default model-type filtering, GUI plugin bundles, usage limits,
 file watching, image/decision generation, and media-blob retrieval. Text generation
-moves to `/api/experimental/generate/text`, retaining Varro's existing path as a
+moves to `/api/experimental/generate/text`, retaining the extension's existing path as a
 deprecated alias. The removed experimental voice-instructions route is not used
-by Varro. Media references require a capability header that Varro does not send;
+by the extension. Media references require a capability header that the extension does not send;
 ordinary message/inbox reads still return inline attachments, including when the
 server's opt-in blob storage is enabled.
 
@@ -752,7 +752,7 @@ Evidence is `artifacts/opencode-2.2.0-adapters.log` and
 `artifacts/opencode-adapters/run-UKFnuB/`. Regression tests cover both released
 admission errors and reject generic, mismatched-model, provider-status, and
 implicit-model failures. Logs use the `artifacts/opencode-2.2.0-` prefix. The
-lockfile also synchronizes the existing manifest edits to Varro's version and
+lockfile also synchronizes the existing manifest edits to the extension's version and
 oxfmt/oxlint versions.
 
 After the fallback fix, the full published-server matrix passed all 149 applicable
@@ -768,7 +768,7 @@ update. No further product fixes are indicated by these checks.
 
 ### 2.2.0 integration catch-ups
 
-Varro now treats the native chat-model catalog as authoritative on 2.2.0+. Configuration fallback
+The extension now treats the native chat-model catalog as authoritative on 2.2.0+. Configuration fallback
 cannot restore image/decision models, excluded models, unavailable providers, or override the
 server's projected model limits. Older V2 keeps its configuration fallback but skips explicit
 non-chat model types. Existing configured-provider source labels and explicit provider-deny filters
@@ -838,12 +838,12 @@ OpenCode version update is retained.
 ### 2.1.3 compatibility review
 
 V2 adds experimental voice-model discovery and hosted voice instruction updates,
-which Varro does not consume. The OpenAPI document also adds the existing optional
+which the extension does not consume. The OpenAPI document also adds the existing optional
 `retryAfterMs` error field. Server-owned fixes cover provider `baseURL` precedence,
 compaction output limits, title generation, legacy `apply_patch` permission
 migration, unsupported agent colors, relative-directory migration, MCP resource
 handling, and instruction deltas. The Windows shared-service default port changes
-to `28894`; Varro discovers registered endpoints and passes its managed port
+to `28894`; the extension discovers registered endpoints and passes its managed port
 explicitly, so it does not depend on the old default. App/TUI highlighting,
 scrolling, and styling changes remain optional parity work.
 
@@ -935,7 +935,7 @@ Reviewed v2.1.1 to v2.1.2, `133b1ebf` through `4b50f5cc`. Consumed local
 HTTP routes, SSE names and envelopes, session/message/inbox shapes,
 permissions/forms, and managed `serve`/upgrade arguments remain compatible.
 Structured errors add optional `retryAfterMs` and the `provider.free-limit`
-type. Varro's existing error projection preserves the message and HTTP status;
+type. The extension's existing error projection preserves the message and HTTP status;
 the new "Free usage limit reached" message matches its existing usage-limit
 notice. The projection does not retain `retryAfterMs`, so a server-supplied reset
 countdown and prompt recall remain optional UI parity work.
@@ -1010,17 +1010,17 @@ released-server archive/edit cases in `opencode-v2.integration.test.ts`.
 
 Reviewed v2.0.32 to v2.1.1, `843a6c51` through `133b1ebf`, including the
 intentional 2.1 HTTP, event, and generated-client contract changes. Tool lifecycle
-events now project `native` replay data into Varro's existing call/result fields,
+events now project `native` replay data into the extension's existing call/result fields,
 with the pre-2.1 `state` and `resultState` fallback retained. Regression tests
 cover called, successful, and failed tools on both shapes.
 
-Text/reasoning and assistant replay fields also become `native`, but Varro does
+Text/reasoning and assistant replay fields also become `native`, but the extension does
 not consume those opaque fields. Compaction no longer requires `recent`; the
 server owns kept-message references and native replacement windows. Updated typed
 fixtures retain the existing compaction divider and status checks. The removed
 transitional `session.compacted` event was not consumed by the v2 adapter.
 
-Key credentials drop `configuration` in favor of `metadata`. Varro already sends
+Key credentials drop `configuration` in favor of `metadata`. The extension already sends
 typed answers through the unchanged integration connection endpoints, rather than
 writing key credentials directly. Session archive filtering, saved-permission
 editing, Gemini Live voice, and experimental todos add optional functionality;
@@ -1167,13 +1167,13 @@ Reviewed v2.0.27 to v2.0.28, `03cb9b9946` through `c5aabae288`.
 Consumed HTTP routes, SSE names and envelopes, session/message/inbox shapes,
 permissions/forms, and managed `serve` arguments are unchanged. Client and OpenAPI
 add optional provider compatibility, cache-format, and request-encoding fields.
-Varro preserves provider/model settings and does not need new compatibility types.
+The extension preserves provider/model settings and does not need new compatibility types.
 
 Promise plugin tool failures retain permission declines and question cancellation;
 the edit tool preserves mixed line endings. Credential activation for plugins,
 Windows ARM64 installation, WinGet upgrades, release highlights, Figma skills,
 app unread state and per-project auto-accept, desktop/TUI rendering, and Console
-changes require no Varro adaptation for this bump.
+changes require no OpenCode adaptation for this bump.
 
 All 937 focused adapter, transcript, inbox, generation, process, transport, state,
 background-work, authentication, and server unit tests passed. Formatting, both
@@ -1196,18 +1196,18 @@ permissions/forms, prompt/inbox operations, and managed `serve` flags remain com
 Checked-in OpenAPI regeneration also includes the external-auth route already present
 in 2.0.26; it is not a new runtime dependency.
 
-Failed idle messages now persist the native execution error. Varro uses that error
+Failed idle messages now persist the native execution error. The extension uses that error
 before its live fallback, retaining the diagnostic and authorization status after reload.
 Regression tests cover failures before the first assistant and between successful steps,
 history and direct-message reads, and precedence over stale live context.
 
 Project archival adds optional `time.archived` and an `archived=true` project-list query.
-Varro does not consume the project inventory. Built-in Code Mode worktree tools retain
+The extension does not consume the project inventory. Built-in Code Mode worktree tools retain
 the generic tool and permission contracts. Provider changes fix Copilot routing and
 interleaved reasoning, Vertex credentials and model routes, environment-key discovery,
 and ChatGPT context limits. Subagent notifications now survive location eviction;
 remote filesystem overrides and well-known configuration propagation are corrected.
-Updater detection and timeouts change without changing Varro's upgrade
+Updater detection and timeouts change without changing the extension's upgrade
 arguments. Remote pairing consent, embedded SDK plugin seeding, desktop/TUI rendering,
 web installation, Console, documentation, and release-branch changes require no adaptation.
 
@@ -1215,7 +1215,7 @@ Model discovery and one-shot generation now wait for location plugins to activat
 The published-server test initially expected custom-model one-shot generation to return
 the older unsupported-model fallback. It now verifies successful generation with exactly
 one provider call and no helper session on 2.0.27, retaining the fallback assertions for
-older releases. Varro's existing one-shot implementation needs no change.
+older releases. The extension's existing one-shot implementation needs no change.
 
 All 863 focused adapter, transcript, inbox, one-shot, process, transport, state, and
 server unit tests passed. The isolated published-2.0.27 custom-model generation
@@ -1230,7 +1230,7 @@ passes. That webview work was left unchanged.
 
 The recovery failures above were reproduced and fixed after the version bump.
 They were not all missed by tests: the opt-in published-server matrix caught them,
-but ordinary unit runs skip those files without `VARRO_OPENCODE_TEST_BINARY`.
+but ordinary unit runs skip those files without `OC_VSCODE_OPENCODE_TEST_BINARY`.
 
 The complete released-server rerun passed all 137 applicable checks:
 
@@ -1247,7 +1247,7 @@ session/message records, permissions/forms, and managed `serve` output remain co
 No adapter changes are required.
 
 Vertex adds a Google Cloud Application Default Credentials connection method with editable
-project and location fields. Varro's existing external-auth flow already supports its typed
+project and location fields. The extension's existing external-auth flow already supports its typed
 form and server-acknowledged completion. Explicit project/location settings now take precedence
 over an ambient Vertex API key. Live Google Cloud sign-in is not verified by this bump.
 
@@ -1255,7 +1255,7 @@ Runtime changes overlap snapshot capture with provider requests while preserving
 ordering, recover corrupt indexes, isolate concurrent captures, pack snapshot objects without
 pruning them, and batch large restores and untracked-file diffs. These retain the consumed
 snapshot and diff contracts. Model catalog updates need no local adaptation. Shared-service
-remote access now persists a random subdomain; Varro does not manage that setting. TUI links,
+remote access now persists a random subdomain; the extension does not manage that setting. TUI links,
 activity disclosure, release tooling, and Console documentation are optional parity work.
 
 All 925 focused adapter, inbox, transcript, provider-dialog, startup/server, state, and transport
@@ -1286,24 +1286,24 @@ Live Google Cloud sign-in and full visual streaming performance remain unverifie
 Reviewed v2.0.24 to v2.0.25, `bd55d4895f` through `62e087ff7b`.
 The release adds external credential references and a `/api/integration/:integrationID/connect/external`
 route. Azure CLI authentication moves from OAuth to this method; AWS named profiles use it too.
-Varro now exposes external methods, submits their typed form answers, and finishes only after
+The extension now exposes external methods, submits their typed form answers, and finishes only after
 the server acknowledges the connection. It does not open a browser or request an OAuth callback.
 Custom string fields remain editable even when the server supplies suggested values, so newly
 created AWS profiles and Azure resources can be entered.
 
 Consumed SSE envelopes, session/message records, permission/form reply routes, and managed
 `serve` output remain compatible. Experimental policy actions replace `permission` with
-`tool.use` and add `integration.use`; Varro's provider-disable rules still use the unchanged
+`tool.use` and add `integration.use`; the extension's provider-disable rules still use the unchanged
 `provider.use` action. Server-native agent defaults no longer ask about external directories.
-Varro continues to project the server's rules without overriding them.
+The extension continues to project the server's rules without overriding them.
 
 Runtime fixes reject incomplete tool arguments without executing repaired input, preserve
 interrupted reasoning safely on follow-up turns, update session timestamps at step boundaries,
 refresh AWS SSO credentials, retain remote configuration during refresh failures, and improve
 ChatGPT cache-affinity headers. File reads gain streaming and range support, and PTY connections
 validate origin and location before upgrading. Client service-ensure decisions are refactored;
-Varro only uses service discovery and retains its own managed startup. Remote pairing, plugin
-runtime packaging, Office previews, desktop, TUI, and GUI changes need no Varro adaptation.
+the extension only uses service discovery and retains its own managed startup. Remote pairing, plugin
+runtime packaging, Office previews, desktop, TUI, and GUI changes need no OpenCode adaptation.
 
 All 851 focused adapter, provider-dialog, credential-store, startup/server, state, and transport
 unit tests passed. Lint, lint check, formatting, both TypeScript checks, and the build passed.
@@ -1324,8 +1324,8 @@ Live Azure/AWS sign-in and full visual streaming performance remain unverified b
 Reviewed v2.0.23 to v2.0.24, `9e96aacd64` through `bd55d4895f`.
 Public HTTP routes, generated request clients, protocol/schema declarations,
 SSE names and payloads, session/message records, permissions, and forms consumed
-by Varro are unchanged. The client shares service-probe and startup-attempt
-bookkeeping between its Promise and Effect implementations; Varro owns its
+by the extension are unchanged. The client shares service-probe and startup-attempt
+bookkeeping between its Promise and Effect implementations; the extension owns its
 transport and managed startup and does not call those helpers. No adapter changes
 are required.
 
@@ -1337,7 +1337,7 @@ updates add native Vercel AI Gateway routing, GitLab Duo reasoning variants,
 Azure completions-shaped routing, and AI SDK v6 provider installation defaults.
 ChatGPT subscription discovery temporarily uses a bundled model allowlist instead
 of its remote model catalog; legacy OpenAI OAuth methods are relabeled Codex.
-These changes need no Varro adaptation. ACP, GUI, TUI, and styling changes are
+These changes need no OpenCode adaptation. ACP, GUI, TUI, and styling changes are
 optional parity work.
 
 The complete matrix logs are under `artifacts/opencode-adapters/run-AjZS5C/`.
@@ -1358,20 +1358,20 @@ initialization route, and structured `LocationNotFoundError` 404 responses for
 missing workspace directories. Existing successful HTTP responses, consumed
 SSE payloads, session/message records, permissions, and forms remain compatible.
 Removed legacy question declarations and the session-event attachment re-export
-are not consumed by Varro. No adapter changes are required.
+are not consumed by the extension. No adapter changes are required.
 
 Runtime changes improve shared-service startup/replacement and terminal handoff,
 Homebrew update selection, Windows installer shell selection, formatter config
 merging, skill invocation controls, and transient MCP connection/catalog retries.
 Summary compaction now honors its configured agent model. Native Cohere, Venice,
-and Google Interactions providers and refreshed model metadata need no Varro
+and Google Interactions providers and refreshed model metadata need no OpenCode
 adaptation. ACP and GUI extension changes are optional parity work.
 
 ### 2.0.22 compatibility review
 
 Reviewed v2.0.21 to v2.0.22, `dd2af0e5fc` through `d259ae7163`.
 Session creation adds an optional native `parentID` and a missing-parent 404.
-Varro retains local parent annotations across its supported v2 range; adopting
+The extension retains local parent annotations across its supported v2 range; adopting
 native child creation is optional parity work. Provider configuration now accepts
 partial model capabilities and `headerTimeout`/`chunkTimeout` values of `false`.
 Worktree errors add `_tag` while retaining `name` and `data`. The removed
@@ -1383,7 +1383,7 @@ Runtime updates default provider header and chunk timeouts to five minutes and
 cap automatic timeout retries at three. Azure deployment discovery, Alibaba and
 DigitalOcean prompt caching, Bedrock tool images, Claude capability defaults,
 MCP disconnection diagnostics, and provider rejection details improve without
-changing Varro's integration. CLI upgrade locking and periodic TUI update checks,
+changing the extension's integration. CLI upgrade locking and periodic TUI update checks,
 ACP forms/workspace support, and the GUI extension refactor require no adaptation.
 
 ### 2.0.21 compatibility review
@@ -1408,7 +1408,7 @@ Reviewed v2.0.19 to v2.0.20, `f02c30eb55` through `8d8a7bc844`.
 The API adds credential list/create routes, optional connection authentication
 status, and optional provider response bodies on structured errors. Existing
 HTTP routes, SSE names, session/message records, forms, and configuration keys
-consumed by Varro remain compatible. Varro already reads diagnostic messages
+consumed by the extension remain compatible. The extension already reads diagnostic messages
 and refreshes catalogs on integration updates. No adapter changes are required.
 
 Runtime changes add ChatGPT token-sharing authentication, improve Console SSO
@@ -1416,7 +1416,7 @@ and expired-credential diagnostics, restrict database file permissions, and
 apply rejection feedback to parallel permission requests. Provider updates
 cover cache controls, Bedrock thinking signatures, Mistral reasoning streaming,
 and Cloudflare Workers AI variants. CLI credential import/export and optional
-shared-service disabling do not change Varro's managed `serve` startup.
+shared-service disabling do not change the extension's managed `serve` startup.
 Dedicated connection-status UI and token-sharing dialogs are optional parity work.
 
 ### 2.0.19 compatibility review
@@ -1424,7 +1424,7 @@ Dedicated connection-status UI and token-sharing dialogs are optional parity wor
 Reviewed v2.0.18 to v2.0.19, `39021dfd67` through `f02c30eb55`.
 The client, protocol, schema, HTTP routes, and SSE contracts are unchanged.
 Session/message records, permissions, forms, and configuration keys consumed by
-Varro remain compatible. No adapter changes are required.
+the extension remain compatible. No adapter changes are required.
 
 Compaction now sizes requests against the model window and retries oversized
 requests with shorter history. Native compaction no longer falls back to a local
@@ -1433,14 +1433,14 @@ for windows of at least 32,000 tokens; explicit buffer settings still apply.
 Provider updates improve cache affinity for child and forked sessions, Gemini
 tool-call replay, Cloudflare configuration, and xAI reasoning variants. Shell
 tools receive agent and session environment variables. CLI authentication, TUI,
-and AI media changes require no Varro adaptation.
+and AI media changes require no OpenCode adaptation.
 
 ### 2.0.18 compatibility review
 
 Reviewed v2.0.16 to v2.0.18, `ac2426e103` through `39021dfd67`.
 The client and protocol add pairing endpoints, and shell records gain an optional
 `signal` field. Existing Basic authentication remains supported; unauthorized
-responses now include a structured error body. Varro checks HTTP status codes and
+responses now include a structured error body. The extension checks HTTP status codes and
 requires no transport or adapter changes for these additions.
 
 ### 2.0.15 compatibility review
@@ -1448,11 +1448,11 @@ requires no transport or adapter changes for these additions.
 Reviewed v2.0.14 to v2.0.15, `8864eb507e` through `a25d304201`.
 The API adds optional metadata to session updates, the `session.metadata.updated`
 event, and project `time.active`. These additions require no adapter change.
-Varro continues to store its metadata overrides locally across the supported v2 range;
+The extension continues to store its metadata overrides locally across the supported v2 range;
 adopting native metadata updates is separate compatibility work for older servers.
 
 The Promise client now preserves base URL path prefixes and throws declared API
-errors as `Error` instances. Varro uses its own HTTP transport and the unchanged
+errors as `Error` instances. The extension uses its own HTTP transport and the unchanged
 client service-discovery API. Existing HTTP routes, SSE envelopes, transcript records,
 configuration, model catalogs, and permission/form contracts remain compatible.
 
@@ -1460,15 +1460,15 @@ configuration, model catalogs, and permission/form contracts remain compatible.
 
 Reviewed v2.0.12 to v2.0.13, `6f655dcbab` through `be4e5a6d06`.
 The 2.0.13 API adds `method: "key" | "oauth"` to credential connection
-records. Varro reads their type and ID and accepts the additional field. HTTP
+records. The extension reads their type and ID and accepts the additional field. HTTP
 routes, SSE envelopes, session/message records, and permission/form contracts
-consumed by Varro require no adaptation.
+consumed by the extension require no adaptation.
 
 V2 also updates server-side Console policy enforcement, AI SDK HTTP hooks,
 subagent prompt-cache affinity, MCP OAuth behavior, and CLI upgrade diagnostics.
 The web-shell authentication change retains authentication on API routes.
 Desktop pairing, provider sign-in presentation, and TUI tabs
-do not require changes to Varro's adapters.
+do not require changes to the extension's adapters.
 
 Reviewed v2.0.13 to v2.0.14, `be4e5a6d06` through `8864eb507e`.
 Client, protocol, schema, server, and CLI source contracts are unchanged.
@@ -1481,14 +1481,14 @@ Reviewed v2.0.11 to v2.0.12, `991b727eb8` through `6f655dcbab`, and the precedin
 v2.0.10 to v2.0.11 range to catch up the implementation notes. The client, protocol, schema,
 and server packages change only their version numbers across these releases. The HTTP routes,
 SSE envelopes, configuration shapes, and session/message, permission, and form contracts
-consumed by Varro are unchanged. No adapter change is required.
+consumed by the extension are unchanged. No adapter change is required.
 
 Upstream restores Anthropic thinking-budget variants, refreshes model metadata, forwards
-Promise-tool cancellation, and reports fatal CLI startup causes on stderr. Varro already
+Promise-tool cancellation, and reports fatal CLI startup causes on stderr. The extension already
 preserves the server's variants and reads both startup output streams. The preceding release
 also fixes provider WebSocket fallback and error decoding, honors session permissions during
 skill and MCP discovery, and adds Vite+ installation support to the CLI updater. These changes
-run in OpenCode and use Varro's existing integration.
+run in OpenCode and use the extension's existing integration.
 
 ### 2.0.10 compatibility review
 
@@ -1502,9 +1502,9 @@ model prices and limits.
 ### 2.0.8 compatibility review
 
 The v2.0.7 to v2.0.8 release diff does not change the HTTP routes, event payloads,
-permissions and questions, or session, message, and part contracts consumed by Varro. Its generated
+permissions and questions, or session, message, and part contracts consumed by the extension. Its generated
 client change expands an experimental configuration policy action, while its other client and core
-changes affect upstream UI tool reconciliation and attachment error labels. No Varro adapter change is
+changes affect upstream UI tool reconciliation and attachment error labels. No OpenCode adapter change is
 required.
 
 ### 2.0.7 compatibility fixes
@@ -1513,7 +1513,7 @@ required.
   so the previous pre-send empty-rule update erased saved allowances. Explicit mode changes still
   apply their rule updates. The released permission engine does honor session rules; the older
   upstream source checkout used at the time did not represent that released behavior.
-- V2's `The user declined this tool call` error uses Varro's permission-rejected presentation and
+- V2's `The user declined this tool call` error uses the extension's permission-rejected presentation and
   remains outside compact completed-work groups.
 - Step-start events use the 2.0.7 `started` timestamp for provider-request timing, with the event
   timestamp as a fallback for older releases.
@@ -1521,5 +1521,5 @@ required.
   unless the caller supplies a value. Inactive conditional defaults remain omitted.
 
 The v2.0.6 to v2.0.7 release diff also adds permission policy enforcement, waits for plugin activation
-before listing integrations, and removes server-side update polling. These use existing Varro APIs.
+before listing integrations, and removes server-side update polling. These use existing OpenCode APIs.
 The new experimental filesystem-write route and ACP/UI changes do not require adapter changes.

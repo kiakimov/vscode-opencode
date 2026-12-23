@@ -32,12 +32,12 @@ test('a tool arriving mid-append does not inherit the elapsed reveal progress', 
     // SAFETY: The isolated browser fixture installs the production-event replay transport.
     const harness = (
       window as typeof window & {
-        __varroE2E: {
+        __openCodeE2E: {
           replayServerEvent(event: ServerEvent): void;
           getSessionMessages(id: string): MessageEntry[];
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     const previous = harness.getSessionMessages(sessionID).at(-1)!;
     const marker = element.querySelector(
       `[data-msg-id="${previous.info.id}"] .rendered-markdown p`
@@ -121,12 +121,12 @@ for (const { width, toolCount } of [
         // SAFETY: The isolated browser fixture installs this event transport and canonical mock store.
         const harness = (
           window as typeof window & {
-            __varroE2E: {
+            __openCodeE2E: {
               replayServerEvent: (event: ServerEvent) => void;
               getSessionMessages: (id: string) => MessageEntry[];
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         const list = document.querySelector<HTMLElement>('.interactive-list')!;
         const marker = document.querySelector<HTMLElement>(
           `[data-msg-id="${messageID}"] .rendered-markdown p`
@@ -334,12 +334,12 @@ test('alternates a long-running tool with queued tools in one-second previews', 
       // SAFETY: This isolated fixture exposes its event transport and canonical session snapshots.
       const harness = (
         window as typeof window & {
-          __varroE2E: {
+          __openCodeE2E: {
             replayServerEvent: (event: ServerEvent) => void;
             getSessionMessages: (id: string) => MessageEntry[];
           };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const startedAt = Date.now();
       for (const id of ['long', 'two', 'three']) {
         const part: ToolPart = {
@@ -415,9 +415,9 @@ test('keeps running tools on both sides of text in place', async ({ page }, test
       // SAFETY: This isolated fixture exposes its typed event transport.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const list = document.querySelector<HTMLElement>('.interactive-list')!;
       const startedAt = Date.now();
       const send = (part: MessageEntry['parts'][number]) =>
@@ -503,9 +503,9 @@ test('keeps running tools in place after the view is hidden and restored', async
       // SAFETY: This isolated fixture exposes its typed event transport.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const list = document.querySelector<HTMLElement>('.interactive-list')!;
       const send = (part: MessageEntry['parts'][number]) =>
         harness.replayServerEvent({ type: 'message.part.updated', properties: { part } });
@@ -580,9 +580,9 @@ test('keeps a single Explored summary across hidden tools, rotation, and complet
       // SAFETY: This isolated fixture exposes its typed event transport.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const startedAt = Date.now();
       const tools = ['before', 'long', 'next', 'after'].map((id): ToolPart => ({
         id: `single-group-${id}`,
@@ -678,9 +678,9 @@ for (const status of ['running', 'completed'] as const) {
         // SAFETY: The isolated fixture exposes its typed event transport.
         const harness = (
           window as typeof window & {
-            __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+            __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         const now = Date.now();
         for (const id of ['first', 'next']) {
           const part: ToolPart = {
@@ -759,9 +759,9 @@ test('reduced motion keeps one running tool per block in place without rotating'
       // SAFETY: This isolated fixture exposes its typed event transport.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const list = document.querySelector<HTMLElement>('.interactive-list')!;
       const startedAt = Date.now();
       const send = (part: MessageEntry['parts'][number]) =>
@@ -847,12 +847,12 @@ for (const destination of ['same message', 'next message'] as const) {
         // SAFETY: This isolated fixture exposes its event transport and canonical session snapshots.
         const harness = (
           window as typeof window & {
-            __varroE2E: {
+            __openCodeE2E: {
               replayServerEvent: (event: ServerEvent) => void;
               getSessionMessages: (id: string) => MessageEntry[];
             };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         const list = document.querySelector<HTMLElement>('.interactive-list')!;
         const marker = document.querySelector<HTMLElement>(
           `[data-msg-id="${messageID}"] .rendered-markdown p`

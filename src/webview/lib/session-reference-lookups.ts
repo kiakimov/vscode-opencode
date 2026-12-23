@@ -99,7 +99,7 @@ function lookupSessionReferenceInScope(
     let outcome: 'found' | 'missing' | 'unavailable' = 'unavailable';
     try {
       if (!isCurrent()) return null;
-      const session = await client.varro.session.reference(id);
+      const session = await client.opencode.session.reference(id);
       if (!isCurrent()) return null;
       lookupOrder.add(id);
       const evicted =

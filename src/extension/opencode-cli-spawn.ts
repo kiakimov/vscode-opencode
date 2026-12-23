@@ -13,7 +13,7 @@ export function describeWindowsCommandRejection(err: Error, command: string): Er
   if (code !== 'ERR_INVALID_ARG_VALUE' || !WINDOWS_COMMAND_REJECTION.test(err.message)) return null;
   const reason = err.message.replace(/\.$/, '');
   return new Error(
-    `Cannot start OpenCode from ${command}: ${reason}. Set varro.server.command in user or remote settings to the full path of an OpenCode executable whose path has no ^, %, double quotes, line breaks, or trailing dot or space.`,
+    `Cannot start OpenCode from ${command}: ${reason}. Set opencode.server.command in user or remote settings to the full path of an OpenCode executable whose path has no ^, %, double quotes, line breaks, or trailing dot or space.`,
     { cause: err }
   );
 }

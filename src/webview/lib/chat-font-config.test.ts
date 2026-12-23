@@ -7,12 +7,12 @@ import {
 
 describe('chat font config', () => {
   afterEach(() => {
-    document.documentElement.style.removeProperty('--varro-chat-font-size');
-    document.documentElement.style.removeProperty('--varro-chat-prose-font-size-offset');
-    document.documentElement.style.removeProperty('--varro-chat-editor-font-size');
-    document.documentElement.style.removeProperty('--varro-chat-font-family');
-    document.documentElement.style.removeProperty('--varro-user-chip-vertical-align');
-    document.documentElement.style.removeProperty('--varro-attachment-label-line-height');
+    document.documentElement.style.removeProperty('--opencode-chat-font-size');
+    document.documentElement.style.removeProperty('--opencode-chat-prose-font-size-offset');
+    document.documentElement.style.removeProperty('--opencode-chat-editor-font-size');
+    document.documentElement.style.removeProperty('--opencode-chat-font-family');
+    document.documentElement.style.removeProperty('--opencode-user-chip-vertical-align');
+    document.documentElement.style.removeProperty('--opencode-attachment-label-line-height');
     vi.restoreAllMocks();
   });
 
@@ -25,18 +25,18 @@ describe('chat font config', () => {
 
     for (const chatFontSize of [13, 17, 15.5]) {
       applyChatFontConfig({ chatFontSize, chatEditorFontSize: 12, chatFontFamily: 'default' });
-      expect(document.documentElement.style.getPropertyValue('--varro-chat-font-size')).toBe(
+      expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-size')).toBe(
         `${chatFontSize}px`
       );
       expect(
-        document.documentElement.style.getPropertyValue('--varro-chat-prose-font-size-offset')
+        document.documentElement.style.getPropertyValue('--opencode-chat-prose-font-size-offset')
       ).toBe(offset);
       const windows = userAgent.includes('Windows');
       expect(
-        document.documentElement.style.getPropertyValue('--varro-user-chip-vertical-align')
+        document.documentElement.style.getPropertyValue('--opencode-user-chip-vertical-align')
       ).toBe(windows ? '0px' : '-1px');
       expect(
-        document.documentElement.style.getPropertyValue('--varro-attachment-label-line-height')
+        document.documentElement.style.getPropertyValue('--opencode-attachment-label-line-height')
       ).toBe(windows ? 'normal' : 'inherit');
     }
   });
@@ -46,22 +46,22 @@ describe('chat font config', () => {
     applyChatFontConfig({ chatFontSize: 13, chatEditorFontSize: 12, chatFontFamily: 'default' });
     applyChatFontConfig({ chatFontSize: 13, chatEditorFontSize: 12, chatFontFamily: 'monospace' });
     expect(
-      document.documentElement.style.getPropertyValue('--varro-user-chip-vertical-align')
+      document.documentElement.style.getPropertyValue('--opencode-user-chip-vertical-align')
     ).toBe('-1px');
     expect(
-      document.documentElement.style.getPropertyValue('--varro-attachment-label-line-height')
+      document.documentElement.style.getPropertyValue('--opencode-attachment-label-line-height')
     ).toBe('inherit');
   });
 
   it('notifies layout owners around a changed font application', () => {
     applyChatFontConfig({ chatFontSize: 13, chatEditorFontSize: 12, chatFontFamily: 'default' });
     const listener = vi.fn(() => {
-      expect(document.documentElement.style.getPropertyValue('--varro-chat-font-size')).toBe(
+      expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-size')).toBe(
         '13px'
       );
     });
     const afterListener = vi.fn(() => {
-      expect(document.documentElement.style.getPropertyValue('--varro-chat-font-size')).toBe(
+      expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-size')).toBe(
         '17px'
       );
     });
@@ -75,11 +75,13 @@ describe('chat font config', () => {
     applyChatFontConfig({ chatFontSize: 17, chatEditorFontSize: 16, chatFontFamily: 'monospace' });
     expect(listener).toHaveBeenCalledOnce();
     expect(afterListener).toHaveBeenCalledOnce();
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-font-size')).toBe('17px');
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-editor-font-size')).toBe(
-      '16px'
+    expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-size')).toBe(
+      '17px'
     );
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-font-family')).toBe(
+    expect(
+      document.documentElement.style.getPropertyValue('--opencode-chat-editor-font-size')
+    ).toBe('16px');
+    expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-family')).toBe(
       'monospace'
     );
 
@@ -88,6 +90,6 @@ describe('chat font config', () => {
     applyChatFontConfig({ chatFontSize: 15, chatEditorFontSize: 14, chatFontFamily: 'default' });
     expect(listener).toHaveBeenCalledOnce();
     expect(afterListener).toHaveBeenCalledOnce();
-    expect(document.documentElement.style.getPropertyValue('--varro-chat-font-family')).toBe('');
+    expect(document.documentElement.style.getPropertyValue('--opencode-chat-font-family')).toBe('');
   });
 });

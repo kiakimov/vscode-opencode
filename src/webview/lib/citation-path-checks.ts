@@ -1,4 +1,4 @@
-import { VARRO_API_ENDPOINTS } from '../../shared/protocol';
+import { OC_VSCODE_API_ENDPOINTS } from '../../shared/protocol';
 import { isAbsolutePath } from './path-display';
 import { apiCall } from './bridge';
 import { isString } from './runtime-values';
@@ -18,7 +18,7 @@ export async function requestPathChecks(
   body: CitationCheckRequest,
   signal: AbortSignal
 ): Promise<CheckResponse> {
-  const values = await apiCall<unknown>('POST', VARRO_API_ENDPOINTS.citationPaths, body, {
+  const values = await apiCall<unknown>('POST', OC_VSCODE_API_ENDPOINTS.citationPaths, body, {
     signal,
     retries: 0,
     timeoutMs: 3_000,

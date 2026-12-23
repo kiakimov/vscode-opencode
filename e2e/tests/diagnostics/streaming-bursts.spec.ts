@@ -19,7 +19,7 @@ for (const width of [390, 1280]) {
       await page.emulateMedia({ reducedMotion: 'no-preference' });
       await page.addInitScript((fixture) => {
         // SAFETY: The isolated playback harness consumes this generated, session-local fixture.
-        (window as typeof window & { varroPlaybackCapture: typeof fixture }).varroPlaybackCapture =
+        (window as typeof window & { openCodePlaybackCapture: typeof fixture }).openCodePlaybackCapture =
           fixture;
       }, capture);
       await page.goto('/e2e/harness/index.html?scenario=session-playback');
@@ -34,14 +34,14 @@ for (const width of [390, 1280]) {
         )
         .toBeLessThanOrEqual(1);
       await page.evaluate(installBurstProbe);
-      await page.evaluate('globalThis.varroBurstProbe.start()');
+      await page.evaluate('globalThis.openCodeBurstProbe.start()');
       const delivery = await page.evaluate(async (entries) => {
         // SAFETY: The session-playback scenario installs this canonical mock transport.
         const harness = (
           window as typeof window & {
-            __varroE2E: { replayServerEvent(event: ServerEvent): void };
+            __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         const started = performance.now();
         const actual = [];
         for (const entry of entries) {
@@ -52,7 +52,7 @@ for (const width of [390, 1280]) {
         }
         return actual;
       }, capture.events);
-      const data = await page.evaluate<BurstProbeData>('globalThis.varroBurstProbe.stop()');
+      const data = await page.evaluate<BurstProbeData>('globalThis.openCodeBurstProbe.stop()');
       const summary = analyzeBurstProbe(data);
       await writeFile(testInfo.outputPath('frames.json'), JSON.stringify(data));
       await writeFile(

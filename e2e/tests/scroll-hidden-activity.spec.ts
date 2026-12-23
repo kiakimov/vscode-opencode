@@ -83,12 +83,12 @@ for (const width of [480, 1442]) {
           // SAFETY: Only the isolated fixture's generated session and replay transport are used.
           const harness = (
             window as typeof window & {
-              __varroE2E: {
+              __openCodeE2E: {
                 getSessionMessages(id: string): MessageEntry[];
                 replayServerEvent(event: ServerEvent): void;
               };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           const assistant = harness
             .getSessionMessages('session-tool-cards')
             .findLast((message) => message.info.role === 'assistant');
@@ -119,12 +119,12 @@ for (const width of [480, 1442]) {
           // SAFETY: The fixture owns this session and all of these tool events.
           const harness = (
             window as typeof window & {
-              __varroE2E: {
+              __openCodeE2E: {
                 getSessionMessages(id: string): MessageEntry[];
                 replayServerEvent(event: ServerEvent): void;
               };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           const assistant = harness
             .getSessionMessages('session-tool-cards')
             .findLast((message) => message.info.role === 'assistant');
@@ -168,12 +168,12 @@ for (const width of [480, 1442]) {
           // SAFETY: This completion affects only the isolated fixture's generated session.
           const harness = (
             window as typeof window & {
-              __varroE2E: {
+              __openCodeE2E: {
                 getSessionMessages(id: string): MessageEntry[];
                 replayServerEvent(event: ServerEvent): void;
               };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           const assistant = harness
             .getSessionMessages('session-tool-cards')
             .findLast((message) => message.info.role === 'assistant');

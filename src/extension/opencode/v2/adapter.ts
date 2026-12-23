@@ -110,7 +110,7 @@ import {
   projectV2ModelCost,
   projectV2Permission,
   projectV2Session,
-  varroAction,
+  openCodeAction,
   v2ModelRef,
   v2Rules,
   isV2TranscriptMessage,
@@ -120,7 +120,7 @@ import {
 } from './projection';
 
 /** The instruction entry that carries host context, because V2 prompt bodies have no system field. */
-const HOST_CONTEXT_ENTRY = 'varro.system';
+const HOST_CONTEXT_ENTRY = 'opencode.system';
 
 type WireRequest = (
   method: string,
@@ -151,7 +151,7 @@ function legacyRules(value: unknown): UnknownRecord[] | undefined {
   return value.map((item) => {
     const rule = asRecord(item) ?? {};
     return {
-      permission: varroAction(String(rule.action)),
+      permission: openCodeAction(String(rule.action)),
       pattern: rule.resource,
       action: rule.effect,
     };
@@ -345,7 +345,7 @@ function v2AuthAnswers(form: FormFields | undefined, value: unknown) {
 
 /**
  * V2 passes rejection feedback to the model verbatim as the tool error. Use the standard rejection wording so
- * the model reads it as a rejection with instructions, and Varro still labels the tool as
+ * the model reads it as a rejection with instructions, and the extension still labels the tool as
  * rejected after reloads.
  */
 function v2PermissionReplyMessage(reply: unknown, message: unknown): string | undefined {
@@ -940,7 +940,18 @@ export class OpenCodeV2Adapter {
       const annotations: UnknownRecord = {};
       if (input.parentID) annotations.parentID = input.parentID;
       if (input.metadata !== undefined) annotations.metadata = input.metadata;
-      if (Object.keys(annotations).length) await this.annotations.update(session.id, annotations);
+      if (Object.keys(annotations).length) {
+        try {
+          await this.annotations.update(session.id, annotations);
+        } catch (error) {
+          // The session exists now. Return it, so the caller can use or clean it up, with the
+          // annotations this process knows; only other windows and reloads lose them.
+          logger.warn(
+            `Could not save local annotations of new session ${session.id}: ${error instanceof Error ? error.message : String(error)}`
+          );
+          return { ...projectV2Session(session), ...annotations };
+        }
+      }
       return this.session(session, options);
     }
     if (route === '/permission' && method === 'GET') {
@@ -990,7 +1001,9 @@ export class OpenCodeV2Adapter {
               !isNativeFormAnswer(input.answer) ||
               Object.keys(input).some((key) => !['kind', 'sessionID', 'answer'].includes(key))
             ) {
-              throw new Error('Native forms require keyed, typed answers. Reload the Varro view.');
+              throw new Error(
+                'Native forms require keyed, typed answers. Reload the OpenCode view.'
+              );
             }
             const native = parseNativeForm(form);
             if (!native || native.fields.some((field) => field.type === 'unsupported')) {
@@ -1592,9 +1605,12 @@ export class OpenCodeV2Adapter {
           (resource) => raw('GET', resource)
         );
         const context = { ...this.contexts.get(sessionID) };
-        const pendingPrompts = this.readPrompts(sessionID, options);
-        if (!options.stripMessageParts) await restoreGenerationTiming(ordered);
-        const prompts = await pendingPrompts;
+        // Both lookups are optional and bounded; await them together so a cancellation of one
+        // never leaves the other rejected and unobserved.
+        const [prompts] = await Promise.all([
+          this.readPrompts(sessionID, options),
+          options.stripMessageParts ? undefined : restoreGenerationTiming(ordered),
+        ]);
         const stepPlacement =
           !options.stripMessageParts && ordered.some(hasV2StepFiles)
             ? await this.readStepPlacement(sessionID, (resource) => data('GET', resource))
@@ -1680,9 +1696,10 @@ export class OpenCodeV2Adapter {
       }
       if (action.startsWith('message/') && method === 'GET') {
         const message = await data<SessionMessageInfo>('GET', `${endpoint}/${action}`);
-        const pendingPrompts = this.readPrompts(sessionID, options);
-        if (!options.stripMessageParts) await restoreGenerationTiming([message]);
-        const prompts = await pendingPrompts;
+        const [prompts] = await Promise.all([
+          this.readPrompts(sessionID, options),
+          options.stripMessageParts ? undefined : restoreGenerationTiming([message]),
+        ]);
         const projected = projectV2Message(
           message,
           sessionID,
@@ -2154,7 +2171,7 @@ export class OpenCodeV2Adapter {
         directory,
         options
       );
-    throw new Error(`OpenCode v2 does not support this Varro operation: ${method} ${route}`);
+    throw new Error(`OpenCode v2 does not support this OpenCode operation: ${method} ${route}`);
   }
 
   private async readBackgroundServiceChoices(
@@ -2704,20 +2721,23 @@ export class OpenCodeV2Adapter {
     raw: (verb: string, path: string) => Promise<unknown>
   ) {
     if (this.hostContextChecked.has(sessionID)) return;
-    this.hostContextChecked.add(sessionID);
     const entries = `/api/experimental/session/${encodeURIComponent(sessionID)}/instructions/entries`;
     try {
       const listed = asRecord(await raw('GET', entries))?.data;
       for (const entry of Array.isArray(listed) ? listed : []) {
         const { key, value } = asRecord(entry) ?? {};
+        // Only another system entry that carries this extension's own citation guidance.
         if (
           isString(key) &&
           key !== HOST_CONTEXT_ENTRY &&
+          key.endsWith('.system') &&
           isString(value) &&
           value.includes(HOST_CONTEXT_MARKER)
         )
           await raw('DELETE', `${entries}/${encodeURIComponent(key)}`);
       }
+      // A failed lookup or removal is retried with the next prompt.
+      this.hostContextChecked.add(sessionID);
     } catch (error) {
       logger.warn(
         `Could not remove stale host context: ${error instanceof Error ? error.message : String(error)}`

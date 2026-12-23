@@ -10,8 +10,8 @@ async function mountAnnotations(page: Page, variant: 'inline' | 'standalone' | '
   await page.evaluate((messageVariant) => {
     // SAFETY: Synthetic events affect only the isolated E2E harness.
     const harness = (
-      window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-    ).__varroE2E;
+      window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+    ).__openCodeE2E;
     if (!harness) throw new Error('Missing E2E harness');
     const info: UserMessage = {
       id: 'annotation-layout-user',
@@ -50,7 +50,7 @@ async function mountAnnotations(page: Page, variant: 'inline' | 'standalone' | '
             type: 'file',
             mime: 'text/plain',
             filename,
-            url: `varro-content:/part/annotation-layout-file-${index}`,
+            url: `opencode-content:/part/annotation-layout-file-${index}`,
             annotation: {
               selectedText: 'Selected passage',
               note:
@@ -128,8 +128,8 @@ test('stacks V2 chip-only prompts flush right with the standard prompt gap', asy
   await page.evaluate(() => {
     // SAFETY: Synthetic events affect only the isolated E2E harness.
     const harness = (
-      window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-    ).__varroE2E;
+      window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+    ).__openCodeE2E;
     if (!harness) throw new Error('Missing E2E harness');
     const created = Date.now();
     const prompts = [

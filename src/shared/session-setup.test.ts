@@ -10,13 +10,13 @@ const PATHS = {
 describe('session setup guide', () => {
   it('reads only well-formed setup metadata', () => {
     expect(
-      getSessionSetupGuideFromMetadata({ varro: { setup: { kind: 'mcp', scope: 'global' } } })
+      getSessionSetupGuideFromMetadata({ opencode: { setup: { kind: 'mcp', scope: 'global' } } })
     ).toEqual({ kind: 'mcp', scope: 'global' });
     expect(
-      getSessionSetupGuideFromMetadata({ varro: { setup: { kind: 'agent', scope: 'global' } } })
+      getSessionSetupGuideFromMetadata({ opencode: { setup: { kind: 'agent', scope: 'global' } } })
     ).toBeNull();
-    expect(getSessionSetupGuideFromMetadata({ varro: { setup: { kind: 'mcp' } } })).toBeNull();
-    expect(getSessionSetupGuideFromMetadata({ varro: { workspaceScope: 'folder' } })).toBeNull();
+    expect(getSessionSetupGuideFromMetadata({ opencode: { setup: { kind: 'mcp' } } })).toBeNull();
+    expect(getSessionSetupGuideFromMetadata({ opencode: { workspaceScope: 'folder' } })).toBeNull();
     expect(getSessionSetupGuideFromMetadata(null)).toBeNull();
   });
 

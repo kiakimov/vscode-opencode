@@ -427,10 +427,10 @@ describe('OpenCode version admission', () => {
 
 describe('AI test server isolation', () => {
   beforeEach(() =>
-    vi.stubEnv('VARRO_TEST_STATE_ROOT', resolvePath('artifacts/ai-test-data/transport-state'))
+    vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', resolvePath('artifacts/ai-test-data/transport-state'))
   );
   it('blocks metadata mutations, health checks, and event connections to an unverified server', async () => {
-    vi.stubEnv('VARRO_TEST_SERVER_URL', 'http://127.0.0.1:49999');
+    vi.stubEnv('OC_VSCODE_TEST_SERVER_URL', 'http://127.0.0.1:49999');
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     const transport = createTransport();
     await expect(
@@ -444,7 +444,7 @@ describe('AI test server isolation', () => {
   });
 
   it('rejects absolute request URLs even when the configured server is verified', async () => {
-    vi.stubEnv('VARRO_TEST_SERVER_URL', 'http://localhost:4096');
+    vi.stubEnv('OC_VSCODE_TEST_SERVER_URL', 'http://localhost:4096');
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
     await expect(
       createTransport().request('PATCH', 'http://127.0.0.1:4097/session/production', {})
@@ -1587,7 +1587,7 @@ describe.skipIf(HOST_PLATFORM === 'win32')('OpenCodeTransport symlinked workspac
 
   beforeEach(async () => {
     stubPlatform(HOST_PLATFORM);
-    root = await realpath(await mkdtemp(join(tmpdir(), 'varro-transport-alias-')));
+    root = await realpath(await mkdtemp(join(tmpdir(), 'opencode-transport-alias-')));
     physical = join(root, 'data', 'Project');
     logical = join(root, 'home', 'Project');
     await mkdir(physical, { recursive: true });

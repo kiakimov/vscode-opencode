@@ -253,8 +253,8 @@ describe('ToolbarPickers', () => {
   it('marks an equivalent UNC workspace spelling as selected', () => {
     renderAndFlush(() => (
       <WorkspacePicker
-        folders={[{ name: 'Varro', path: '\\\\BuildServer\\Projects\\Varro' }]}
-        selectedPath="//buildserver/PROJECTS/varro/"
+        folders={[{ name: 'OpenCode', path: '\\\\BuildServer\\Projects\\OpenCode' }]}
+        selectedPath="//buildserver/PROJECTS/opencode/"
         showPicker={true}
         onToggle={vi.fn()}
         onSelect={vi.fn()}
@@ -262,7 +262,7 @@ describe('ToolbarPickers', () => {
     ));
 
     expect(container?.querySelector('.workspace-picker-button')?.getAttribute('aria-label')).toBe(
-      'Selected workspace: Varro'
+      'Selected workspace: OpenCode'
     );
     expect(container?.querySelector('.toolbar-popover-item')?.getAttribute('aria-current')).toBe(
       'true'

@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import { renderMermaidDiagramHtml } from './mermaid-diagram-html';
 
 /** Webview type of the editor tab that shows one rendered Mermaid diagram. */
-const MERMAID_DIAGRAM_VIEW_TYPE = 'varro.mermaidDiagram';
+const MERMAID_DIAGRAM_VIEW_TYPE = 'opencode.mermaidDiagram';
 
 /**
  * Opens a rendered Mermaid diagram in a new focused editor tab. The tab runs no scripts and

@@ -91,7 +91,7 @@ individual results and `errors`. `frames.json` indexes native images by composit
 `dom-evidence.json` contains application-world identities, geometry, events, and mutations.
 
 The pixel checks currently require dark-theme, unscaled 1:1 native images. Both scripts set
-`VARRO_AI_DEVICE_SCALE_FACTOR=1`, which starts the isolated host with
+`OC_VSCODE_AI_DEVICE_SCALE_FACTOR=1`, which starts the isolated host with
 `--force-device-scale-factor=1`, so a HiDPI display also produces 1:1 frames. The replay opens in
 an editor tab from the sidebar session list; the scripts select that tab's webview by its id. Text comparisons
 only cover stable bracketing DOM bounds; moving or clipped text remains outside their
@@ -152,7 +152,7 @@ alternating frames even without reported missing tiles. Leaving the rule active 
 streaming stalled programmatic bottom follow. Compare both continuous playback and
 the full drag, short prepend and wheel traces with the same inputs. Check
 the actual scroll deltas, missing tiles and pictures in both diff settings. The static
-HTML diagnostic is a separate browser control and does not use Varro's styles.
+HTML diagnostic is a separate browser control and does not use the extension's styles.
 
 ## Compositor attribution
 

@@ -19,7 +19,7 @@ beforeEach(() => {
   vi.mocked(sendMessage).mockReset().mockResolvedValue(true);
   vi.mocked(writeClipboard).mockReset().mockResolvedValue(true);
   vi.mocked(showSessionActionFeedback).mockClear();
-  vi.spyOn(client.varro.session, 'location').mockResolvedValue({
+  vi.spyOn(client.opencode.session, 'location').mockResolvedValue({
     directory: '/worktrees/feature',
     isGitWorktree: true,
     projectDirectory: '/repo',
@@ -61,7 +61,7 @@ describe('worktree location actions', () => {
 
   it('sends a follow-up-style merge prompt to the owning session without consuming the composer', async () => {
     expect(await mergeSessionWorktree('session-1', '/worktrees/feature')).toBe(true);
-    expect(client.varro.session.location).toHaveBeenCalledWith('session-1', {
+    expect(client.opencode.session.location).toHaveBeenCalledWith('session-1', {
       directory: '/worktrees/feature',
     });
     expect(sendMessage).toHaveBeenCalledWith(expect.any(String), {
@@ -93,7 +93,7 @@ describe('worktree location actions', () => {
       projectDirectory: '/worktrees/feature',
     },
   ])('does not send for unverified or stale locations: %j', async (location) => {
-    vi.mocked(client.varro.session.location).mockResolvedValue(location);
+    vi.mocked(client.opencode.session.location).mockResolvedValue(location);
     expect(await mergeSessionWorktree('session-1', '/worktrees/feature')).toBe(false);
     expect(await moveSessionWorktreeResults('session-1', '/worktrees/feature')).toBe(false);
     expect(sendMessage).not.toHaveBeenCalled();

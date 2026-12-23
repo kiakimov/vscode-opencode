@@ -1,4 +1,4 @@
-import { VARRO_API_ENDPOINTS } from '../../../shared/protocol';
+import { OC_VSCODE_API_ENDPOINTS } from '../../../shared/protocol';
 import type { ModelPricingCatalog } from '../../model-pricing';
 import { StartupDiagnostics } from '../../startup-diagnostics';
 import type { RestProxyCallbacks } from '../types';
@@ -30,7 +30,7 @@ export function matchProviders(
     };
 
   const pricingUrl = new URL(payload.path, 'http://localhost');
-  if (method === 'GET' && pricingUrl.pathname === VARRO_API_ENDPOINTS.startupDiagnostics)
+  if (method === 'GET' && pricingUrl.pathname === OC_VSCODE_API_ENDPOINTS.startupDiagnostics)
     return async () => {
       const data = await new StartupDiagnostics(callbacks.server).read(
         explicitWorkspaceDirectory ?? catalog.getCurrentWorkspaceResolutionRoot() ?? undefined,
@@ -38,7 +38,7 @@ export function matchProviders(
       );
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
-  if (method === 'GET' && pricingUrl.pathname === VARRO_API_ENDPOINTS.modelPricing)
+  if (method === 'GET' && pricingUrl.pathname === OC_VSCODE_API_ENDPOINTS.modelPricing)
     return async () => {
       const data = await modelPricing.get(
         pricingUrl.searchParams.get('providerID') ?? '',

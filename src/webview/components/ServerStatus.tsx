@@ -13,7 +13,7 @@ function showOutput() {
 }
 
 function openSettings() {
-  postMessage({ type: 'vscode/open-settings', payload: { query: 'varro.server' } });
+  postMessage({ type: 'vscode/open-settings', payload: { query: 'opencode.server' } });
 }
 
 function ServiceHeading(props: {
@@ -91,7 +91,7 @@ export function ServerStatus() {
             <img
               class="server-status-detecting-logo animate-pulse-soft"
               src={defaultAppState.state.emptyStateLogoUri}
-              alt="Varro"
+              alt="OpenCode"
             />
           </Show>
         </div>

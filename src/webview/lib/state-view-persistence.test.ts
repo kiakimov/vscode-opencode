@@ -64,14 +64,14 @@ describe('main chat view persistence', () => {
     );
     persistence.persistActiveSessionId('session-a');
 
-    expect(savedState['varro.lastOpenedView:/repo-a']).toEqual({
+    expect(savedState['opencode.lastOpenedView:/repo-a']).toEqual({
       type: 'session',
       sessionId: 'session-a',
       directory: '/repo-a',
       timestamp: 1,
     });
-    expect(savedState['varro.lastActiveSessionId:/repo-a']).toBe('session-a');
-    expect(window.localStorage.getItem('varro.lastOpenedView:/repo-a')).toBeNull();
+    expect(savedState['opencode.lastActiveSessionId:/repo-a']).toBe('session-a');
+    expect(window.localStorage.getItem('opencode.lastOpenedView:/repo-a')).toBeNull();
   });
 
   it('keeps separate views and active sessions for each selected folder', async () => {
@@ -90,13 +90,13 @@ describe('main chat view persistence', () => {
     persistence.persistLastOpenedView({ type: 'sessions-list' }, 2);
     persistence.persistActiveSessionId('session-b');
 
-    expect(savedState['varro.lastOpenedView:/repo-a']).toMatchObject({ sessionId: 'session-a' });
-    expect(savedState['varro.lastActiveSessionId:/repo-a']).toBe('session-a');
-    expect(savedState['varro.lastOpenedView:/repo-b']).toEqual({
+    expect(savedState['opencode.lastOpenedView:/repo-a']).toMatchObject({ sessionId: 'session-a' });
+    expect(savedState['opencode.lastActiveSessionId:/repo-a']).toBe('session-a');
+    expect(savedState['opencode.lastOpenedView:/repo-b']).toEqual({
       type: 'sessions-list',
       timestamp: 2,
     });
-    expect(savedState['varro.lastActiveSessionId:/repo-b']).toBe('session-b');
+    expect(savedState['opencode.lastActiveSessionId:/repo-b']).toBe('session-b');
   });
 
   it('normalizes Windows folder identities', async () => {
@@ -112,7 +112,7 @@ describe('main chat view persistence', () => {
     persistence.persistLastOpenedView({ type: 'sessions-list' }, 4);
 
     const views = Object.entries(savedState).filter(([key]) =>
-      key.startsWith('varro.lastOpenedView:')
+      key.startsWith('opencode.lastOpenedView:')
     );
     expect(views).toHaveLength(1);
     expect(views[0]?.[1]).toEqual({ type: 'sessions-list', timestamp: 4 });
@@ -127,7 +127,7 @@ describe('main chat view persistence', () => {
       { type: 'session', sessionId: 'editor-session', directory: '/repo-a' },
       4
     );
-    expect(savedState['varro.lastOpenedView']).toMatchObject({ sessionId: 'editor-session' });
-    expect(savedState['varro.lastOpenedView:/repo-a']).toBeUndefined();
+    expect(savedState['opencode.lastOpenedView']).toMatchObject({ sessionId: 'editor-session' });
+    expect(savedState['opencode.lastOpenedView:/repo-a']).toBeUndefined();
   });
 });

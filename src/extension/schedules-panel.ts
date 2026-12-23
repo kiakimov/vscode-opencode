@@ -28,7 +28,7 @@ const CONTROLS: ReadonlySet<string> = new Set<ScheduleControl>(['pause', 'resume
 
 /** The Schedules editor tab. One tab is reused; closing it stops the fast polling cadence. */
 export class SchedulesPanel {
-  static readonly viewType = 'varro.schedules';
+  static readonly viewType = 'opencode.schedules';
   private panel: vscode.WebviewPanel | undefined;
   private disposables: vscode.Disposable[] = [];
   private unsubscribe: (() => void) | undefined;

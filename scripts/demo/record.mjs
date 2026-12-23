@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
-import { isolateVarroTestState } from '../varro-test-state.mjs';
+import { isolateOpenCodeTestState } from '../opencode-test-state.mjs';
 import {
   executeVscodeCommand,
   resizeVscodeSidebar,
@@ -34,7 +34,7 @@ const extension = path.join(scratch, 'extension');
 const manifest = JSON.parse(await readFile(path.join(root, 'package.json'), 'utf8'));
 const shots = [];
 // The status bar shows the newest published OpenCode v2 release. Offline runs
-// fall back to the client version Varro was last tested with.
+// fall back to the client version the extension was last tested with.
 async function latestOpenCodeVersion() {
   try {
     const { stdout } = await run('npm', ['view', '@opencode/cli', 'version'], { timeout: 20000 });
@@ -217,7 +217,7 @@ try {
     format: 'cjs',
     target: 'node22',
     external: ['vscode'],
-    define: { __VARRO_VERSION__: JSON.stringify(manifest.version) },
+    define: { __OC_VSCODE_VERSION__: JSON.stringify(manifest.version) },
     plugins: [
       {
         name: 'demo-data',
@@ -264,18 +264,18 @@ try {
     'update.mode': 'none',
     'telemetry.telemetryLevel': 'off',
     'security.workspace.trust.enabled': false,
-    'varro.server.mode': 'remote',
-    'varro.permissions.defaultMode': 'default',
-    'varro.followups.model': edition.routes.followup,
-    'varro.commitMessage.model': edition.routes.commit,
-    'varro.permissions.approveModel': edition.routes.approve,
-    'varro.walkthrough.model': edition.routes.review,
+    'opencode.server.mode': 'remote',
+    'opencode.permissions.defaultMode': 'default',
+    'opencode.followups.model': edition.routes.followup,
+    'opencode.commitMessage.model': edition.routes.commit,
+    'opencode.permissions.approveModel': edition.routes.approve,
+    'opencode.walkthrough.model': edition.routes.review,
   };
   await writeFile(path.join(profile, 'User/settings.json'), JSON.stringify(settings));
   await writeFile(
     path.join(profile, 'User/keybindings.json'),
     JSON.stringify([
-      { key: 'f7', command: 'varro.chat.showFileDiffs' },
+      { key: 'f7', command: 'opencode.chat.showFileDiffs' },
       { key: 'f8', command: 'workbench.action.toggleAuxiliaryBar' },
       { key: 'f9', command: 'workbench.action.toggleSidebarVisibility' },
       { key: 'f10', command: 'workbench.view.scm' },
@@ -295,10 +295,10 @@ try {
       .filter((key) => process.env[key])
       .map((key) => [key, process.env[key]])
   );
-  await isolateVarroTestState(env, scratch);
+  await isolateOpenCodeTestState(env, scratch);
   Object.assign(env, {
-    VARRO_DEMO_WORKSPACE: workspace,
-    VARRO_DEMO_OPENCODE_VERSION: opencodeVersion,
+    OC_VSCODE_DEMO_WORKSPACE: workspace,
+    OC_VSCODE_DEMO_OPENCODE_VERSION: opencodeVersion,
     XDG_DATA_HOME: path.join(scratch, 'data'),
     XDG_CONFIG_HOME: path.join(scratch, 'config'),
     XDG_CACHE_HOME: path.join(scratch, 'cache'),
@@ -354,11 +354,11 @@ try {
   await page.locator('.monaco-workbench').waitFor({ timeout: 30000 });
   viewport = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }));
   if (await page.locator('.part.sidebar').isVisible()) await page.keyboard.press('F9');
-  const sidebarFrame = page.locator('iframe.webview[src*="extensionId=koltyakov.varro"]');
+  const sidebarFrame = page.locator('iframe.webview[src*="extensionId=kiakimov.opencode"]');
   try {
     await sidebarFrame.waitFor({ timeout: 6000 });
   } catch {
-    await executeVscodeCommand(port, 'Varro: Focus Chat');
+    await executeVscodeCommand(port, 'OpenCode: Focus Chat');
   }
   const panel = page.locator('.part.auxiliarybar');
   await sidebarFrame.waitFor();
@@ -470,7 +470,7 @@ try {
         sidebarWidthPx,
         theme: settings['workbench.colorTheme'],
         modernUI: settings['workbench.experimental.modernUI'],
-        varroVersion: manifest.version,
+        openCodeVersion: manifest.version,
         opencodeVersion,
         revision: revision.trim(),
         webviewBuild: (

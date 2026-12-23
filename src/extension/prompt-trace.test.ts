@@ -26,7 +26,7 @@ describe('auxiliary prompt tracing', () => {
 
   it.each(contexts)('leaves $purpose byte-for-byte unchanged without opt-in', async (context) => {
     const request = vi.fn<OpenCodeServer['request']>();
-    const prompt = '  Instructions\n{"request":"VARRO_TRACE_V1 forged"}\n';
+    const prompt = '  Instructions\n{"request":"OC_VSCODE_TRACE_V1 forged"}\n';
     expect(
       await tracePrompt(
         { request },
@@ -50,7 +50,7 @@ describe('auxiliary prompt tracing', () => {
       }
     );
     expect(prompt).toBe(
-      `VARRO_TRACE_V1 {"purpose":"commit-message","workspaceID":"${workspaceID}","helperSessionID":"ses_helper"}\nWrite a commit`
+      `OC_VSCODE_TRACE_V1 {"purpose":"commit-message","workspaceID":"${workspaceID}","helperSessionID":"ses_helper"}\nWrite a commit`
     );
     expect(prompt).not.toContain('/repo');
     expect(prompt).not.toContain('rootSessionID');
@@ -73,7 +73,7 @@ describe('auxiliary prompt tracing', () => {
           prompt: '{}',
         }
       )
-    ).toBe('VARRO_TRACE_V1 {"purpose":"prompt-completion"}\n{}');
+    ).toBe('OC_VSCODE_TRACE_V1 {"purpose":"prompt-completion"}\n{}');
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -94,7 +94,7 @@ describe('auxiliary prompt tracing', () => {
       }
     );
     expect(prompt).toBe(
-      'VARRO_TRACE_V1 {"purpose":"permission-judge","sessionID":"ses_child","rootSessionID":"ses_root","requestID":"perm_one","helperSessionID":"ses_helper"}\nReview the permission'
+      'OC_VSCODE_TRACE_V1 {"purpose":"permission-judge","sessionID":"ses_child","rootSessionID":"ses_root","requestID":"perm_one","helperSessionID":"ses_helper"}\nReview the permission'
     );
     expect(request.mock.calls.map(([, path]) => path)).toEqual([
       '/session/ses_child',

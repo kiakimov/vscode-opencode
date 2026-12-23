@@ -16,7 +16,7 @@ for (const separator of ['\n', ' ']) {
       time: { created: 1, updated: 1 },
     };
     const prompt = "What's on the image?";
-    const imagePath = '/var/folders/90/varro-drops/drop-1/Image_1';
+    const imagePath = '/var/folders/90/opencode-drops/drop-1/Image_1';
     const message: MessageEntry = {
       info: {
         id: 'prompt-vision',

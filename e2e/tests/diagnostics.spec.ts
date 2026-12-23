@@ -5,10 +5,10 @@ test('About copies diagnostics without local paths and waits for export acknowle
   page,
 }) => {
   const data = {
-    name: 'Varro',
+    name: 'OpenCode',
     description: 'OpenCode workbench',
     logoUri: '',
-    varroVersion: '0.28.9',
+    openCodeVersion: '0.28.9',
     cliVersion: '2.1.4',
     installMethod: 'bun',
     installedOn: 'Oct 1, 2026, 9:45:12 AM',

@@ -10,7 +10,7 @@ Upstream: https://chromium.googlesource.com/chromium/src/+/9e4f33e7f601a78bcc545
 Bug: https://crbug.com/519655838
 Review: https://chromium-review.googlesource.com/c/chromium/src/+/8130409
 
-Retained for an Electron/Chromium source build, not for applying to Varro or
+Retained for an Electron/Chromium source build, not for applying to the extension or
 an installed VS Code bundle. See ../webview-resize-clipping.md for native
 verification and the remaining real-chat clipping limitation.
 

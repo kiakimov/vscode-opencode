@@ -192,7 +192,7 @@ describe('chat text annotation', () => {
       const textarea = await openEditor();
       flushSolid();
       expect(document.querySelectorAll('style[data-chat-annotation-highlight]')).toHaveLength(1);
-      const highlight = highlights.get('varro-chat-annotation-selection');
+      const highlight = highlights.get('opencode-chat-annotation-selection');
       expect([...highlight!][0]!.toString()).toBe('Selected chat passage');
       window.getSelection()?.removeAllRanges();
       flushSolid();

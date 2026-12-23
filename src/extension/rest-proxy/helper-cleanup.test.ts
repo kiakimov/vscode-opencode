@@ -24,14 +24,14 @@ describe('RestProxy helper-cleanup', () => {
       {
         id: 'renamed-session',
         directory: '/repo',
-        title: 'Varro permission judge: ordinary-session',
+        title: 'OpenCode permission judge: ordinary-session',
         permission: [{ permission: '*', pattern: '*', action: 'ask' }],
         time: { updated: Date.now() - 180_000 },
       },
       {
         id: 'legacy-judge',
         directory: '/repo',
-        title: 'Varro permission judge: per_legacy',
+        title: 'OpenCode permission judge: per_legacy',
         permission: legacyJudgePermission,
         time: { updated: Date.now() - 180_000 },
       },
@@ -39,7 +39,7 @@ describe('RestProxy helper-cleanup', () => {
         id: 'marked-judge',
         directory: '/repo',
         title: 'Internal helper',
-        metadata: { varroInternal: 'permission-judge' },
+        metadata: { openCodeInternal: 'permission-judge' },
         time: { updated: Date.now() - 180_000 },
       },
     ];
@@ -79,7 +79,7 @@ describe('RestProxy helper-cleanup', () => {
       id: 'missing-helper',
       directory: '/repo',
       title: 'Internal helper',
-      metadata: { varroInternal: 'permission-judge' },
+      metadata: { openCodeInternal: 'permission-judge' },
       time: { updated: Date.now() - 180_000 },
     };
     const serverRequest = vi.fn((method: string) =>
@@ -111,7 +111,7 @@ describe('RestProxy helper-cleanup', () => {
       id: 'retry-helper',
       directory: '/repo',
       title: 'Internal helper',
-      metadata: { varroInternal: 'permission-judge' },
+      metadata: { openCodeInternal: 'permission-judge' },
       time: { updated: 800_000 },
     };
     let deleteAttempts = 0;
@@ -261,7 +261,7 @@ describe('RestProxy helper-cleanup', () => {
       id: 'sibling-judge',
       directory: '/repo-b',
       title: 'Internal helper',
-      metadata: { varroInternal: 'permission-judge' },
+      metadata: { openCodeInternal: 'permission-judge' },
       time: { updated: Date.now() - 180_000 },
     };
     const serverRequest = vi.fn(

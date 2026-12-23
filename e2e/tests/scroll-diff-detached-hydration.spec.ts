@@ -28,7 +28,7 @@ async function installDeferredEditTail(page: Page) {
       const sessionID = 'session-diff-preview-large-transcript';
       const host = window as ProbeWindow & {
         __sendToExtension: (message: WebviewMessage) => void;
-        __varroE2E: {
+        __openCodeE2E: {
           getSessionMessages: (id: string) => Array<{ info: Record<string, unknown> }>;
           updateMessageInfo: (info: Record<string, unknown>) => void;
           updateMessagePart: (part: unknown) => void;
@@ -98,7 +98,7 @@ async function installDeferredEditTail(page: Page) {
         addLiveEdit(step) {
           // A later edit in the same busy turn completes below the reader.
           const part = editPart(step, files);
-          host.__varroE2E.updateMessagePart(part);
+          host.__openCodeE2E.updateMessagePart(part);
           emit('message.part.updated', { part });
         },
       };
@@ -117,11 +117,11 @@ async function installDeferredEditTail(page: Page) {
         if (probe.gate) probe.pending.set(detail.key, respond);
         else respond();
       };
-      const template = host.__varroE2E.getSessionMessages(sessionID).at(-1)!.info;
+      const template = host.__openCodeE2E.getSessionMessages(sessionID).at(-1)!.info;
       for (let step = 0; step < steps; step++) {
         const messageID = `message-detached-diff-${step}`;
         const info = { ...template, id: messageID, time: { created: Date.now() + step } };
-        host.__varroE2E.updateMessageInfo(info);
+        host.__openCodeE2E.updateMessageInfo(info);
         emit('message.updated', { info });
         const parts: unknown[] = [
           {
@@ -134,7 +134,7 @@ async function installDeferredEditTail(page: Page) {
         ];
         for (let file = 0; file < files; file++) parts.push(editPart(step, file));
         for (const part of parts) {
-          host.__varroE2E.updateMessagePart(part);
+          host.__openCodeE2E.updateMessagePart(part);
           emit('message.part.updated', { part });
         }
       }
@@ -384,13 +384,13 @@ test.describe('detached diff hydration anchoring', () => {
       (messageID) =>
         (
           window as typeof window & {
-            __varroE2E: {
+            __openCodeE2E: {
               getSessionMessages: (
                 id: string
               ) => Array<{ info: { id: string }; parts: Array<{ type: string }> }>;
             };
           }
-        ).__varroE2E
+        ).__openCodeE2E
           .getSessionMessages('session-diff-preview-large-transcript')
           .find((message) => message.info.id === messageID)
           ?.parts.filter((part) => part.type === 'tool').length,

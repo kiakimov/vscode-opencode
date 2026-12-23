@@ -25,12 +25,12 @@ function beginStream(page: Page): Promise<JSHandle<TableStream>> {
     // SAFETY: The isolated harness owns these history and event APIs.
     const harness = (
       window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getSessionMessages(sessionId: string): MessageEntry[];
           replayServerEvent(event: ServerEvent): void;
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     if (!harness) throw new Error('Missing E2E harness');
     const assistant = harness
       .getSessionMessages(sessionID)

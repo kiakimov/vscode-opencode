@@ -17,7 +17,7 @@ for (const action of ['Sign out', 'Switch account'] as const) {
     await expect(
       picker.getByRole('button', { name: 'Sign out of browser-bridge', exact: true })
     ).toHaveCount(0);
-    const selection = await page.evaluate(() => localStorage.getItem('varro.sessionSelectedMcps'));
+    const selection = await page.evaluate(() => localStorage.getItem('opencode.sessionSelectedMcps'));
     const line = picker.locator('.mcp-picker-server-line').filter({ hasText: 'atlassian' });
     const positions = await line.evaluate((element) => {
       const selectors = [
@@ -69,20 +69,20 @@ for (const action of ['Sign out', 'Switch account'] as const) {
             () =>
               (
                 window as Window & {
-                  __varroE2E?: { externalUrls: string[] };
+                  __openCodeE2E?: { externalUrls: string[] };
                 }
-              ).__varroE2E?.externalUrls.length ?? 0
+              ).__openCodeE2E?.externalUrls.length ?? 0
           )
         )
         .toBe(1);
       await page.evaluate(() => {
         const update = (
           window as Window & {
-            __varroE2E?: {
+            __openCodeE2E?: {
               updateMcpStatus?: (name: string, status: { status: 'connected' }) => void;
             };
           }
-        ).__varroE2E?.updateMcpStatus;
+        ).__openCodeE2E?.updateMcpStatus;
         if (!update) throw new Error('MCP account-switch fixture is unavailable');
         update('atlassian', { status: 'connected' });
       });
@@ -92,7 +92,7 @@ for (const action of ['Sign out', 'Switch account'] as const) {
         picker.getByRole('button', { name: 'Switch account for atlassian', exact: true })
       ).toBeVisible();
     }
-    expect(await page.evaluate(() => localStorage.getItem('varro.sessionSelectedMcps'))).toBe(
+    expect(await page.evaluate(() => localStorage.getItem('opencode.sessionSelectedMcps'))).toBe(
       selection
     );
     await expect(
@@ -103,9 +103,9 @@ for (const action of ['Sign out', 'Switch account'] as const) {
       () =>
         (
           window as Window & {
-            __varroE2E?: { requests: Array<{ method: string; path: string }> };
+            __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
           }
-        ).__varroE2E?.requests
+        ).__openCodeE2E?.requests
           .filter(
             (request) => request.path.startsWith('/mcp/atlassian/') && request.method !== 'GET'
           )
@@ -169,9 +169,9 @@ for (const scope of ['Global', 'This project'] as const) {
       () =>
         (
           window as Window & {
-            __varroE2E?: { requests: Array<{ path: string; body?: unknown }> };
+            __openCodeE2E?: { requests: Array<{ path: string; body?: unknown }> };
           }
-        ).__varroE2E?.requests.filter((request) => request.path.startsWith('/varro/mcp-config')) ??
+        ).__openCodeE2E?.requests.filter((request) => request.path.startsWith('/opencode/mcp-config')) ??
         []
     );
     const importBody =
@@ -179,7 +179,7 @@ for (const scope of ['Global', 'This project'] as const) {
     expect(requests).toEqual([
       {
         method: 'POST',
-        path: '/varro/mcp-config',
+        path: '/opencode/mcp-config',
         body: importBody,
       },
     ]);
@@ -217,7 +217,7 @@ for (const [width, command] of [
       await getE2EState(
         page,
         () =>
-          (window as Window & { __varroE2E?: { externalUrls: string[] } }).__varroE2E
+          (window as Window & { __openCodeE2E?: { externalUrls: string[] } }).__openCodeE2E
             ?.externalUrls ?? []
       )
     ).toEqual([]);
@@ -283,7 +283,7 @@ test('opens the MCP picker and syncs connection requests', async ({ page }) => {
   await mcpList.getByRole('button', { name: /github/i }).click();
 
   await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('varro.sessionSelectedMcps')))
+    .poll(() => page.evaluate(() => localStorage.getItem('opencode.sessionSelectedMcps')))
     .toContain('github');
   await expect(mcpList.getByRole('button', { name: /github connected/i })).toBeVisible();
 
@@ -294,9 +294,9 @@ test('opens the MCP picker and syncs connection requests', async ({ page }) => {
       getE2EState(page, () => {
         const value = (
           window as Window & {
-            __varroE2E?: { requests: Array<{ method: string; path: string }> };
+            __openCodeE2E?: { requests: Array<{ method: string; path: string }> };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return (
           value?.requests
             .filter((request) => request.path.startsWith('/mcp/github/'))
@@ -324,7 +324,7 @@ test('recognizes a completed browser callback without asking for an authorizatio
       getE2EState(
         page,
         () =>
-          (window as Window & { __varroE2E?: { externalUrls: string[] } }).__varroE2E?.externalUrls
+          (window as Window & { __openCodeE2E?: { externalUrls: string[] } }).__openCodeE2E?.externalUrls
             .length ?? 0
       )
     )
@@ -332,9 +332,9 @@ test('recognizes a completed browser callback without asking for an authorizatio
   await page.evaluate(() => {
     const harness = (
       window as Window & {
-        __varroE2E?: { updateMcpStatus?: (name: string, status: { status: 'connected' }) => void };
+        __openCodeE2E?: { updateMcpStatus?: (name: string, status: { status: 'connected' }) => void };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     if (!harness?.updateMcpStatus) throw new Error('MCP callback fixture is unavailable');
     harness.updateMcpStatus('atlassian', { status: 'connected' });
   });
@@ -346,8 +346,8 @@ test('recognizes a completed browser callback without asking for an authorizatio
       page,
       () =>
         (
-          window as Window & { __varroE2E?: { requests: Array<{ path: string }> } }
-        ).__varroE2E?.requests.filter((request) => request.path.endsWith('/auth/callback')) ?? []
+          window as Window & { __openCodeE2E?: { requests: Array<{ path: string }> } }
+        ).__openCodeE2E?.requests.filter((request) => request.path.endsWith('/auth/callback')) ?? []
     )
   ).toEqual([]);
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
@@ -371,7 +371,7 @@ test('restores preselected MCPs after reload', async ({ page }) => {
 
   await expect(page.getByRole('button', { name: /chrome connected/i })).toBeVisible();
   await expect
-    .poll(() => page.evaluate(() => localStorage.getItem('varro.sessionSelectedMcps')))
+    .poll(() => page.evaluate(() => localStorage.getItem('opencode.sessionSelectedMcps')))
     .toContain('chrome');
 });
 
@@ -457,7 +457,7 @@ test('toolbar pickers stay anchored to their triggers with a quota warning', asy
   const message: ExtensionMessage = {
     type: 'provider-limit/updated',
     payload: {
-      directory: '/workspace/varro',
+      directory: '/workspace/opencode',
       status: {
         providerID: 'copilot',
         modelID: 'gpt-5-mini',

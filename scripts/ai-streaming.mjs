@@ -343,7 +343,7 @@ export async function createBootstrapProxy(replay) {
       return send(response, 405, { error: 'Replay is read-only' });
     }
     const pathname = new URL(request.url, 'http://127.0.0.1').pathname;
-    if (pathname === '/varro/test-isolation')
+    if (pathname === '/opencode/test-isolation')
       return send(response, 200, { kind: 'read-only-replay' });
     if (pathname === '/provider')
       return send(response, 200, {
@@ -437,15 +437,15 @@ export function readRouteEvidence() {
       : suffix || '.';
   };
   const hasScopedRoutes = Object.keys(stored).some((key) =>
-    key.startsWith('varro.lastOpenedView:')
+    key.startsWith('opencode.lastOpenedView:')
   );
   // Sidebar routes are folder-scoped. Do not mistake a stale shared route for the
   // selected session, or pick another folder when several scoped routes exist.
   const route =
     context?.surface === 'sidebar' && hasScopedRoutes
-      ? (stored[`varro.lastOpenedView:${identity(workspace)}`] ?? null)
-      : (stored['varro.lastOpenedView'] ??
-        JSON.parse(localStorage.getItem('varro.lastOpenedView') ?? 'null'));
+      ? (stored[`opencode.lastOpenedView:${identity(workspace)}`] ?? null)
+      : (stored['opencode.lastOpenedView'] ??
+        JSON.parse(localStorage.getItem('opencode.lastOpenedView') ?? 'null'));
   return {
     context,
     route,
@@ -476,7 +476,7 @@ export async function waitForSessionRoute(frame, sessionID, signal) {
 
 // Executed in the selected frame. No application state, DOM, scroll, or styles are changed.
 export function installObserver() {
-  if (globalThis.varroAiStreamingObserver) throw new Error('Observer already installed');
+  if (globalThis.openCodeAiStreamingObserver) throw new Error('Observer already installed');
   const metrics = {
     frames: 0,
     maxGapMs: 0,
@@ -569,7 +569,7 @@ export function installObserver() {
     : null;
   observer?.observe({ type: 'longtask' });
   raf = requestAnimationFrame(tick);
-  globalThis.varroAiStreamingObserver = {
+  globalThis.openCodeAiStreamingObserver = {
     start() {
       if (active) throw new Error('Observer already running');
       active = true;
@@ -595,7 +595,7 @@ export function installObserver() {
       for (const entry of observer?.takeRecords() ?? [])
         record(metrics.longtasks, { at: entry.startTime, duration: entry.duration });
       observer?.disconnect();
-      delete globalThis.varroAiStreamingObserver;
+      delete globalThis.openCodeAiStreamingObserver;
       return {
         ...metrics,
         stoppedAt: performance.now(),
@@ -686,7 +686,7 @@ export async function connectFrameTarget(target, signal, matchesContext = isSide
       if (matchesContext(result.result?.value)) matches.push(context);
     }
     if (matches.length !== 1)
-      throw new Error(`Expected one exact Varro content context, found ${matches.length}`);
+      throw new Error(`Expected one exact OpenCode content context, found ${matches.length}`);
     const evaluate = async (fn, argument) => {
       const result = await requests.call('Runtime.evaluate', {
         contextId: matches[0].id,
@@ -747,8 +747,8 @@ export async function connectFrameTarget(target, signal, matchesContext = isSide
   }
 }
 
-/** Finds the one Varro frame whose content context `matchesContext` accepts. */
-async function findVarroFrame(port, signal, matchesContext = isSidebarContext) {
+/** Finds the one OpenCode frame whose content context `matchesContext` accepts. */
+async function findOpenCodeFrame(port, signal, matchesContext = isSidebarContext) {
   while (true) {
     signal.throwIfAborted();
     const matches = [];
@@ -765,14 +765,14 @@ async function findVarroFrame(port, signal, matchesContext = isSidebarContext) {
     }
     try {
       for (const target of targets.filter(
-        (entry) => entry.type === 'iframe' && entry.url.includes('extensionId=koltyakov.varro')
+        (entry) => entry.type === 'iframe' && entry.url.includes('extensionId=kiakimov.opencode')
       )) {
         signal.throwIfAborted();
         const frame = await connectFrameTarget(target, signal, matchesContext).catch(() => null);
         if (frame) matches.push(frame);
         signal.throwIfAborted();
       }
-      if (matches.length > 1) throw new Error('Multiple exact Varro frames');
+      if (matches.length > 1) throw new Error('Multiple exact OpenCode frames');
     } catch (error) {
       for (const frame of matches) frame.close();
       throw error;
@@ -1073,9 +1073,9 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
         : `#!/bin/sh\nexec ${quote(process.execPath)} ${quote(path.join(root, 'scripts/vscode-sandbox/fake-opencode.mjs'))} "$@"\n`,
       { mode: 0o700 }
     );
-    // The launcher writes the executable path to the profile's user settings; Varro ignores it here.
+    // The launcher writes the executable path to the profile's user settings; the extension ignores it here.
     await json(path.join(workspace, '.vscode/settings.json'), {
-      'varro.server.port': proxy.port,
+      'opencode.server.port': proxy.port,
       'security.workspace.trust.enabled': false,
       'telemetry.telemetryLevel': 'off',
       'update.mode': 'none',
@@ -1140,12 +1140,12 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
       cwd: root,
       env: {
         ...process.env,
-        VARRO_AI_WORKSPACE: workspace,
-        VARRO_AI_SERVER_COMMAND: fakeCommand,
-        VARRO_AI_REPLAY_URL: proxy.url,
-        VARRO_AI_LAUNCH_INTENT: path.join(output, 'launch-intent.json'),
-        VARRO_SANDBOX_FAKE_MODE: 'startup-exit',
-        VARRO_SANDBOX_FAKE_VERSION: '2.1.30',
+        OC_VSCODE_AI_WORKSPACE: workspace,
+        OC_VSCODE_AI_SERVER_COMMAND: fakeCommand,
+        OC_VSCODE_AI_REPLAY_URL: proxy.url,
+        OC_VSCODE_AI_LAUNCH_INTENT: path.join(output, 'launch-intent.json'),
+        OC_VSCODE_SANDBOX_FAKE_MODE: 'startup-exit',
+        OC_VSCODE_SANDBOX_FAKE_VERSION: '2.1.30',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -1186,7 +1186,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
       timeout: 5_000,
     });
     setupSignal.throwIfAborted();
-    sidebarSearch = findVarroFrame(launch.remoteDebuggingPort, setupSignal).then((found) => {
+    sidebarSearch = findOpenCodeFrame(launch.remoteDebuggingPort, setupSignal).then((found) => {
       if (setupSignal.aborted) {
         found.close();
         setupSignal.throwIfAborted();
@@ -1207,7 +1207,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
     sessionList.close();
     const isReplayEditor = isSessionEditorContext(metadata.sessionID);
     frame = await bounded(
-      findVarroFrame(launch.remoteDebuggingPort, setupSignal, isReplayEditor),
+      findOpenCodeFrame(launch.remoteDebuggingPort, setupSignal, isReplayEditor),
       setupTimeout,
       'Replay editor tab',
       setupSignal
@@ -1228,7 +1228,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
       frame.close();
       frame = null;
       await reloadVscodeWindow(launch.remoteDebuggingPort, 30_000, previousTarget);
-      frame = await findVarroFrame(launch.remoteDebuggingPort, setupSignal, isReplayEditor);
+      frame = await findOpenCodeFrame(launch.remoteDebuggingPort, setupSignal, isReplayEditor);
       await coldOpen.observe(frame);
       routeSearch = waitForSessionRoute(frame, metadata.sessionID, setupSignal);
       metadata.routeAfterReload = await bounded(
@@ -1264,7 +1264,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
     metadata.routeAtStart = await bounded(routeSearch, 5_000, 'Replay route at start', routeSignal);
     if (metadata.observer.installed)
       await bounded(
-        frame.evaluate(() => globalThis.varroAiStreamingObserver.start()),
+        frame.evaluate(() => globalThis.openCodeAiStreamingObserver.start()),
         5_000,
         'Start observer',
         controller.signal
@@ -1325,7 +1325,7 @@ export async function runCapture(options, { onMessagePage, coldOpen } = {}) {
     if (frame)
       await clean('Observer evidence', async () => {
         const metrics = await frame.evaluate(
-          () => globalThis.varroAiStreamingObserver?.stop() ?? null
+          () => globalThis.openCodeAiStreamingObserver?.stop() ?? null
         );
         if (metrics) await json(path.join(output, 'observer.json'), metrics);
       });

@@ -56,7 +56,7 @@ describe('RestProxy prompts', () => {
   it('persists workspace scope in OpenCode session metadata', async () => {
     const { proxy, callbacks } = createProxy();
     const metadata = {
-      varro: { workspaceScope: 'workspace', schemaVersion: 1 },
+      opencode: { workspaceScope: 'workspace', schemaVersion: 1 },
     };
     vi.mocked(callbacks.server.request).mockResolvedValue({
       id: 'session-workspace',
@@ -95,7 +95,7 @@ describe('RestProxy prompts', () => {
     });
 
     const workspaceMetadata = {
-      varro: { workspaceScope: 'workspace', schemaVersion: 1 },
+      opencode: { workspaceScope: 'workspace', schemaVersion: 1 },
     };
     vi.mocked(callbacks.server.request).mockResolvedValueOnce({
       id: 'workspace-session',
@@ -176,7 +176,7 @@ describe('RestProxy prompts', () => {
       }),
     });
     const metadata = {
-      varro: {
+      opencode: {
         workspaceScope: 'folder',
         schemaVersion: 1,
         setup: { kind: 'skill', scope: 'project' },
@@ -203,7 +203,7 @@ describe('RestProxy prompts', () => {
     for (const body of bodies.slice(0, 2)) {
       expect(body).toEqual(
         expect.objectContaining({
-          system: expect.stringContaining("started this chat from Varro's skill settings"),
+          system: expect.stringContaining("started this chat from the extension's skill settings"),
         })
       );
       expect(body).toEqual(
@@ -287,7 +287,7 @@ describe('RestProxy prompts', () => {
   });
 
   it('scopes no-project creation, prompts, and history to scratch on API v2', async () => {
-    const scratch = '/varro/scratch';
+    const scratch = '/opencode/scratch';
     const { proxy, callbacks } = createProxy({
       server: callbackPart('server', {}),
     });
@@ -306,26 +306,33 @@ describe('RestProxy prompts', () => {
     };
     vi.mocked(callbacks.server.request).mockResolvedValueOnce(session);
 
-    await proxy.handleRequest(makePayload(1, 'POST', '/session?directory=%2Fvarro%2Fscratch', {}));
+    await proxy.handleRequest(
+      makePayload(1, 'POST', '/session?directory=%2Fopencode%2Fscratch', {})
+    );
     expect(callbacks.server.request).toHaveBeenLastCalledWith(
       'POST',
-      '/session?directory=%2Fvarro%2Fscratch',
+      '/session?directory=%2Fopencode%2Fscratch',
       {},
       withSignal({ directory: scratch })
     );
     vi.mocked(callbacks.server.request).mockClear();
     await proxy.handleRequest(
-      makePayload(2, 'POST', '/session/scratch-session/prompt_async?directory=%2Fvarro%2Fscratch', {
-        system: 'Keep this instruction',
-        agent: 'build',
-        parts: [{ type: 'text', text: 'Write notes' }],
-      })
+      makePayload(
+        2,
+        'POST',
+        '/session/scratch-session/prompt_async?directory=%2Fopencode%2Fscratch',
+        {
+          system: 'Keep this instruction',
+          agent: 'build',
+          parts: [{ type: 'text', text: 'Write notes' }],
+        }
+      )
     );
     const body = vi.mocked(callbacks.server.request).mock.calls[0]?.[2];
     for (const instruction of [
       'Keep this instruction',
       'No project or workspace folder is open in VS Code.',
-      'general-purpose Varro scratch folder, not a project root',
+      'general-purpose OpenCode scratch folder, not a project root',
       'Do not assume any repository or project is in scope',
       'subject to tool permissions',
       'do not retry the denied action',
@@ -346,7 +353,7 @@ describe('RestProxy prompts', () => {
     await proxy.handleRequest(makePayload(3, 'GET', '/session'));
     expectLastApiResponse(callbacks, {
       id: 3,
-      error: 'OpenCode returned a session outside workspace root /varro/scratch',
+      error: 'OpenCode returned a session outside workspace root /opencode/scratch',
     });
     vi.mocked(callbacks.server.request).mockResolvedValue([session]);
     await proxy.handleRequest(makePayload(5, 'GET', '/session'));
@@ -363,7 +370,7 @@ describe('RestProxy prompts', () => {
   it('persists inherited workspace metadata when OpenCode omits it from a fork', async () => {
     const { proxy, callbacks } = createProxy();
     const metadata = {
-      varro: { workspaceScope: 'workspace', schemaVersion: 1 },
+      opencode: { workspaceScope: 'workspace', schemaVersion: 1 },
     };
     vi.mocked(callbacks.server.request)
       .mockResolvedValueOnce({
@@ -1076,7 +1083,7 @@ describe('RestProxy prompts', () => {
       })
     );
     const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(makePayload(403, 'GET', '/varro/opencode-config/permissions'));
+    await proxy.handleRequest(makePayload(403, 'GET', '/opencode/opencode-config/permissions'));
     expect(callbacks.postApiResponse).toHaveBeenCalledWith(
       1,
       expect.objectContaining({
@@ -1087,7 +1094,7 @@ describe('RestProxy prompts', () => {
       })
     );
     await proxy.handleRequest(
-      makePayload(404, 'POST', '/varro/opencode-config/permissions', {
+      makePayload(404, 'POST', '/opencode/opencode-config/permissions', {
         rules: [
           { permission: '*', pattern: '*', action: 'ask' },
           { permission: 'bash', pattern: 'npm test', action: 'allow' },
@@ -1142,7 +1149,7 @@ describe('RestProxy prompts', () => {
       const { proxy, callbacks } = createProxy({
         server: callbackPart('server', {}),
       });
-      await proxy.handleRequest(makePayload(403, 'GET', '/varro/opencode-config'));
+      await proxy.handleRequest(makePayload(403, 'GET', '/opencode/opencode-config'));
       expect(callbacks.postApiResponse).toHaveBeenLastCalledWith(
         1,
         expect.objectContaining({
@@ -1153,7 +1160,7 @@ describe('RestProxy prompts', () => {
         })
       );
       await proxy.handleRequest(
-        makePayload(404, 'POST', '/varro/opencode-config/model-routing', {
+        makePayload(404, 'POST', '/opencode/opencode-config/model-routing', {
           target: 'agent',
           agentName: 'review',
           providerID: 'openai',
@@ -1190,7 +1197,7 @@ describe('RestProxy prompts', () => {
     );
     const { proxy } = createProxy({ server: callbackPart('server', {}) });
     await proxy.handleRequest(
-      makePayload(405, 'POST', '/varro/opencode-config/model-routing', {
+      makePayload(405, 'POST', '/opencode/opencode-config/model-routing', {
         target: 'agent',
         agentName: 'review',
         providerID: 'openai',
@@ -1198,7 +1205,7 @@ describe('RestProxy prompts', () => {
       })
     );
     await proxy.handleRequest(
-      makePayload(406, 'POST', '/varro/opencode-config/model-routing', {
+      makePayload(406, 'POST', '/opencode/opencode-config/model-routing', {
         target: 'small_model',
         providerID: 'openai',
         modelID: 'small',
@@ -1247,18 +1254,21 @@ describe('RestProxy prompts', () => {
       const { proxy, callbacks } = createProxy({
         server: callbackPart('server', {}),
       });
-      await proxy.handleRequest(makePayload(405, 'GET', '/varro/opencode-config'));
+      await proxy.handleRequest(makePayload(405, 'GET', '/opencode/opencode-config'));
       expectLastApiResponse(callbacks, {
         id: 405,
         data: expect.objectContaining({ smallModel: old && { providerID: 'p', modelID: old } }),
       });
       const body = { target: 'small_model', providerID: 'p', modelID: 'new' };
       await proxy.handleRequest(
-        makePayload(406, 'POST', '/varro/opencode-config/model-routing', body)
+        makePayload(406, 'POST', '/opencode/opencode-config/model-routing', body)
       );
       expect(JSON.parse(configFile.raw)).toEqual({ ...schema, ...assigned });
       await proxy.handleRequest(
-        makePayload(407, 'POST', '/varro/opencode-config/model-routing', { ...body, unset: true })
+        makePayload(407, 'POST', '/opencode/opencode-config/model-routing', {
+          ...body,
+          unset: true,
+        })
       );
       expect(JSON.parse(configFile.raw)).toEqual({ ...schema, ...cleared });
       expectLastApiResponse(callbacks, {
@@ -1301,7 +1311,7 @@ describe('RestProxy prompts', () => {
         server: callbackPart('server', {}),
       });
       await proxy.handleRequest(
-        makePayload(407, 'POST', '/varro/opencode-config/model-routing', {
+        makePayload(407, 'POST', '/opencode/opencode-config/model-routing', {
           target,
           agentName: 'review',
           providerID: 'openai',
@@ -1347,14 +1357,14 @@ describe('RestProxy prompts', () => {
 
     await Promise.all([
       first.proxy.handleRequest(
-        makePayload(401, 'POST', '/varro/opencode-config/model-routing', {
+        makePayload(401, 'POST', '/opencode/opencode-config/model-routing', {
           target: 'small_model',
           providerID: 'openai',
           modelID: 'gpt-5-mini',
         })
       ),
       second.proxy.handleRequest(
-        makePayload(402, 'POST', '/varro/opencode-config/model-routing', {
+        makePayload(402, 'POST', '/opencode/opencode-config/model-routing', {
           target: 'agent',
           agentName: 'review',
           providerID: 'anthropic',

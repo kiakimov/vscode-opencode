@@ -51,7 +51,7 @@ for (const decode of ['pending', 'failed', 'timeout'] as const) {
           // SAFETY: The isolated harness records prompt request bodies with this controlled shape.
           const harness = (
             window as Window & {
-              __varroE2E?: {
+              __openCodeE2E?: {
                 requests: Array<{
                   method: string;
                   path: string;
@@ -59,7 +59,7 @@ for (const decode of ['pending', 'failed', 'timeout'] as const) {
                 }>;
               };
             }
-          ).__varroE2E;
+          ).__openCodeE2E;
           return harness?.requests
             .find((request) => request.method === 'POST' && request.path.includes('prompt_async'))
             ?.body?.parts?.find((part) => part.type === 'file' && part.mime === 'image/png')?.url;

@@ -254,7 +254,7 @@ describe('live step files', () => {
 
 describe('loadStepFileDetails', { timeout: 30_000 }, () => {
   it('adds status, line counts, and patches from the step snapshots', async () => {
-    const data = mkdtempSync(join(tmpdir(), 'varro-step-diff-'));
+    const data = mkdtempSync(join(tmpdir(), 'opencode-step-diff-'));
     temporaryDirectories.push(data);
     const checkout = join(data, 'repo');
     mkdirSync(checkout);

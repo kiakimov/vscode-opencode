@@ -1,0 +1,24 @@
+import { isAbsolute, join } from 'node:path';
+
+export type OpenCodeStateKind =
+  | 'servers'
+  | 'opencode-v2'
+  | 'provider-quota-v2'
+  | 'scratch'
+  | 'followups'
+  | 'thumbnails';
+
+/** Test hosts must not discover or write a production editor's ownership state. */
+export function getOpenCodeTestStateDirectory(kind: OpenCodeStateKind): string | undefined {
+  const root = process.env.OC_VSCODE_TEST_STATE_ROOT;
+  if (root !== undefined) {
+    if (!root.trim() || !isAbsolute(root))
+      throw new Error('OC_VSCODE_TEST_STATE_ROOT must be an absolute isolated directory');
+    return join(root, kind);
+  }
+  if (process.env.OC_VSCODE_TEST_SERVER_URL)
+    throw new Error(
+      'AI test state isolation is missing; set OC_VSCODE_TEST_STATE_ROOT before starting the extension'
+    );
+  return undefined;
+}

@@ -946,7 +946,7 @@ describe('SessionSearch', () => {
       expect(checks).toHaveBeenCalledOnce();
       expect(checks).toHaveBeenCalledWith(
         'POST',
-        '/varro/citation-paths',
+        '/opencode/citation-paths',
         {
           directory: '/workspace',
           sessionID: 'session-1',

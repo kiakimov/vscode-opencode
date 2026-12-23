@@ -67,12 +67,12 @@ describe('NativeNotifications', () => {
 
   it.each([
     TARGET_URL,
-    'vscode://koltyakov.varro/notification?session=child&root=root&directory=%2Fvarro%2Fscratch&windowId=42',
+    'vscode://kiakimov.opencode/notification?session=child&root=root&directory=%2Fopencode%2Fscratch&windowId=42',
   ])(
     'passes macOS text and target URL unchanged and plays sound separately: %s',
     async (targetUrl) => {
       const run = vi.fn<RunCommand>(async () => {});
-      const executable = '/storage with spaces/Varro.app/Contents/MacOS/varro-notifier';
+      const executable = '/storage with spaces/OpenCode.app/Contents/MacOS/opencode-notifier';
       vi.spyOn(MacOSNotificationHelper.prototype, 'executable').mockResolvedValue(executable);
       const notifications = new NativeNotifications(
         SOUND,
@@ -124,22 +124,22 @@ describe('NativeNotifications', () => {
     if (!encoded) throw new Error('Missing PowerShell command');
     const script = Buffer.from(encoded, 'base64').toString('utf16le');
     expect(script).not.toContain(message);
-    expect(script).toContain('CreateTextNode($env:VARRO_NOTIFICATION_MESSAGE)');
+    expect(script).toContain('CreateTextNode($env:OC_VSCODE_NOTIFICATION_MESSAGE)');
     expect(script).toContain('<audio silent="true"/>');
     expect(script).toContain("SetAttribute('activationType', 'protocol')");
-    expect(script).toContain("SetAttribute('launch', $env:VARRO_NOTIFICATION_URL)");
+    expect(script).toContain("SetAttribute('launch', $env:OC_VSCODE_NOTIFICATION_URL)");
     expect(command?.env).toEqual({
-      VARRO_NOTIFICATION_TITLE: 'Project',
-      VARRO_NOTIFICATION_SUBTITLE: 'Fix tests',
-      VARRO_NOTIFICATION_MESSAGE: message,
-      VARRO_NOTIFICATION_APP_ID: APP_ID,
-      VARRO_NOTIFICATION_URL: TARGET_URL,
-      VARRO_NOTIFICATION_ID: expect.stringMatching(/^[a-f0-9]{16}$/),
+      OC_VSCODE_NOTIFICATION_TITLE: 'Project',
+      OC_VSCODE_NOTIFICATION_SUBTITLE: 'Fix tests',
+      OC_VSCODE_NOTIFICATION_MESSAGE: message,
+      OC_VSCODE_NOTIFICATION_APP_ID: APP_ID,
+      OC_VSCODE_NOTIFICATION_URL: TARGET_URL,
+      OC_VSCODE_NOTIFICATION_ID: expect.stringMatching(/^[a-f0-9]{16}$/),
     });
     expect(command?.args).toContain('-NonInteractive');
-    expect(script).toContain('$toast.Tag = $env:VARRO_NOTIFICATION_ID');
+    expect(script).toContain('$toast.Tag = $env:OC_VSCODE_NOTIFICATION_ID');
     await notifications.playSound();
-    expect(run.mock.calls[1]?.[0].env).toEqual({ VARRO_NOTIFICATION_SOUND: SOUND });
+    expect(run.mock.calls[1]?.[0].env).toEqual({ OC_VSCODE_NOTIFICATION_SOUND: SOUND });
   });
 
   it('escapes Linux body markup, ends option parsing, and suppresses the banner sound', async () => {
@@ -153,7 +153,7 @@ describe('NativeNotifications', () => {
     expect(run.mock.calls[0]?.[0]).toEqual({
       file: 'notify-send',
       args: [
-        '--app-name=Varro',
+        '--app-name=OpenCode',
         '--icon=dialog-information',
         '--hint=boolean:suppress-sound:true',
         '--print-id',
@@ -192,7 +192,7 @@ describe('NativeNotifications', () => {
       await other.show(NOTIFICATION);
       await first.show(NOTIFICATION);
       const shownIDs = run.mock.calls.map(([command]) =>
-        platform === 'darwin' ? command.args[4] : command.env?.VARRO_NOTIFICATION_ID
+        platform === 'darwin' ? command.args[4] : command.env?.OC_VSCODE_NOTIFICATION_ID
       );
       expect(new Set(shownIDs).size).toBe(3);
       await first.dismiss();
@@ -204,11 +204,11 @@ describe('NativeNotifications', () => {
         }
         const script = Buffer.from(command.args.at(-1) ?? '', 'base64').toString('utf16le');
         expect(script).toContain(
-          "::History.Remove($env:VARRO_NOTIFICATION_ID, 'varro', $env:VARRO_NOTIFICATION_APP_ID)"
+          "::History.Remove($env:OC_VSCODE_NOTIFICATION_ID, 'opencode', $env:OC_VSCODE_NOTIFICATION_APP_ID)"
         );
         expect(script).not.toContain('Clear(');
-        expect(command.env?.VARRO_NOTIFICATION_APP_ID).toBe(APP_ID);
-        return command.env?.VARRO_NOTIFICATION_ID;
+        expect(command.env?.OC_VSCODE_NOTIFICATION_APP_ID).toBe(APP_ID);
+        return command.env?.OC_VSCODE_NOTIFICATION_ID;
       });
       expect(removals).toEqual([shownIDs[0], shownIDs[2]]);
       await first.dismiss();
@@ -245,7 +245,7 @@ describe('NativeNotifications', () => {
       const first = run.mock.calls[0]?.[0];
       const last = run.mock.calls[2]?.[0];
       if (platform === 'darwin') expect(last?.args).toEqual(['--dismiss', first?.args[4]]);
-      else expect(last?.env?.VARRO_NOTIFICATION_ID).toBe(first?.env?.VARRO_NOTIFICATION_ID);
+      else expect(last?.env?.OC_VSCODE_NOTIFICATION_ID).toBe(first?.env?.OC_VSCODE_NOTIFICATION_ID);
     }
   );
 
@@ -405,7 +405,7 @@ describe('NativeNotifications', () => {
       args: [
         ...GDBUS_CALL,
         'org.freedesktop.Notifications.Notify',
-        "'Varro'",
+        "'OpenCode'",
         'uint32 0',
         "'dialog-information'",
         "'--it\\'s \\\\ project'",
@@ -545,7 +545,7 @@ describe('isNotifySendConfined', () => {
   });
 
   async function profiles(entries: Record<string, { name: string; mode: string }>) {
-    root = await mkdtemp(join(tmpdir(), 'varro-apparmor-'));
+    root = await mkdtemp(join(tmpdir(), 'opencode-apparmor-'));
     for (const [entry, profile] of Object.entries(entries)) {
       await mkdir(join(root, entry));
       await writeFile(join(root, entry, 'name'), `${profile.name}\n`);

@@ -4,7 +4,7 @@ import type { EditorContext, StarterContext, WebviewMessage } from '../../src/sh
 import { openEditorChat } from './helpers';
 
 const url = '/e2e/harness/index.html?scenario=blank';
-const path = '/workspace/varro';
+const path = '/workspace/opencode';
 const source = {
   path: `${path}/src/login.ts`,
   relativePath: 'src/login.ts',
@@ -15,7 +15,7 @@ const visibleRows = '.chat-starter-prompt:visible';
 async function fiveChoices(page: Page) {
   await page.setViewportSize({ width: 510, height: 980 });
   await page.goto(url);
-  await expect(page.locator('.chat-starter-scope')).toHaveText('varro');
+  await expect(page.locator('.chat-starter-scope')).toHaveText('opencode');
   await editor(page, { activeFile: source });
   await expect(page.locator('.chat-starter-scope')).toHaveText('login.ts');
   await project(page, { branch: 'feature/login', changed: true, fileStatus: 'changed' });
@@ -53,11 +53,11 @@ async function project(page: Page, changes: Partial<StarterContext>) {
   };
   await page.evaluate((data) => {
     // SAFETY: The harness records the current watch, including deferred initial requests.
-    const harness = window as { __varroE2E?: { starterWatchId?: number } };
+    const harness = window as { __openCodeE2E?: { starterWatchId?: number } };
     window.postMessage(
       {
         type: 'starters/update',
-        payload: { watchId: harness.__varroE2E?.starterWatchId, ...data },
+        payload: { watchId: harness.__openCodeE2E?.starterWatchId, ...data },
       },
       '*'
     );
@@ -212,7 +212,7 @@ test('selection takes priority over file and disabled live context falls back to
 }) => {
   await page.goto(url);
   const scope = page.locator('.chat-starter-scope');
-  await expect(scope).toHaveText('varro');
+  await expect(scope).toHaveText('opencode');
   const activeFile = {
     path: `${path}/src/app.ts`,
     relativePath: 'src/app.ts',
@@ -228,9 +228,9 @@ test('selection takes priority over file and disabled live context falls back to
     .getByTitle(/Click to disable current document context/)
     .first()
     .click();
-  await expect(scope).toHaveText('varro');
+  await expect(scope).toHaveText('opencode');
   await project(page, { branch: 'feature/signup' });
-  await expect(scope).toHaveText('varro · feature/signup');
+  await expect(scope).toHaveText('opencode · feature/signup');
   await expect(page.getByText('What changed since trunk?')).toBeVisible();
 });
 
@@ -408,9 +408,9 @@ test('workspace-wide starters name the roots and do not borrow a single branch',
 }) => {
   await page.goto(url);
   const scope = page.locator('.chat-starter-scope');
-  await expect(scope).toHaveText('varro');
+  await expect(scope).toHaveText('opencode');
   await project(page, { branch: 'fix/sync' });
-  await expect(scope).toHaveText('varro · fix/sync');
+  await expect(scope).toHaveText('opencode · fix/sync');
   await editor(page, {
     workspaceFolders: [
       { path, name: 'App' },

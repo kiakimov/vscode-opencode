@@ -59,7 +59,7 @@ vi.mock('../../lib/client', () => ({
       create: clientMocks.create,
       sendAsync: clientMocks.sendAsync,
     },
-    varro: {
+    opencode: {
       pickWorkspaceFile: clientMocks.pickWorkspaceFile,
       readWorkspaceFile: clientMocks.readWorkspaceFile,
     },

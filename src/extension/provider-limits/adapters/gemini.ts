@@ -18,7 +18,7 @@ import {
   toLabel,
   unsupportedProviderStatus,
   providerErrorStatus,
-  VARRO_USER_AGENT,
+  OC_VSCODE_USER_AGENT,
   clampFraction,
 } from '../adapter-utils';
 
@@ -59,7 +59,7 @@ export function createGeminiAdapter(): ProviderLimitAdapter {
             Accept: 'application/json',
             Authorization: `Bearer ${token}`,
             'Content-Type': 'application/json',
-            'User-Agent': VARRO_USER_AGENT,
+            'User-Agent': OC_VSCODE_USER_AGENT,
           },
           body: '{}',
           signal: AbortSignal.timeout(10_000),

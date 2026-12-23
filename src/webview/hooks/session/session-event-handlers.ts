@@ -1065,7 +1065,7 @@ export function registerSessionEventHandlers(deps: EventHandlerDependencies) {
       if (!allowLatestFallback) return null;
     }
     // OpenCode's v2 `assistantMessageID` is not the legacy assistant message id
-    // rendered in Varro. For terminal step events, fall back to the latest active
+    // rendered in the extension. For terminal step events, fall back to the latest active
     // legacy assistant in the same session so completion does not wait for polls.
     return findLatestStepAssistantMessage(sessionId);
   };
@@ -1802,7 +1802,7 @@ export function registerSessionEventHandlers(deps: EventHandlerDependencies) {
         } else {
           // Synchronized events arrive in durable order, so a contiguous seq means we have
           // not missed anything. Events that create transcript records still need a fetch
-          // because Varro does not project those record types directly.
+          // because the extension does not project those record types directly.
           // V2 creates a separate assistant message for each step. A contiguous event
           // sequence still needs a fetch when that new message is not loaded yet.
           const transcriptSync =
@@ -1884,7 +1884,7 @@ export function registerSessionEventHandlers(deps: EventHandlerDependencies) {
         if (!properties) return;
         const sessionId = properties.sessionID;
         if (!isString(sessionId) || !isSessionInActiveTree(sessionId)) return;
-        // Varro's own V2 message deletion stages and commits immediately while edit flows defer
+        // the extension's own V2 message deletion stages and commits immediately while edit flows defer
         // those removals; do not hide the rows they still own.
         const revert = 'revert' in properties ? asRecord(properties.revert) : undefined;
         const boundary = revert ? getEventString(revert, 'messageID') : undefined;

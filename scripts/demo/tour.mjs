@@ -29,7 +29,7 @@ async function surface(page, name) {
         }
         return false;
       },
-      { timeout: 25000, message: `Find the actual Varro ${name}` }
+      { timeout: 25000, message: `Find the actual the extension ${name}` }
     )
     .toBe(true);
   return result;
@@ -539,7 +539,7 @@ export async function playTour({ page, workspace, shot, still, checkNarrowWidth 
   });
   await shot('10-draft-the-commit', 1.4, async () => {
     await page.keyboard.press('F10');
-    const wand = page.getByRole('button', { name: /Varro: Generate Commit Message/i });
+    const wand = page.getByRole('button', { name: /OpenCode: Generate Commit Message/i });
     await wand.waitFor();
     await wand.hover();
     await hold(edition.readPauseMs);

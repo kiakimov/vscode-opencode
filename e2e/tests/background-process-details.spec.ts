@@ -10,9 +10,9 @@ type ProcessFixture = {
   output: Record<string, string>;
 };
 type ProcessHarnessWindow = Window & {
-  varroPlaybackCapture?: { session: Session; initialMessages: MessageEntry[] };
-  varroBackgroundProcessFixture?: ProcessFixture;
-  __varroE2E?: {
+  openCodePlaybackCapture?: { session: Session; initialMessages: MessageEntry[] };
+  openCodeBackgroundProcessFixture?: ProcessFixture;
+  __openCodeE2E?: {
     replayServerEvent(event: ServerEvent): void;
     requests: { method: string; path: string; body?: unknown }[];
   };
@@ -49,8 +49,8 @@ for (const width of [486, 1100]) {
       ({ capture, fixture }) => {
         // SAFETY: These synthetic sessions and processes are consumed only by the isolated harness.
         const host = window as ProcessHarnessWindow;
-        host.varroPlaybackCapture = capture;
-        host.varroBackgroundProcessFixture = fixture;
+        host.openCodePlaybackCapture = capture;
+        host.openCodeBackgroundProcessFixture = fixture;
       },
       {
         capture: { session, initialMessages: [] },
@@ -248,17 +248,17 @@ for (const width of [486, 1100]) {
       ({ capture, fixture }) => {
         // SAFETY: Only the isolated playback harness consumes these synthetic process fixtures.
         const host = window as ProcessHarnessWindow;
-        host.varroPlaybackCapture = capture;
+        host.openCodePlaybackCapture = capture;
         // The fixture models server state, so it survives the reloads that switch harness views.
         const saved = window.sessionStorage.getItem('e2e-background-process-fixture');
         // SAFETY: Only this init script writes the key, with the fixture shape assigned below.
-        host.varroBackgroundProcessFixture = saved
+        host.openCodeBackgroundProcessFixture = saved
           ? (JSON.parse(saved) as ProcessFixture)
           : fixture;
         window.addEventListener('pagehide', () => {
           window.sessionStorage.setItem(
             'e2e-background-process-fixture',
-            JSON.stringify(host.varroBackgroundProcessFixture)
+            JSON.stringify(host.openCodeBackgroundProcessFixture)
           );
         });
       },
@@ -283,7 +283,7 @@ for (const width of [486, 1100]) {
     await page.goto('/e2e/harness/index.html?scenario=session-playback');
     await page.evaluate((sessionID) => {
       // SAFETY: This fixture only updates the isolated page's session status.
-      (window as ProcessHarnessWindow).__varroE2E!.replayServerEvent({
+      (window as ProcessHarnessWindow).__openCodeE2E!.replayServerEvent({
         type: 'session.status',
         properties: {
           sessionID,
@@ -317,7 +317,7 @@ for (const width of [486, 1100]) {
       // SAFETY: Reproduce the ordinary send/steer status replacement only in this synthetic chat.
       const host = window as ProcessHarnessWindow;
       for (const type of ['busy', 'idle', 'busy', 'idle'] as const)
-        host.__varroE2E!.replayServerEvent({
+        host.__openCodeE2E!.replayServerEvent({
           type: 'session.status',
           properties: { sessionID, status: { type } },
         });
@@ -354,7 +354,7 @@ for (const width of [486, 1100]) {
       );
       // SAFETY: The playback harness installs this typed event replay API on its own window.
       const host = window as ProcessHarnessWindow;
-      host.__varroE2E!.replayServerEvent({
+      host.__openCodeE2E!.replayServerEvent({
         type: 'message.updated',
         properties: {
           info: {
@@ -368,7 +368,7 @@ for (const width of [486, 1100]) {
           },
         },
       });
-      host.__varroE2E!.replayServerEvent({
+      host.__openCodeE2E!.replayServerEvent({
         type: 'message.part.updated',
         properties: {
           part: {
@@ -413,7 +413,7 @@ for (const width of [486, 1100]) {
         })
       );
       // SAFETY: The playback harness owns this replay API and the synthetic message ID.
-      (window as ProcessHarnessWindow).__varroE2E!.replayServerEvent({
+      (window as ProcessHarnessWindow).__openCodeE2E!.replayServerEvent({
         type: 'message.removed',
         properties: { sessionID, messageID: 'alignment-steer' },
       });
@@ -473,14 +473,14 @@ for (const width of [486, 1100]) {
     await expect(page.locator('.stop-process-action')).toHaveCount(0);
     const stopSends = await page.evaluate(() => {
       // SAFETY: The isolated harness owns this synthetic request ledger.
-      return (window as ProcessHarnessWindow).__varroE2E!.requests.filter(
+      return (window as ProcessHarnessWindow).__openCodeE2E!.requests.filter(
         (request) => request.path.includes('/prompt_async') && request.method === 'POST'
       );
     });
     expect(stopSends).toHaveLength(0);
     const mutations = await page.evaluate(() => {
       // SAFETY: The harness owns this ledger and never connects to a real session.
-      return (window as ProcessHarnessWindow).__varroE2E!.requests.filter(
+      return (window as ProcessHarnessWindow).__openCodeE2E!.requests.filter(
         (request) => request.path.includes('/background-process/') && request.method !== 'GET'
       );
     });
@@ -578,8 +578,8 @@ for (const width of [486, 1100]) {
       ({ capture, fixture }) => {
         // SAFETY: This isolated harness consumes the controlled fixtures before mounting.
         const host = window as ProcessHarnessWindow;
-        host.varroPlaybackCapture = capture;
-        host.varroBackgroundProcessFixture = fixture;
+        host.openCodePlaybackCapture = capture;
+        host.openCodeBackgroundProcessFixture = fixture;
       },
       {
         capture: { session, initialMessages },
@@ -593,7 +593,7 @@ for (const width of [486, 1100]) {
     await page.goto('/e2e/harness/index.html?scenario=session-playback');
     await page.evaluate((sessionID) => {
       // SAFETY: This isolated page installs the production-event replay transport.
-      (window as ProcessHarnessWindow).__varroE2E!.replayServerEvent({
+      (window as ProcessHarnessWindow).__openCodeE2E!.replayServerEvent({
         type: 'session.status',
         properties: {
           sessionID,
@@ -609,7 +609,7 @@ for (const width of [486, 1100]) {
     const cardHeight = (await opener.boundingBox())!.height;
     await page.evaluate((sessionID) => {
       // SAFETY: Only this page's synthetic process status is changed.
-      (window as ProcessHarnessWindow).__varroE2E!.replayServerEvent({
+      (window as ProcessHarnessWindow).__openCodeE2E!.replayServerEvent({
         type: 'session.status',
         properties: {
           sessionID,
@@ -634,7 +634,7 @@ for (const width of [486, 1100]) {
     expect(
       await page.evaluate(() => {
         // SAFETY: This isolated harness owns the API request ledger.
-        return (window as ProcessHarnessWindow).__varroE2E!.requests.filter((request) =>
+        return (window as ProcessHarnessWindow).__openCodeE2E!.requests.filter((request) =>
           request.path.includes('/background-process')
         ).length;
       })
@@ -671,7 +671,7 @@ for (const width of [486, 1100]) {
     await expect(stdout).toHaveCSS('font-weight', '400');
     await page.evaluate(() => {
       // SAFETY: Only this page's synthetic process output is changed.
-      (window as ProcessHarnessWindow).varroBackgroundProcessFixture!.output['shell-test'] +=
+      (window as ProcessHarnessWindow).openCodeBackgroundProcessFixture!.output['shell-test'] +=
         Array.from(
           { length: 60 },
           (_, index) => `Log ${index}: GET /assets/${'long-path-'.repeat(20)} 200\n`
@@ -693,7 +693,7 @@ for (const width of [486, 1100]) {
     await expect(follow).toHaveAttribute('aria-pressed', 'false');
     await page.evaluate(() => {
       // SAFETY: Only this page's synthetic process output is changed.
-      (window as ProcessHarnessWindow).varroBackgroundProcessFixture!.output['shell-test'] +=
+      (window as ProcessHarnessWindow).openCodeBackgroundProcessFixture!.output['shell-test'] +=
         'Appended while reading older output\n';
     });
     await expect(stdout).toContainText('Appended while reading older output');
@@ -717,7 +717,7 @@ for (const width of [486, 1100]) {
     expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(794);
     await page.evaluate(() => {
       // SAFETY: Only this page's synthetic process fixture is changed.
-      (window as ProcessHarnessWindow).varroBackgroundProcessFixture!.output['shell-test'] +=
+      (window as ProcessHarnessWindow).openCodeBackgroundProcessFixture!.output['shell-test'] +=
         'All tests passed\n';
     });
     await expect(dialog.getByLabel('Process output')).toContainText('All tests passed');
@@ -734,14 +734,14 @@ for (const width of [486, 1100]) {
     await page.evaluate(() => {
       // SAFETY: Only this page's synthetic process fixture and status are changed.
       const host = window as ProcessHarnessWindow;
-      const fixture = host.varroBackgroundProcessFixture!;
+      const fixture = host.openCodeBackgroundProcessFixture!;
       fixture.processes = fixture.processes.map((process) => ({
         ...process,
         status: 'exited',
         exit: 0,
         time: { ...process.time, completed: Date.now() },
       }));
-      host.__varroE2E!.replayServerEvent({
+      host.__openCodeE2E!.replayServerEvent({
         type: 'session.status',
         properties: { sessionID: fixture.sessionID, status: { type: 'idle' } },
       });
@@ -753,13 +753,13 @@ for (const width of [486, 1100]) {
     await expect(dialog.getByLabel('Process output')).toContainText('All tests passed');
     await page.evaluate(() => {
       // SAFETY: Only this page's synthetic process fixture is changed.
-      (window as ProcessHarnessWindow).varroBackgroundProcessFixture!.processes = [];
+      (window as ProcessHarnessWindow).openCodeBackgroundProcessFixture!.processes = [];
     });
     await expect(dialog).toContainText('No longer available');
     await expect(dialog.getByLabel('Process output')).toContainText('All tests passed');
     const requests = await page.evaluate(() => {
       // SAFETY: This isolated harness owns the API request ledger.
-      return (window as ProcessHarnessWindow).__varroE2E!.requests.filter((request) =>
+      return (window as ProcessHarnessWindow).__openCodeE2E!.requests.filter((request) =>
         request.path.includes('/background-process')
       );
     });
@@ -771,7 +771,7 @@ for (const width of [486, 1100]) {
     await page.waitForTimeout(1200);
     const readsAfterClose = await page.evaluate(() => {
       // SAFETY: This isolated harness owns the API request ledger.
-      return (window as ProcessHarnessWindow).__varroE2E!.requests.filter((request) =>
+      return (window as ProcessHarnessWindow).__openCodeE2E!.requests.filter((request) =>
         request.path.includes('/background-process')
       ).length;
     });

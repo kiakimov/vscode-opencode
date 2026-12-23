@@ -20,7 +20,7 @@ export function NativeDecisionProviderSection(props: {
     setError('');
     try {
       props.onStatusChange(
-        await client.varro.decisionProviders.update({ action: 'native', model })
+        await client.opencode.decisionProviders.update({ action: 'native', model })
       );
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));

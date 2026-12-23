@@ -138,7 +138,7 @@ describe('RestProxy session-messages', () => {
       await proxy.handleRequest(makePayload(191, 'GET', '/session/s1/message?limit=200'));
       const response = vi.mocked(callbacks.postApiResponse).mock.calls.at(-1)?.[1];
       expect(JSON.stringify(response).length).toBeLessThan(1000);
-      expect(JSON.stringify(response)).toContain('varro-content:');
+      expect(JSON.stringify(response)).toContain('opencode-content:');
       expect(JSON.stringify(response)).not.toContain(part.url);
       expect(serverRequest).toHaveBeenCalledTimes(1);
 

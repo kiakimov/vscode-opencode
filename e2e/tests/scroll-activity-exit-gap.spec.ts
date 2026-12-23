@@ -112,9 +112,9 @@ for (const virtualized of [false, true]) {
         // SAFETY: This controlled page exposes only the mock replay transport.
         const harness = (
           window as typeof window & {
-            __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+            __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         harness.replayServerEvent({
           type: 'message.updated',
           properties: {
@@ -142,9 +142,9 @@ for (const virtualized of [false, true]) {
       // SAFETY: The isolated fixture owns these message accessors and transcript nodes.
       const harness = (
         window as typeof window & {
-          __varroE2E: { replayServerEvent: (event: ServerEvent) => void };
+          __openCodeE2E: { replayServerEvent: (event: ServerEvent) => void };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       const list = element.closest<HTMLElement>('.interactive-list')!;
       const marker = [...element.querySelectorAll<HTMLElement>('.rendered-markdown p')].at(-1)!;
       const result: Array<{

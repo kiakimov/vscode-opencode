@@ -40,7 +40,7 @@ type ExtensionPackageJson = {
 };
 
 async function setShowFileDiffs(enabled: boolean): Promise<void> {
-  const config = vscode.workspace.getConfiguration('varro');
+  const config = vscode.workspace.getConfiguration('opencode');
   const inspected = config.inspect<boolean>('chat.showFileDiffs');
   const target =
     inspected?.workspaceValue !== undefined
@@ -76,19 +76,19 @@ export function registerCommands(
             token.isCancellationRequested ||
             actionContext.diagnostics.length === 0 ||
             !vscode.workspace
-              .getConfiguration('varro')
+              .getConfiguration('opencode')
               .get<boolean>('chat.autoAttachProblems', false)
           )
             return [];
           // The Problems view includes contributed quick fixes in its context menu.
           const action = new vscode.CodeAction(
-            'Varro: Add to Context',
+            'OpenCode: Add to Context',
             vscode.CodeActionKind.QuickFix
           );
           action.diagnostics = [...actionContext.diagnostics];
           action.command = {
-            title: 'Varro: Add to Context',
-            command: 'varro.chat.addProblemsToContext',
+            title: 'OpenCode: Add to Context',
+            command: 'opencode.chat.addProblemsToContext',
             arguments: [
               {
                 diagnostics: actionContext.diagnostics.map((diagnostic) =>
@@ -103,38 +103,45 @@ export function registerCommands(
       { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }
     ),
 
-    vscode.commands.registerCommand('varro.chat.addProblemsToContext', async (payload: unknown) => {
-      const targetViewId = sidebar.captureContextTarget();
-      try {
-        if (
-          !vscode.workspace.getConfiguration('varro').get<boolean>('chat.autoAttachProblems', false)
-        ) {
-          throw new Error('Problems context is disabled in settings');
+    vscode.commands.registerCommand(
+      'opencode.chat.addProblemsToContext',
+      async (payload: unknown) => {
+        const targetViewId = sidebar.captureContextTarget();
+        try {
+          if (
+            !vscode.workspace
+              .getConfiguration('opencode')
+              .get<boolean>('chat.autoAttachProblems', false)
+          ) {
+            throw new Error('Problems context is disabled in settings');
+          }
+          const message = parseExtensionMessage({ type: 'command/attach-problems', payload });
+          if (!message || message.type !== 'command/attach-problems') {
+            throw new Error('No valid problem details were provided');
+          }
+          const target = await sidebar.prepareContextTarget(targetViewId);
+          await revealPreparedContextTarget(sidebar, target, revealSidebar);
+          sidebar.postProblems(message.payload.diagnostics, target.viewId);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          logger.error(`opencode.chat.addProblemsToContext: ${message}`);
+          void vscode.window.showWarningMessage(message);
         }
-        const message = parseExtensionMessage({ type: 'command/attach-problems', payload });
-        if (!message || message.type !== 'command/attach-problems') {
-          throw new Error('No valid problem details were provided');
-        }
-        const target = await sidebar.prepareContextTarget(targetViewId);
-        await revealPreparedContextTarget(sidebar, target, revealSidebar);
-        sidebar.postProblems(message.payload.diagnostics, target.viewId);
-      } catch (err) {
-        const message = err instanceof Error ? err.message : String(err);
-        logger.error(`varro.chat.addProblemsToContext: ${message}`);
-        void vscode.window.showWarningMessage(message);
       }
-    }),
+    ),
 
-    // Leave varro.chat.focus to VS Code so revealing a moved view never resets its location.
-    vscode.commands.registerCommand('varro.chat.focusInput', async () => {
+    // Leave opencode.chat.focus to VS Code so revealing a moved view never resets its location.
+    vscode.commands.registerCommand('opencode.chat.focusInput', async () => {
       try {
         await sidebar.focusChat();
       } catch (err) {
-        logger.error(`varro.chat.focusInput: ${err instanceof Error ? err.message : String(err)}`);
+        logger.error(
+          `opencode.chat.focusInput: ${err instanceof Error ? err.message : String(err)}`
+        );
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.statusBarClick', async () => {
+    vscode.commands.registerCommand('opencode.chat.statusBarClick', async () => {
       try {
         const action = sidebar.getStatusBarClickAction();
         await revealSidebar();
@@ -147,19 +154,19 @@ export function registerCommands(
         }
       } catch (err) {
         logger.error(
-          `varro.chat.statusBarClick: ${err instanceof Error ? err.message : String(err)}`
+          `opencode.chat.statusBarClick: ${err instanceof Error ? err.message : String(err)}`
         );
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.newSession', async () => {
+    vscode.commands.registerCommand('opencode.chat.newSession', async () => {
       await sidebar.openNewEditor();
     }),
 
-    vscode.commands.registerCommand('varro.chat.newSessionHere', async (uri?: vscode.Uri) => {
+    vscode.commands.registerCommand('opencode.chat.newSessionHere', async (uri?: vscode.Uri) => {
       if (!(uri instanceof vscode.Uri)) {
         void vscode.window.showErrorMessage(
-          'Varro: Right-click a folder in Explorer to start a chat there.'
+          'OpenCode: Right-click a folder in Explorer to start a chat there.'
         );
         return;
       }
@@ -167,7 +174,7 @@ export function registerCommands(
         await sidebar.openNewChatHere(uri);
       } catch (error) {
         void vscode.window.showErrorMessage(
-          `Varro: ${error instanceof Error ? error.message : String(error)}`
+          `OpenCode: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     }),
@@ -177,17 +184,17 @@ export function registerCommands(
         const { scheme, fsPath } = asRecord(uri) ?? {};
         // Callers other than the Explorer menu could pass a value the launcher reads as an option.
         if (scheme !== 'file' || typeof fsPath !== 'string' || !isAbsoluteWorkspacePath(fsPath)) {
-          void vscode.window.showErrorMessage('Varro: Right-click a local folder in Explorer.');
+          void vscode.window.showErrorMessage('OpenCode: Right-click a local folder in Explorer.');
           return;
         }
         openInExternalApp(app, fsPath);
       })
     ),
 
-    vscode.commands.registerCommand('varro.chat.openSession', async (args: unknown) => {
+    vscode.commands.registerCommand('opencode.chat.openSession', async (args: unknown) => {
       const { sessionId, directory } = asRecord(args) ?? {};
       if (!isSafePersistedSessionId(sessionId) || !sessionId.trim() || /\p{Cc}/u.test(sessionId)) {
-        throw new Error('varro.chat.openSession requires a valid sessionId.');
+        throw new Error('opencode.chat.openSession requires a valid sessionId.');
       }
       if (
         directory !== undefined &&
@@ -196,100 +203,100 @@ export function registerCommands(
           directory.length > 4096 ||
           /\p{Cc}/u.test(directory))
       ) {
-        throw new Error('varro.chat.openSession expects directory to be an absolute path.');
+        throw new Error('opencode.chat.openSession expects directory to be an absolute path.');
       }
       await sidebar.openSession(sessionId, directory);
     }),
 
-    vscode.commands.registerCommand('varro.chat.newEditor', async () => {
+    vscode.commands.registerCommand('opencode.chat.newEditor', async () => {
       await sidebar.openNewEditor();
     }),
 
-    vscode.commands.registerCommand('varro.chat.renameEditorSession', async () => {
+    vscode.commands.registerCommand('opencode.chat.renameEditorSession', async () => {
       try {
         await sidebar.renameActiveEditorSession();
       } catch (error) {
         void vscode.window.showErrorMessage(
-          `Varro could not rename the session: ${error instanceof Error ? error.message : String(error)}`
+          `The extension could not rename the session: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.closeEditorSession', async () => {
+    vscode.commands.registerCommand('opencode.chat.closeEditorSession', async () => {
       try {
         await sidebar.closeActiveEditorSession();
       } catch (error) {
         void vscode.window.showErrorMessage(
-          `Varro could not close the session: ${error instanceof Error ? error.message : String(error)}`
+          `The extension could not close the session: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.trashEditorSession', async () => {
+    vscode.commands.registerCommand('opencode.chat.trashEditorSession', async () => {
       try {
         await sidebar.trashActiveEditorSession();
       } catch (error) {
         void vscode.window.showErrorMessage(
-          `Varro could not move the session to the Recycle Bin: ${error instanceof Error ? error.message : String(error)}`
+          `The extension could not move the session to the Recycle Bin: ${error instanceof Error ? error.message : String(error)}`
         );
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.newWindow', async () => {
+    vscode.commands.registerCommand('opencode.chat.newWindow', async () => {
       await sidebar.openNewWindow();
     }),
 
-    vscode.commands.registerCommand('varro.chat.newTerminalEditor', () => {
+    vscode.commands.registerCommand('opencode.chat.newTerminalEditor', () => {
       sidebar.openNewTerminalEditor();
     }),
 
-    vscode.commands.registerCommand('varro.chat.searchSessions', async () => {
+    vscode.commands.registerCommand('opencode.chat.searchSessions', async () => {
       try {
         await revealSidebar();
         sidebar.searchSessions();
       } catch (err) {
         logger.error(
-          `varro.chat.searchSessions: ${err instanceof Error ? err.message : String(err)}`
+          `opencode.chat.searchSessions: ${err instanceof Error ? err.message : String(err)}`
         );
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.openSettings', async () => {
-      await vscode.commands.executeCommand('workbench.action.openSettings', 'Varro >');
+    vscode.commands.registerCommand('opencode.chat.openSettings', async () => {
+      await vscode.commands.executeCommand('workbench.action.openSettings', 'OpenCode >');
     }),
 
-    vscode.commands.registerCommand('varro.chat.showFileDiffs', async () => {
+    vscode.commands.registerCommand('opencode.chat.showFileDiffs', async () => {
       await setShowFileDiffs(true);
     }),
 
-    vscode.commands.registerCommand('varro.chat.hideFileDiffs', async () => {
+    vscode.commands.registerCommand('opencode.chat.hideFileDiffs', async () => {
       await setShowFileDiffs(false);
     }),
 
-    vscode.commands.registerCommand('varro.chat.enableSingleChatTab', async () => {
+    vscode.commands.registerCommand('opencode.chat.enableSingleChatTab', async () => {
       await sidebar.setSingleChatTab(true);
     }),
 
-    vscode.commands.registerCommand('varro.chat.disableSingleChatTab', async () => {
+    vscode.commands.registerCommand('opencode.chat.disableSingleChatTab', async () => {
       await sidebar.setSingleChatTab(false);
     }),
 
-    vscode.commands.registerCommand('varro.chat.openSkillSettings', async () => {
+    vscode.commands.registerCommand('opencode.chat.openSkillSettings', async () => {
       sidebar.openSkillSettings();
       await revealSidebar();
     }),
 
-    vscode.commands.registerCommand('varro.chat.openMcpSettings', async () => {
+    vscode.commands.registerCommand('opencode.chat.openMcpSettings', async () => {
       sidebar.openMcpSettings();
       await revealSidebar();
     }),
 
-    vscode.commands.registerCommand('varro.chat.openPluginSettings', async () => {
+    vscode.commands.registerCommand('opencode.chat.openPluginSettings', async () => {
       sidebar.openPluginSettings();
       await revealSidebar();
     }),
 
-    vscode.commands.registerCommand('varro.chat.openOpenCodeConfig', async () => {
+    vscode.commands.registerCommand('opencode.chat.openOpenCodeConfig', async () => {
       if (server.isAttachOnly) {
         await vscode.window.showInformationMessage(
           'Open the OpenCode configuration on the server host. This connection is managed elsewhere.'
@@ -305,7 +312,7 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand('varro.schedules.open', async (args: unknown) => {
+    vscode.commands.registerCommand('opencode.schedules.open', async (args: unknown) => {
       try {
         const { directory } = asRecord(args) ?? {};
         await sidebar.openSchedules(
@@ -320,28 +327,30 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.abort', () => sidebar.abortChat()),
+    vscode.commands.registerCommand('opencode.chat.abort', () => sidebar.abortChat()),
 
-    vscode.commands.registerCommand('varro.chat.nextAgent', () => sidebar.switchAgent('next')),
-    vscode.commands.registerCommand('varro.chat.previousAgent', () =>
+    vscode.commands.registerCommand('opencode.chat.nextAgent', () => sidebar.switchAgent('next')),
+    vscode.commands.registerCommand('opencode.chat.previousAgent', () =>
       sidebar.switchAgent('previous')
     ),
 
-    vscode.commands.registerCommand('varro.chat.previousSession', () =>
+    vscode.commands.registerCommand('opencode.chat.previousSession', () =>
       sidebar.switchSession('previous')
     ),
 
-    vscode.commands.registerCommand('varro.chat.nextSession', () => sidebar.switchSession('next')),
+    vscode.commands.registerCommand('opencode.chat.nextSession', () =>
+      sidebar.switchSession('next')
+    ),
 
-    vscode.commands.registerCommand('varro.chat.navigateBack', () =>
+    vscode.commands.registerCommand('opencode.chat.navigateBack', () =>
       sidebar.navigateHistory('back')
     ),
 
-    vscode.commands.registerCommand('varro.chat.navigateForward', () =>
+    vscode.commands.registerCommand('opencode.chat.navigateForward', () =>
       sidebar.navigateHistory('forward')
     ),
 
-    vscode.commands.registerCommand('varro.about', async () => {
+    vscode.commands.registerCommand('opencode.about', async () => {
       let openedPanel: vscode.WebviewPanel | undefined;
       let ownsRefresh = false;
       try {
@@ -349,10 +358,15 @@ export function registerCommands(
         const iconPath = vscode.Uri.joinPath(context.extensionUri, 'assets', 'icon.png');
         const panel =
           aboutPanel ??
-          vscode.window.createWebviewPanel('varro.about', 'About Varro', vscode.ViewColumn.Active, {
-            enableScripts: true,
-            localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'assets')],
-          });
+          vscode.window.createWebviewPanel(
+            'opencode.about',
+            'About OpenCode',
+            vscode.ViewColumn.Active,
+            {
+              enableScripts: true,
+              localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'assets')],
+            }
+          );
         openedPanel = panel;
         if (aboutPanel) {
           panel.reveal(vscode.ViewColumn.Active);
@@ -391,7 +405,7 @@ export function registerCommands(
                   });
                 } catch (error) {
                   logger.warn(
-                    `Failed to refresh Varro about: ${error instanceof Error ? error.message : String(error)}`
+                    `Failed to refresh OpenCode about: ${error instanceof Error ? error.message : String(error)}`
                   );
                 } finally {
                   if (aboutPanel === panel) aboutRefreshing = false;
@@ -412,7 +426,7 @@ export function registerCommands(
                   await vscode.env.clipboard.writeText(report);
                 } else {
                   const destination = await vscode.window.showSaveDialog({
-                    title: 'Save Varro diagnostics',
+                    title: 'Save OpenCode diagnostics',
                     filters: { Markdown: ['md'] },
                   });
                   if (!destination) return;
@@ -428,7 +442,7 @@ export function registerCommands(
               } catch (error) {
                 const detail = error instanceof Error ? error.message : String(error);
                 void vscode.window.showErrorMessage(
-                  `Could not export Varro diagnostics: ${detail}`
+                  `Could not export OpenCode diagnostics: ${detail}`
                 );
                 await panel.webview.postMessage({
                   type: 'diagnostics-result',
@@ -463,10 +477,10 @@ export function registerCommands(
             panel.webview.asWebviewUri(iconPath).toString()
           ),
         });
-        const uri = await sidebar.openMarkdownDocument(markdown, 'Varro About', false);
+        const uri = await sidebar.openMarkdownDocument(markdown, 'OpenCode About', false);
         if (!uri) throw new Error('Could not open the generated about report.');
       } catch (err) {
-        const message = `Failed to open Varro about: ${err instanceof Error ? err.message : String(err)}`;
+        const message = `Failed to open OpenCode about: ${err instanceof Error ? err.message : String(err)}`;
         logger.error(message);
         vscode.window.showErrorMessage(message);
         if (openedPanel && aboutPanel === openedPanel && openedPanel.visible) {
@@ -486,99 +500,99 @@ export function registerCommands(
       }
     }),
 
-    // OpenCode V2 publishes its release notes here; Varro attaches to that server.
-    vscode.commands.registerCommand('varro.openOpenCodeChangelog', async () => {
+    // OpenCode V2 publishes its release notes here; the extension attaches to that server.
+    vscode.commands.registerCommand('opencode.openOpenCodeChangelog', async () => {
       await vscode.env.openExternal(vscode.Uri.parse('https://opencode.ai/changelog'));
     }),
 
-    vscode.commands.registerCommand('varro.openGitHub', async () => {
+    vscode.commands.registerCommand('opencode.openGitHub', async () => {
       await vscode.env.openExternal(
         vscode.Uri.parse('https://github.com/kiakimov/vscode-opencode')
       );
     }),
 
-    vscode.commands.registerCommand('varro.chat.copyLinkText', async (linkContext: unknown) => {
+    vscode.commands.registerCommand('opencode.chat.copyLinkText', async (linkContext: unknown) => {
       if (
         !linkContext ||
         typeof linkContext !== 'object' ||
-        !('varroLinkText' in linkContext) ||
-        typeof linkContext.varroLinkText !== 'string' ||
-        !linkContext.varroLinkText
+        !('openCodeLinkText' in linkContext) ||
+        typeof linkContext.openCodeLinkText !== 'string' ||
+        !linkContext.openCodeLinkText
       ) {
         throw new Error('No valid link text was provided');
       }
-      await vscode.env.clipboard.writeText(linkContext.varroLinkText);
+      await vscode.env.clipboard.writeText(linkContext.openCodeLinkText);
     }),
 
-    vscode.commands.registerCommand('varro.chat.copyLink', async (linkContext: unknown) => {
+    vscode.commands.registerCommand('opencode.chat.copyLink', async (linkContext: unknown) => {
       if (
         !linkContext ||
         typeof linkContext !== 'object' ||
-        !('varroLinkUrl' in linkContext) ||
-        typeof linkContext.varroLinkUrl !== 'string' ||
-        !isAllowedExternalUrl(linkContext.varroLinkUrl)
+        !('openCodeLinkUrl' in linkContext) ||
+        typeof linkContext.openCodeLinkUrl !== 'string' ||
+        !isAllowedExternalUrl(linkContext.openCodeLinkUrl)
       ) {
         throw new Error('No valid external link was provided');
       }
-      await vscode.env.clipboard.writeText(linkContext.varroLinkUrl);
+      await vscode.env.clipboard.writeText(linkContext.openCodeLinkUrl);
     }),
 
-    vscode.commands.registerCommand('varro.chat.copyPath', async (fileContext: unknown) => {
+    vscode.commands.registerCommand('opencode.chat.copyPath', async (fileContext: unknown) => {
       if (
         !fileContext ||
         typeof fileContext !== 'object' ||
-        !('varroFilePath' in fileContext) ||
-        typeof fileContext.varroFilePath !== 'string' ||
-        !fileContext.varroFilePath.trim()
+        !('openCodeFilePath' in fileContext) ||
+        typeof fileContext.openCodeFilePath !== 'string' ||
+        !fileContext.openCodeFilePath.trim()
       ) {
         throw new Error('No valid file path was provided');
       }
-      await vscode.env.clipboard.writeText(fileContext.varroFilePath);
+      await vscode.env.clipboard.writeText(fileContext.openCodeFilePath);
     }),
 
-    vscode.commands.registerCommand('varro.chat.copyQuote', async (quoteContext: unknown) => {
+    vscode.commands.registerCommand('opencode.chat.copyQuote', async (quoteContext: unknown) => {
       if (
         !quoteContext ||
         typeof quoteContext !== 'object' ||
-        !('varroQuoteText' in quoteContext) ||
-        typeof quoteContext.varroQuoteText !== 'string' ||
-        !quoteContext.varroQuoteText
+        !('openCodeQuoteText' in quoteContext) ||
+        typeof quoteContext.openCodeQuoteText !== 'string' ||
+        !quoteContext.openCodeQuoteText
       ) {
         throw new Error('No valid quote text was provided');
       }
-      await vscode.env.clipboard.writeText(quoteContext.varroQuoteText);
+      await vscode.env.clipboard.writeText(quoteContext.openCodeQuoteText);
     }),
 
-    vscode.commands.registerCommand('varro.showOutput', () => {
+    vscode.commands.registerCommand('opencode.showOutput', () => {
       logger.show();
     }),
 
-    vscode.commands.registerCommand('varro.openSourceControl', async () => {
+    vscode.commands.registerCommand('opencode.openSourceControl', async () => {
       await vscode.commands.executeCommand('workbench.view.scm');
     }),
 
     vscode.commands.registerCommand(
-      'varro.generateCommitMessage',
+      'opencode.generateCommitMessage',
       async (sourceControl?: vscode.SourceControl) => {
         await sidebar.generateCommitMessage(sourceControl);
       }
     ),
 
     vscode.commands.registerCommand(
-      'varro.walkThroughChanges',
+      'opencode.walkThroughChanges',
       async (sourceControl?: vscode.SourceControl) => {
         await sidebar.walkThroughChanges(sourceControl);
       }
     ),
 
     vscode.commands.registerCommand(
-      'varro.cancelCommitMessage',
+      'opencode.cancelCommitMessage',
       async (sourceControl?: vscode.SourceControl) => {
         await sidebar.cancelCommitMessage(sourceControl);
       }
     ),
 
-    vscode.commands.registerCommand('varro.agents.openGlobal', async () => {
+    vscode.commands.registerCommand('opencode.agents.openGlobal', async () => {
       try {
         if (server.isAttachOnly) {
           await vscode.window.showInformationMessage(
@@ -592,10 +606,10 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand('varro.agents.initializeProject', async () => {
+    vscode.commands.registerCommand('opencode.agents.initializeProject', async () => {
       const workspacePath = contextProvider.context.workspacePath;
       if (!workspacePath || contextProvider.context.workspaceFolders?.length === 0) {
-        vscode.window.showWarningMessage('Varro: Open a project before initializing AGENTS.md.');
+        vscode.window.showWarningMessage('OpenCode: Open a project before initializing AGENTS.md.');
         return;
       }
 
@@ -607,7 +621,7 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand('varro.server.restart', async () => {
+    vscode.commands.registerCommand('opencode.server.restart', async () => {
       try {
         const url = await server.restart();
         sidebar.post({ type: 'providers/refresh' });
@@ -623,7 +637,7 @@ export function registerCommands(
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.addTerminalSelectionToContext', async () => {
+    vscode.commands.registerCommand('opencode.chat.addTerminalSelectionToContext', async () => {
       const targetViewId = sidebar.captureContextTarget();
       try {
         const target = await captureTerminalSelectionForContext(
@@ -637,12 +651,12 @@ export function registerCommands(
         await revealPreparedContextTarget(sidebar, target, revealSidebar);
       } catch (err) {
         logger.error(
-          `varro.chat.addTerminalSelectionToContext: ${err instanceof Error ? err.message : String(err)}`
+          `opencode.chat.addTerminalSelectionToContext: ${err instanceof Error ? err.message : String(err)}`
         );
       }
     }),
 
-    vscode.commands.registerCommand('varro.chat.addSelectionToContext', async () => {
+    vscode.commands.registerCommand('opencode.chat.addSelectionToContext', async () => {
       const targetViewId = sidebar.captureContextTarget();
       try {
         const selectionTarget = await getEditorSelectionTarget();
@@ -652,16 +666,16 @@ export function registerCommands(
         await revealPreparedContextTarget(sidebar, target, revealSidebar);
       } catch (err) {
         logger.error(
-          `varro.chat.addSelectionToContext: ${err instanceof Error ? err.message : String(err)}`
+          `opencode.chat.addSelectionToContext: ${err instanceof Error ? err.message : String(err)}`
         );
       }
     }),
 
     ...registerSelectionPromptCommands(sidebar),
 
-    // Flat Review attaches its comments to the draft; Varro never sends them by itself.
+    // Flat Review attaches its comments to the draft; the extension never sends them by itself.
     vscode.commands.registerCommand(
-      'varro.chat.addReviewComments',
+      'opencode.chat.addReviewComments',
       async (items?: unknown): Promise<AddReviewCommentsResult> => {
         const { inputs, rejected } = parseReviewCommentInputs(items);
         if (inputs.length === 0) return { accepted: [], rejected };
@@ -678,7 +692,7 @@ export function registerCommands(
           };
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
-          logger.error(`varro.chat.addReviewComments: ${reason}`);
+          logger.error(`opencode.chat.addReviewComments: ${reason}`);
           return {
             accepted: [],
             rejected: [...rejected, ...inputs.map((input) => ({ id: input.id, reason }))],
@@ -687,12 +701,12 @@ export function registerCommands(
       }
     ),
 
-    vscode.commands.registerCommand('varro.chat.removeReviewComments', (ids?: unknown) => {
+    vscode.commands.registerCommand('opencode.chat.removeReviewComments', (ids?: unknown) => {
       sidebar.removeReviewComments(parseReviewCommentIds(ids));
     }),
 
     vscode.commands.registerCommand(
-      'varro.chat.addToContext',
+      'opencode.chat.addToContext',
       async (uri?: vscode.Uri, uris?: vscode.Uri[]) => {
         const targetViewId = sidebar.captureContextTarget();
         try {
@@ -735,7 +749,7 @@ export function registerCommands(
           }
         } catch (err) {
           logger.error(
-            `varro.chat.addToContext: ${err instanceof Error ? err.message : String(err)}`
+            `opencode.chat.addToContext: ${err instanceof Error ? err.message : String(err)}`
           );
         }
       }
@@ -745,23 +759,23 @@ export function registerCommands(
 
 /** Explorer folder commands that open the folder in a desktop app. */
 const EXPLORER_APP_COMMANDS: ReadonlyArray<{ id: string; app: ExternalApp }> = [
-  { id: 'varro.explorer.openInIntelliJ', app: 'idea' },
-  { id: 'varro.explorer.openInSublimeMerge', app: 'smerge' },
+  { id: 'opencode.explorer.openInIntelliJ', app: 'idea' },
+  { id: 'opencode.explorer.openInSublimeMerge', app: 'smerge' },
 ];
 
 const SELECTION_PROMPT_COMMANDS = [
   {
-    id: 'varro.chat.explainSelection',
+    id: 'opencode.chat.explainSelection',
     prompt:
       'Explain the selected code clearly, including its purpose, control flow, important assumptions, and any non-obvious behavior.',
   },
   {
-    id: 'varro.chat.reviewSelection',
+    id: 'opencode.chat.reviewSelection',
     prompt:
       'Review the selected code for correctness, regressions, security, maintainability, and missing tests. Lead with concrete findings ordered by severity.',
   },
   {
-    id: 'varro.chat.improveSelection',
+    id: 'opencode.chat.improveSelection',
     prompt:
       'Improve the selected code. Preserve its intended behavior unless a change is needed to fix a concrete problem, and verify the result.',
   },
@@ -773,7 +787,9 @@ function registerSelectionPromptCommands(sidebar: SidebarProvider) {
       try {
         const selectionTarget = await getEditorSelectionTarget();
         if (!selectionTarget) {
-          vscode.window.showWarningMessage('Varro: Select text in a saved workspace file first.');
+          vscode.window.showWarningMessage(
+            'OpenCode: Select text in a saved workspace file first.'
+          );
           return;
         }
 
@@ -821,7 +837,7 @@ type OpenCodeUpdateNotice = {
   instruction?: string;
 };
 
-/** How Varro reaches the server, for About and diagnostics. */
+/** How the extension reaches the server, for About and diagnostics. */
 function describeConnectionMode(serverInfo: OpenCodeServerInfo) {
   return serverInfo.mode === 'local' ? 'Local OpenCode service' : 'Remote server';
 }
@@ -836,7 +852,7 @@ function describeOpenCodeUpdate(serverInfo: OpenCodeServerInfo): OpenCodeUpdateN
   const notice: OpenCodeUpdateNotice = {
     title: 'OpenCode update available',
     headline: `OpenCode ${maximumTestedVersion} is available.`,
-    note: 'Restart the OpenCode server after the update, then reconnect Varro.',
+    note: 'Restart the OpenCode server after the update, then reconnect the extension.',
   };
   if (command) notice.command = command;
   else
@@ -846,7 +862,7 @@ function describeOpenCodeUpdate(serverInfo: OpenCodeServerInfo): OpenCodeUpdateN
 
 function renderAboutMarkdown(context: vscode.ExtensionContext, serverInfo: OpenCodeServerInfo) {
   const pkg = readPackageJson(context);
-  const name = getString(pkg.displayName) || getString(pkg.name) || 'Varro';
+  const name = getString(pkg.displayName) || getString(pkg.name) || 'OpenCode';
   const description =
     getString(pkg.description) || 'An OpenCode agent workbench built for Visual Studio Code.';
   const version = getString(pkg.version) || 'unknown';
@@ -887,11 +903,11 @@ function renderAboutMarkdown(context: vscode.ExtensionContext, serverInfo: OpenC
     '',
     `> ${description}`,
     '',
-    '| Varro | OpenCode CLI | Server |',
+    '| Extension | OpenCode CLI | Server |',
     '| :--- | :--- | :--- |',
     `| ${markdownCode(version)} | ${markdownCode(installedVersion || 'unavailable')} | **${serverInfo.health.healthy ? 'Healthy' : 'Needs attention'}** |`,
     '',
-    '[GitHub](https://github.com/kiakimov/vscode-opencode) / [Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=koltyakov.varro) / [Open VSX Registry](https://open-vsx.org/extension/koltyakov/varro)',
+    '[GitHub](https://github.com/kiakimov/vscode-opencode)',
     '',
     '---',
     '',
@@ -924,11 +940,11 @@ function renderAboutMarkdown(context: vscode.ExtensionContext, serverInfo: OpenC
 
 function createAboutViewBase(pkg: ExtensionPackageJson, logoUri: string) {
   return {
-    name: getString(pkg.displayName) || getString(pkg.name) || 'Varro',
+    name: getString(pkg.displayName) || getString(pkg.name) || 'OpenCode',
     description:
       'OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.',
     logoUri,
-    varroVersion: getString(pkg.version) || 'unknown',
+    openCodeVersion: getString(pkg.version) || 'unknown',
     vscodeVersion: vscode.version,
     nodeVersion: process.version,
     platform: `${process.platform} ${process.arch}`,
@@ -1083,7 +1099,7 @@ async function captureTerminalSelectionForContext(
         result.reason === 'no-terminal'
           ? 'Open and focus a terminal first.'
           : 'Select text in the terminal first.';
-      vscode.window.showWarningMessage(`Varro: ${message}`);
+      vscode.window.showWarningMessage(`OpenCode: ${message}`);
     }
     return null;
   }

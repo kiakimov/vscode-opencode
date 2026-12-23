@@ -18,7 +18,7 @@ type SessionRequest = { sentAt: number; model: PromptCacheModel | null };
 export interface PromptCacheObserverDeps {
   /** OpenCode's effective config is readable only from a running server. */
   isAvailable(): boolean;
-  /** Whether OpenCode's own `warming` config sends keep-alives Varro cannot see. */
+  /** Whether OpenCode's own `warming` config sends keep-alives the extension cannot see. */
   readOpenCodeWarming(): Promise<boolean>;
   /** Learns each model's real cache lifetime from requests after idle gaps. */
   learner: PromptCacheLearner;

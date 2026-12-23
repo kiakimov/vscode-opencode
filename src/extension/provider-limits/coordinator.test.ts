@@ -14,7 +14,6 @@ import { ProviderQuotaCoordinator } from './coordinator';
 import { createAnthropicAdapter } from './adapters/anthropic';
 import { createCodexAdapter } from './adapters/codex';
 import type { OpenCodeServer } from '../server';
-import { getVarroStateDirectory } from '../varro-state-paths';
 
 const auth = vi.hoisted(() => ({ path: '', home: '' }));
 vi.mock('child_process', async () => ({
@@ -110,10 +109,10 @@ function server() {
 
 describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => {
   beforeEach(async () => {
-    root = await fs.mkdtemp(join(tmpdir(), 'varro-quota-'));
+    root = await fs.mkdtemp(join(tmpdir(), 'opencode-quota-'));
     auth.path = join(root, 'absent-auth.json');
     auth.home = root;
-    vi.stubEnv('VARRO_TEST_STATE_ROOT', join(root, 'varro-state'));
+    vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', join(root, 'opencode-state'));
     vi.stubEnv('CLAUDE_CODE_OAUTH_TOKEN', '');
     now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
@@ -124,27 +123,6 @@ describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => 
     vi.unstubAllEnvs();
     vi.useRealTimers();
     await fs.rm(root, { recursive: true, force: true });
-  });
-
-  it('retains legacy quota snapshots and cooldowns behind the native compatibility path', async () => {
-    vi.stubEnv('VARRO_TEST_STATE_ROOT', undefined);
-    vi.stubEnv('XDG_STATE_HOME', join(root, 'xdg-state'));
-    const legacy = join(root, '.varro-provider-quota-v2');
-    await fs.mkdir(legacy, { mode: 0o700 });
-    const oldCoordinator = new ProviderQuotaCoordinator(legacy);
-    const poll = vi.fn(async () => available());
-    await oldCoordinator.get('same-secret', null, poll);
-    const nativeCoordinator = new ProviderQuotaCoordinator();
-    const status = await nativeCoordinator.get('same-secret', null, poll);
-    expect(status.status).toBe('available');
-    expect(poll).toHaveBeenCalledOnce();
-    expect(await fs.realpath(getVarroStateDirectory('provider-quota-v2'))).toBe(
-      await fs.realpath(legacy)
-    );
-    now += 31_000;
-    await nativeCoordinator.get('same-secret', null, poll);
-    await oldCoordinator.get('same-secret', null, poll);
-    expect(poll).toHaveBeenCalledTimes(2);
   });
 
   it('single-flights two independent services across models and reads the latest shared snapshot', async () => {
@@ -196,7 +174,7 @@ describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => 
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it.each(['openai', 'anthropic', 'claude-agent', 'varro-claude'])(
+  it.each(['openai', 'anthropic', 'claude-agent', 'opencode-claude'])(
     'shares %s subscription windows across models and isolates credential rotation',
     async (providerID) => {
       now = Date.parse('2026-12-09T00:00:00Z');
@@ -204,7 +182,7 @@ describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => 
         id: providerID,
         models: {},
         options: {
-          'varro-claude': {
+          'opencode-claude': {
             providerLimits: {
               schemaVersion: 1,
               transport: 'http',
@@ -334,9 +312,9 @@ describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => 
       expect(text).not.toContain('account-a');
       expect(text).not.toContain('127.0.0.1');
 
-      if (providerID === 'varro-claude') {
+      if (providerID === 'opencode-claude') {
         provider.options = {
-          'varro-claude': {
+          'opencode-claude': {
             providerLimits: {
               schemaVersion: 1,
               transport: 'http',
@@ -702,9 +680,9 @@ describe.skipIf(process.platform === 'win32')('ProviderQuotaCoordinator', () => 
     };
     const coordinator = new ProviderQuotaCoordinator(root);
     const poll = vi.fn(async () => result);
-    expect(await coordinator.get('token', null, poll, 'varro-claude')).toEqual(result);
+    expect(await coordinator.get('token', null, poll, 'opencode-claude')).toEqual(result);
     expect(await fs.readdir(await accountDirectory())).toEqual([]);
-    expect(await coordinator.get('token', null, poll, 'varro-claude')).toEqual(result);
+    expect(await coordinator.get('token', null, poll, 'opencode-claude')).toEqual(result);
     expect(poll).toHaveBeenCalledTimes(2);
   });
 

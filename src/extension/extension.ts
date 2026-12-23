@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import type { VarroApi } from '../shared/review-comments';
+import type { OpenCodeApi } from '../shared/review-comments';
 import type { SidebarRevealOptions } from './commands';
 import { OpenCodeServer } from './server';
 import { SidebarProvider } from './sidebar-provider';
@@ -10,7 +10,7 @@ import { readServerPortSetting } from './open-code-process';
 import { disposeProcessInspection, prepareProcessInspection } from './process-inspection';
 import { diagnosticTimeline } from './diagnostics';
 import { measureStartupPhase } from '../shared/startup';
-import { prepareVarroScratchDirectory } from './varro-state-paths';
+import { prepareOpenCodeScratchDirectory } from './opencode-state-paths';
 import {
   hasIgnoredWorkspaceServerCommand,
   readPromptTrace,
@@ -23,10 +23,10 @@ import { configurePromptTrace } from './prompt-trace';
 const INITIAL_SIDEBAR_REVEAL_KEY = 'layout.initialSidebarReveal.v1';
 const PRIMARY_SIDEBAR_MIGRATION_KEY = 'layout.cursorPrimarySidebar.v1';
 const SECONDARY_SIDEBAR_REGISTRATION_KEY = 'layout.secondarySidebarRegistration.v2';
-const PRIMARY_SIDEBAR_CONTAINER = 'workbench.view.extension.varro-primary';
-const SECONDARY_SIDEBAR_CONTAINER = 'workbench.view.extension.varro';
+const PRIMARY_SIDEBAR_CONTAINER = 'workbench.view.extension.opencode-primary';
+const SECONDARY_SIDEBAR_CONTAINER = 'workbench.view.extension.opencode';
 const PRIMARY_SIDEBAR_HOSTS = ['cursor', 'windsurf', 'devin', 'trae', 'traecn'];
-const SHOW_FILE_DIFFS_CONTEXT = 'varro:showFileDiffs';
+const SHOW_FILE_DIFFS_CONTEXT = 'opencode:showFileDiffs';
 
 function syncShowFileDiffsContext(config: vscode.WorkspaceConfiguration): void {
   void vscode.commands.executeCommand(
@@ -74,7 +74,7 @@ async function placeViewInPrimarySidebar(context: vscode.ExtensionContext): Prom
     const commandIds = await vscode.commands.getCommands();
     if (!commandIds.includes('vscode.moveViews')) {
       logger.warn(
-        'The host does not expose the command required to move Varro to the Primary Sidebar'
+        'The host does not expose the command required to move the extension to the Primary Sidebar'
       );
       return;
     }
@@ -85,7 +85,7 @@ async function placeViewInPrimarySidebar(context: vscode.ExtensionContext): Prom
     });
   } catch (err) {
     logger.warn(
-      `Failed to move Varro to the Primary Sidebar: ${err instanceof Error ? err.message : String(err)}`
+      `Failed to move the extension to the Primary Sidebar: ${err instanceof Error ? err.message : String(err)}`
     );
     return;
   }
@@ -94,7 +94,7 @@ async function placeViewInPrimarySidebar(context: vscode.ExtensionContext): Prom
     await context.globalState.update(PRIMARY_SIDEBAR_MIGRATION_KEY, true);
   } catch (err) {
     logger.warn(
-      `Failed to remember Varro's Primary Sidebar placement: ${err instanceof Error ? err.message : String(err)}`
+      `Failed to remember the extension's Primary Sidebar placement: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 }
@@ -120,12 +120,12 @@ async function migrateSecondarySidebarRegistration(
       });
       await vscode.commands.executeCommand(`${SidebarProvider.viewType}.focus`);
       if (!sidebar.view?.visible) {
-        throw new Error('The host did not reveal Varro in the Secondary Sidebar');
+        throw new Error('The host did not reveal the extension in the Secondary Sidebar');
       }
     }
   } catch (err) {
     logger.warn(
-      `Failed to migrate Varro to the Secondary Sidebar: ${err instanceof Error ? err.message : String(err)}`
+      `Failed to migrate the extension to the Secondary Sidebar: ${err instanceof Error ? err.message : String(err)}`
     );
     return;
   }
@@ -134,7 +134,7 @@ async function migrateSecondarySidebarRegistration(
     await globalState.update(SECONDARY_SIDEBAR_REGISTRATION_KEY, true);
   } catch (err) {
     logger.warn(
-      `Failed to remember Varro's Secondary Sidebar registration: ${err instanceof Error ? err.message : String(err)}`
+      `Failed to remember the extension's Secondary Sidebar registration: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 }
@@ -150,7 +150,7 @@ async function revealSidebarOnFirstActivation(
     await revealSidebar();
   } catch (err) {
     logger.warn(
-      `Failed to reveal Varro after installation: ${err instanceof Error ? err.message : String(err)}`
+      `Failed to reveal the extension after installation: ${err instanceof Error ? err.message : String(err)}`
     );
     return;
   }
@@ -159,7 +159,7 @@ async function revealSidebarOnFirstActivation(
     await globalState.update(INITIAL_SIDEBAR_REVEAL_KEY, true);
   } catch (err) {
     logger.warn(
-      `Failed to remember Varro's initial sidebar reveal: ${err instanceof Error ? err.message : String(err)}`
+      `Failed to remember the extension's initial sidebar reveal: ${err instanceof Error ? err.message : String(err)}`
     );
   }
 }
@@ -184,7 +184,7 @@ function createSidebarRevealer(
     } catch (err) {
       if (!primarySidebarFallback) throw err;
       logger.warn(
-        `Failed to reveal Varro in its saved location: ${err instanceof Error ? err.message : String(err)}`
+        `Failed to reveal the extension in its saved location: ${err instanceof Error ? err.message : String(err)}`
       );
     }
 
@@ -196,7 +196,7 @@ function createSidebarRevealer(
     });
     await vscode.commands.executeCommand(`${SidebarProvider.viewType}.focus`, ...focusArgs);
     if (!sidebar.view?.visible) {
-      throw new Error('The host did not reveal Varro in the Primary Sidebar');
+      throw new Error('The host did not reveal the extension in the Primary Sidebar');
     }
     // Moving views focuses their new container, so give the focus back to the editor.
     if (preserveFocus) {
@@ -227,12 +227,12 @@ export async function activate(context: vscode.ExtensionContext) {
 function warnAboutIgnoredWorkspaceServerCommand(config: vscode.WorkspaceConfiguration) {
   if (!hasIgnoredWorkspaceServerCommand(config)) return;
   logger.warn(
-    'Ignoring varro.server.command from workspace settings. Set the OpenCode executable path in user or remote settings.'
+    'Ignoring opencode.server.command from workspace settings. Set the OpenCode executable path in user or remote settings.'
   );
 }
 
 async function activateExtension(context: vscode.ExtensionContext) {
-  logger.info('Activating Varro extension');
+  logger.info('Activating OpenCode extension');
   configurePromptTrace(readPromptTrace);
   // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection values are untrusted and narrowed for logging.
   void prepareProcessInspection().catch((error: unknown) => {
@@ -240,12 +240,12 @@ async function activateExtension(context: vscode.ExtensionContext) {
       `Could not prepare Windows process inspection: ${error instanceof Error ? error.message : String(error)}`
     );
   });
-  if (!vscode.workspace.workspaceFolders?.length) await prepareVarroScratchDirectory();
+  if (!vscode.workspace.workspaceFolders?.length) await prepareOpenCodeScratchDirectory();
   // Before any setting is read or a configuration listener exists, so the moves cannot trigger
   // restarts, reload prompts, or warming changes. Without released user values it writes nothing.
   await migrateRenamedSettings((message) => logger.warn(message));
 
-  const config = vscode.workspace.getConfiguration('varro');
+  const config = vscode.workspace.getConfiguration('opencode');
   const mode = readServerMode(config);
   // Local mode follows the service registration, so a stale port setting cannot block it.
   // A repository's workspace settings must not choose where credentials are sent.
@@ -270,7 +270,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
     void (async () => {
       try {
         if (ctx.workspaceFolders?.length === 0) {
-          await prepareVarroScratchDirectory();
+          await prepareOpenCodeScratchDirectory();
           if (generation !== contextUpdateGeneration) return;
         }
         await server?.rescopeEventStream(ctx.workspacePath || undefined);
@@ -284,9 +284,9 @@ async function activateExtension(context: vscode.ExtensionContext) {
       sidebarProvider?.post({ type: 'context/update', payload: ctx });
     })();
   }, context.workspaceState);
-  if (process.env.VARRO_SANDBOX_SCENARIO === 'file-link-open') {
+  if (process.env.OC_VSCODE_SANDBOX_SCENARIO === 'file-link-open') {
     context.subscriptions.push(
-      vscode.commands.registerCommand('varro.test.openPath', (path: string, line?: number) =>
+      vscode.commands.registerCommand('opencode.test.openPath', (path: string, line?: number) =>
         contextProvider?.openPath(path, { kind: 'file', line })
       )
     );
@@ -322,17 +322,17 @@ async function activateExtension(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.workspace.onDidChangeConfiguration((event) => {
       const portChanged =
-        (mode === 'remote' && event.affectsConfiguration('varro.server.port')) ||
-        event.affectsConfiguration('varro.server.mode') ||
-        event.affectsConfiguration('varro.server.autoStart');
-      const launchSettingsChanged = event.affectsConfiguration('varro.server.command');
-      const fileDiffsChanged = event.affectsConfiguration('varro.chat.showFileDiffs');
+        (mode === 'remote' && event.affectsConfiguration('opencode.server.port')) ||
+        event.affectsConfiguration('opencode.server.mode') ||
+        event.affectsConfiguration('opencode.server.autoStart');
+      const launchSettingsChanged = event.affectsConfiguration('opencode.server.command');
+      const fileDiffsChanged = event.affectsConfiguration('opencode.chat.showFileDiffs');
       if (!portChanged && !launchSettingsChanged && !fileDiffsChanged) return;
 
       if (portChanged) {
         void vscode.window
           .showInformationMessage(
-            'Reload VS Code to apply the new Varro server connection settings.',
+            'Reload VS Code to apply the new OpenCode server connection settings.',
             'Reload Window'
           )
           .then((selection) => {
@@ -342,7 +342,7 @@ async function activateExtension(context: vscode.ExtensionContext) {
           });
       }
 
-      const nextConfig = vscode.workspace.getConfiguration('varro');
+      const nextConfig = vscode.workspace.getConfiguration('opencode');
       if (fileDiffsChanged) {
         syncShowFileDiffsContext(nextConfig);
       }
@@ -365,18 +365,20 @@ async function activateExtension(context: vscode.ExtensionContext) {
       await revealSidebarOnFirstActivation(context, revealSidebar);
     } catch (err) {
       logger.warn(
-        `Failed to initialize Varro's sidebar placement: ${err instanceof Error ? err.message : String(err)}`
+        `Failed to initialize the extension's sidebar placement: ${err instanceof Error ? err.message : String(err)}`
       );
     }
   })();
 
-  void vscode.commands.executeCommand('setContext', 'varro:activated', true);
+  void vscode.commands.executeCommand('setContext', 'opencode:activated', true);
   sidebarProvider.startProviderFileObservation();
-  logger.info('Varro extension activated; server startup is deferred until the chat view is used');
+  logger.info(
+    'OpenCode extension activated; server startup is deferred until the chat view is used'
+  );
   return {
     apiVersion: 1,
     onDidChangeReviewComments: sidebarProvider.reviewComments.onDidChange,
-  } satisfies VarroApi;
+  } satisfies OpenCodeApi;
 }
 
 export async function deactivate() {
@@ -390,9 +392,9 @@ export async function deactivate() {
   contextProvider = null;
   sidebarProvider = null;
   await disposeSafe(
-    () => vscode.commands.executeCommand('setContext', 'varro:activated', false),
+    () => vscode.commands.executeCommand('setContext', 'opencode:activated', false),
     'setContext deactivate'
   );
-  logger.info('Varro extension deactivated');
+  logger.info('OpenCode extension deactivated');
   logger.dispose();
 }

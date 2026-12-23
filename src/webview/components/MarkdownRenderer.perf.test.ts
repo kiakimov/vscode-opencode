@@ -54,7 +54,7 @@ describe('MarkdownRenderer performance regressions', () => {
   });
 
   it('chooses a streaming placeholder without repeated full-content scans', async () => {
-    const marker = 'VARROPENDINGMARKDOWNPLACEHOLDER';
+    const marker = 'OPENCODEPENDINGMARKDOWNPLACEHOLDER';
     const originalIncludes = String.prototype.includes;
     const markerChecks: string[] = [];
     vi.spyOn(String.prototype, 'includes').mockImplementation(function (
@@ -78,7 +78,7 @@ describe('MarkdownRenderer performance regressions', () => {
   });
 
   it('keeps adjacent placeholder-like source text intact while streaming', async () => {
-    const marker = 'VARROPENDINGMARKDOWNPLACEHOLDER';
+    const marker = 'OPENCODEPENDINGMARKDOWNPLACEHOLDER';
     const content = `${marker}${marker}X[unfinished`;
 
     cleanup = render(() => MarkdownRenderer({ content }), container);
@@ -101,7 +101,7 @@ describe('MarkdownRenderer performance regressions', () => {
     await new Promise((resolve) => requestAnimationFrame(() => resolve(undefined)));
 
     const [, ...code] = content.slice(content.search(/```|~~~/)).split('\n');
-    expect(container.innerHTML).not.toContain('VARROPENDING');
+    expect(container.innerHTML).not.toContain('OPENCODEPENDING');
     expect(container.querySelector('pre code')?.textContent.trimEnd()).toBe(code.join('\n'));
   });
 

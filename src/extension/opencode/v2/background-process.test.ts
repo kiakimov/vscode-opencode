@@ -17,8 +17,8 @@ vi.mock('../../logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: 
 
 let stateDirectory: string;
 beforeEach(async () => {
-  stateDirectory = await mkdtemp(join(tmpdir(), 'varro-process-test-'));
-  vi.stubEnv('VARRO_TEST_STATE_ROOT', stateDirectory);
+  stateDirectory = await mkdtemp(join(tmpdir(), 'opencode-process-test-'));
+  vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', stateDirectory);
 });
 afterEach(async () => {
   vi.useRealTimers();

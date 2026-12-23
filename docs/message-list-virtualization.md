@@ -453,7 +453,7 @@ the shared invariants below remain true.
   virtualized transcripts.
 - Scrollbar inset is layout geometry. Track padding, sticky chrome, and bottom overlays must use the
   same current `offsetWidth - clientWidth` inset.
-- Disable native browser scroll anchoring whenever Varro owns bottom-follow, measurement, history
+- Disable native browser scroll anchoring whenever the extension owns bottom-follow, measurement, history
   loading, activity exit, or edit geometry. Native anchoring and explicit anchor correction must not
   compensate the same mutation.
 
@@ -565,7 +565,7 @@ the shared invariants below remain true.
   the last has run and had its preview, so the block collapses once. Edits from separate steps still
   take the slot one at a time. `group-active-edits.spec.ts` checks every frame for each backend's edit shape
   (claude-agent `edit`/`write`, v2 `patch`, `apply_patch`) with the setting off, on, and toggled
-  mid-turn; `VARRO_GROUP_EDITS_MATRIX=1` adds preview and thinking combinations.
+  mid-turn; `OC_VSCODE_GROUP_EDITS_MATRIX=1` adds preview and thinking combinations.
 - A structural anchor correction is allowed during a slow user gesture. It preserves the result of
   that gesture; it does not replace it. An intervening user-owned movement epoch cancels the queued
   correction.
@@ -951,7 +951,7 @@ Direct input acquires ownership only when it can affect the transcript:
   Output preserves lines by default with horizontal scrolling and optional wrapping. Its own
   follow control yields when the reader scrolls up, resumes on explicit Follow, and never changes
   the transcript's scroll owner. Presentation controls must not issue additional log requests.
-  Wait for completion is an explicit, persisted Varro choice. Disabling it marks the process as a
+  Wait for completion is an explicit, persisted OpenCode choice. Disabling it marks the process as a
   service without stopping it or changing OpenCode's exit notifications. Only awaited shells keep
   the loading slot pending or stop with the chat; services stay inspectable in compact queue-style
   rows above the composer, outside the scrolling transcript, and can
@@ -999,7 +999,7 @@ Direct input acquires ownership only when it can affect the transcript:
   Navigation and invalidation do not persist dismissal; closing the card or an accepted action does.
   An accepted new turn clears prior suggestion contents and retires pending results for that session,
   retaining compact admission metadata. Rejected sends do not clear the cache.
-  Follow-up persistence lives in Varro's shared `followups/cache.json`, not workspace state. All
+  Follow-up persistence lives in the extension's shared `followups/cache.json`, not workspace state. All
   admissions, dismissals, completions, retirements, and legacy workspace merges share a cross-process
   lock and atomic file replacement. Migration preserves admission and lets dismissal win; it removes
   the old workspace key only after committing. Retiring suggestion text must not remove admission.
@@ -1761,10 +1761,10 @@ npm run test:e2e:raster
 npm run test:e2e:raster -- --repeat-each=5
 ```
 
-The script selects `VARRO_E2E_MODE=raster` in `playwright.config.ts`. This mode reuses the same
+The script selects `OC_VSCODE_E2E_MODE=raster` in `playwright.config.ts`. This mode reuses the same
 application test with strict capture enabled and runs `e2e/tests/diagnostics/viewport-raster.spec.ts`,
 the plain static HTML reproduction without
-Varro code, streaming, containment, or virtualization. The standard config explicitly ignores
+OpenCode code, streaming, containment, or virtualization. The standard config explicitly ignores
 the diagnostics directory and does not enable strict capture. The diagnostic uses one worker,
 no retries, and the unchanged standard browser launch settings. Both fixtures retain every
 captured frame in the pixel check, assert a maximum gap of `<= 80`, and save `coverage.json`
@@ -1772,7 +1772,7 @@ and failing `partial-viewport-*.png` images under `tmp/viewport-raster-diagnosti
 images are also Playwright attachments. A reproduced gap exits nonzero; it is not an expected-failure
 annotation or a passing visual check.
 
-The September 8, 2026 investigation found a 410 px first-scroll gap in Varro and a 244 px gap
+The September 8, 2026 investigation found a 410 px first-scroll gap in the extension and a 244 px gap
 in plain HTML while the application DOM, anchor, mount, and streaming checks passed. A compositor
 trace without image capture also reported a missing tile. Local evidence and experiments are in
 `tmp/viewport-raster-investigation.md`; these ignored files are not required to run either test.

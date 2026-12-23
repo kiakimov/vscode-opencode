@@ -17,7 +17,7 @@ describe('session selection metadata', () => {
     const update = workspaceState.update;
     let finishWrite: (() => void) | undefined;
     workspaceState.update = vi.fn(async (key: string, value: unknown) => {
-      if (key === 'varro.pinnedSessionIds') {
+      if (key === 'opencode.pinnedSessionIds') {
         await new Promise<void>((resolve) => {
           finishWrite = resolve;
         });
@@ -35,7 +35,7 @@ describe('session selection metadata', () => {
         id: 1,
         cancelKey: 'pin-request',
         method: 'POST',
-        path: '/varro/session/session-1/pin',
+        path: '/opencode/session/session-1/pin',
         body: { pinned: true },
       },
     });
@@ -52,7 +52,7 @@ describe('session selection metadata', () => {
     expect(posted.filter((message) => asRecord(message)?.type === 'pinned-sessions/sync')).toEqual([
       { type: 'pinned-sessions/sync', payload: { sessionIds: ['session-1'] } },
     ]);
-    expect(workspaceState.update).toHaveBeenCalledWith('varro.pinnedSessionIds', ['session-1']);
+    expect(workspaceState.update).toHaveBeenCalledWith('opencode.pinnedSessionIds', ['session-1']);
   });
 
   it('keeps a todo mark until a later prompt reaches the session', async () => {
@@ -67,7 +67,7 @@ describe('session selection metadata', () => {
       payload: {
         id: 1,
         method: 'POST',
-        path: '/varro/session/session-1/todo',
+        path: '/opencode/session/session-1/todo',
         body: { todo: true },
       },
     });
@@ -78,7 +78,7 @@ describe('session selection metadata', () => {
         { type: 'todo-sessions/sync', payload: { sessionIds: ['session-1'] } },
       ])
     );
-    const markedAt = asRecord(workspaceState.get('varro.todoSessions'))?.['session-1'];
+    const markedAt = asRecord(workspaceState.get('opencode.todoSessions'))?.['session-1'];
     expect(markedAt).toEqual(expect.any(Number));
 
     const eventHandler = server.on.mock.calls.find(([event]) => event === 'event')?.[1];
@@ -100,7 +100,7 @@ describe('session selection metadata', () => {
         payload: { sessionIds: [] },
       })
     );
-    expect(workspaceState.get('varro.todoSessions')).toEqual({});
+    expect(workspaceState.get('opencode.todoSessions')).toEqual({});
   });
 
   it('acknowledges each rapid agent switch with its originating selection id', async () => {
@@ -124,7 +124,7 @@ describe('session selection metadata', () => {
     expect(
       posted.filter((message) => asRecord(message)?.type === 'session-plan-state/update')
     ).toEqual(selections.map((payload) => ({ type: 'session-plan-state/update', payload })));
-    expect(asRecord(asRecord(metadata)?.varro)?.agent).toBe('build');
+    expect(asRecord(asRecord(metadata)?.opencode)?.agent).toBe('build');
   });
 
   it('settles a failed agent selection without publishing it as confirmed', async () => {
@@ -156,7 +156,7 @@ describe('session selection metadata', () => {
       title: 'Shared session',
       version: '1',
       time: { created: 1, updated: 2 },
-      metadata: { varro: { model: { provider: 'openai', model: 'old-model' } } },
+      metadata: { opencode: { model: { provider: 'openai', model: 'old-model' } } },
     };
     const oldSession = session;
     let finishRead: ((value: Session) => void) | undefined;
@@ -221,7 +221,7 @@ describe('session selection metadata', () => {
       title: 'Shared session',
       version: '1',
       time: { created: 1, updated: 2 },
-      metadata: { custom: 'preserved', varro: { workspaceScope: 'folder' } },
+      metadata: { custom: 'preserved', opencode: { workspaceScope: 'folder' } },
     };
     const request = vi.fn(async (method: string, path: string, body?: unknown) => {
       if (method === 'PATCH') {
@@ -246,14 +246,14 @@ describe('session selection metadata', () => {
         payload: {
           id: 1,
           method: 'POST',
-          path: '/varro/session/session-1/permission-mode',
+          path: '/opencode/session/session-1/permission-mode',
           body: { mode: 'auto' },
         },
       }),
     ]);
     expect(session.metadata).toEqual({
       custom: 'preserved',
-      varro: {
+      opencode: {
         schemaVersion: 1,
         workspaceScope: 'folder',
         model: { provider: 'openai', model: 'test-model', variant: 'high' },
@@ -290,7 +290,7 @@ describe('session selection metadata', () => {
       type: 'session-model/update',
       payload: { sessionId: session.id, model: modelWithoutVariant },
     });
-    expect(asRecord(session.metadata?.varro)?.model).toEqual({
+    expect(asRecord(session.metadata?.opencode)?.model).toEqual({
       provider: 'openai',
       model: 'test-model',
     });
@@ -312,7 +312,7 @@ describe('session selection metadata', () => {
           ...session,
           metadata: {
             ...session.metadata,
-            varro: { ...asRecord(session.metadata?.varro), agent: 'build' },
+            opencode: { ...asRecord(session.metadata?.opencode), agent: 'build' },
           },
         },
       },

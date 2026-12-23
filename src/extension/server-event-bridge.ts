@@ -94,19 +94,19 @@ export class ServerEventBridge {
     private readonly streamingText?: StreamingTextCache
   ) {
     this.openCodeStatusBarItem = vscode.window.createStatusBarItem(
-      'varro.opencode-version',
+      'opencode.opencode-version',
       vscode.StatusBarAlignment.Right,
       1000
     );
     this.openCodeStatusBarItem.name = 'OpenCode Version';
 
     this.attentionStatusBarItem = vscode.window.createStatusBarItem(
-      'varro.session-status',
+      'opencode.session-status',
       vscode.StatusBarAlignment.Left,
       1000
     );
-    this.attentionStatusBarItem.name = 'Varro Attention';
-    this.attentionStatusBarItem.command = 'varro.chat.statusBarClick';
+    this.attentionStatusBarItem.name = 'OpenCode Attention';
+    this.attentionStatusBarItem.command = 'opencode.chat.statusBarClick';
   }
 
   getStatus() {

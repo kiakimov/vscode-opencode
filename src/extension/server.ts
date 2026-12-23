@@ -77,7 +77,7 @@ function getSessionID(value: unknown): string | null {
 }
 
 /**
- * Varro's connection to an OpenCode V2 server that runs independently of the editor: the user's
+ * The extension's connection to an OpenCode V2 server that runs independently of the editor: the user's
  * own local service (`local`) or a server on a loopback port (`remote`).
  */
 export class OpenCodeServer extends EventEmitter {
@@ -133,7 +133,7 @@ export class OpenCodeServer extends EventEmitter {
         const description =
           account.kind === 'different-user'
             ? 'The listening process belongs to another OS user.'
-            : 'Varro could not verify which OS user owns the listening process.';
+            : 'The extension could not verify which OS user owns the listening process.';
         const answer = await vscode.window.showWarningMessage(
           `Connect to OpenCode at ${url}? ${description} Connecting can expose that server's sessions and execute tools under its account. Supplied credentials alone do not prove the server enforces authentication.`,
           { modal: true },
@@ -170,7 +170,7 @@ export class OpenCodeServer extends EventEmitter {
             this.mode === 'local' &&
             !this.processManager.matchesLocalListener(this.admission.confirmedAccount)
           )
-            throw new Error('Local OpenCode service changed. Reconnect Varro.');
+            throw new Error('Local OpenCode service changed. Reconnect the extension.');
           if (url !== this.url || generation !== this.disposeGeneration)
             throw new Error('OpenCode connection changed during verification');
           if (this._status.state === 'running' && !this.isDisposing)
@@ -308,7 +308,7 @@ export class OpenCodeServer extends EventEmitter {
     const url = this.url;
     const secrets = this.secrets;
     if (!secrets) return { healthy: false };
-    const key = `varro.opencode.serverCredentials:${url}`;
+    const key = `opencode.opencode.serverCredentials:${url}`;
     const checkCurrent = () => {
       signal.throwIfAborted();
       if (this.url !== url)
@@ -432,7 +432,7 @@ export class OpenCodeServer extends EventEmitter {
           )
             throw new Error(
               this.transport.healthError ??
-                'Verify the local OpenCode V2 service and reconnect Varro.'
+                'Verify the local OpenCode V2 service and reconnect the extension.'
             );
           this.beginRunningEventStream();
           return this.url;
@@ -464,7 +464,7 @@ export class OpenCodeServer extends EventEmitter {
             ? `the running server is ${health.version}`
             : 'the running server version could not be determined';
           throw new Error(
-            `OpenCode update required: ${observed}. Update OpenCode on the server host or rebuild the Docker image, then reconnect Varro.`
+            `OpenCode update required: ${observed}. Update OpenCode on the server host or rebuild the Docker image, then reconnect the extension.`
           );
         }
         logger.info(`Connected to OpenCode server at ${this.url}`);
@@ -729,7 +729,7 @@ export class OpenCodeServer extends EventEmitter {
     return this.transport.readHealthInfo(signal);
   }
 
-  /** Closes the connection. The server keeps running because Varro does not own it. */
+  /** Closes the connection. The server keeps running because the extension does not own it. */
   async dispose() {
     this.connectionMonitor.reset();
     this.admission.reset();
@@ -746,7 +746,7 @@ export class OpenCodeServer extends EventEmitter {
     this.processManager.updateCommand(command);
   }
 
-  /** Verified same-user local service: Varro may use its files, configuration, and CLI. */
+  /** Verified same-user local service: The extension may use its files, configuration, and CLI. */
   get hasSharedLocalAccess(): boolean {
     return (
       this.mode === 'local' &&
@@ -762,12 +762,12 @@ export class OpenCodeServer extends EventEmitter {
     await this.admission.verify(true, true);
     const password = this.processManager.localServicePassword;
     if (!password || url !== this.url || !this.hasSharedLocalAccess)
-      throw new Error('Local OpenCode service changed. Reconnect Varro.');
+      throw new Error('Local OpenCode service changed. Reconnect the extension.');
     return { url, password };
   }
 
   /**
-   * Remote endpoints may be Docker ports or tunnels, even on loopback, so Varro uses only the
+   * Remote endpoints may be Docker ports or tunnels, even on loopback, so the extension uses only the
    * server API with them. Only a verified local service shares this machine's files.
    */
   get isAttachOnly(): boolean {

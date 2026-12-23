@@ -114,7 +114,7 @@ export function sortProviderModels(
     const deprecatedOrder = Number(a.status === 'deprecated') - Number(b.status === 'deprecated');
     if (deprecatedOrder !== 0) return deprecatedOrder;
 
-    if (providerID === 'varro-claude' || providerID === 'claude-agent') {
+    if (providerID === 'opencode-claude' || providerID === 'claude-agent') {
       const claudeTierOrder = claudeModelTier(a) - claudeModelTier(b);
       if (claudeTierOrder !== 0) return claudeTierOrder;
 

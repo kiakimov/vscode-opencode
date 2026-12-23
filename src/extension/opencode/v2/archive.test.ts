@@ -134,7 +134,7 @@ describe('backward-compatible native session archiving', () => {
     async (archived) => {
       await annotations.update(session.id, {
         time: { archived: 10 },
-        metadata: { varro: { permissionMode: 'auto' } },
+        metadata: { opencode: { permissionMode: 'auto' } },
       });
       const time: SessionInfo['time'] = { ...session.time };
       if (archived !== undefined) time.archived = archived;
@@ -144,7 +144,7 @@ describe('backward-compatible native session archiving', () => {
       );
       const adapter = new OpenCodeV2Adapter(wire, annotations);
       const projected = await adapter.request('GET', '/session/ses_archive', undefined);
-      expect(projected).toMatchObject({ metadata: { varro: { permissionMode: 'auto' } } });
+      expect(projected).toMatchObject({ metadata: { opencode: { permissionMode: 'auto' } } });
       expect(asRecord(asRecord(projected)?.time)?.archived).toBe(archived);
       expect(await annotations.read(session.id)).toMatchObject({ time: { archived: 10 } });
       expect(wire.mock.calls.every(([method]) => method === 'GET')).toBe(true);

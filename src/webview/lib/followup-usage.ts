@@ -225,7 +225,7 @@ function start(next: Request) {
     checked,
   });
   // One request per child at a time settles in order, so an older response cannot replace a newer one.
-  void client.varro.session
+  void client.opencode.session
     .followupUsage(next.sessionID, { directory: next.directory, signal: controller.signal })
     .then((data) => {
       if (!current()) return;

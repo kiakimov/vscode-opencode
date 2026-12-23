@@ -1,6 +1,6 @@
 /* oxlint-disable anti-slop/no-runtime-typeof, anti-slop/no-unsafe-dictionary-type -- REST payloads are untrusted and validated against endpoint contracts before use. */
 
-import { isSafePersistedSessionId, VARRO_API_ENDPOINTS } from '../../../shared/protocol';
+import { isSafePersistedSessionId, OC_VSCODE_API_ENDPOINTS } from '../../../shared/protocol';
 import { projectPartAttachments } from '../../message-content';
 import { loadStepFileDetails } from '../../opencode/v2/step-files';
 import { isStepFilesTool } from '../../../shared/tool-normalization';
@@ -33,7 +33,7 @@ export function matchImage(
   localImages: LocalImages,
   remoteImages: RemoteImages
 ): RouteHandler | undefined {
-  if (method === 'POST' && requestPathname === VARRO_API_ENDPOINTS.localImage)
+  if (method === 'POST' && requestPathname === OC_VSCODE_API_ENDPOINTS.localImage)
     return async () => {
       const body = asRecord(payload.body);
       const source = body?.path;
@@ -64,12 +64,12 @@ export function matchImage(
       );
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
-  if (method === 'POST' && requestPathname === VARRO_API_ENDPOINTS.remoteImage)
+  if (method === 'POST' && requestPathname === OC_VSCODE_API_ENDPOINTS.remoteImage)
     return async () => {
       const mode = readExtensionConfigState().remoteImages;
       if (mode === 'off') {
         remoteImages.cancel();
-        throw new Error('Remote image loading is disabled in Varro settings');
+        throw new Error('Remote image loading is disabled in OpenCode settings');
       }
       const body = asRecord(payload.body);
       const automatic = body?.automatic === true;

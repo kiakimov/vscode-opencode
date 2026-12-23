@@ -7,7 +7,7 @@ import test from 'node:test';
 import { build } from 'vite';
 
 test('webview preload hints contain transitive static chunks but no lazy chunks', async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'varro-preloads-'));
+  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-preloads-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   await writeFile(
     path.join(root, 'entry.js'),

@@ -145,9 +145,9 @@ export interface NotificationGate {
   shouldShow(sessionID: string): boolean;
 }
 
-const INTERRUPTED_SESSIONS_KEY = 'varro.interruptedSessions';
-const BLOCKING_REQUESTS_KEY = 'varro.blockingRequests';
-const ACKNOWLEDGED_COMPLETIONS_KEY = 'varro.acknowledgedCompletions';
+const INTERRUPTED_SESSIONS_KEY = 'opencode.interruptedSessions';
+const BLOCKING_REQUESTS_KEY = 'opencode.blockingRequests';
+const ACKNOWLEDGED_COMPLETIONS_KEY = 'opencode.acknowledgedCompletions';
 const MAX_PERSISTED_INTERRUPTED_SESSIONS = 50;
 const MAX_PERSISTED_BLOCKING_REQUESTS = 100;
 const MAX_PERSISTED_METADATA_ENTRIES = 20;
@@ -2197,7 +2197,9 @@ export class SessionStateManager {
     if (!this.notificationGate.shouldShow(sessionID)) return;
 
     const prefix =
-      kind === 'question' ? 'Varro is waiting for your input' : 'Varro needs permission approval';
+      kind === 'question'
+        ? 'The extension is waiting for your input'
+        : 'The extension needs permission approval';
     const message = `${prefix}${this.describeSessionSuffix(sessionID)}.`;
 
     void vscode.window
@@ -2210,8 +2212,8 @@ export class SessionStateManager {
 
     const suffix = this.describeSessionSuffix(sessionID);
     const message = detail?.trim()
-      ? `Varro hit an error${suffix}: ${detail.trim()}`
-      : `Varro hit an error${suffix}.`;
+      ? `The extension hit an error${suffix}: ${detail.trim()}`
+      : `The extension hit an error${suffix}.`;
     void vscode.window
       .showErrorMessage(message, 'Open Chat')
       .then((action) => openChatOnAction(action, sessionID));
@@ -2221,7 +2223,7 @@ export class SessionStateManager {
 /** Opens the chat the notification is about in its editor tab. */
 function openChatOnAction(action: string | undefined, sessionId: string): void {
   if (action === 'Open Chat') {
-    void vscode.commands.executeCommand('varro.chat.openSession', { sessionId });
+    void vscode.commands.executeCommand('opencode.chat.openSession', { sessionId });
   }
 }
 

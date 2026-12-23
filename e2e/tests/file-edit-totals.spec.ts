@@ -79,8 +79,8 @@ function replay(page: Page, events: ServerEvent[]) {
   return page.evaluate((serverEvents) => {
     // SAFETY: The isolated E2E page installs this fixture-only transport.
     const harness = (
-      window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-    ).__varroE2E!;
+      window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+    ).__openCodeE2E!;
     for (const event of serverEvents) harness.replayServerEvent(event);
   }, events);
 }
@@ -139,8 +139,8 @@ function sampleSteps(page: Page, steps: Step[], ownerId: string, emptyRowIds: st
     async ({ allSteps, owner, emptyRows }) => {
       // SAFETY: The isolated E2E page installs this fixture-only transport.
       const harness = (
-        window as Window & { __varroE2E?: { replayServerEvent(event: ServerEvent): void } }
-      ).__varroE2E!;
+        window as Window & { __openCodeE2E?: { replayServerEvent(event: ServerEvent): void } }
+      ).__openCodeE2E!;
       const sample = () => {
         const row = document.querySelector<HTMLElement>(`[data-msg-id="${owner}"]`);
         const cards = row ? [...row.querySelectorAll<HTMLElement>('.file-change-card')] : [];

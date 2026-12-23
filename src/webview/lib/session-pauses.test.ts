@@ -22,7 +22,7 @@ afterEach(() => {
 
 describe('session pause markers', () => {
   const pausedSession = session('session-1', {
-    metadata: { varro: { pauses: [{ messageId: 'boundary', pausedAt: 100 }] } },
+    metadata: { opencode: { pauses: [{ messageId: 'boundary', pausedAt: 100 }] } },
   });
   const boundary = { info: assistantMessage('boundary'), parts: [] };
 
@@ -62,7 +62,7 @@ describe('session pause markers', () => {
 
   it('persists the canonical boundary while preserving other session metadata', async () => {
     const current = session('session-1', {
-      metadata: { source: 'test', varro: { agent: 'build' } },
+      metadata: { source: 'test', opencode: { agent: 'build' } },
     });
     setState(storePath('sessions', [current]));
     flushSolid();
@@ -78,7 +78,7 @@ describe('session pause markers', () => {
       {
         metadata: {
           source: 'test',
-          varro: {
+          opencode: {
             agent: 'build',
             pauses: [{ messageId: 'boundary', pausedAt: expect.any(Number) }],
           },

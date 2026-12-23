@@ -33,7 +33,7 @@ External actions open only on a user click through VS Code's external-link handl
 credential-free HTTP(S) URLs can be opened here. Opening a link does not acknowledge it.
 The user must explicitly confirm completion. Unknown types, unknown string formats such as
 password, and malformed field definitions remain visible with submission blocked. Use another
-compatible OpenCode client or Skip; Varro never guesses an answer for these fields.
+compatible OpenCode client or Skip; the extension never guesses an answer for these fields.
 
 Client checks provide field-level feedback and focus the first invalid control. The server
 still validates every reply. Failed replies leave the request and draft editable. Submit and
@@ -46,7 +46,7 @@ most 100 forms, 64 Ki characters per draft and 256 Ki characters total. Oversize
 not checkpointed. Authoritative resolution removes the saved draft. Unsupported password
 fields never render as plain-text controls or collect password drafts. Replayed asks and temporary
 workspace resets preserve pending checkpoints; unmounting a form is not resolution. Native schemas
-with new field properties or formats remain unsupported until Varro can preserve their semantics.
+with new field properties or formats remain unsupported until the extension can preserve their semantics.
 
 Older webviews see a visible reload/other-client fallback, not flattened native controls.
 Their positional replies are rejected by the V2 adapter. Rolling back the UI leaves the
@@ -56,7 +56,7 @@ server's pending form intact.
 
 `node --test scripts/opencode-compatibility/native-form.integration.test.mjs` executes the actual pure native
 validator from the sibling upstream checkout at `../opencode/packages/core/src/form.ts` against
-Varro-produced answers, without modifying that checkout.
+OpenCode-produced answers, without modifying that checkout.
 It prints the source hash, reproduces the inactive-field rejection, and verifies omission,
 numeric absence/zero, duplicate labels, required defaults, external acknowledgment, and
 cascaded conditions. It does not start a service, read production sessions, or modify the
@@ -72,7 +72,7 @@ cases across native forms and existing question suites, and five native-validato
 
 The reload regression also runs in a real isolated VS Code host through
 `scripts/ai-opencode-client.integration.test.mjs`. Build first, set
-`VARRO_OPENCODE_TEST_BINARY` to an installed V2 executable and `VARRO_AI_TEST_EDITOR=1`, then run
+`OC_VSCODE_OPENCODE_TEST_BINARY` to an installed V2 executable and `OC_VSCODE_AI_TEST_EDITOR=1`, then run
 `node --test scripts/ai-opencode-client.integration.test.mjs`. It uses a local fixture provider and
 separate database, verifies restored text, zero, false, and unfinished custom selections, confirms
 reload leaves the form pending, and submits the restored typed answer.

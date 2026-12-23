@@ -6,7 +6,7 @@ import type { DecisionProviderStatus } from '../../shared/protocol';
 import { NativeDecisionProviderSection } from './NativeDecisionProviderSection';
 
 const update = vi.hoisted(() => vi.fn());
-vi.mock('../lib/client', () => ({ client: { varro: { decisionProviders: { update } } } }));
+vi.mock('../lib/client', () => ({ client: { opencode: { decisionProviders: { update } } } }));
 let cleanup: (() => void) | undefined;
 afterEach(() => {
   cleanup?.();

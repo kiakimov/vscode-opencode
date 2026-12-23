@@ -427,7 +427,7 @@ describe('MarkdownRenderer exact citation validation', () => {
   async function respondSymbols(values: unknown[], index = 0) {
     await waitFor(() => expect(requests().length).toBeGreaterThan(index));
     const request = requests()[index];
-    expect(request?.path).toBe('/varro/citation-symbols');
+    expect(request?.path).toBe('/opencode/citation-symbols');
     window.dispatchEvent(
       new MessageEvent('message', {
         data: {

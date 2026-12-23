@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Agent, Session } from '../../types';
 import {
-  VARRO_VISION_AGENT_DESCRIPTION,
-  VARRO_VISION_AGENT_PROMPT,
+  OC_VSCODE_VISION_AGENT_DESCRIPTION,
+  OC_VSCODE_VISION_AGENT_PROMPT,
 } from '../../../shared/vision-agent';
 import { problemIdentity } from '../../lib/editor-problems';
 import {
@@ -194,8 +194,8 @@ describe('getMentionCompletionItems', () => {
       ...agents,
       {
         name: 'vision',
-        description: VARRO_VISION_AGENT_DESCRIPTION,
-        prompt: VARRO_VISION_AGENT_PROMPT,
+        description: OC_VSCODE_VISION_AGENT_DESCRIPTION,
+        prompt: OC_VSCODE_VISION_AGENT_PROMPT,
         mode: 'subagent',
         permission: [],
       },
@@ -224,8 +224,8 @@ describe('getMentionCompletionItems', () => {
       agents: [
         {
           name: 'vision',
-          description: VARRO_VISION_AGENT_DESCRIPTION,
-          prompt: VARRO_VISION_AGENT_PROMPT,
+          description: OC_VSCODE_VISION_AGENT_DESCRIPTION,
+          prompt: OC_VSCODE_VISION_AGENT_PROMPT,
           mode: 'subagent',
           permission: [],
         },
@@ -243,8 +243,8 @@ describe('getMentionCompletionItems', () => {
   ])('keeps a custom vision agent available: %j', (overrides) => {
     const custom: Agent = {
       name: 'vision',
-      description: VARRO_VISION_AGENT_DESCRIPTION,
-      prompt: VARRO_VISION_AGENT_PROMPT,
+      description: OC_VSCODE_VISION_AGENT_DESCRIPTION,
+      prompt: OC_VSCODE_VISION_AGENT_PROMPT,
       mode: 'subagent',
       permission: [],
       ...overrides,

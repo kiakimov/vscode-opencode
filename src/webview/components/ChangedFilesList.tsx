@@ -109,7 +109,7 @@ function createSessionStepFiles() {
           setResult(next);
         };
         try {
-          const data = await client.varro.session.stepFiles(sessionID, {
+          const data = await client.opencode.session.stepFiles(sessionID, {
             directory: sessionDirectory,
             signal: controller.signal,
           });

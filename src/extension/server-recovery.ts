@@ -59,7 +59,7 @@ interface RecoveryHost {
 
 /**
  * Shares one recovery decision between implicit starts, lost connections, and explicit
- * reconnects. Varro never launches OpenCode, so recovery only attaches to a server again.
+ * reconnects. The extension never launches OpenCode, so recovery only attaches to a server again.
  */
 export class ServerRecovery {
   private static readonly MAX_RETRIES = 3;
@@ -302,7 +302,7 @@ export class ServerRecovery {
   }
 
   get unreachableMessage(): string {
-    return `No OpenCode V2 server at ${this.processManager.url}. Start the server or check the forwarded port, then reconnect Varro.`;
+    return `No OpenCode V2 server at ${this.processManager.url}. Start the server or check the forwarded port, then reconnect the extension.`;
   }
 
   /** Shows the final explanation and keeps healing behind it. Returns the error for callers. */

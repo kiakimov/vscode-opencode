@@ -425,7 +425,8 @@ export function createComposerPaste(options: ClipboardOptions) {
       pastedContextFiles.length > 0 && pastedPromptText.trim().length === 0;
     if (pastedContextFiles.length > 0) {
       // SAFETY: The surrounding shape or discriminator check establishes the ClipboardEvent contract used below.
-      (e as ClipboardEvent & { __varroPasteText?: string }).__varroPasteText = pastedPromptText;
+      (e as ClipboardEvent & { __openCodePasteText?: string }).__openCodePasteText =
+        pastedPromptText;
     }
 
     const imageItems = Array.from(clipboardData.items).filter(
@@ -458,8 +459,9 @@ export function createComposerPaste(options: ClipboardOptions) {
     ) {
       // SAFETY: handlePasteInsertion reads this flag from the same paste event
       // after RichComposerArea inserts the text synchronously.
-      (e as ClipboardEvent & { varroCopiedSelectionPaste?: boolean }).varroCopiedSelectionPaste =
-        true;
+      (
+        e as ClipboardEvent & { openCodeCopiedSelectionPaste?: boolean }
+      ).openCodeCopiedSelectionPaste = true;
       composerHistory.breakCoalescing();
       return;
     }
@@ -580,7 +582,10 @@ export function createComposerPaste(options: ClipboardOptions) {
       return;
     }
     // SAFETY: handlePaste marks this same clipboard event for source matching.
-    if ((e as ClipboardEvent & { varroCopiedSelectionPaste?: boolean }).varroCopiedSelectionPaste) {
+    if (
+      (e as ClipboardEvent & { openCodeCopiedSelectionPaste?: boolean })
+        .openCodeCopiedSelectionPaste
+    ) {
       if (!insertion) return;
       const pastedText = e.clipboardData?.getData('text/plain') ?? '';
       // VS Code's terminal copies plain text only; editors and browsers add rich formats.
@@ -591,7 +596,7 @@ export function createComposerPaste(options: ClipboardOptions) {
     }
     if (!insertion) return;
     // SAFETY: handlePaste assigns this optional marker on clipboard events containing context files.
-    if ((e as ClipboardEvent & { __varroPasteText?: string }).__varroPasteText === '') return;
+    if ((e as ClipboardEvent & { __openCodePasteText?: string }).__openCodePasteText === '') return;
     const pastedText = e.clipboardData?.getData('text/plain') ?? '';
     if (!pastedText) return;
 
@@ -618,7 +623,7 @@ export function createComposerPaste(options: ClipboardOptions) {
     let upgradedValue = insertion.value;
     let upgradedCaret = insertion.end;
     let settled = false;
-    const settle = (match: Awaited<ReturnType<typeof client.varro.matchCopiedSelection>>) => {
+    const settle = (match: Awaited<ReturnType<typeof client.opencode.matchCopiedSelection>>) => {
       if (settled) return;
       settled = true;
       clearTimeout(timeout);
@@ -649,7 +654,7 @@ export function createComposerPaste(options: ClipboardOptions) {
       if (!match) attachLargePaste(pastedText, insertion);
     };
     const timeout = setTimeout(() => settle(null), COPIED_SELECTION_MATCH_TIMEOUT_MS);
-    void client.varro.matchCopiedSelection(pastedText, plainTextOnly).then(settle, (err) => {
+    void client.opencode.matchCopiedSelection(pastedText, plainTextOnly).then(settle, (err) => {
       logError('chat-input:matchCopiedSelection', err);
       settle(null);
     });
@@ -657,7 +662,7 @@ export function createComposerPaste(options: ClipboardOptions) {
 
     /** Returns false when the paste should stay plain text. */
     function insertCopiedSelectionChip(
-      match: NonNullable<Awaited<ReturnType<typeof client.varro.matchCopiedSelection>>>
+      match: NonNullable<Awaited<ReturnType<typeof client.opencode.matchCopiedSelection>>>
     ) {
       const before = insertion.value.slice(0, insertion.start);
       const after = insertion.value.slice(insertion.end);

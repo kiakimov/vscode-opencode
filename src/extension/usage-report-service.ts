@@ -848,7 +848,7 @@ function readReportColumns(): ReportColumns {
   return {
     showCacheWrite:
       vscode.workspace
-        .getConfiguration('varro')
+        .getConfiguration('opencode')
         .get<boolean>('usageReports.showCacheWrite', false) === true,
   };
 }

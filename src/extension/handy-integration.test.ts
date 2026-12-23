@@ -421,7 +421,7 @@ describe('HandyIntegration', () => {
     expect(
       packageJson.contributes.configuration
         .flatMap((group) => Object.keys(group.properties))
-        .filter((key) => key.startsWith('varro.dictation.'))
+        .filter((key) => key.startsWith('opencode.dictation.'))
     ).toEqual([]);
   });
 });

@@ -14,7 +14,7 @@ To verify the runner itself in one command:
 npm run build && node scripts/ai-streaming-smoke.mjs
 ```
 
-This builds Varro, launches an isolated VS Code instance with generated input, verifies checkpointed
+This builds the extension, launches an isolated VS Code instance with generated input, verifies checkpointed
 delivery against the real webview, saves snapshots, and verifies host shutdown. It needs no provider
 credentials or production database. Evidence stays in `artifacts/ai-streaming/runner-smoke-<timestamp>/`.
 Use it to diagnose runner setup; it is not a visual or live-model suite verdict.
@@ -26,25 +26,25 @@ even when a later pagination re-grab succeeds.
 Verify the controller against each installed V2 executable with:
 
 ```sh
-VARRO_OPENCODE_TEST_BINARY=/absolute/path/to/opencode node --test scripts/ai-opencode-client.integration.test.mjs
+OC_VSCODE_OPENCODE_TEST_BINARY=/absolute/path/to/opencode node --test scripts/ai-opencode-client.integration.test.mjs
 ```
 
-Build first and add `VARRO_AI_TEST_EDITOR=1` to also verify the authenticated editor launcher and a
+Build first and add `OC_VSCODE_AI_TEST_EDITOR=1` to also verify the authenticated editor launcher and a
 native composer follow-up. This test uses a local fixture provider and separate database; it verifies
 runner compatibility without consuming provider credentials. It does not replace GPT-6 Luna Fast/Sol scenarios
 run through the OpenAI subscription. Use the OpenAI subscription for all AI test model calls.
 
 ## Isolate editor state as well as the backend
 
-Use the existing launchers. They set `VARRO_TEST_STATE_ROOT` to a disposable profile
+Use the existing launchers. They set `OC_VSCODE_TEST_STATE_ROOT` to a disposable profile
 directory, separating editor MCP locks, v2 annotations and their locks, quota coordination,
 and follow-up caches from production editors.
 They also isolate home, local app-data, state, and temporary directories used by
 older builds. Each independent test profile gets a separate root. Launch metadata
-records `varroTestStateRoot` for the AI launcher.
+records `openCodeTestStateRoot` for the AI launcher.
 
-A custom test host must supply an absolute `VARRO_TEST_STATE_ROOT` alongside
-`VARRO_TEST_SERVER_URL`; otherwise default state access fails closed. Do not copy,
+A custom test host must supply an absolute `OC_VSCODE_TEST_STATE_ROOT` alongside
+`OC_VSCODE_TEST_SERVER_URL`; otherwise default state access fails closed. Do not copy,
 delete, or repair production lock files to unblock a test. Database isolation and
 verified endpoint checks are still required.
 
@@ -76,7 +76,7 @@ recreate a rendering boundary already available in a capture.
    Verify the isolated server, fixture, host identity, and actual model request for live work. Check the
    backend version explicitly. The live and precondition clients detect V2 and use the extension's
    v2 adapter for native v2 requests. Isolation records the exact backend version. V2 requires
-   `VARRO_AI_DATA_DIR` because its location endpoint does not expose the database path; native listener
+   `OC_VSCODE_AI_DATA_DIR` because its location endpoint does not expose the database path; native listener
    and database ownership checks still apply. Never substitute a different backend for requested coverage.
 3. Start the isolated host using the existing launcher. Use its CDP target for native mouse and keyboard
    events. The controller can use this without asking the user to manipulate the editor. Bind by surface,
@@ -262,7 +262,7 @@ canonical-only outcome, or an unrelated automated check as completion of a requi
 For each issue, include severity, affected behavior, expected versus observed result, evidence or minimal
 reproduction, and a concrete recommendation for what needs fixing and how to verify the fix. Identify
 product/backend issues, test-controller problems, automated-check failures, and cleanup issues separately;
-do not label a run-infrastructure issue as a Varro regression. If the cause is unknown, recommend the next
+do not label a run-infrastructure issue as an OpenCode regression. If the cause is unknown, recommend the next
 diagnostic or regression test instead of inventing a fix. Recommendations for blocked coverage belong
 under follow-up verification, not product fixes. When no issues were found, say that no product fixes are
 indicated by the tested cases and note any remaining verification. Link the detailed ledger.
@@ -314,6 +314,6 @@ npm run artifacts:prune
 ```
 
 This is a dry run. It keeps the newest 10 directories in each location and anything changed in the last
-24 hours, and it never selects the directory named by `VARRO_AI_DATA_DIR`. Add `--apply` to delete, and
+24 hours, and it never selects the directory named by `OC_VSCODE_AI_DATA_DIR`. Add `--apply` to delete, and
 `--keep <n>` or `--min-age-hours <n>` to adjust. It does not touch `artifacts/ai-fuzzy/` ledgers,
 `opencode-adapters/verified.json`, or any `tmp/` fixture.

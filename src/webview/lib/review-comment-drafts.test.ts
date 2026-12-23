@@ -16,7 +16,7 @@ import {
 import { addContextFile, clearContextFiles } from './state-attachments';
 
 const comment = (id: string) => ({
-  path: `varro-review-comment:${id}`,
+  path: `opencode-review-comment:${id}`,
   relativePath: `review-comment-${id}.txt`,
   type: 'file' as const,
   pastedText: 'Review comment',

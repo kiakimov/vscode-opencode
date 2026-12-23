@@ -81,9 +81,9 @@ test('opening the active chat from a notification lands at its bottom without sc
       // SAFETY: The isolated harness exposes its request log for transcript reload assertions.
       const harness = (
         window as typeof window & {
-          __varroE2E: { requests: Array<{ method: string; path: string }> };
+          __openCodeE2E: { requests: Array<{ method: string; path: string }> };
         }
-      ).__varroE2E;
+      ).__openCodeE2E;
       return harness.requests.filter(
         (request) =>
           request.method === 'GET' &&

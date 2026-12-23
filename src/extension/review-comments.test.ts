@@ -42,7 +42,7 @@ const queued = (file: typeof first): QueuedMessageSnapshot => ({
   terminalSelection: null,
 });
 const entry = (file: typeof first) => ({
-  id: file.path.slice('varro-review-comment:'.length),
+  id: file.path.slice('opencode-review-comment:'.length),
   name: file.relativePath,
 });
 

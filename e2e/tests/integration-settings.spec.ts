@@ -182,19 +182,19 @@ test('MCP settings lists many servers with search and both ways to add one', asy
   ).toBeVisible();
   const created = await page.evaluate(
     () =>
-      // SAFETY: The isolated harness records every request it serves on window.__varroE2E.
+      // SAFETY: The isolated harness records every request it serves on window.__openCodeE2E.
       (
         window as Window & {
-          __varroE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
+          __openCodeE2E?: { requests: Array<{ method: string; path: string; body?: unknown }> };
         }
-      ).__varroE2E?.requests.filter(
+      ).__openCodeE2E?.requests.filter(
         (request) => request.method === 'POST' && /^\/session(?:\?|$)/.test(request.path)
       ) ?? []
   );
   expect(created.at(-1)?.body).toEqual(
     expect.objectContaining({
       metadata: expect.objectContaining({
-        varro: expect.objectContaining({ setup: { kind: 'mcp', scope: 'project' } }),
+        opencode: expect.objectContaining({ setup: { kind: 'mcp', scope: 'project' } }),
       }),
     })
   );
@@ -230,12 +230,12 @@ test('MCP setup chat from the session list starts in a new editor tab', async ({
     // SAFETY: The isolated harness exposes its current view and the requests it served.
     const harness = (
       window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           getView(): { surface: string };
           requests: Array<{ method: string; path: string; body?: unknown }>;
         };
       }
-    ).__varroE2E!;
+    ).__openCodeE2E!;
     return {
       view: harness.getView(),
       created: harness.requests.filter(
@@ -248,7 +248,7 @@ test('MCP setup chat from the session list starts in a new editor tab', async ({
   expect(created[0]?.body).toEqual(
     expect.objectContaining({
       metadata: expect.objectContaining({
-        varro: expect.objectContaining({ setup: { kind: 'mcp', scope: 'global' } }),
+        opencode: expect.objectContaining({ setup: { kind: 'mcp', scope: 'global' } }),
       }),
     })
   );
@@ -315,9 +315,9 @@ test('Plugin settings lists plugins and updates an outdated package', async ({
     // SAFETY: The isolated harness exposes its request log.
     (
       window as typeof window & {
-        __varroE2E: { requests: Array<{ method: string; path: string; body: unknown }> };
+        __openCodeE2E: { requests: Array<{ method: string; path: string; body: unknown }> };
       }
-    ).__varroE2E.requests.filter((request) => request.path === '/plugin/update')
+    ).__openCodeE2E.requests.filter((request) => request.path === '/plugin/update')
   );
   expect(updates).toEqual([
     { method: 'POST', path: '/plugin/update', body: { targets: ['opencode-mem@latest'] } },

@@ -15,15 +15,15 @@ Fixtures retain cleanup ownership across simulated editor reloads and stop the a
 To test an existing binary directly:
 
 ```sh
-VARRO_OPENCODE_TEST_BINARY=/absolute/path/to/opencode npm run test -- src/extension/opencode-v2.integration.test.ts src/extension/opencode-startup.integration.test.ts
+OC_VSCODE_OPENCODE_TEST_BINARY=/absolute/path/to/opencode npm run test -- src/extension/opencode-v2.integration.test.ts src/extension/opencode-startup.integration.test.ts
 ```
 
 ## Real-editor v2 chat check
 
 ```sh
-VARRO_OPENCODE_TEST_BINARY=/absolute/path/to/opencode2 npm run test:compatibility:ui
+OC_VSCODE_OPENCODE_TEST_BINARY=/absolute/path/to/opencode2 npm run test:compatibility:ui
 ```
 
-This launches a fresh VS Code development window and drives the actual Varro composer. It verifies a visible streamed reply, a visible failure before an assistant turn starts, an HTTP 401 with a Re-authenticate action, a subsequent reply from a working provider, reopening the transcript, and a complete window reload. Internal agent/model records must not become user bubbles.
+This launches a fresh VS Code development window and drives the actual OpenCode composer. It verifies a visible streamed reply, a visible failure before an assistant turn starts, an HTTP 401 with a Re-authenticate action, a subsequent reply from a working provider, reopening the transcript, and a complete window reload. Internal agent/model records must not become user bubbles.
 
-The fixture uses local deterministic model endpoints and verifies that the server PID owns its separate database under `artifacts/ai-test-data/` before sending prompts. It deletes the sessions it created, checks cleanup, and closes its editor. Screenshots, native events, and the result are retained in the fixture directory. This command requires VS Code and POSIX `lsof`; use `VARRO_VSCODE_EXECUTABLE` to override the default macOS executable path.
+The fixture uses local deterministic model endpoints and verifies that the server PID owns its separate database under `artifacts/ai-test-data/` before sending prompts. It deletes the sessions it created, checks cleanup, and closes its editor. Screenshots, native events, and the result are retained in the fixture directory. This command requires VS Code and POSIX `lsof`; use `OC_VSCODE_VSCODE_EXECUTABLE` to override the default macOS executable path.

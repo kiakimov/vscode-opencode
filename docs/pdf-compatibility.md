@@ -2,7 +2,7 @@
 
 Verified October 16, 2026 local time, October 17 UTC. External model receipt remains unverified.
 
-## What Varro sends
+## What the extension sends
 
 Pick, paste, or drop a PDF to attach its native bytes. The composer keeps a PDF label even when the selected model cannot use it. Sending requires an explicit PDF input modality in the model catalog. A missing capability is unknown, not supported. Model names, generic attachment flags, and MIME or filename alone do not establish support.
 
@@ -10,7 +10,7 @@ Unsupported or unknown capability leaves the draft and PDF intact. For V2, the e
 
 V2 one-shot generation does not accept PDFs. PDF submission through configured commands is also blocked: the command catalog does not expose the model/agent overrides needed to verify the receiving model. Send a regular prompt instead.
 
-PDFs travel as `application/pdf` data URLs, with a 20 MiB decoded aggregate limit and a 512-character filename limit. The host checks base64, header, size and aggregate bounds. It does not parse the PDF structure. A corrupt document with a valid header may be admitted and then rejected by the provider. Varro never silently extracts text, rasterizes pages, substitutes a local path, or resends after uncertain admission.
+PDFs travel as `application/pdf` data URLs, with a 20 MiB decoded aggregate limit and a 512-character filename limit. The host checks base64, header, size and aggregate bounds. It does not parse the PDF structure. A corrupt document with a valid header may be admitted and then rejected by the provider. The extension never silently extracts text, rasterizes pages, substitutes a local path, or resends after uncertain admission.
 
 Queued snapshots retain bytes and attachment sequence. Mixed image/PDF pastes reserve sequence numbers before asynchronous reads, so completion order cannot reorder them. Picker selections preserve arrival order across PDFs and other files. V2 separates prompt text from its ordered attachment array; it does not preserve arbitrary interleaving between prompt text segments and files.
 
@@ -32,7 +32,7 @@ The implementation path is:
 | Backend / client | Provider / model | Advertised PDF input | Payload and admission | Provider conversion | Model receipt |
 | --- | --- | --- | --- | --- | --- |
 | OpenCode 2.0.31 / `@opencode/client` 2.0.32 | Bundled `@opencode/ai/providers/openai-compatible`, local `fixture-pdf` | Explicit `pdf` | Native data URL admitted; pending and delivered history retain bytes | Exact `file.file_data` data URL and filename received for a 591-byte text PDF and a 683-byte image-only PDF | Not tested; HTTP fixture only |
-| Same versions | Same local provider, text-only `fixture` | No PDF input | Varro rejects before admission; no model request | Not attempted | Not attempted |
+| Same versions | Same local provider, text-only `fixture` | No PDF input | The extension rejects before admission; no model request | Not attempted | Not attempted |
 | Same versions | Same local provider, `fixture-pdf-error` | Explicit `pdf` | Native admission succeeds | Receiver returns HTTP 400; clear persisted provider error; one prompt and one provider request, no resend | Not tested |
 | Older V2, external providers/models, separately hosted remote profiles | Not selected for this verification | Unknown | Not verified | Not verified | Not verified |
 
@@ -64,7 +64,7 @@ Run the deterministic validation, composer, ordering, prompt, inbox, queue-persi
 To repeat native conversion without provider credentials:
 
 ```sh
-VARRO_OPENCODE_TEST_BINARY=/absolute/path/to/opencode node --test scripts/ai-opencode-client.integration.test.mjs
+OC_VSCODE_OPENCODE_TEST_BINARY=/absolute/path/to/opencode node --test scripts/ai-opencode-client.integration.test.mjs
 ```
 
 This creates its own server, database, workspace and local HTTP receiver, verifies listener/database ownership, and deletes only its disposable sessions. V2 runs five PDF cases and saves the exact server/client versions with the evidence. It never sends a document to an external service.
@@ -90,5 +90,5 @@ Commands run after implementation:
 | `npm run typecheck:suggestions` | Passed, zero diagnostics |
 | `npm run build` | Passed |
 | `npm run test:e2e -- e2e/tests/pdf-compatibility.spec.ts` | Passed, 2 cases |
-| `VARRO_OPENCODE_TEST_BINARY=/Users/andrew/.bun/bin/opencode node --test scripts/ai-opencode-client.integration.test.mjs` | Passed, 6 tests including 5 PDF cases; disposable sessions deleted |
+| `OC_VSCODE_OPENCODE_TEST_BINARY=/Users/andrew/.bun/bin/opencode node --test scripts/ai-opencode-client.integration.test.mjs` | Passed, 6 tests including 5 PDF cases; disposable sessions deleted |
 | `git diff --check` | Passed |

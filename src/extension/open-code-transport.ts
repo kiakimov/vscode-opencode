@@ -94,10 +94,10 @@ export class OpenCodeTransport {
   private static readonly MAX_EVENT_RECONNECT_DELAY_MS = 30_000;
   /** Matches the V2 adapter's per-session caps. */
   private readonly options: OpenCodeTransportOptions;
-  private readonly testServerUrl = process.env.VARRO_TEST_SERVER_URL;
-  // Playback serves already projected Varro messages, never a live OpenCode connection.
+  private readonly testServerUrl = process.env.OC_VSCODE_TEST_SERVER_URL;
+  // Playback serves already projected OpenCode messages, never a live OpenCode connection.
   private readonly replay =
-    !!this.testServerUrl && process.env.VARRO_AI_REPLAY_URL === this.testServerUrl;
+    !!this.testServerUrl && process.env.OC_VSCODE_AI_REPLAY_URL === this.testServerUrl;
   private eventController: AbortController | null = null;
   private eventReconnectTimer: ReturnType<typeof setTimeout> | null = null;
   private eventReconnectDelay = 1000;
@@ -480,7 +480,7 @@ export class OpenCodeTransport {
           });
           if (res.status === 401 || res.status === 403) {
             this.healthFailure =
-              'OpenCode server authentication failed. Supply the server credentials, then reconnect Varro.';
+              'OpenCode server authentication failed. Supply the server credentials, then reconnect the extension.';
             break;
           }
           if (!res.ok) {

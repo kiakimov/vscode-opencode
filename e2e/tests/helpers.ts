@@ -12,9 +12,9 @@ export async function waitForHarnessStartup(page: Page): Promise<void> {
         // SAFETY: The isolated harness exposes its read-only startup state.
         const harness = (
           window as typeof window & {
-            __varroE2E?: { getStartupState?: () => { initialized: boolean; loading: boolean } };
+            __openCodeE2E?: { getStartupState?: () => { initialized: boolean; loading: boolean } };
           }
-        ).__varroE2E;
+        ).__openCodeE2E;
         return harness?.getStartupState?.() ?? { initialized: false, loading: true };
       })
     )
@@ -22,7 +22,7 @@ export async function waitForHarnessStartup(page: Page): Promise<void> {
 }
 
 type HarnessNavigationWindow = Window & {
-  __varroE2E?: {
+  __openCodeE2E?: {
     showSessionList?: () => void;
     openEditor?: (route: { type: 'session'; sessionId: string } | { type: 'new-session' }) => void;
   };
@@ -33,7 +33,7 @@ export async function showSessionList(page: Page) {
   await Promise.all([
     page.waitForEvent('load'),
     // SAFETY: The isolated harness exposes its navigation helpers on the page window.
-    page.evaluate(() => (window as HarnessNavigationWindow).__varroE2E?.showSessionList?.()),
+    page.evaluate(() => (window as HarnessNavigationWindow).__openCodeE2E?.showSessionList?.()),
   ]);
   await waitForHarnessStartup(page);
 }
@@ -45,7 +45,7 @@ export async function openEditorChat(page: Page, sessionId?: string) {
     page.evaluate(
       (id) =>
         // SAFETY: The isolated harness exposes its navigation helpers on the page window.
-        (window as HarnessNavigationWindow).__varroE2E?.openEditor?.(
+        (window as HarnessNavigationWindow).__openCodeE2E?.openEditor?.(
           id ? { type: 'session', sessionId: id } : { type: 'new-session' }
         ),
       sessionId
@@ -100,11 +100,11 @@ export async function getFirstPromptParts<Part = { type: string; text?: string }
     // SAFETY: The isolated harness records request bodies exactly as the webview sent them.
     const harness = (
       window as Window & {
-        __varroE2E?: {
+        __openCodeE2E?: {
           requests: Array<{ method: string; path: string; body?: { parts?: unknown[] } }>;
         };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     return harness?.requests.find(
       (request) => request.method === 'POST' && request.path.includes('prompt_async')
     )?.body?.parts;
@@ -243,6 +243,6 @@ export async function postWebviewMessage(page: Page, message: unknown) {
 export async function installPlaybackCapture(page: Page, capture: unknown) {
   return page.addInitScript((fixture) => {
     // SAFETY: The isolated playback harness reads this fixture before mounting.
-    (window as typeof window & { varroPlaybackCapture: unknown }).varroPlaybackCapture = fixture;
+    (window as typeof window & { openCodePlaybackCapture: unknown }).openCodePlaybackCapture = fixture;
   }, capture);
 }

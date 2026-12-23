@@ -16,10 +16,10 @@ it('loads statistics for a paused search result that is not in the loaded catalo
     durationMs: 0,
     activeStartedAt: null,
   };
-  const load = vi.spyOn(client.varro.session, 'diffSummary').mockResolvedValue(summary);
+  const load = vi.spyOn(client.opencode.session, 'diffSummary').mockResolvedValue(summary);
   const session = {
     id: 'search-only',
-    metadata: { varro: { pauses: [{ messageId: 'message-1', pausedAt: 500 }] } },
+    metadata: { opencode: { pauses: [{ messageId: 'message-1', pausedAt: 500 }] } },
   };
   sessionDiffSummaries.updateRelevantSessions(Symbol('list'), new Set([session.id]));
   const updated = sessionDiffSummaries.getRevision(session.id, session);

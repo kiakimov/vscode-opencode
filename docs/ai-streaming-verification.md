@@ -143,7 +143,7 @@ response coverage within that subset for reasoning, text, tools, edits, large ou
 and baseline history above 50 messages, choosing one response per session. Seeded hashes break
 response ties; richer responses in shorter sessions cannot displace the longest subset. The AI reviews these reasons and
 checks that selected content actually exercises the requested UI. Stored message counts alone do not
-prove more than 50 rendered rows, because Varro can group or hide rows.
+prove more than 50 rendered rows, because the extension can group or hide rows.
 
 The output contains `manifest.json`, a local `playback.db`, and `capture-<id>.json` files. The manifest
 records selected/rejected IDs, coverage gaps, scan truncation, hashes, provenance, and durations.
@@ -193,7 +193,7 @@ change production session metadata. Only an explicit user request for those prod
 authorizes a separate repair or migration; a streaming-test request does not.
 
 The command prints a private `control.json` path immediately and reports `phase: armed` after it has
-clicked the replay session in the Varro sidebar session list and bound the editor tab that the click
+clicked the replay session in the OpenCode sidebar session list and bound the editor tab that the click
 opened. The sidebar never shows the conversation. The run's `run.json` identifies the host, debugging
 endpoint, inner frame (`frame.surface` is `editor`, with its `viewId`), session route, workspace, and
 profile. Use only those targets for

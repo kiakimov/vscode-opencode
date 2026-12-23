@@ -180,7 +180,7 @@ const SESSION_GROUPING_OPTIONS = [
   { grouping: 'ticket', label: 'By ticket', icon: cableTagIcon },
 ] as const satisfies readonly { grouping: SessionGrouping; label: string; icon: string }[];
 
-const PINNED_SESSION_DRAG_TYPE = 'application/x-varro-pinned-session';
+const PINNED_SESSION_DRAG_TYPE = 'application/x-opencode-pinned-session';
 
 function getDirectoryName(directory: string) {
   const normalized = directory.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -218,7 +218,7 @@ function SessionHistoryScopePicker(props: {
       props.onScopeChange('directory');
       void (async () => {
         try {
-          const result = await client.varro.sessionHistoryScope.get(directory);
+          const result = await client.opencode.sessionHistoryScope.get(directory);
           if (key !== requestKey || directory !== props.directory) return;
           setScope(result.scope);
           props.onScopeChange(result.scope);
@@ -263,7 +263,7 @@ function SessionHistoryScopePicker(props: {
     props.onScopeChange(next);
     setOpen(false);
     try {
-      const result = await client.varro.sessionHistoryScope.set(directory, next);
+      const result = await client.opencode.sessionHistoryScope.set(directory, next);
       if (key !== saveKey || directory !== props.directory) return;
       setScope(result.scope);
       props.onScopeChange(result.scope);
@@ -987,7 +987,7 @@ async function reorderPinnedSession(sourceSessionId: string, targetSessionId: st
   const sourceSession = state.sessions.find((session) => session.id === sourceSessionId);
   const targetSession = state.sessions.find((session) => session.id === targetSessionId);
   try {
-    const pinnedSessionIds = await client.varro.session.reorderPinned(
+    const pinnedSessionIds = await client.opencode.session.reorderPinned(
       sourceSessionId,
       targetSessionId,
       {
@@ -2061,7 +2061,7 @@ export function SessionListView(props: {
                         : (state.editorContext.workspaceFolders ?? []).map((folder) => folder.path);
                       if (!roots.length) roots.push(session().transfer!.originDirectory);
                       try {
-                        const hidden = await client.varro.session.hideTransfer(sessionId, {
+                        const hidden = await client.opencode.session.hideTransfer(sessionId, {
                           directory: directory ?? undefined,
                         });
                         if (!hidden) throw new Error('Could not hide the moved session');
@@ -2098,7 +2098,7 @@ export function SessionListView(props: {
               }
               onTogglePinned={async () => {
                 try {
-                  const pinnedSessionIds = await client.varro.session.setPinned(
+                  const pinnedSessionIds = await client.opencode.session.setPinned(
                     sessionId,
                     !state.pinnedSessionIds.includes(sessionId),
                     { directory: session().directory }
@@ -2835,7 +2835,7 @@ function SessionListItem(props: {
   const toggleWorking = async () => {
     const { id, directory } = props.session;
     try {
-      const ids = await client.varro.session.setWorkingSession(id, !isWorking(), directory);
+      const ids = await client.opencode.session.setWorkingSession(id, !isWorking(), directory);
       setState(storePath('workingSessionIds', ids));
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));

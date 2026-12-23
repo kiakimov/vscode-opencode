@@ -23,7 +23,7 @@ vi.mock('node:timers/promises', async (importOriginal) => {
   return { ...actual, setTimeout: vi.fn(actual.setTimeout) };
 });
 
-const storageKey = 'varro.followupCache.v1';
+const storageKey = 'opencode.followupCache.v1';
 const platform = process.platform;
 const suggestions = {
   summary: 'The parser still needs a focused regression test.',
@@ -64,7 +64,7 @@ beforeEach(async () => {
   const parent = resolve('artifacts/ai-test-data');
   await mkdir(parent, { recursive: true });
   directory = await mkdtemp(join(parent, 'followup-cache-'));
-  vi.stubEnv('VARRO_TEST_STATE_ROOT', directory);
+  vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', directory);
   path = join(directory, 'followups', 'cache.json');
   vi.mocked(rename).mockReset();
   vi.mocked(delay).mockReset();
@@ -217,7 +217,7 @@ describe('FollowupCache', () => {
       $ErrorActionPreference = 'Stop'
       [Console]::WriteLine('starting')
       [Console]::Out.Flush()
-      $file = [System.IO.File]::Open($env:VARRO_FOLLOWUP_TEST_FILE, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
+      $file = [System.IO.File]::Open($env:OC_VSCODE_FOLLOWUP_TEST_FILE, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::Read)
       try {
         [Console]::WriteLine('locked')
         [Console]::Out.Flush()
@@ -229,7 +229,7 @@ describe('FollowupCache', () => {
           ).toString('base64'),
         ],
         {
-          env: { ...process.env, VARRO_FOLLOWUP_TEST_FILE: path },
+          env: { ...process.env, OC_VSCODE_FOLLOWUP_TEST_FILE: path },
           windowsHide: true,
           stdio: 'pipe',
           // Bound fixture startup and release independently of Vitest's deadline. Hosted Windows
@@ -544,14 +544,14 @@ describe('FollowupCache', () => {
     const first = new FollowupCache();
     await first.claim(hash('turn'), digest, sessionKey);
     await first.dismiss(hash('turn'), digest);
-    vi.stubEnv('VARRO_TEST_STATE_ROOT', join(directory, 'second-profile'));
+    vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', join(directory, 'second-profile'));
     const second = new FollowupCache();
     expect(await second.claim(hash('turn'), digest, sessionKey)).toBe(true);
     await second.complete(hash('turn'), digest, suggestions);
     expect(await first.get(hash('turn'), digest)).toEqual(EMPTY_FOLLOWUP_SUGGESTIONS);
     expect(await second.get(hash('turn'), digest)).toEqual(suggestions);
-    vi.stubEnv('VARRO_TEST_SERVER_URL', 'http://127.0.0.1:49999');
-    vi.stubEnv('VARRO_TEST_STATE_ROOT', undefined);
+    vi.stubEnv('OC_VSCODE_TEST_SERVER_URL', 'http://127.0.0.1:49999');
+    vi.stubEnv('OC_VSCODE_TEST_STATE_ROOT', undefined);
     expect(() => new FollowupCache()).toThrow('isolation is missing');
   });
 
@@ -596,7 +596,7 @@ describe('FollowupCache', () => {
         process.execPath,
         ['--input-type=module', '-e', script, module, String(owner)],
         {
-          env: { ...process.env, VARRO_TEST_STATE_ROOT: directory },
+          env: { ...process.env, OC_VSCODE_TEST_STATE_ROOT: directory },
           stdio: ['ignore', 'pipe', 'pipe'],
         }
       );

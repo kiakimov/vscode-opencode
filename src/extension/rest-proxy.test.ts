@@ -261,13 +261,13 @@ describe('scopeOpenCodeRequest', () => {
     const result = scopeOpenCodeRequest(
       'http://127.0.0.1:4096',
       '/session',
-      'C:\\Users\\Andrew\\Projects\\Varro\\'
+      'C:\\Users\\Andrew\\Projects\\OpenCode\\'
     );
 
     expect(result.url).toBe(
-      'http://127.0.0.1:4096/session?directory=C%3A%5CUsers%5CAndrew%5CProjects%5CVarro'
+      'http://127.0.0.1:4096/session?directory=C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode'
     );
-    expect(result.directory).toBe('C:\\Users\\Andrew\\Projects\\Varro');
+    expect(result.directory).toBe('C:\\Users\\Andrew\\Projects\\OpenCode');
   });
 
   it('preserves Windows drive and UNC roots', () => {
@@ -282,26 +282,26 @@ describe('scopeOpenCodeRequest', () => {
   it('prefers an explicit directory query over the fallback workspace directory', () => {
     const result = scopeOpenCodeRequest(
       'http://127.0.0.1:4096',
-      '/session?directory=C%3A%5CUsers%5CAndrew%5CProjects%5CVarro',
+      '/session?directory=C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode',
       'D:\\Other'
     );
 
     expect(result.url).toBe(
-      'http://127.0.0.1:4096/session?directory=C%3A%5CUsers%5CAndrew%5CProjects%5CVarro'
+      'http://127.0.0.1:4096/session?directory=C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode'
     );
-    expect(result.directory).toBe('C:\\Users\\Andrew\\Projects\\Varro');
+    expect(result.directory).toBe('C:\\Users\\Andrew\\Projects\\OpenCode');
   });
 
   it('normalizes an explicit Windows directory query for session deletes', () => {
     const result = scopeOpenCodeRequest(
       'http://127.0.0.1:4096',
-      '/session/some-id?directory=C%3A%5CUsers%5CAndrew%5CProjects%5CVarro%5C'
+      '/session/some-id?directory=C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode%5C'
     );
 
     expect(result.url).toBe(
-      'http://127.0.0.1:4096/session/some-id?directory=C%3A%5CUsers%5CAndrew%5CProjects%5CVarro'
+      'http://127.0.0.1:4096/session/some-id?directory=C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode'
     );
-    expect(result.directory).toBe('C:\\Users\\Andrew\\Projects\\Varro');
+    expect(result.directory).toBe('C:\\Users\\Andrew\\Projects\\OpenCode');
   });
 
   it('skips directory param for global paths', () => {
@@ -385,8 +385,8 @@ describe('getOpenCodeDirectoryHeaders', () => {
   });
 
   it('encodes Windows directories without changing separators or casing', () => {
-    expect(getOpenCodeDirectoryHeaders('C:\\Users\\Andrew\\Projects\\Varro')).toEqual({
-      'x-opencode-directory': 'C%3A%5CUsers%5CAndrew%5CProjects%5CVarro',
+    expect(getOpenCodeDirectoryHeaders('C:\\Users\\Andrew\\Projects\\OpenCode')).toEqual({
+      'x-opencode-directory': 'C%3A%5CUsers%5CAndrew%5CProjects%5COpenCode',
     });
   });
 
@@ -512,7 +512,7 @@ describe('RestProxy handleRequest', () => {
 
   it('returns error for disallowed API request', async () => {
     const { proxy, callbacks } = createProxy();
-    await proxy.handleRequest(makePayload(1, 'DELETE', '/varro/health'));
+    await proxy.handleRequest(makePayload(1, 'DELETE', '/opencode/health'));
     expectApiResponse(callbacks, { id: 1, error: 'Unsupported API request' });
   });
 
@@ -556,7 +556,7 @@ describe('RestProxy handleRequest', () => {
     const { proxy, callbacks } = createProxy({
       getRequestGeneration: vi.fn(() => 42),
     });
-    await proxy.handleRequest(makePayload(21, 'GET', '/varro/session-trash'));
+    await proxy.handleRequest(makePayload(21, 'GET', '/opencode/session-trash'));
     expect(callbacks.postApiResponse).toHaveBeenCalledWith(42, expect.anything());
   });
 

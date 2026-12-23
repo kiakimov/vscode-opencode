@@ -5,10 +5,10 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { promisify } from 'node:util';
-import { isolateVarroTestState } from './varro-test-state.mjs';
+import { isolateOpenCodeTestState } from './opencode-test-state.mjs';
 
 test('isolates current and legacy editor state for independent AI profiles', async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'varro-state-fixture-'));
+  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-state-fixture-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const original = {
     HOME: '/host/home',
@@ -19,13 +19,13 @@ test('isolates current and legacy editor state for independent AI profiles', asy
     TMP: '/host/tmp',
     TEMP: '/host/tmp',
     OPENCODE_DB: '/verified/fixture/opencode.db',
-    VARRO_TEST_SERVER_URL: 'http://127.0.0.1:49999',
+    OC_VSCODE_TEST_SERVER_URL: 'http://127.0.0.1:49999',
   };
   const profiles = ['first', 'second'].map((name) => path.join(root, name));
   const environments = await Promise.all(
     profiles.map(async (profile) => {
       const environment = { ...original };
-      await isolateVarroTestState(environment, profile);
+      await isolateOpenCodeTestState(environment, profile);
       return environment;
     })
   );
@@ -44,17 +44,17 @@ test('isolates current and legacy editor state for independent AI profiles', asy
       assert.ok(environment[key].startsWith(`${profile}${path.sep}`), key);
       assert.ok((await stat(environment[key])).isDirectory());
     }
-    assert.equal(environment.VARRO_TEST_STATE_ROOT, path.join(profile, 'state/varro-test'));
+    assert.equal(environment.OC_VSCODE_TEST_STATE_ROOT, path.join(profile, 'state/opencode-test'));
     assert.equal(
       environment.PSModuleAnalysisCachePath,
       path.join(profile, 'local-appdata/PowerShellModuleAnalysisCache')
     );
     assert.equal(environment.OPENCODE_DB, original.OPENCODE_DB);
-    assert.equal(environment.VARRO_TEST_SERVER_URL, original.VARRO_TEST_SERVER_URL);
-    await mkdir(environment.VARRO_TEST_STATE_ROOT, { recursive: true });
-    assert.deepEqual(await readdir(environment.VARRO_TEST_STATE_ROOT), []);
+    assert.equal(environment.OC_VSCODE_TEST_SERVER_URL, original.OC_VSCODE_TEST_SERVER_URL);
+    await mkdir(environment.OC_VSCODE_TEST_STATE_ROOT, { recursive: true });
+    assert.deepEqual(await readdir(environment.OC_VSCODE_TEST_STATE_ROOT), []);
   }
-  assert.notEqual(environments[0].VARRO_TEST_STATE_ROOT, environments[1].VARRO_TEST_STATE_ROOT);
+  assert.notEqual(environments[0].OC_VSCODE_TEST_STATE_ROOT, environments[1].OC_VSCODE_TEST_STATE_ROOT);
   assert.equal(original.HOME, '/host/home');
 });
 
@@ -64,19 +64,19 @@ test(
     skip: process.platform !== 'win32',
   },
   async (t) => {
-    const root = await mkdtemp(path.join(os.tmpdir(), 'varro-powershell-cache-'));
+    const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-powershell-cache-'));
     t.after(() => rm(root, { recursive: true, force: true }));
     const workspace = path.join(root, 'fixture');
     await mkdir(workspace);
     const environment = { ...process.env };
-    await isolateVarroTestState(environment, path.join(root, 'profile'));
+    await isolateOpenCodeTestState(environment, path.join(root, 'profile'));
     const { stdout } = await promisify(execFile)(
       'powershell.exe',
       [
         '-NoProfile',
         '-NonInteractive',
         '-Command',
-        "$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition 'public class VarroCacheProbe { public static int Value() { return 1; } }'; Get-Process -Id $PID | Select-Object -ExpandProperty Id",
+        "$ErrorActionPreference = 'Stop'; Add-Type -TypeDefinition 'public class OpenCodeCacheProbe { public static int Value() { return 1; } }'; Get-Process -Id $PID | Select-Object -ExpandProperty Id",
       ],
       { cwd: workspace, env: environment, timeout: 30_000 }
     );
@@ -87,15 +87,15 @@ test(
 
 test('rejects relative profile roots before changing the environment', async () => {
   const environment = { HOME: '/host/home' };
-  await assert.rejects(isolateVarroTestState(environment, 'relative'), /must be absolute/);
+  await assert.rejects(isolateOpenCodeTestState(environment, 'relative'), /must be absolute/);
   assert.deepEqual(environment, { HOME: '/host/home' });
 });
 
 test('older Node hosts resolve home and temporary paths inside the test profile', async (t) => {
-  const root = await mkdtemp(path.join(os.tmpdir(), 'varro-legacy-paths-'));
+  const root = await mkdtemp(path.join(os.tmpdir(), 'opencode-legacy-paths-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const environment = { ...process.env };
-  await isolateVarroTestState(environment, root);
+  await isolateOpenCodeTestState(environment, root);
   const { stdout } = await promisify(execFile)(
     process.execPath,
     [

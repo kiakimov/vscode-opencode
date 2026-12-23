@@ -148,7 +148,7 @@ describe('chat files', () => {
           type: 'file',
           mime: 'text/plain',
           filename: 'Pasted text.txt',
-          url: 'varro-content:/session/session-1/message/user-1/part/pasted',
+          url: 'opencode-content:/session/session-1/message/user-1/part/pasted',
         },
         {
           id: 'mention',
@@ -157,7 +157,7 @@ describe('chat files', () => {
           type: 'file',
           mime: 'text/plain',
           filename: 'mentioned.ts',
-          url: 'varro-content:/session/session-1/message/user-1/part/mention',
+          url: 'opencode-content:/session/session-1/message/user-1/part/mention',
           source: {
             type: 'file',
             path: 'src/mentioned.ts',
@@ -222,7 +222,7 @@ describe('chat files', () => {
         ),
         tool(
           'step',
-          'varro_step_files',
+          'opencode_step_files',
           completed({}, 8, { metadata: { stepFiles: { matched: [{ path: 'shell.ts' }] } } })
         ),
       ]),

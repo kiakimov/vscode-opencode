@@ -104,7 +104,7 @@ test('completion timeout is bounded and never replays end', async () => {
 });
 
 test('trace streams to a private file without overwriting existing evidence', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'varro-trace-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'opencode-trace-'));
   const outputPath = path.join(directory, 'trace.json');
   try {
     await withTraceServer(async (port) => {
@@ -124,7 +124,7 @@ test('trace streams to a private file without overwriting existing evidence', as
 });
 
 test('oversized exports close the stream and remove only their own partial output', async () => {
-  const directory = await mkdtemp(path.join(os.tmpdir(), 'varro-trace-cap-'));
+  const directory = await mkdtemp(path.join(os.tmpdir(), 'opencode-trace-cap-'));
   const outputPath = path.join(directory, 'trace.json');
   try {
     await withTraceServer(async (port, calls) => {

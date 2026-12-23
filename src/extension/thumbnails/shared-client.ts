@@ -11,7 +11,7 @@ import { asRecord, isString } from '../../shared/type-utils';
 import { THUMBNAIL_MAX_INPUT_BYTES, THUMBNAIL_MAX_OUTPUT_BYTES } from './protocol';
 import type { ThumbnailFormat, ThumbnailInput } from './protocol';
 import { thumbnailProof, thumbnailSecret, validThumbnailProof } from './service-auth';
-import { getVarroStateDirectory } from '../varro-state-paths';
+import { getOpenCodeStateDirectory } from '../opencode-state-paths';
 
 type Endpoint = { port: number; secret: string };
 
@@ -95,7 +95,7 @@ export class SharedThumbnailClient {
 
   private async connect(): Promise<Endpoint> {
     const servicePath = this.options.servicePath ?? join(__dirname, 'thumbnail-service.js');
-    const directory = this.options.stateDirectory ?? getVarroStateDirectory('thumbnails');
+    const directory = this.options.stateDirectory ?? getOpenCodeStateDirectory('thumbnails');
     const credential = await thumbnailSecret(directory);
     const identity = createHash('sha256')
       .update(directory)

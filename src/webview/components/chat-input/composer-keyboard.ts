@@ -355,7 +355,7 @@ export function createComposerKeyboard(options: KeyboardOptions) {
 
     e.preventDefault();
     e.stopPropagation();
-    Object.assign(e, { varroHandled: true });
+    Object.assign(e, { openCodeHandled: true });
     closePopups();
   }
   return { handleKeydown, handlePopupEscape, noteTabFocusTarget, switchAgent };

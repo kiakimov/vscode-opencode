@@ -59,7 +59,7 @@ describe('SidebarProvider schedules', () => {
       );
       expect(getVscodeMock().commands.executeCommand).toHaveBeenCalledWith(
         'setContext',
-        'varro:schedulesUnsupported',
+        'opencode:schedulesUnsupported',
         false
       );
     } finally {

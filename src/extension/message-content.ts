@@ -36,7 +36,7 @@ export function projectDeferredPart<T extends UnknownRecord>(
             pastedText: readPastedTextDataUrl(part.url) ?? undefined,
           })
         : null;
-    const projected = { ...part, url: `varro-content:${deferredPartPath(part, directory)}` };
+    const projected = { ...part, url: `opencode-content:${deferredPartPath(part, directory)}` };
     if (!annotation) return projected;
     return {
       ...projected,

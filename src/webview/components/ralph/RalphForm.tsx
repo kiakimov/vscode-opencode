@@ -248,7 +248,7 @@ export function RalphForm() {
     setErrorMessage(null);
     setIsPickingPlan(true);
     try {
-      const pickedPath = await client.varro.pickWorkspaceFile();
+      const pickedPath = await client.opencode.pickWorkspaceFile();
       if (pickedPath) {
         setPlanPath(pickedPath.path);
         setPlanWorkspaceDirectory(

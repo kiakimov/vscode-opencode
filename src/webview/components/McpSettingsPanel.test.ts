@@ -130,11 +130,11 @@ describe('McpSettingsPanel', () => {
     expect(container.textContent).not.toContain('vscode');
     setMcpStatus({
       vscode: { status: 'disabled' },
-      'varro-vscode': { status: 'connected', editorBridge: true },
+      'opencode-vscode': { status: 'connected', editorBridge: true },
     });
     flushSolid();
     expect(checkbox('vscode').checked).toBe(false);
-    expect(container.textContent).not.toContain('varro-vscode');
+    expect(container.textContent).not.toContain('opencode-vscode');
   });
   it('shows a prettified Browser Bridge example without prefilling the import', async () => {
     cleanup = render(() => McpSettingsPanel(), container);
@@ -260,7 +260,7 @@ describe('McpSettingsPanel', () => {
     hideDisabledToggle().querySelector('input')!.click();
     flushSolid();
     expect(listedServers()).toEqual(['docs']);
-    expect(localStorage.getItem('varro.mcpSettingsHideDisabled')).toBe('true');
+    expect(localStorage.getItem('opencode.mcpSettingsHideDisabled')).toBe('true');
 
     toggle('docs');
     flushSolid();
@@ -286,11 +286,11 @@ describe('McpSettingsPanel', () => {
     hideDisabledToggle().querySelector('input')!.click();
     flushSolid();
     expect(listedServers()).toEqual(['docs', 'rare']);
-    expect(localStorage.getItem('varro.mcpSettingsHideDisabled')).toBeNull();
+    expect(localStorage.getItem('opencode.mcpSettingsHideDisabled')).toBeNull();
   });
 
   it('restores the saved Hide disabled choice', async () => {
-    localStorage.setItem('varro.mcpSettingsHideDisabled', 'true');
+    localStorage.setItem('opencode.mcpSettingsHideDisabled', 'true');
     cleanup = render(() => McpSettingsPanel(), container);
     flushSolid();
     await flush();

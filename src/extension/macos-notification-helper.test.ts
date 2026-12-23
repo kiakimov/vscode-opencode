@@ -15,7 +15,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 const directories: string[] = [];
 
 async function fixture() {
-  const directory = await mkdtemp(join(tmpdir(), 'varro-notifier-test-'));
+  const directory = await mkdtemp(join(tmpdir(), 'opencode-notifier-test-'));
   directories.push(directory);
   const archive = Buffer.from('fixture archive');
   const checksum = createHash('sha256').update(archive).digest('hex');
@@ -26,7 +26,7 @@ async function fixture() {
       if (file !== '/usr/bin/ditto') return;
       const staging = args.at(-1);
       if (!staging) throw new Error('Missing staging directory');
-      const executable = join(staging, 'Varro.app/Contents/MacOS/varro-notifier');
+      const executable = join(staging, 'OpenCode.app/Contents/MacOS/opencode-notifier');
       await mkdir(dirname(executable), { recursive: true });
       await writeFile(executable, 'fixture executable');
     }
@@ -69,7 +69,7 @@ describe('MacOSNotificationHelper', () => {
     expect(test.run.mock.calls.filter(([file]) => file === '/usr/bin/ditto')).toHaveLength(1);
     expect(test.run.mock.calls.at(-1)).toEqual([
       '/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister',
-      [join(test.directory, 'notifications', test.checksum, 'Varro.app')],
+      [join(test.directory, 'notifications', test.checksum, 'OpenCode.app')],
       30_000,
     ]);
   });
@@ -115,7 +115,7 @@ describe('MacOSNotificationHelper', () => {
         '--verify',
         '--deep',
         '--strict',
-        join(test.directory, 'notifications', test.checksum, 'Varro.app'),
+        join(test.directory, 'notifications', test.checksum, 'OpenCode.app'),
       ]);
     }
   );

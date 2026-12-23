@@ -55,7 +55,7 @@ export type OpenCodeModelRouting = {
   agentModels: Record<string, OpenCodeModelRoute>;
   globalVisionModel?: OpenCodeModelRoute | null;
   commitMessageModel: OpenCodeModelRoute | null;
-  /** `varro.walkthrough.model`: walkthroughs use it instead of the chat's selected model. */
+  /** `opencode.walkthrough.model`: walkthroughs use it instead of the chat's selected model. */
   reviewModel?: OpenCodeModelRoute | null;
   autoApproveModel: OpenCodeModelRoute | null;
   promptCompletionModel?: OpenCodeModelRoute | null;
@@ -107,7 +107,7 @@ export type OpenCodeServerMemoryPermissions =
   | {
       supported: true;
       rules: OpenCodeServerMemoryPermission[];
-      /** Native approvals whose origin this Varro workspace has not observed. */
+      /** Native approvals whose origin this OpenCode workspace has not observed. */
       untrackedRules?: OpenCodeServerMemoryPermission[];
       /** Cached observations only; a fresh native snapshot is required before mutations. */
       stale?: string;

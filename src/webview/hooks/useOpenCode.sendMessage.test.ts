@@ -275,7 +275,7 @@ describe('sendMessage', () => {
       if (options?.directory !== created.directory) throw new Error('404 Session not found');
       return { ...created, ...body };
     });
-    clientMocks.varroSessionUpdatePermissionMode.mockImplementation(async () => {
+    clientMocks.openCodeSessionUpdatePermissionMode.mockImplementation(async () => {
       // The host confirms the mode through a snapshot before the update resolves.
       stateModule.applySessionPermissionModesSnapshot({ [created.id]: 'full' });
       return created;
@@ -290,10 +290,14 @@ describe('sendMessage', () => {
       })
     ).toBe(true);
     flushSolid();
-    expect(clientMocks.varroSessionUpdatePermissionMode).toHaveBeenCalledWith(created.id, 'full', {
-      directory: '/workspace',
-      preconfigured: true,
-    });
+    expect(clientMocks.openCodeSessionUpdatePermissionMode).toHaveBeenCalledWith(
+      created.id,
+      'full',
+      {
+        directory: '/workspace',
+        preconfigured: true,
+      }
+    );
     expect(stateModule.getPermissionModeForSession(created.id)).toBe('full');
     expect(clientMocks.sessionUpdate).toHaveBeenCalledWith(
       created.id,
@@ -534,7 +538,7 @@ describe('sendMessage', () => {
     flushSolid();
 
     expect(clientMocks.sessionSendAsync).toHaveBeenCalled();
-    expect(clientMocks.varroSessionRenameIfUntitled).not.toHaveBeenCalled();
+    expect(clientMocks.openCodeSessionRenameIfUntitled).not.toHaveBeenCalled();
   });
 
   it('sends a valid OpenCode ID for exact optimistic reconciliation', async () => {
@@ -726,7 +730,7 @@ describe('sendMessage', () => {
     stateModule.setState(storePath('providers', [gpt4oProvider({ toolcall: true })]));
     stateModule.setSelectedModel({ providerID: 'openai', modelID: 'gpt-4o' });
     stateModule.addContextFile({
-      path: 'varro-review-comment:comment-1',
+      path: 'opencode-review-comment:comment-1',
       relativePath: 'review-comment-1a2b3c4d.txt',
       type: 'file',
       pastedText: 'Review comment',
@@ -1118,7 +1122,7 @@ describe('sendMessage', () => {
     expect(clientMocks.sessionCreate).toHaveBeenCalledWith(
       {
         metadata: {
-          varro: { workspaceScope: 'folder', schemaVersion: 1 },
+          opencode: { workspaceScope: 'folder', schemaVersion: 1 },
         },
         permission: undefined,
         title: undefined,
@@ -1581,7 +1585,7 @@ describe('sendMessage', () => {
     await hookModule.openPlan('# Plan\n\n1. Ship it');
     flushSolid();
 
-    expect(clientMocks.varroOpenPlan).toHaveBeenCalledWith('# Plan\n\n1. Ship it');
+    expect(clientMocks.openCodeOpenPlan).toHaveBeenCalledWith('# Plan\n\n1. Ship it');
   });
 
   it('does not try to open an empty plan', async () => {
@@ -1594,7 +1598,7 @@ describe('sendMessage', () => {
     await hookModule.openPlan('   ');
     flushSolid();
 
-    expect(clientMocks.varroOpenPlan).not.toHaveBeenCalled();
+    expect(clientMocks.openCodeOpenPlan).not.toHaveBeenCalled();
     expect(stateModule.error()).toBe('Plan content is empty');
   });
 

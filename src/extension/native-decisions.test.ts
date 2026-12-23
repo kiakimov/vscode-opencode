@@ -88,7 +88,7 @@ describe('native permission decisions', () => {
           input: [
             {
               type: 'text',
-              text: `VARRO_TRACE_V1 {"purpose":"permission-judge","sessionID":"ses_test","rootSessionID":"ses_test","requestID":"perm_test"}\n${JSON.stringify({ permission, priorUserDecisions: [] })}`,
+              text: `OC_VSCODE_TRACE_V1 {"purpose":"permission-judge","sessionID":"ses_test","rootSessionID":"ses_test","requestID":"perm_test"}\n${JSON.stringify({ permission, priorUserDecisions: [] })}`,
             },
           ],
           questions: expect.arrayContaining([

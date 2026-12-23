@@ -52,7 +52,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 997,
         method: 'POST',
-        path: '/varro/opencode-config/permissions',
+        path: '/opencode/opencode-config/permissions',
         body: {
           rules: [
             { permission: 'bash', pattern: '*', action: 'ask' },
@@ -118,7 +118,7 @@ describe('SidebarProvider local config routing', () => {
         payload: {
           id: 994,
           method: 'POST',
-          path: `/varro/permission/${scope}-allow`,
+          path: `/opencode/permission/${scope}-allow`,
           body: {
             sessionId: 'session-1',
             permissionId: 'perm-1',
@@ -138,7 +138,7 @@ describe('SidebarProvider local config routing', () => {
         '    { "action": "webfetch", "resource": "https://example.com/*", "effect": "allow" }'
       );
 
-      const panelPath = `/varro/opencode-config/${scope === 'global' ? 'global-permissions' : 'permissions'}`;
+      const panelPath = `/opencode/opencode-config/${scope === 'global' ? 'global-permissions' : 'permissions'}`;
       await provider.handleMessage({
         type: 'api/request',
         payload: {
@@ -190,7 +190,7 @@ describe('SidebarProvider local config routing', () => {
         payload: {
           id: 993,
           method: 'POST',
-          path: '/varro/opencode-config/global-permissions',
+          path: '/opencode/opencode-config/global-permissions',
           body: { rules: [] },
         },
       });
@@ -234,7 +234,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 990,
         method: 'POST',
-        path: '/varro/permission/global-allow',
+        path: '/opencode/permission/global-allow',
         body: {
           sessionId: 'session-1',
           permissionId: 'perm-1',
@@ -258,7 +258,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 991,
         method: 'POST',
-        path: '/varro/opencode-config/global-permissions',
+        path: '/opencode/opencode-config/global-permissions',
         body: { rules: [] },
       },
     });
@@ -281,7 +281,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 992,
         method: 'POST',
-        path: '/varro/opencode-config/global-permissions',
+        path: '/opencode/opencode-config/global-permissions',
         body: { rules: [] },
       },
     });
@@ -333,7 +333,7 @@ describe('SidebarProvider local config routing', () => {
           payload: {
             id: 960,
             method: 'POST',
-            path: '/varro/permission/project-allow',
+            path: '/opencode/permission/project-allow',
             body: { sessionId: 'session-1', permissionId: 'perm-1' },
           },
         });
@@ -408,7 +408,7 @@ describe('SidebarProvider local config routing', () => {
           payload: {
             id: 961,
             method: 'POST',
-            path: '/varro/opencode-config/permissions',
+            path: '/opencode/opencode-config/permissions',
             body: { rules },
           },
         });
@@ -455,7 +455,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 955,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'agent', agentName: 'vision', providerID: 'openai', modelID: 'viewer' },
       },
     });
@@ -529,7 +529,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 956,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'agent', agentName: 'vision', providerID: 'openai', modelID: 'new-viewer' },
       },
     });
@@ -589,7 +589,7 @@ describe('SidebarProvider local config routing', () => {
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
       type: 'api/request',
-      payload: { id: 950, method: 'GET', path: '/varro/opencode-config' },
+      payload: { id: 950, method: 'GET', path: '/opencode/opencode-config' },
     });
     expect(posted).toContainEqual({
       type: 'api/response',
@@ -632,7 +632,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 951,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'agent', agentName: 'vision', providerID: 'openai', modelID: 'viewer' },
       },
     });
@@ -668,7 +668,7 @@ describe('SidebarProvider local config routing', () => {
     const { posted } = attachTestView(sibling);
     await sibling.handleMessage({
       type: 'api/request',
-      payload: { id: 952, method: 'GET', path: '/varro/opencode-config' },
+      payload: { id: 952, method: 'GET', path: '/opencode/opencode-config' },
     });
     expect(posted).toContainEqual({
       type: 'api/response',
@@ -703,7 +703,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 953,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: {
           target: 'agent',
           agentName: 'vision',
@@ -734,7 +734,7 @@ describe('SidebarProvider local config routing', () => {
         payload: {
           id: 954,
           method: 'POST',
-          path: '/varro/opencode-config/model-routing',
+          path: '/opencode/opencode-config/model-routing',
           body: { target: 'agent', agentName: 'vision', providerID: 'openai', modelID: 'viewer' },
         },
       });
@@ -763,7 +763,7 @@ describe('SidebarProvider local config routing', () => {
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
       type: 'api/request',
-      payload: { id: 901, method: 'GET', path: '/varro/opencode-config' },
+      payload: { id: 901, method: 'GET', path: '/opencode/opencode-config' },
     });
     expect(posted).toContainEqual({
       type: 'api/response',
@@ -783,18 +783,23 @@ describe('SidebarProvider local config routing', () => {
     const { provider } = await createSidebarProviderInstance({ server });
     const { posted } = attachTestView(provider);
     const requests = [
-      { id: 901, method: 'GET', path: '/varro/opencode-config/permissions' },
-      { id: 902, method: 'POST', path: '/varro/opencode-config/permissions', body: { rules: [] } },
+      { id: 901, method: 'GET', path: '/opencode/opencode-config/permissions' },
+      {
+        id: 902,
+        method: 'POST',
+        path: '/opencode/opencode-config/permissions',
+        body: { rules: [] },
+      },
       {
         id: 903,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'small_model', providerID: 'remote', modelID: 'model' },
       },
       {
         id: 904,
         method: 'POST',
-        path: '/varro/opencode-config/disable-provider',
+        path: '/opencode/opencode-config/disable-provider',
         body: { providerID: 'ollama' },
       },
     ];
@@ -833,7 +838,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 905,
         method: 'POST',
-        path: '/varro/permission/project-allow',
+        path: '/opencode/permission/project-allow',
         body: { sessionId: 'session-1', permissionId: 'permission-1' },
       },
     });
@@ -894,7 +899,7 @@ describe('SidebarProvider local config routing', () => {
         payload: {
           id: 301,
           method: 'POST',
-          path: '/varro/opencode-config/disable-provider',
+          path: '/opencode/opencode-config/disable-provider',
           body: { providerID: 'ollama' },
         },
       });
@@ -934,9 +939,9 @@ describe('SidebarProvider local config routing', () => {
       const { provider } = await createSidebarProviderInstance();
       const { posted } = attachTestView(provider);
       const listener = vscodeMock.workspace.onDidChangeConfiguration.mock.calls.at(-1)?.[0];
-      await vscodeMock.workspace.getConfiguration('varro').update(`chat.${setting}`, false);
+      await vscodeMock.workspace.getConfiguration('opencode').update(`chat.${setting}`, false);
       listener?.({
-        affectsConfiguration: (key: string) => key === `varro.chat.${setting}`,
+        affectsConfiguration: (key: string) => key === `opencode.chat.${setting}`,
       });
       expect(posted).toContainEqual({
         type: 'config/update',
@@ -965,7 +970,7 @@ describe('SidebarProvider local config routing', () => {
     ]);
   });
 
-  it.each(['varro.permissions.decisionModel', 'varro.debug.showDecisionModels'])(
+  it.each(['opencode.permissions.decisionModel', 'opencode.debug.showDecisionModels'])(
     'notifies the Models view when %s changes externally',
     async (setting) => {
       const { provider } = await createSidebarProviderInstance();
@@ -978,7 +983,7 @@ describe('SidebarProvider local config routing', () => {
       expect(posted).toContainEqual({ type: 'config/update', payload: expect.any(Object) });
     }
   );
-  it.each(['varro.chat.fontSize', 'chat.fontSize', 'chat.editor.fontSize', 'chat.fontFamily'])(
+  it.each(['opencode.chat.fontSize', 'chat.fontSize', 'chat.editor.fontSize', 'chat.fontFamily'])(
     'broadcasts font configuration when %s changes',
     async (changedKey) => {
       const { provider } = await createSidebarProviderInstance();
@@ -986,7 +991,7 @@ describe('SidebarProvider local config routing', () => {
       const listener = vscodeMock.workspace.onDidChangeConfiguration.mock.calls.at(-1)?.[0];
       expect(listener).toBeTypeOf('function');
 
-      await vscodeMock.workspace.getConfiguration('varro').update('chat.fontSize', 15);
+      await vscodeMock.workspace.getConfiguration('opencode').update('chat.fontSize', 15);
       await vscodeMock.workspace.getConfiguration('chat').update('fontSize', 14);
       await vscodeMock.workspace.getConfiguration('chat.editor').update('fontSize', 16);
       await vscodeMock.workspace
@@ -1005,7 +1010,7 @@ describe('SidebarProvider local config routing', () => {
     }
   );
 
-  it.each(['varro.providerLimits.statusBar'])(
+  it.each(['opencode.providerLimits.statusBar'])(
     'updates the pinned limit display when %s changes',
     async (setting) => {
       await createSidebarProviderInstance();
@@ -1014,8 +1019,8 @@ describe('SidebarProvider local config routing', () => {
       const listener = vscodeMock.workspace.onDidChangeConfiguration.mock.calls.at(-1)?.[0];
       expect(listener).toBeTypeOf('function');
       await vscodeMock.workspace
-        .getConfiguration('varro')
-        .update(setting.replace('varro.', ''), 'all');
+        .getConfiguration('opencode')
+        .update(setting.replace('opencode.', ''), 'all');
       listener?.({ affectsConfiguration: (key: string) => key === setting });
       expect(changed).toHaveBeenCalledOnce();
       changed.mockRestore();
@@ -1037,8 +1042,8 @@ describe('SidebarProvider local config routing', () => {
     const { posted } = attachTestView(provider);
     const listener = vscodeMock.workspace.onDidChangeConfiguration.mock.calls.at(-1)?.[0];
 
-    await vscodeMock.workspace.getConfiguration('varro').update(key, value);
-    listener?.({ affectsConfiguration: (section: string) => section === `varro.${key}` });
+    await vscodeMock.workspace.getConfiguration('opencode').update(key, value);
+    listener?.({ affectsConfiguration: (section: string) => section === `opencode.${key}` });
 
     expect(posted).toContainEqual({
       type: 'config/update',
@@ -1052,9 +1057,9 @@ describe('SidebarProvider local config routing', () => {
     const listener = vscodeMock.workspace.onDidChangeConfiguration.mock.calls.at(-1)?.[0];
     expect(listener).toBeTypeOf('function');
 
-    await vscodeMock.workspace.getConfiguration('varro').update('debug.showQuotaWarning', true);
+    await vscodeMock.workspace.getConfiguration('opencode').update('debug.showQuotaWarning', true);
     listener?.({
-      affectsConfiguration: (key: string) => key === 'varro.debug.showQuotaWarning',
+      affectsConfiguration: (key: string) => key === 'opencode.debug.showQuotaWarning',
     });
     expect(posted).toContainEqual({
       type: 'config/update',
@@ -1089,7 +1094,7 @@ describe('SidebarProvider local config routing', () => {
 
     await provider.handleMessage({
       type: 'api/request',
-      payload: { id: 1, method: 'GET', path: '/varro/opencode-config' },
+      payload: { id: 1, method: 'GET', path: '/opencode/opencode-config' },
     });
 
     expect(posted).toContainEqual({
@@ -1124,7 +1129,7 @@ describe('SidebarProvider local config routing', () => {
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
       type: 'api/request',
-      payload: { id: 101, method: 'GET', path: '/varro/opencode-config' },
+      payload: { id: 101, method: 'GET', path: '/opencode/opencode-config' },
     });
     expect(posted).toContainEqual({
       type: 'api/response',
@@ -1155,7 +1160,7 @@ describe('SidebarProvider local config routing', () => {
 
     await provider.handleMessage({
       type: 'api/request',
-      payload: { id: 7, method: 'GET', path: '/varro/opencode-config' },
+      payload: { id: 7, method: 'GET', path: '/opencode/opencode-config' },
     });
 
     expect(server.start).not.toHaveBeenCalled();
@@ -1194,7 +1199,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 2,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'small_model', providerID: 'openai', modelID: 'gpt-5-mini' },
       },
     });
@@ -1249,7 +1254,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 21,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: {
           target: 'small_model',
           providerID: 'openai',
@@ -1307,7 +1312,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 20,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target, providerID: 'openai', modelID: 'gpt-5-mini' },
       },
     });
@@ -1331,7 +1336,7 @@ describe('SidebarProvider local config routing', () => {
     ['prompt_completion', 'promptCompletion.model', 'promptCompletionModel'],
     ['review', 'walkthrough.model', 'reviewModel'],
   ] as const)('clears %s routing from VS Code user settings', async (target, key, responseKey) => {
-    const config = vscodeMock.workspace.getConfiguration('varro');
+    const config = vscodeMock.workspace.getConfiguration('opencode');
     await config.update(key, 'openai/gpt-5-mini', vscodeMock.ConfigurationTarget.Global);
     vscodeMock.workspace.fs.readFile.mockRejectedValue({ code: 'FileNotFound' });
     const { provider } = await createSidebarProviderInstance();
@@ -1342,7 +1347,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 22,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target, providerID: 'openai', modelID: 'gpt-5-mini', unset: true },
       },
     });
@@ -1362,7 +1367,7 @@ describe('SidebarProvider local config routing', () => {
   ] as const)(
     'reads and clears a %s model saved under the released setting key',
     async (target, key, legacyKey, responseKey) => {
-      const config = vscodeMock.workspace.getConfiguration('varro');
+      const config = vscodeMock.workspace.getConfiguration('opencode');
       await config.update(legacyKey, 'openai/gpt-5-mini', vscodeMock.ConfigurationTarget.Global);
       vscodeMock.workspace.fs.readFile.mockRejectedValue({ code: 'FileNotFound' });
       const { provider } = await createSidebarProviderInstance();
@@ -1370,7 +1375,7 @@ describe('SidebarProvider local config routing', () => {
 
       await provider.handleMessage({
         type: 'api/request',
-        payload: { id: 23, method: 'GET', path: '/varro/opencode-config' },
+        payload: { id: 23, method: 'GET', path: '/opencode/opencode-config' },
       });
       expect(posted).toContainEqual({
         type: 'api/response',
@@ -1387,7 +1392,7 @@ describe('SidebarProvider local config routing', () => {
         payload: {
           id: 24,
           method: 'POST',
-          path: '/varro/opencode-config/model-routing',
+          path: '/opencode/opencode-config/model-routing',
           body: { target, providerID: 'openai', modelID: 'gpt-5-mini', unset: true },
         },
       });
@@ -1431,7 +1436,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 3,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: {
           target: 'agent',
           agentName: 'review',
@@ -1478,7 +1483,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 23,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: {
           target: 'agent',
           agentName: 'review',
@@ -1515,7 +1520,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 4,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'small_model', providerID: 'openai', modelID: 'gpt-5' },
       },
     });
@@ -1552,7 +1557,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 10,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'small_model', providerID: 'openai', modelID: 'gpt-5' },
       },
     });
@@ -1603,7 +1608,7 @@ describe('SidebarProvider local config routing', () => {
     const { posted } = attachTestView(provider);
     await provider.handleMessage({
       type: 'api/request',
-      payload: { id: 8, method: 'GET', path: '/varro/opencode-config' },
+      payload: { id: 8, method: 'GET', path: '/opencode/opencode-config' },
     });
 
     expect(posted).toContainEqual({
@@ -1640,7 +1645,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 9,
         method: 'POST',
-        path: '/varro/opencode-config/model-routing',
+        path: '/opencode/opencode-config/model-routing',
         body: { target: 'small_model', providerID: 'openai', modelID: 'gpt-5' },
       },
     });
@@ -1673,7 +1678,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 11,
         method: 'POST',
-        path: '/varro/opencode-config/permissions',
+        path: '/opencode/opencode-config/permissions',
         body: {
           rules: [
             { permission: 'bash', pattern: '*', action: 'ask' },
@@ -1707,7 +1712,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 14,
         method: 'POST',
-        path: '/varro/opencode-config/permissions',
+        path: '/opencode/opencode-config/permissions',
         body: {
           rules: [
             { permission: 'todowrite', pattern: '*', action: 'allow' },
@@ -1752,7 +1757,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 16,
         method: 'POST',
-        path: '/varro/opencode-config/permissions',
+        path: '/opencode/opencode-config/permissions',
         body: {
           rules: [{ permission: 'webfetch', pattern: 'https://example.com/*', action: 'allow' }],
         },
@@ -1799,7 +1804,7 @@ describe('SidebarProvider local config routing', () => {
       payload: {
         id: 13,
         method: 'POST',
-        path: '/varro/opencode-config/permissions',
+        path: '/opencode/opencode-config/permissions',
         body: { rules: [{ permission: 'bash', pattern: 'npm *', action: 'ask' }] },
       },
     });
@@ -1846,7 +1851,7 @@ describe('SidebarProvider local config routing', () => {
 
       await provider.handleMessage({
         type: 'api/request',
-        payload: { id: 12, method: 'GET', path: '/varro/opencode-config/permissions' },
+        payload: { id: 12, method: 'GET', path: '/opencode/opencode-config/permissions' },
       });
 
       expect(posted).toContainEqual({
@@ -1890,7 +1895,7 @@ describe('SidebarProvider local config routing', () => {
 
     await provider.handleMessage({
       type: 'api/request',
-      payload: { id: 15, method: 'GET', path: '/varro/opencode-config/permissions' },
+      payload: { id: 15, method: 'GET', path: '/opencode/opencode-config/permissions' },
     });
 
     expect(posted).toContainEqual({

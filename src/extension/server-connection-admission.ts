@@ -1,7 +1,7 @@
 import type { LocalServerAccount } from './process-inspection';
 import { ProcessInspectionTimeoutError, ServerNotListeningError } from './process-inspection-error';
 
-/** Coordinates consent before Varro uses a listener that another OS user may own. */
+/** Coordinates consent before the extension uses a listener that another OS user may own. */
 export class ServerConnectionAdmission {
   private generation = 0;
   private admitted: { url: string; account: LocalServerAccount } | null = null;

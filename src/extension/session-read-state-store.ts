@@ -9,7 +9,7 @@ import { asRecord, type UnknownRecord } from '../shared/type-utils';
 import { acquireFileLock } from './file-lock';
 import { logger } from './logger';
 
-const SESSION_READ_STATE_KEY = 'varro.sessionReadState';
+const SESSION_READ_STATE_KEY = 'opencode.sessionReadState';
 const writes = new WeakMap<Persistence, Promise<void>>();
 
 export class SessionReadStateStore {

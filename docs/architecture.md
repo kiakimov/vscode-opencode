@@ -1,6 +1,6 @@
 # Architecture Guide
 
-This document maps the current Varro codebase to the runtime behavior of the extension.
+This document maps the current OpenCode codebase to the runtime behavior of the extension.
 
 ## High-Level Flow
 
@@ -8,9 +8,9 @@ This document maps the current Varro codebase to the runtime behavior of the ext
 2. Activation constructs `OpenCodeServer`, `ContextProvider`, and the `SidebarProvider` composition root, then registers commands. It does not connect to OpenCode yet.
 3. `WebviewSession` resolves the view, shows a static loading document, restores host recovery state, and asks `SidebarProviderBridge` to render the final HTML with inline initial state and separate CSS/JS asset URIs.
 4. `src/webview/index.tsx` mounts `AppRoot`; the runtime installs bridge listeners and sends `ready` to the extension host.
-5. The host replays current context, config, status, recovery, and Ralph state, then lazily attaches to the local OpenCode service or the remote server. Varro never starts OpenCode.
+5. The host replays current context, config, status, recovery, and Ralph state, then lazily attaches to the local OpenCode service or the remote server. The extension never starts OpenCode.
 6. Once the server is running, the webview loads sessions, agents, providers, MCP status, questions, and session statuses through the request bridge.
-7. `RestProxy` handles allowed OpenCode and local `/varro/*` requests, while `ServerEventBridge` forwards workspace-scoped SSE events.
+7. `RestProxy` handles allowed OpenCode and local `/opencode/*` requests, while `ServerEventBridge` forwards workspace-scoped SSE events.
 8. The webview stores transport data and derives higher-level running, attention-needed, failed, and completed UI states.
 9. Interrupted sessions can resume after reload, while Ralph loops continue independently in the extension host.
 
@@ -33,47 +33,47 @@ separately. Lazy imports still have to respect the runtime boundaries.
 
 #### `src/extension/extension.ts`
 
-- Reads extension configuration from `varro.*`
+- Reads extension configuration from `opencode.*`
 - Instantiates `OpenCodeServer`, `ContextProvider`, and `SidebarProvider`
 - Registers the webview view provider and VS Code commands
-- Sets the `varro:activated` context key
+- Sets the `opencode:activated` context key
 - Does not start the OpenCode server directly; startup is deferred until the webview first needs it
 - Moves released user-level values of renamed settings to their current keys through `migrateRenamedSettings()` in `renamed-settings.ts` before any setting is read; remote windows skip the move, and workspace values are read through fallbacks
-- Registers a webview panel serializer for the `varro.editor` view type so editor-tab chats are restored after reload
+- Registers a webview panel serializer for the `opencode.editor` view type so editor-tab chats are restored after reload
 
 #### `src/extension/commands.ts`
 
 Registers the VS Code command surface that surrounds the chat UI.
 
-- `varro.chat.focusInput` focuses the composer of the editor chat focused last, or opens a new editor chat; VS Code owns the generated `varro.chat.focus` view command
-- `SidebarProvider` mirrors webview focus into the `varro:chatFocused` and `varro:focusedChatSurface` context keys for keybindings
-- `varro.chat.statusBarClick`
-- `varro.chat.newSession`, `varro.chat.newEditor`, `varro.chat.newWindow`, and `varro.chat.newTerminalEditor`
-- `varro.chat.searchSessions`
-- `varro.chat.abort`, `varro.chat.previousSession`, `varro.chat.nextSession`, `varro.chat.navigateBack`, and `varro.chat.navigateForward` act on the editor chat focused last, else the active chat tab. Focusing the session list keeps that target. `SidebarProvider.syncCommandContext()` mirrors its command state into `varro:canAbortSession`, `varro:canSwitchSessions`, `varro:canNavigateBack`, and `varro:canNavigateForward`
-- `varro.chat.navigateBack` and `varro.chat.navigateForward` step through the browser-style history of sessions that editor chat showed
-- `varro.chat.openSettings`, `varro.chat.openSkillSettings`, `varro.chat.openMcpSettings`, `varro.chat.openPluginSettings`, and `varro.chat.openOpenCodeConfig`
-- `varro.chat.showFileDiffs` and `varro.chat.hideFileDiffs`
-- `varro.chat.enableSingleChatTab` and `varro.chat.disableSingleChatTab` store the window's mode in `workspaceState` and mirror it into the `varro:singleChatTab` context key
-- `varro.server.restart` (**Varro: Reconnect to OpenCode**) reconnects, also when a connection is running
-- `varro.about`, `varro.openGitHub`, and `varro.openOpenCodeChangelog` (the OpenCode V2 release notes at `https://opencode.ai/changelog`)
-- `varro.showOutput`
-- `varro.openSourceControl`
-- `varro.generateCommitMessage`, `varro.cancelCommitMessage`, and `varro.walkThroughChanges`
-- `varro.agents.openGlobal`
-- `varro.agents.initializeProject`
-- `varro.chat.addToContext`
-- `varro.chat.addSelectionToContext`
-- `varro.chat.addTerminalSelectionToContext`
-- `varro.chat.addProblemsToContext`, also offered as a quick fix when problems context is enabled
-- `varro.chat.copyLinkText`, `varro.chat.copyLink`, and `varro.chat.copyPath` for webview context menus
-- `varro.chat.explainSelection`, `varro.chat.reviewSelection`, and `varro.chat.improveSelection`, which are registered but not contributed to menus
+- `opencode.chat.focusInput` focuses the composer of the editor chat focused last, or opens a new editor chat; VS Code owns the generated `opencode.chat.focus` view command
+- `SidebarProvider` mirrors webview focus into the `opencode:chatFocused` and `opencode:focusedChatSurface` context keys for keybindings
+- `opencode.chat.statusBarClick`
+- `opencode.chat.newSession`, `opencode.chat.newEditor`, `opencode.chat.newWindow`, and `opencode.chat.newTerminalEditor`
+- `opencode.chat.searchSessions`
+- `opencode.chat.abort`, `opencode.chat.previousSession`, `opencode.chat.nextSession`, `opencode.chat.navigateBack`, and `opencode.chat.navigateForward` act on the editor chat focused last, else the active chat tab. Focusing the session list keeps that target. `SidebarProvider.syncCommandContext()` mirrors its command state into `opencode:canAbortSession`, `opencode:canSwitchSessions`, `opencode:canNavigateBack`, and `opencode:canNavigateForward`
+- `opencode.chat.navigateBack` and `opencode.chat.navigateForward` step through the browser-style history of sessions that editor chat showed
+- `opencode.chat.openSettings`, `opencode.chat.openSkillSettings`, `opencode.chat.openMcpSettings`, `opencode.chat.openPluginSettings`, and `opencode.chat.openOpenCodeConfig`
+- `opencode.chat.showFileDiffs` and `opencode.chat.hideFileDiffs`
+- `opencode.chat.enableSingleChatTab` and `opencode.chat.disableSingleChatTab` store the window's mode in `workspaceState` and mirror it into the `opencode:singleChatTab` context key
+- `opencode.server.restart` (**OpenCode: Reconnect to OpenCode**) reconnects, also when a connection is running
+- `opencode.about`, `opencode.openGitHub`, and `opencode.openOpenCodeChangelog` (the OpenCode V2 release notes at `https://opencode.ai/changelog`)
+- `opencode.showOutput`
+- `opencode.openSourceControl`
+- `opencode.generateCommitMessage`, `opencode.cancelCommitMessage`, and `opencode.walkThroughChanges`
+- `opencode.agents.openGlobal`
+- `opencode.agents.initializeProject`
+- `opencode.chat.addToContext`
+- `opencode.chat.addSelectionToContext`
+- `opencode.chat.addTerminalSelectionToContext`
+- `opencode.chat.addProblemsToContext`, also offered as a quick fix when problems context is enabled
+- `opencode.chat.copyLinkText`, `opencode.chat.copyLink`, and `opencode.chat.copyPath` for webview context menus
+- `opencode.chat.explainSelection`, `opencode.chat.reviewSelection`, and `opencode.chat.improveSelection`, which are registered but not contributed to menus
 
-Chat and context commands route through `SidebarProvider` and `ContextProvider`; server, output, Source Control, About, and `AGENTS.md` actions use their corresponding extension-host services. `extension.ts` also registers `varro.test.openPath`, only for the `file-link-open` sandbox scenario.
+Chat and context commands route through `SidebarProvider` and `ContextProvider`; server, output, Source Control, About, and `AGENTS.md` actions use their corresponding extension-host services. `extension.ts` also registers `opencode.test.openPath`, only for the `file-link-open` sandbox scenario.
 
 #### `src/extension/server.ts`
 
-- Attaches to an OpenCode server that runs independently of the editor: the user's local service (`local`) or a loopback port (`remote`). Varro never starts, stops, updates, or restarts OpenCode
+- Attaches to an OpenCode server that runs independently of the editor: the user's local service (`local`) or a loopback port (`remote`). The extension never starts, stops, updates, or restarts OpenCode
 - Verifies the local service registration, credentials, listener account, health, and supported version before it publishes a running connection
 - Connects to the OpenCode event stream at `/api/event` and routes detailed events to directory owners while projecting safe session catalog events across open workspace roots
 - Emits `status` and `event` to the rest of the extension
@@ -90,15 +90,15 @@ The following modules in `src/extension` share the connection lifecycle:
 
 See [Windows startup](windows-startup.md) before changing these paths.
 
-The transport delegates to `OpenCodeV2Adapter` in `opencode/v2/adapter.ts`, which maps Varro's existing request paths onto V2 routes. `opencode/v2/events.ts` translates v2 events into Varro's event vocabulary, `opencode/v2/projection.ts` maps v2 sessions, permissions, agents, models, and messages into shared contracts, `opencode/v2/session-state.ts` keeps Varro metadata and fallback state for servers without native archive support, and `opencode/v2/background-work.ts` tracks background tools and jobs. `opencode-api-capabilities.ts` reads the server's OpenAPI document for optional features such as session archiving and saved-permission editing. See [OpenCode V2 support](opencode-v2-support.md).
+The transport delegates to `OpenCodeV2Adapter` in `opencode/v2/adapter.ts`, which maps the extension's existing request paths onto V2 routes. `opencode/v2/events.ts` translates v2 events into the extension's event vocabulary, `opencode/v2/projection.ts` maps v2 sessions, permissions, agents, models, and messages into shared contracts, `opencode/v2/session-state.ts` keeps OpenCode metadata and fallback state for servers without native archive support, and `opencode/v2/background-work.ts` tracks background tools and jobs. `opencode-api-capabilities.ts` reads the server's OpenAPI document for optional features such as session archiving and saved-permission editing. See [OpenCode V2 support](opencode-v2-support.md).
 
 Important behavior:
 
 - Workspace-sensitive requests carry an authoritative directory through both the request bridge and OpenCode transport. `RestProxy` resolves the persisted session-history preference, aggregates lists and statuses using exact-directory, project, or cross-project catalogs, and filters cross-project catalogs to the selected directory for Nested scope. This includes sessions from nested Git projects without exposing sibling directories. It filters hidden and recycled sessions before global sorting and pagination, then authorizes direct session operations from the validated catalog. Permissions, questions, messages, tools, and diffs remain directory-owned.
-- On macOS and Linux, `OpenCodeTransport` sends a verified local service the physical (symlink-resolved) workspace directory, matching a terminal-launched OpenCode TUI, and restores the editor's symlinked spelling in single-line path values from responses and events. The rest of Varro keeps comparing VS Code paths. Windows and attach-only servers receive exact editor paths.
-- If the SSE stream drops while the server is running, Varro retries with exponential backoff.
-- If the event stream drops but REST still works, Varro marks the event stream as degraded so the UI can show a reconnecting banner.
-- If the connection fails, Varro retries transient failures a bounded number of times. Then the chat shows the error with Reconnect, Open Settings, and Show Output, and recovery continues in the background without prompts.
+- On macOS and Linux, `OpenCodeTransport` sends a verified local service the physical (symlink-resolved) workspace directory, matching a terminal-launched OpenCode TUI, and restores the editor's symlinked spelling in single-line path values from responses and events. The rest of the extension keeps comparing VS Code paths. Windows and attach-only servers receive exact editor paths.
+- If the SSE stream drops while the server is running, the extension retries with exponential backoff.
+- If the event stream drops but REST still works, the extension marks the event stream as degraded so the UI can show a reconnecting banner.
+- If the connection fails, the extension retries transient failures a bounded number of times. Then the chat shows the error with Reconnect, Open Settings, and Show Output, and recovery continues in the background without prompts.
 
 #### `src/extension/context-provider.ts`
 
@@ -107,7 +107,7 @@ Important behavior:
 - Captures terminal selection by temporarily invoking the VS Code terminal copy command
 - Reads and opens files requested by the webview
 
-Clipboard-sensitive terminal capture is implemented here: Varro reads the terminal selection, then restores the previous clipboard contents when possible.
+Clipboard-sensitive terminal capture is implemented here: The extension reads the terminal selection, then restores the previous clipboard contents when possible.
 
 #### `src/extension/sidebar-provider.ts`
 
@@ -133,46 +133,46 @@ Supporting host components define the main boundaries:
 - `src/extension/ralph-host.ts`: persisted Ralph execution independent of webview lifetime
 - `src/extension/commit-message-service.ts` and `usage-report-service.ts`: repository-aware commit generation and retained-history usage reports
 - `src/extension/queued-message-store.ts`: authoritative workspace-state persistence for queued prompts and attachment data
-- `src/extension/provider-file-refresh-controller.ts`: OpenCode config file observation for a verified local service. Observed edits only refresh provider lists. Varro's own configuration changes reload the shared service (`/global/dispose` or `/instance/dispose`) when no session is busy
+- `src/extension/provider-file-refresh-controller.ts`: OpenCode config file observation for a verified local service. Observed edits only refresh provider lists. The extension's own configuration changes reload the shared service (`/global/dispose` or `/instance/dispose`) when no session is busy
 - `src/extension/session-diff-document-provider.ts` and `tool-output-document-provider.ts`: read-only editor documents opened from the webview
 - `src/extension/session-transfer-catalog.ts`: persisted links to sessions that moved to another directory, so the origin workspace keeps listing them until the link is hidden
-- Permission review: `auto-approve-judge.ts` evaluates eligible automatic decisions behind `/varro/permission/judge`, using the chat-model judge, direct TypeSafe Jev (`jev-decisions.ts`), or an OpenCode-hosted v2 decision model (`native-decisions.ts`). `decision-providers.ts` owns the TypeSafe credential and the `varro.permissions.decisionModel` selection, `permission-review-policy.ts` holds the prior-decision wording every reviewer shares, `native-permission-rules.ts` evaluates native permission rules and appends non-redundant allow rules, and `server-memory-permission-store.ts` persists server-memory permission rules per server. See [Permission Lifecycle And Safety](permission-lifecycle.md).
+- Permission review: `auto-approve-judge.ts` evaluates eligible automatic decisions behind `/opencode/permission/judge`, using the chat-model judge, direct TypeSafe Jev (`jev-decisions.ts`), or an OpenCode-hosted v2 decision model (`native-decisions.ts`). `decision-providers.ts` owns the TypeSafe credential and the `opencode.permissions.decisionModel` selection, `permission-review-policy.ts` holds the prior-decision wording every reviewer shares, `native-permission-rules.ts` evaluates native permission rules and appends non-redundant allow rules, and `server-memory-permission-store.ts` persists server-memory permission rules per server. See [Permission Lifecycle And Safety](permission-lifecycle.md).
 - Helper generation: `one-shot-generation.ts` provides v2 stateless generation for title fallback, commit messages, follow-up suggestions (`followup-service.ts`), change walkthroughs (`walkthrough-service.ts`), and background-process classification. Title fallback and commit messages fall back to helper sessions when it is unavailable; walkthroughs require it. `prompt-completion-service.ts` serves inline prompt suggestions without an agent run or utility session. See [Stateless helper generation](helper-generation.md).
 
-It also exposes the Varro extension-host API namespace, `/varro/*`. `VARRO_API_ENDPOINTS` and `VarroSessionEndpointAction` in `src/shared/protocol.ts` are the canonical inventory; representative routes include:
+It also exposes the OpenCode extension-host API namespace, `/opencode/*`. `OC_VSCODE_API_ENDPOINTS` and `OpenCodeSessionEndpointAction` in `src/shared/protocol.ts` are the canonical inventory; representative routes include:
 
-- `GET /varro/provider-limit`
-- `POST /varro/plan/open`
-- `GET /varro/opencode-config`
-- `POST /varro/opencode-config/model-routing`
-- `GET /varro/workspace-file`
-- `GET /varro/workspace-file/pick`
-- `GET /varro/workspace-path/resolve`
-- `POST /varro/permission/judge`
-- `GET /varro/permission/judge/model`
-- `GET /varro/session/:sessionID/diff-summary`
-- `GET /varro/session/:sessionID/step-files`
-- `POST /varro/session/:sessionID/pin`
-- `POST /varro/session/:sessionID/rename-if-untitled`
-- `POST /varro/session/:sessionID/activate`
-- `DELETE /varro/session/:sessionID/delete`
-- `GET /varro/session-trash`
-- `POST /varro/session-trash/:rootID/restore`
-- `DELETE /varro/session-trash/:rootID/delete`
-- `DELETE /varro/session-trash`
+- `GET /opencode/provider-limit`
+- `POST /opencode/plan/open`
+- `GET /opencode/opencode-config`
+- `POST /opencode/opencode-config/model-routing`
+- `GET /opencode/workspace-file`
+- `GET /opencode/workspace-file/pick`
+- `GET /opencode/workspace-path/resolve`
+- `POST /opencode/permission/judge`
+- `GET /opencode/permission/judge/model`
+- `GET /opencode/session/:sessionID/diff-summary`
+- `GET /opencode/session/:sessionID/step-files`
+- `POST /opencode/session/:sessionID/pin`
+- `POST /opencode/session/:sessionID/rename-if-untitled`
+- `POST /opencode/session/:sessionID/activate`
+- `DELETE /opencode/session/:sessionID/delete`
+- `GET /opencode/session-trash`
+- `POST /opencode/session-trash/:rootID/restore`
+- `DELETE /opencode/session-trash/:rootID/delete`
+- `DELETE /opencode/session-trash`
 
 Other endpoint groups cover local and remote images, prompt completion, model pricing, startup diagnostics, OpenCode config permissions, global permissions, and provider disabling, MCP defaults and config, permission allow scopes and server-memory rules, decision providers, citation paths and symbols, copied-selection matching, workspace problems, session-history scope, and hiding transferred sessions. Session actions also include location, reference, follow-up usage, permission mode, pin reordering, and todos.
 
 Those paths share the same `api/request` bridge as OpenCode REST calls, but the extension host resolves them locally instead of forwarding them to OpenCode.
 
-Commit-message generation is invoked by a VS Code command. Usage reports, opening a session in the OpenCode TUI, and read-only tool-output documents use dedicated webview messages rather than `/varro/*` routes.
+Commit-message generation is invoked by a VS Code command. Usage reports, opening a session in the OpenCode TUI, and read-only tool-output documents use dedicated webview messages rather than `/opencode/*` routes.
 
 Drag and drop has two paths here.
 
 - Path-based drops are normalized and attached directly.
-- Content-only drops are written into a temporary `varro-drops` directory before being attached.
+- Content-only drops are written into a temporary `opencode-drops` directory before being attached.
 
-Besides the sidebar view, `SidebarProvider` hosts chats in editor tabs (`varro.chat.newEditor`) and in compact auxiliary windows (`varro.chat.newWindow`, which moves a new editor chat into its own window). Each editor panel gets its own `WebviewSession` endpoint.
+Besides the sidebar view, `SidebarProvider` hosts chats in editor tabs (`opencode.chat.newEditor`) and in compact auxiliary windows (`opencode.chat.newWindow`, which moves a new editor chat into its own window). Each editor panel gets its own `WebviewSession` endpoint.
 
 Host extension context providers, the syntax highlighting worker, and the thumbnail runtime are covered in [Host extensions](host-extensions.md), [Syntax highlighting worker](highlight-worker.md), and [Thumbnail runtime and distribution](thumbnail-distribution.md).
 
@@ -199,7 +199,7 @@ Defines:
 
 The protocol is intentionally transport-oriented. Shared OpenCode domain and event types such as `Session`, `Message`, and `Part` live in `src/shared/opencode-types.ts`. `src/webview/types/index.ts` re-exports those contracts for webview consumers.
 
-Next to the `/varro/*` namespace, the architectural choice is explicit: Varro treats the extension host as the authorization and routing boundary. It forwards raw detailed events only to the endpoint that owns their execution directory, projects safe session lifecycle/status summaries across open roots, and serves local `/varro/*` requests. The webview derives UI facts like pending attention and recycle-bin views from those transport primitives plus targeted REST reloads.
+Next to the `/opencode/*` namespace, the architectural choice is explicit: The extension treats the extension host as the authorization and routing boundary. It forwards raw detailed events only to the endpoint that owns their execution directory, projects safe session lifecycle/status summaries across open roots, and serves local `/opencode/*` requests. The webview derives UI facts like pending attention and recycle-bin views from those transport primitives plus targeted REST reloads.
 
 #### `src/shared/context-files.ts`
 
@@ -369,23 +369,23 @@ Typical part sequence:
 7. explicitly attached diagnostics and inline problem references, when problems context is enabled
 8. explicit context files and folders, pasted images, and native PDFs in attachment order; images require vision support, while unsupported or unknown PDF input blocks sending without a path-reference fallback. V2 also checks the native model catalog before PDF admission. See [PDF compatibility](pdf-compatibility.md).
 
-This is where Varro turns live VS Code context into OpenCode-compatible prompt parts.
+This is where the extension turns live VS Code context into OpenCode-compatible prompt parts.
 
-### Varro API namespace
+### OpenCode API namespace
 
-`/varro/*` is a documented extension-host namespace on top of the shared webview `api/request` transport. The routes below are representative; `VARRO_API_ENDPOINTS` in `src/shared/protocol.ts` lists them all.
+`/opencode/*` is a documented extension-host namespace on top of the shared webview `api/request` transport. The routes below are representative; `OC_VSCODE_API_ENDPOINTS` in `src/shared/protocol.ts` lists them all.
 
-- `/varro/provider-limit` returns best-effort provider quota metadata for the current provider and model.
-- `/varro/plan/open` normalizes a plan response, saves it into the local OpenCode plans directory, and opens the file in VS Code.
-- `/varro/opencode-config` and `/varro/opencode-config/model-routing` read and update Varro-managed OpenCode model routing.
-- `/varro/workspace-file`, `/varro/workspace-file/pick`, and `/varro/workspace-path/resolve` provide workspace-scoped file selection and path resolution.
-- `/varro/permission/judge` evaluates eligible automatic permission decisions in the extension host, while `/varro/permission/judge/model` reports the model Varro resolves for that judge.
-- `/varro/session/:sessionID/*` handles diff summaries, pinning, conditional renaming, activation, and deletion, among the other session actions in `VarroSessionEndpointAction`.
-- `/varro/session-trash` and its child paths expose the recycle-bin workflow managed by the extension host.
+- `/opencode/provider-limit` returns best-effort provider quota metadata for the current provider and model.
+- `/opencode/plan/open` normalizes a plan response, saves it into the local OpenCode plans directory, and opens the file in VS Code.
+- `/opencode/opencode-config` and `/opencode/opencode-config/model-routing` read and update OpenCode-managed OpenCode model routing.
+- `/opencode/workspace-file`, `/opencode/workspace-file/pick`, and `/opencode/workspace-path/resolve` provide workspace-scoped file selection and path resolution.
+- `/opencode/permission/judge` evaluates eligible automatic permission decisions in the extension host, while `/opencode/permission/judge/model` reports the model the extension resolves for that judge.
+- `/opencode/session/:sessionID/*` handles diff summaries, pinning, conditional renaming, activation, and deletion, among the other session actions in `OpenCodeSessionEndpointAction`.
+- `/opencode/session-trash` and its child paths expose the recycle-bin workflow managed by the extension host.
 
 ## Session And Attention Model
 
-Varro distinguishes several session states in the UI:
+The extension distinguishes several session states in the UI:
 
 - running
 - attention needed
@@ -406,7 +406,7 @@ That information drives both:
 The webview independently derives its attention and recycle-bin UI from transport data.
 
 - `attention needed` is computed from raw `permission.*` and `question.*` events plus the initial pending snapshots embedded into the HTML payload.
-- recycle-bin state is loaded through `/varro/session-trash` instead of being mirrored through a second extension push channel.
+- recycle-bin state is loaded through `/opencode/session-trash` instead of being mirrored through a second extension push channel.
 
 The webview adds more derived states on top of that data.
 
@@ -421,7 +421,7 @@ The webview adds more derived states on top of that data.
 - Session lists aggregate exact open workspace roots. Unrelated OpenCode history is rejected, and an optional webview filter narrows the catalog without changing execution scope.
 - Queued follow-up prompts are persisted in extension-host workspace state and auto-dispatched once their owning session is connected and idle, including background sessions. The browser-side mirror excludes image-bearing entries from synchronous local storage.
 - Message loads are windowed: opening a session fetches the newest 200 messages, reaching the top automatically prepends the next 200-message page while preserving the visible anchor, and the boundary banner becomes a `Retry` action only after a page request fails.
-- Finder or browser drops that do not expose file paths fall back to temporary file writes in `varro-drops`.
+- Finder or browser drops that do not expose file paths fall back to temporary file writes in `opencode-drops`.
 - The event stream can be degraded while REST remains healthy, so the UI treats live updates and request availability separately.
 - Provider limits are best-effort metadata; they are not guaranteed for every provider or model.
 - Provider connection management calls OpenCode's `/provider`, `/provider/auth`, provider OAuth, and `/auth/:providerID` endpoints through the existing request bridge. The extension host never receives API keys or authorization codes as dedicated protocol messages.

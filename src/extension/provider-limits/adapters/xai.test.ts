@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ProviderMetadata } from '../types';
 import { createXaiAdapter } from './xai';
-import { VARRO_USER_AGENT } from '../adapter-utils';
+import { OC_VSCODE_USER_AGENT } from '../adapter-utils';
 
 const adapter = createXaiAdapter();
 const provider: ProviderMetadata = {
@@ -55,7 +55,7 @@ describe('createXaiAdapter', () => {
           Accept: 'application/json',
           Authorization: 'Bearer supergrok-access-token',
           'x-xai-token-auth': 'xai-grok-cli',
-          'User-Agent': VARRO_USER_AGENT,
+          'User-Agent': OC_VSCODE_USER_AGENT,
         },
       })
     );

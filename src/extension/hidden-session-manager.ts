@@ -3,12 +3,12 @@
 import type { PermissionRule } from '../shared/opencode-types';
 import type { ServerEvent } from '../shared/protocol';
 
-export const PERMISSION_JUDGE_SESSION_TITLE_PREFIX = 'Varro permission judge: ';
-export const PERMISSION_JUDGE_SESSION_METADATA = { varroInternal: 'permission-judge' } as const;
-export const COMMIT_MESSAGE_SESSION_TITLE_PREFIX = 'Varro commit message: ';
-export const COMMIT_MESSAGE_SESSION_METADATA = { varroInternal: 'commit-message' } as const;
-const PROMPT_COMPLETION_SESSION_TITLE_PREFIX = 'Varro prompt completion: ';
-const PROMPT_COMPLETION_SESSION_METADATA = { varroInternal: 'prompt-completion' } as const;
+export const PERMISSION_JUDGE_SESSION_TITLE_PREFIX = 'OpenCode permission judge: ';
+export const PERMISSION_JUDGE_SESSION_METADATA = { openCodeInternal: 'permission-judge' } as const;
+export const COMMIT_MESSAGE_SESSION_TITLE_PREFIX = 'OpenCode commit message: ';
+export const COMMIT_MESSAGE_SESSION_METADATA = { openCodeInternal: 'commit-message' } as const;
+const PROMPT_COMPLETION_SESSION_TITLE_PREFIX = 'OpenCode prompt completion: ';
+const PROMPT_COMPLETION_SESSION_METADATA = { openCodeInternal: 'prompt-completion' } as const;
 
 const DENY_ALL_PERMISSION_NAMES = [
   'read',
@@ -89,9 +89,9 @@ function isInternalHelperSession(session: SessionSnapshot) {
     ? title.slice(COMMIT_MESSAGE_SESSION_TITLE_PREFIX.length)
     : null;
   return (
-    metadata?.varroInternal === PERMISSION_JUDGE_SESSION_METADATA.varroInternal ||
-    metadata?.varroInternal === COMMIT_MESSAGE_SESSION_METADATA.varroInternal ||
-    metadata?.varroInternal === PROMPT_COMPLETION_SESSION_METADATA.varroInternal ||
+    metadata?.openCodeInternal === PERMISSION_JUDGE_SESSION_METADATA.openCodeInternal ||
+    metadata?.openCodeInternal === COMMIT_MESSAGE_SESSION_METADATA.openCodeInternal ||
+    metadata?.openCodeInternal === PROMPT_COMPLETION_SESSION_METADATA.openCodeInternal ||
     (title?.startsWith(PROMPT_COMPLETION_SESSION_TITLE_PREFIX) === true && hasHelperRules) ||
     (title?.startsWith(PERMISSION_JUDGE_SESSION_TITLE_PREFIX) === true && hasHelperRules) ||
     (commitMessageSequence !== null && /^[1-9]\d*$/.test(commitMessageSequence) && hasHelperRules)

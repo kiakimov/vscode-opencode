@@ -1,7 +1,7 @@
-import { VARRO_API_ENDPOINTS } from '../../shared/protocol';
+import { OC_VSCODE_API_ENDPOINTS } from '../../shared/protocol';
 import { MAX_PATH_LENGTH, MAX_QUERY_LENGTH } from './validation-utils';
 
-const API_BASE = 'http://varro.local';
+const API_BASE = 'http://opencode.local';
 
 /**
  * Single source of truth for the webview -> OpenCode proxy security boundary.
@@ -133,11 +133,11 @@ function matchRouteSegments(pattern: string[], segments: string[]): Record<strin
 }
 
 const API_ROUTES: ApiRoute[] = [
-  route('/varro/health', methodsNoQuery('GET')),
+  route('/opencode/health', methodsNoQuery('GET')),
   route('/global/config', methodsNoQuery('GET')),
   route('/model/default', methodsNoQuery('GET')),
   route('/config/providers', methodsNoQuery('GET')),
-  route(VARRO_API_ENDPOINTS.startupDiagnostics, methodsNoQuery('GET')),
+  route(OC_VSCODE_API_ENDPOINTS.startupDiagnostics, methodsNoQuery('GET')),
   route('/provider', methodsNoQuery('GET')),
   route('/provider/auth', methodsNoQuery('GET')),
   route('/auth/:id', methodsNoQuery('PUT', 'DELETE')),
@@ -147,9 +147,9 @@ const API_ROUTES: ApiRoute[] = [
   route('/plugin/check', methodsNoQuery('POST')),
   route('/plugin/update', methodsNoQuery('POST')),
   route('/mcp', methodsNoQuery('GET')),
-  route(VARRO_API_ENDPOINTS.mcpDefaults, methodsNoQuery('GET', 'POST')),
-  route(VARRO_API_ENDPOINTS.mcpConfig, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.mcpConfigOpen, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.mcpDefaults, methodsNoQuery('GET', 'POST')),
+  route(OC_VSCODE_API_ENDPOINTS.mcpConfig, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.mcpConfigOpen, methodsNoQuery('POST')),
   route('/vcs/status', methodsNoQuery('GET')),
   route('/agent', ({ method, url }) => method === 'GET' && optionalDirectoryQuery(url)),
   route('/question', methodsNoQuery('GET')),
@@ -167,7 +167,7 @@ const API_ROUTES: ApiRoute[] = [
   route('/session/status', methodsNoQuery('GET')),
   route('/experimental/workspace/status', methodsNoQuery('GET')),
   route(
-    VARRO_API_ENDPOINTS.modelPricing,
+    OC_VSCODE_API_ENDPOINTS.modelPricing,
     ({ method, url }) =>
       method === 'GET' &&
       onlyQuery(url, 'providerID', 'modelID') &&
@@ -175,142 +175,142 @@ const API_ROUTES: ApiRoute[] = [
       requiredQuery(url, 'modelID')
   ),
   route(
-    VARRO_API_ENDPOINTS.providerLimit,
+    OC_VSCODE_API_ENDPOINTS.providerLimit,
     ({ method, url }) =>
       method === 'GET' &&
       onlyQuery(url, 'providerID', 'modelID') &&
       requiredQuery(url, 'providerID')
   ),
   route(
-    VARRO_API_ENDPOINTS.workspaceFile,
+    OC_VSCODE_API_ENDPOINTS.workspaceFile,
     ({ method, url }) => method === 'GET' && onlyQuery(url, 'path') && requiredQuery(url, 'path')
   ),
   route(
-    VARRO_API_ENDPOINTS.workspacePathResolve,
+    OC_VSCODE_API_ENDPOINTS.workspacePathResolve,
     ({ method, url }) => method === 'GET' && onlyQuery(url, 'path') && requiredQuery(url, 'path')
   ),
-  route(VARRO_API_ENDPOINTS.workspaceFilePick, methodsNoQuery('GET')),
-  route(VARRO_API_ENDPOINTS.copiedSelectionMatch, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.remoteImage, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.localImage, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.citationPaths, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.citationSymbols, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.workspaceProblems, methodsNoQuery('GET')),
+  route(OC_VSCODE_API_ENDPOINTS.workspaceFilePick, methodsNoQuery('GET')),
+  route(OC_VSCODE_API_ENDPOINTS.copiedSelectionMatch, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.remoteImage, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.localImage, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.citationPaths, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.citationSymbols, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.workspaceProblems, methodsNoQuery('GET')),
   route(
-    VARRO_API_ENDPOINTS.sessionTransferHide,
+    OC_VSCODE_API_ENDPOINTS.sessionTransferHide,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    VARRO_API_ENDPOINTS.sessionHistoryScope,
+    OC_VSCODE_API_ENDPOINTS.sessionHistoryScope,
     ({ method, url }) =>
       (method === 'GET' || method === 'POST') &&
       onlyQuery(url, 'directory') &&
       requiredQuery(url, 'directory')
   ),
-  route(VARRO_API_ENDPOINTS.openCodeConfig, methodsNoQuery('GET')),
-  route(VARRO_API_ENDPOINTS.openCodeConfigModelRouting, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.openCodeConfig, methodsNoQuery('GET')),
+  route(OC_VSCODE_API_ENDPOINTS.openCodeConfigModelRouting, methodsNoQuery('POST')),
   route(
-    VARRO_API_ENDPOINTS.promptCompletion,
+    OC_VSCODE_API_ENDPOINTS.promptCompletion,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
-  route(VARRO_API_ENDPOINTS.promptCompletionModels, methodsNoQuery('GET')),
-  route(VARRO_API_ENDPOINTS.promptCompletionTest, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.openCodeConfigDisableProvider, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.openCodeConfigPermissions, methodsNoQuery('GET', 'POST')),
-  route(VARRO_API_ENDPOINTS.openCodeGlobalPermissions, methodsNoQuery('GET', 'POST')),
-  route(VARRO_API_ENDPOINTS.permissionJudge, methodsNoQuery('POST')),
-  route(VARRO_API_ENDPOINTS.decisionProviders, methodsNoQuery('GET', 'POST')),
+  route(OC_VSCODE_API_ENDPOINTS.promptCompletionModels, methodsNoQuery('GET')),
+  route(OC_VSCODE_API_ENDPOINTS.promptCompletionTest, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.openCodeConfigDisableProvider, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.openCodeConfigPermissions, methodsNoQuery('GET', 'POST')),
+  route(OC_VSCODE_API_ENDPOINTS.openCodeGlobalPermissions, methodsNoQuery('GET', 'POST')),
+  route(OC_VSCODE_API_ENDPOINTS.permissionJudge, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.decisionProviders, methodsNoQuery('GET', 'POST')),
   route(
-    VARRO_API_ENDPOINTS.permissionProjectAllow,
-    ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
-  ),
-  route(
-    VARRO_API_ENDPOINTS.permissionSessionAllow,
+    OC_VSCODE_API_ENDPOINTS.permissionProjectAllow,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    VARRO_API_ENDPOINTS.permissionGlobalAllow,
+    OC_VSCODE_API_ENDPOINTS.permissionSessionAllow,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
-  route(VARRO_API_ENDPOINTS.permissionSessionRules, ({ method, url }) =>
+  route(
+    OC_VSCODE_API_ENDPOINTS.permissionGlobalAllow,
+    ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
+  ),
+  route(OC_VSCODE_API_ENDPOINTS.permissionSessionRules, ({ method, url }) =>
     method === 'GET'
       ? onlyQuery(url, 'sessionId', 'directory') && requiredQuery(url, 'sessionId')
       : method === 'POST' && optionalDirectoryQuery(url)
   ),
-  route(VARRO_API_ENDPOINTS.permissionServerMemory, ({ method, url }) =>
+  route(OC_VSCODE_API_ENDPOINTS.permissionServerMemory, ({ method, url }) =>
     method === 'GET'
       ? onlyQuery(url, 'sessionId', 'directory')
       : (method === 'DELETE' || method === 'PATCH') && optionalDirectoryQuery(url)
   ),
   route(
-    VARRO_API_ENDPOINTS.permissionJudgeModel,
+    OC_VSCODE_API_ENDPOINTS.permissionJudgeModel,
     ({ method, url }) => method === 'GET' && onlyQuery(url, 'providerID', 'modelID', 'variant')
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/diff-summary`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/diff-summary`,
     ({ method, url }) => method === 'GET' && queryWithOptionalDirectory(url, 'revision')
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/followup-usage`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/followup-usage`,
     ({ method, url }) => method === 'GET' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/step-files`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/step-files`,
     ({ method, url }) => method === 'GET' && optionalDirectoryQuery(url)
   ),
-  route(`${VARRO_API_ENDPOINTS.session}/:id/activate`, methodsNoQuery('POST')),
+  route(`${OC_VSCODE_API_ENDPOINTS.session}/:id/activate`, methodsNoQuery('POST')),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/reference`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/reference`,
     ({ method, url }) => (method === 'GET' || method === 'POST') && noQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/location`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/location`,
     ({ method, url }) => method === 'GET' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/followups`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/followups`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/followups/dismiss`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/followups/dismiss`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/followups/session`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/followups/session`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/pin`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/pin`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/todo`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/todo`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/working`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/working`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/reorder-pin`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/reorder-pin`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/permission-mode`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/permission-mode`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/rename-if-untitled`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/rename-if-untitled`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${VARRO_API_ENDPOINTS.session}/:id/delete`,
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/delete`,
     ({ method, url }) => method === 'DELETE' && optionalDirectoryQuery(url)
   ),
-  route(VARRO_API_ENDPOINTS.sessionTrash, methodsNoQuery('GET', 'DELETE')),
-  route(VARRO_API_ENDPOINTS.planOpen, methodsNoQuery('POST')),
+  route(OC_VSCODE_API_ENDPOINTS.sessionTrash, methodsNoQuery('GET', 'DELETE')),
+  route(OC_VSCODE_API_ENDPOINTS.planOpen, methodsNoQuery('POST')),
   route(
-    `${VARRO_API_ENDPOINTS.sessionTrash}/:id/:action`,
+    `${OC_VSCODE_API_ENDPOINTS.sessionTrash}/:id/:action`,
     ({ method, url, params }) =>
       noQuery(url) &&
       ((method === 'POST' && params.action === 'restore') ||

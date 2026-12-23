@@ -56,7 +56,7 @@ function Suggestions(props: SuggestionProps) {
   const folder = createMemo(() => {
     const editor = state.editorContext;
     const { workspacePath, workspaceFolders } = editor;
-    // An empty folder list means VS Code is using Varro's private scratch directory.
+    // An empty folder list means VS Code is using the extension's private scratch directory.
     if (workspaceFolders?.length === 0) return null;
     const selected = getComposerWorkspacePath();
     if (selected) return selected;

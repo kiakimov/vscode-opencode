@@ -562,7 +562,7 @@ describe('SessionSendOperations', () => {
           size: 10,
           attachmentSequence: 2,
           contextFile: {
-            path: '/tmp/varro-drops/image.png',
+            path: '/tmp/opencode-drops/image.png',
             relativePath: 'image.png',
             type: 'file',
           },
@@ -580,7 +580,7 @@ describe('SessionSendOperations', () => {
           size: 5,
           attachmentSequence: 3,
           contextFile: {
-            path: '/tmp/varro-drops/spec.pdf',
+            path: '/tmp/opencode-drops/spec.pdf',
             relativePath: 'spec.pdf',
             type: 'file',
           },
@@ -670,7 +670,7 @@ describe('SessionSendOperations', () => {
     expect(postMessage).toHaveBeenCalledWith({
       type: 'images/release',
       payload: {
-        paths: ['/tmp/varro-drops/image.png', '/tmp/varro-drops/spec.pdf'],
+        paths: ['/tmp/opencode-drops/image.png', '/tmp/opencode-drops/spec.pdf'],
         deferred: true,
         sessionId: 'session-1',
       },
@@ -1636,7 +1636,7 @@ describe('SessionSendOperations', () => {
             filename: 'Image 1',
             size: 5,
             contextFile: {
-              path: '/tmp/varro-drops/repo-a/Image 1.png',
+              path: '/tmp/opencode-drops/repo-a/Image 1.png',
               relativePath: 'Image 1.png',
               type: 'file',
             },
@@ -1665,8 +1665,8 @@ describe('SessionSendOperations', () => {
           {
             type: 'text',
             text:
-              '[Image for @vision: /tmp/varro-drops/repo-a/Image 1.png]\n' +
-              'Call the vision subagent to inspect this image before responding. Include {file:/tmp/varro-drops/repo-a/Image 1.png} in its task prompt.',
+              '[Image for @vision: /tmp/opencode-drops/repo-a/Image 1.png]\n' +
+              'Call the vision subagent to inspect this image before responding. Include {file:/tmp/opencode-drops/repo-a/Image 1.png} in its task prompt.',
           },
         ]),
       }),

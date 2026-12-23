@@ -67,7 +67,7 @@ const providerSetupMocks = vi.hoisted(() => ({
 /* oxlint-disable anti-slop/no-module-mocking -- These tests exercise ModelsPanel integration with client, setup, and hook modules. */
 vi.mock('../lib/client', () => ({
   client: {
-    varro: {
+    opencode: {
       openCodeConfig: clientMocks.openCodeConfig,
       promptCompletionModels: clientMocks.promptCompletionModels,
       testPromptCompletion: clientMocks.testPromptCompletion,
@@ -2755,7 +2755,7 @@ describe('ModelsPanel', () => {
     [
       {
         available: false,
-        reason: 'This provider has no supported direct completion API in Varro.',
+        reason: 'This provider has no supported direct completion API in the extension.',
       },
     ],
   ])('hides prompt completion actions for unsupported connections: %j', async (support) => {

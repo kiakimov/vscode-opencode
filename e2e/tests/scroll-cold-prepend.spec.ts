@@ -177,9 +177,9 @@ async function releaseHistory(page: Page) {
     // SAFETY: This helper is installed only by the isolated E2E harness.
     const harness = (
       window as Window & {
-        __varroE2E?: { releaseNextHistoryRequest(): boolean };
+        __openCodeE2E?: { releaseNextHistoryRequest(): boolean };
       }
-    ).__varroE2E;
+    ).__openCodeE2E;
     if (!harness?.releaseNextHistoryRequest()) throw new Error('Missing deferred history page');
   });
   // The banner disappears when the last page arrives.

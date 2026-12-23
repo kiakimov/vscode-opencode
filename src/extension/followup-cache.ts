@@ -8,9 +8,9 @@ import type { FollowupAction, FollowupSuggestionSet } from '../shared/followups'
 import { EMPTY_FOLLOWUP_SUGGESTIONS, parseFollowupSuggestions } from '../shared/followups';
 import { asRecord, isNumber, isString } from '../shared/type-utils';
 import { acquireFileLock } from './file-lock';
-import { getVarroStateDirectory } from './varro-state-paths';
+import { getOpenCodeStateDirectory } from './opencode-state-paths';
 
-const STORAGE_KEY = 'varro.followupCache.v1';
+const STORAGE_KEY = 'opencode.followupCache.v1';
 const MAX_PRESENTATIONS = 512;
 type Entry = {
   sessionKey: string;
@@ -28,7 +28,7 @@ export class FollowupCache {
   private readonly path: string;
 
   constructor(private readonly legacyPersistence?: Persistence) {
-    this.path = join(getVarroStateDirectory('followups'), 'cache.json');
+    this.path = join(getOpenCodeStateDirectory('followups'), 'cache.json');
   }
 
   async get(key: string, digest: string): Promise<FollowupSuggestionSet | undefined> {
@@ -201,7 +201,7 @@ export class FollowupCache {
     } catch (error) {
       if (asRecord(error)?.code === 'ENOENT') return {};
       // Lost or unreadable admission must not silently permit another billed attempt.
-      throw new Error('Could not read Varro follow-up cache', { cause: error });
+      throw new Error('Could not read OpenCode follow-up cache', { cause: error });
     }
   }
 

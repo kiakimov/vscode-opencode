@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Persistence } from '../shared/persistence';
 import { SessionPlanStateStore } from './session-plan-state-store';
 
-const PLANS = 'varro.sessionPlanState';
-const AGENTS = 'varro.sessionPlanAgentState';
+const PLANS = 'opencode.sessionPlanState';
+const AGENTS = 'opencode.sessionPlanAgentState';
 
 /**
  * Persistence whose reads always return `stored` and never echo writes, so a store that read its

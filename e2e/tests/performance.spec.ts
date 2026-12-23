@@ -90,9 +90,9 @@ test('large transcripts keep rendered rows bounded while scrolling', async ({ pa
         () =>
           (
             window as Window & {
-              __varroE2E?: { getComposerState?: () => { activeSessionId: string | null } };
+              __openCodeE2E?: { getComposerState?: () => { activeSessionId: string | null } };
             }
-          ).__varroE2E?.getComposerState?.().activeSessionId
+          ).__openCodeE2E?.getComposerState?.().activeSessionId
       )
     )
     .toBe('session-large-transcript');

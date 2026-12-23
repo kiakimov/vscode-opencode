@@ -20,7 +20,7 @@ describe('RestProxy sessions', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(8, 'POST', '/varro/session/session-1/pin', { pinned: true })
+      makePayload(8, 'POST', '/opencode/session/session-1/pin', { pinned: true })
     );
 
     expect(setPinned).toHaveBeenCalledWith('session-1', true);
@@ -32,14 +32,14 @@ describe('RestProxy sessions', () => {
     const { proxy, callbacks } = createProxy();
 
     await proxy.handleRequest(
-      makePayload(10, 'POST', '/varro/session/session-1/todo', { todo: true })
+      makePayload(10, 'POST', '/opencode/session/session-1/todo', { todo: true })
     );
     expect(callbacks.todoSessions.setTodo).toHaveBeenCalledWith('session-1', true);
     expect(callbacks.ensureServerStarted).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 10, data: ['session-1'] });
 
     await proxy.handleRequest(
-      makePayload(11, 'POST', '/varro/session/session-1/todo', { todo: 'yes' })
+      makePayload(11, 'POST', '/opencode/session/session-1/todo', { todo: 'yes' })
     );
     expect(callbacks.todoSessions.setTodo).toHaveBeenCalledTimes(1);
     expectApiResponse(callbacks, { id: 11, error: 'Invalid todo request' });
@@ -70,7 +70,9 @@ describe('RestProxy sessions', () => {
       sessionState: callbackPart('sessionState', { isSessionInWorkspace: vi.fn(() => false) }),
     });
 
-    await proxy.handleRequest(makePayload(30, 'POST', '/varro/session/gone/working', { active }));
+    await proxy.handleRequest(
+      makePayload(30, 'POST', '/opencode/session/gone/working', { active })
+    );
 
     // An ordinary session only leaves the Active list; its saved state stays for other servers.
     expect(forgetMissingSession).not.toHaveBeenCalled();
@@ -86,7 +88,7 @@ describe('RestProxy sessions', () => {
     const closeSessionEditors = vi.fn();
     const { proxy, callbacks } = createProxy({ closeSessionEditors });
     await proxy.handleRequest(
-      makePayload(12, 'POST', '/varro/session/session-1/working', { active: false })
+      makePayload(12, 'POST', '/opencode/session/session-1/working', { active: false })
     );
     expect(callbacks.workingSessions.setPinned).toHaveBeenCalledWith('session-1', false);
     expect(closeSessionEditors).toHaveBeenCalledExactlyOnceWith(['session-1']);
@@ -94,7 +96,7 @@ describe('RestProxy sessions', () => {
     expectApiResponse(callbacks, { id: 12, data: [] });
 
     await proxy.handleRequest(
-      makePayload(13, 'POST', '/varro/session/session-1/working', { active: 'yes' })
+      makePayload(13, 'POST', '/opencode/session/session-1/working', { active: 'yes' })
     );
     expect(callbacks.workingSessions.setPinned).toHaveBeenCalledTimes(1);
     expectApiResponse(callbacks, { id: 13, error: 'Invalid working session request' });
@@ -108,7 +110,7 @@ describe('RestProxy sessions', () => {
     });
 
     await proxy.handleRequest(
-      makePayload(93, 'POST', '/varro/session/session-1/reorder-pin?directory=%2Frepo', {
+      makePayload(93, 'POST', '/opencode/session/session-1/reorder-pin?directory=%2Frepo', {
         targetSessionID: 'session-2',
         targetDirectory: '/repo',
       })
@@ -131,7 +133,9 @@ describe('RestProxy sessions', () => {
   ] as const)('rejects malformed %s requests', async (action, id, body, handler, error) => {
     const { proxy, callbacks } = createProxy();
 
-    await proxy.handleRequest(makePayload(id, 'POST', `/varro/session/session-1/${action}`, body));
+    await proxy.handleRequest(
+      makePayload(id, 'POST', `/opencode/session/session-1/${action}`, body)
+    );
 
     expect(callbacks.pinnedSessions[handler]).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id, error });
@@ -142,7 +146,7 @@ describe('RestProxy sessions', () => {
     const { proxy, callbacks } = createProxy({
       sessionTrash: callbackPart('sessionTrash', { list: vi.fn(() => trashList) }),
     });
-    await proxy.handleRequest(makePayload(2, 'GET', '/varro/session-trash'));
+    await proxy.handleRequest(makePayload(2, 'GET', '/opencode/session-trash'));
     expect(callbacks.sessionTrash.list).toHaveBeenCalledWith();
     expectApiResponse(callbacks, { id: 2, data: trashList });
   });
@@ -159,7 +163,7 @@ describe('RestProxy sessions', () => {
     });
     const { proxy } = createProxy(callbacks);
 
-    await proxy.handleRequest(makePayload(21, 'GET', '/varro/session-trash'));
+    await proxy.handleRequest(makePayload(21, 'GET', '/opencode/session-trash'));
 
     expectApiResponse(callbacks, { id: 21, data: [nested] });
   });
@@ -189,10 +193,10 @@ describe('RestProxy sessions', () => {
       }),
     });
 
-    await proxy.handleRequest(makePayload(211, 'GET', '/varro/session-trash'));
-    await proxy.handleRequest(makePayload(212, 'POST', '/varro/session-trash/sibling/restore'));
-    await proxy.handleRequest(makePayload(213, 'DELETE', '/varro/session-trash/sibling/delete'));
-    await proxy.handleRequest(makePayload(214, 'DELETE', '/varro/session-trash'));
+    await proxy.handleRequest(makePayload(211, 'GET', '/opencode/session-trash'));
+    await proxy.handleRequest(makePayload(212, 'POST', '/opencode/session-trash/sibling/restore'));
+    await proxy.handleRequest(makePayload(213, 'DELETE', '/opencode/session-trash/sibling/delete'));
+    await proxy.handleRequest(makePayload(214, 'DELETE', '/opencode/session-trash'));
 
     expectApiResponse(callbacks, { id: 211, data: [sibling] });
     expect(restore).toHaveBeenCalledWith('sibling', '/worktrees/feature');
@@ -226,7 +230,7 @@ describe('RestProxy sessions', () => {
         list: vi.fn(() => [recycleBinEntry('s1', '/repo/a'), recycleBinEntry('s2', '/repo/b')]),
       }),
     });
-    await proxy.handleRequest(makePayload(3, 'DELETE', '/varro/session-trash'));
+    await proxy.handleRequest(makePayload(3, 'DELETE', '/opencode/session-trash'));
     expect(callbacks.sessionTrash.empty).toHaveBeenCalledWith(expect.any(Function), '/repo/a', [
       's1',
     ]);
@@ -248,7 +252,7 @@ describe('RestProxy sessions', () => {
         list: vi.fn(() => [recycleBinEntry('abc', '/repo')]),
       }),
     });
-    await proxy.handleRequest(makePayload(4, 'POST', '/varro/session-trash/abc/restore'));
+    await proxy.handleRequest(makePayload(4, 'POST', '/opencode/session-trash/abc/restore'));
     expect(callbacks.sessionTrash.restore).toHaveBeenCalledWith('abc', '/repo');
     expectApiResponse(callbacks, { id: 4, data: true });
   });
@@ -273,7 +277,7 @@ describe('RestProxy sessions', () => {
         list: vi.fn(() => [recycleBinEntry('abc', '/repo', ['s1', 's2'])]),
       }),
     });
-    await proxy.handleRequest(makePayload(5, 'DELETE', '/varro/session-trash/abc/delete'));
+    await proxy.handleRequest(makePayload(5, 'DELETE', '/opencode/session-trash/abc/delete'));
     expect(callbacks.sessionTrash.deletePermanently).toHaveBeenCalledWith(
       'abc',
       expect.any(Function),
@@ -311,7 +315,7 @@ describe('RestProxy sessions', () => {
         list: vi.fn(() => [recycleBinEntry('legacy-1', '/repo')]),
       }),
     });
-    await proxy.handleRequest(makePayload(6, 'DELETE', '/varro/session-trash/legacy-1/delete'));
+    await proxy.handleRequest(makePayload(6, 'DELETE', '/opencode/session-trash/legacy-1/delete'));
     expect(callbacks.sessionState.removeSessions).toHaveBeenCalledWith(['legacy-1']);
     expectApiResponse(callbacks, { id: 6, data: true });
   });
@@ -337,7 +341,7 @@ describe('RestProxy sessions', () => {
         list: vi.fn(() => [recycleBinEntry('busy-1', '/repo')]),
       }),
     });
-    await proxy.handleRequest(makePayload(7, 'DELETE', '/varro/session-trash/busy-1/delete'));
+    await proxy.handleRequest(makePayload(7, 'DELETE', '/opencode/session-trash/busy-1/delete'));
     expectApiResponse(callbacks, { id: 7, error: '500 Unexpected server error' });
   });
 
@@ -372,7 +376,7 @@ describe('RestProxy sessions', () => {
       });
 
       await proxy.handleRequest(
-        makePayload(1, 'POST', `/varro/session/session-1/rename-if-untitled${query}`)
+        makePayload(1, 'POST', `/opencode/session/session-1/rename-if-untitled${query}`)
       );
 
       expect(callbacks.sessionTitleFallback.renameIfUntitled).toHaveBeenCalledWith(
@@ -532,15 +536,15 @@ describe('RestProxy sessions', () => {
     expectApiResponse(callbacks, { id: 115, data: true });
   });
 
-  it('routes varro permanent delete directly to the server without recycle bin', async () => {
+  it('routes opencode permanent delete directly to the server without recycle bin', async () => {
     const serverRequest = vi
       .fn()
       .mockResolvedValueOnce({ id: 'some-id', directory: '/repo' })
       .mockResolvedValueOnce(true);
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(111, 'DELETE', '/varro/session/some-id/delete'));
-    await proxy.handleRequest(makePayload(112, 'DELETE', '/varro/session/some-id/delete'));
+    await proxy.handleRequest(makePayload(111, 'DELETE', '/opencode/session/some-id/delete'));
+    await proxy.handleRequest(makePayload(112, 'DELETE', '/opencode/session/some-id/delete'));
 
     expect(serverRequest.mock.calls).toEqual([
       ['GET', '/session/some-id'],
@@ -559,7 +563,7 @@ describe('RestProxy sessions', () => {
     );
     const { proxy, callbacks } = createProxy({ server: serverWith(serverRequest) });
 
-    await proxy.handleRequest(makePayload(113, 'DELETE', '/varro/session/some-id/delete'));
+    await proxy.handleRequest(makePayload(113, 'DELETE', '/opencode/session/some-id/delete'));
 
     expect(callbacks.removeSessionImages).not.toHaveBeenCalled();
     expect(callbacks.sessionState.removeSessions).not.toHaveBeenCalled();
@@ -573,7 +577,7 @@ describe('RestProxy sessions', () => {
     );
     const { proxy, callbacks } = createProxy({
       contextProvider: callbackPart('contextProvider', {
-        context: workspaceContext({ workspacePath: 'C:\\Users\\Andrew\\Projects\\Varro' }),
+        context: workspaceContext({ workspacePath: 'C:\\Users\\Andrew\\Projects\\OpenCode' }),
       }),
       server: serverWith(serverRequest),
       sessionTrash: callbackPart('sessionTrash', {
@@ -584,7 +588,7 @@ describe('RestProxy sessions', () => {
     await proxy.handleRequest(makePayload(12, 'DELETE', '/session/some-id'));
 
     expect(serverRequest).toHaveBeenCalledWith('GET', '/session?limit=1000000', undefined, {
-      directory: 'C:\\Users\\Andrew\\Projects\\Varro',
+      directory: 'C:\\Users\\Andrew\\Projects\\OpenCode',
     });
     expect(callbacks.sessionTrash.moveToTrash).toHaveBeenCalledWith('some-id', []);
   });

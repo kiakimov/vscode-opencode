@@ -173,7 +173,7 @@ function pumpDiffSummaryQueue() {
 
     const active = activeDiffSummaryKeys;
     active.add(requestKey);
-    void client.varro.session
+    void client.opencode.session
       .diffSummary(request.sessionId, request.updated, { directory: request.directory })
       .then((summary) => {
         if (active !== activeDiffSummaryKeys || !isCurrentDiffSummaryRequest(request)) return;

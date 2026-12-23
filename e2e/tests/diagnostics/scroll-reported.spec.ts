@@ -41,8 +41,8 @@ test('reported short transcript geometry', async ({ page }, testInfo) => {
     async (list, { messages: replayMessages, sessionID: replaySessionID }) => {
       // SAFETY: The session-playback harness installs this transport before the list becomes visible.
       const harness = (
-        window as typeof window & { __varroE2E: { replayServerEvent(event: ServerEvent): void } }
-      ).__varroE2E;
+        window as typeof window & { __openCodeE2E: { replayServerEvent(event: ServerEvent): void } }
+      ).__openCodeE2E;
       const emit = (event: ServerEvent) => harness.replayServerEvent(event);
       emit({
         type: 'session.status',

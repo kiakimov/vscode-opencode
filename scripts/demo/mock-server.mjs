@@ -9,7 +9,7 @@ import edition from './edition.json' with { type: 'json' };
 export class RestartBlockedError extends Error {}
 
 // The recorder resolves the newest published release before launching VS Code.
-const opencodeVersion = process.env.VARRO_DEMO_OPENCODE_VERSION;
+const opencodeVersion = process.env.OC_VSCODE_DEMO_OPENCODE_VERSION;
 if (!opencodeVersion) throw new Error('Missing demo OpenCode version');
 const rootID = 'ses_browser_picker';
 const childID = 'ses_browser_review';
@@ -101,8 +101,8 @@ export class OpenCodeServer extends EventEmitter {
 
   constructor() {
     super();
-    this.directory = process.env.VARRO_DEMO_WORKSPACE;
-    if (!this.directory || !process.env.VARRO_TEST_STATE_ROOT)
+    this.directory = process.env.OC_VSCODE_DEMO_WORKSPACE;
+    if (!this.directory || !process.env.OC_VSCODE_TEST_STATE_ROOT)
       throw new Error('Missing isolated demo workspace');
     // Earlier sessions for the list: [id, title, prompt, answer, size, diffs].
     const change = (file, additions, deletions) => ({
@@ -687,7 +687,7 @@ export class OpenCodeServer extends EventEmitter {
       if (log && this.messages.has(log[1]))
         return `data: ${JSON.stringify({ type: 'log.synced', aggregateID: log[1] })}\n\n`;
       switch (route) {
-        case '/varro/health':
+        case '/opencode/health':
           return { healthy: true, version: opencodeVersion };
         case '/config/providers':
           return {

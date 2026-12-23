@@ -6,7 +6,7 @@ import { basename, isAbsolute, join } from 'node:path';
 import { MAX_NATIVE_PDF_TOTAL_BYTES } from '../shared/native-pdf';
 import { assertSessionInCurrentWorkspace } from './session-workspace';
 import {
-  mergeVarroSessionMetadata,
+  mergeOpenCodeSessionMetadata,
   readSessionAgentMetadata,
   readSessionModelMetadata,
 } from '../shared/session-selection-metadata';
@@ -40,11 +40,11 @@ import { isSessionGrouping } from '../shared/session-list-options';
 import { asRecord, type UnknownRecord } from '../shared/type-utils';
 import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/workspace-path';
 
-/** Sessions an older Varro kept warm; removed once now that Varro no longer warms caches. */
-const LEGACY_WARM_SESSIONS_KEY = 'varro.promptCacheWarming.sessions';
-const CHAT_FOCUSED_CONTEXT = 'varro:chatFocused';
-const FOCUSED_CHAT_SURFACE_CONTEXT = 'varro:focusedChatSurface';
-const SWITCH_AGENTS_CONTEXT = 'varro:canSwitchAgents';
+/** Sessions an older build kept warm; removed once now that the extension no longer warms caches. */
+const LEGACY_WARM_SESSIONS_KEY = 'opencode.promptCacheWarming.sessions';
+const CHAT_FOCUSED_CONTEXT = 'opencode:chatFocused';
+const FOCUSED_CHAT_SURFACE_CONTEXT = 'opencode:focusedChatSurface';
+const SWITCH_AGENTS_CONTEXT = 'opencode:canSwitchAgents';
 const WORKSPACE_CATALOG_EVENT_TYPES = new Set<ServerEvent['type']>([
   'session.created',
   'session.updated',
@@ -234,7 +234,7 @@ interface WebviewEndpoint {
   focused: boolean;
   agentShortcutEnabled: boolean;
   selectedProviderID?: string;
-  /** The model this chat selected, which Varro tools without a configured model reuse. */
+  /** The model this chat selected, which OpenCode tools without a configured model reuse. */
   chatModel?: ChatModelSelection | null;
 }
 
@@ -278,12 +278,12 @@ type StatusBarState =
     };
 
 export class SidebarProvider implements vscode.WebviewViewProvider {
-  public static readonly viewType = 'varro.chat';
-  public static readonly editorViewType = 'varro.editor';
+  public static readonly viewType = 'opencode.chat';
+  public static readonly editorViewType = 'opencode.editor';
   private static readonly MAX_SLEEPING_CHATS = 20;
   /** Window-local choice to open editor chats in one shared tab. */
-  private static readonly SINGLE_CHAT_TAB_KEY = 'varro.singleChatTab';
-  private static readonly SINGLE_CHAT_TAB_CONTEXT = 'varro:singleChatTab';
+  private static readonly SINGLE_CHAT_TAB_KEY = 'opencode.singleChatTab';
+  private static readonly SINGLE_CHAT_TAB_CONTEXT = 'opencode:singleChatTab';
   private static readonly EXPORT_TIMEOUT_MS = 30_000;
   private static readonly RECYCLE_BIN_CLEANUP_INTERVAL_MS = 60_000;
   private static readonly SESSION_RECONCILE_INTERVAL_MS = 10_000;
@@ -519,7 +519,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       (sessionIds) => {
         this.post({ type: 'working-sessions/sync', payload: { sessionIds } });
       },
-      'varro.workingSessionIds'
+      'opencode.workingSessionIds'
     );
     this.queuedMessages = new QueuedMessageStore(persistence);
     this.reviewComments = new ReviewComments(() => this.queuedMessages.list() ?? []);
@@ -560,7 +560,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.editorMcp
     );
     this.sessionTitleFallback = new SessionTitleFallback(server, this.hiddenSessions, () =>
-      vscode.workspace.getConfiguration('varro').get<boolean>('chat.fallbackTitle', true)
+      vscode.workspace.getConfiguration('opencode').get<boolean>('chat.fallbackTitle', true)
     );
     this.generatedDependencyTreeGuard = new GeneratedDependencyTreeGuard();
     this.sessionState = new SessionStateManager(
@@ -617,7 +617,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           return this.sessionState.busyEvidenceRevisionFor(sessionID);
         },
         getSettings: () => {
-          const config = vscode.workspace.getConfiguration('varro.notifications');
+          const config = vscode.workspace.getConfiguration('opencode.notifications');
           const configuredSound = config.get<unknown>('sound');
           const sound = asRecord(configuredSound);
           const legacyEnabled = configuredSound === true;
@@ -662,12 +662,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           );
         },
         reportError: (channel, error) => {
-          logger.warn(`Varro ${channel} notification failed`, error);
+          logger.warn(`The extension ${channel} notification failed`, error);
           if (channel !== 'native' || this.nativeNotificationErrorShown) return;
           this.nativeNotificationErrorShown = true;
           void vscode.window
             .showWarningMessage(
-              `Varro could not show a system notification: ${error.message}`,
+              `The extension could not show a system notification: ${error.message}`,
               'Show Output'
             )
             .then((action) => {
@@ -704,7 +704,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (
       process.platform === 'darwin' &&
       !vscode.env.remoteName &&
-      !process.env.VARRO_TEST_STATE_ROOT &&
+      !process.env.OC_VSCODE_TEST_STATE_ROOT &&
       !process.env.VITEST
     ) {
       this.macOSTray = new MacOSTray(
@@ -740,10 +740,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       () => this.contextProvider.context.workspacePath || undefined,
       () => this.activeChatModel(),
       isOpenAIPro,
-      () => vscode.workspace.getConfiguration('varro').get<string>('commitMessage.model', ''),
+      () => vscode.workspace.getConfiguration('opencode').get<string>('commitMessage.model', ''),
       (repository) =>
         vscode.workspace
-          .getConfiguration('varro', repository)
+          .getConfiguration('opencode', repository)
           .get<string>('commitMessage.rules', '')
     );
     this.walkthroughService = new WalkthroughService(
@@ -751,7 +751,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       () => this.runtime.ensureServerStarted(),
       () => this.contextProvider.context.workspacePath || undefined,
       () => this.activeChatModel(),
-      () => vscode.workspace.getConfiguration('varro').get<string>('walkthrough.model', ''),
+      () => vscode.workspace.getConfiguration('opencode').get<string>('walkthrough.model', ''),
       async (content, title) => {
         const uri = await this.openMarkdownDocument(content, title, false);
         if (!uri) throw new Error('Could not open the generated walkthrough.');
@@ -819,7 +819,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     this.restProxy = sidebarEndpoint.restProxy;
     this.messageRouter = sidebarEndpoint.messageRouter;
 
-    // Varro no longer keeps sessions warm; drop the sessions an older version kept warm here.
+    // The extension no longer keeps sessions warm; drop the sessions an older version kept warm here.
     if (persistence.get<unknown>(LEGACY_WARM_SESSIONS_KEY) !== undefined) {
       void Promise.resolve(persistence.remove(LEGACY_WARM_SESSIONS_KEY)).catch(() => undefined);
     }
@@ -856,10 +856,11 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.attentionNotifications.update();
     });
     this.configDisposable = vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration('varro.vscodeMcp.enableIntegration'))
+      if (event.affectsConfiguration('opencode.vscodeMcp.enableIntegration'))
         this.editorMcp.configurationChanged();
-      if (event.affectsConfiguration('varro.notifications')) this.attentionNotifications.update();
-      if (event.affectsConfiguration('varro.providerLimits.statusBar')) {
+      if (event.affectsConfiguration('opencode.notifications'))
+        this.attentionNotifications.update();
+      if (event.affectsConfiguration('opencode.providerLimits.statusBar')) {
         this.providerLimitStatusBar.configurationChanged();
       }
       // VS Code can announce the theme kind before it updates the configured theme name.
@@ -874,29 +875,29 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         for (const endpoint of this.endpoints) endpoint.webviewSession.postThemeUpdate();
       }
       if (
-        event.affectsConfiguration('varro.chat.showFileDiffs') ||
-        event.affectsConfiguration('varro.chat.expandThinking') ||
-        event.affectsConfiguration('varro.chat.groupActiveEdits') ||
-        event.affectsConfiguration('varro.chat.fontSize') ||
-        event.affectsConfiguration('varro.chat.showChangedFiles') ||
-        event.affectsConfiguration('varro.chat.showContextUsageForActiveSessions') ||
-        event.affectsConfiguration('varro.chat.sessionTicketPattern') ||
-        event.affectsConfiguration('varro.chat.sessionGroupsPerPage') ||
-        event.affectsConfiguration('varro.chat.sessionArchiveAfterDays') ||
-        event.affectsConfiguration('varro.chat.busySendMode') ||
-        event.affectsConfiguration('varro.chat.cacheWarningTokens') ||
-        event.affectsConfiguration('varro.chat.remoteImages') ||
-        event.affectsConfiguration('varro.permissions.showAutoApproveDots') ||
-        event.affectsConfiguration('varro.promptCompletion.model') ||
-        event.affectsConfiguration('varro.permissions.decisionModel') ||
-        event.affectsConfiguration('varro.followups.enabled') ||
-        event.affectsConfiguration('varro.followups.model') ||
-        event.affectsConfiguration('varro.debug.showQuotaWarning') ||
-        event.affectsConfiguration('varro.debug.showDecisionModels') ||
-        event.affectsConfiguration('varro.debug.resetWarningDays') ||
-        event.affectsConfiguration('varro.chat.autoAttachProblems') ||
-        event.affectsConfiguration('varro.chat.autoAttachActiveFile') ||
-        event.affectsConfiguration('varro.permissions.defaultMode') ||
+        event.affectsConfiguration('opencode.chat.showFileDiffs') ||
+        event.affectsConfiguration('opencode.chat.expandThinking') ||
+        event.affectsConfiguration('opencode.chat.groupActiveEdits') ||
+        event.affectsConfiguration('opencode.chat.fontSize') ||
+        event.affectsConfiguration('opencode.chat.showChangedFiles') ||
+        event.affectsConfiguration('opencode.chat.showContextUsageForActiveSessions') ||
+        event.affectsConfiguration('opencode.chat.sessionTicketPattern') ||
+        event.affectsConfiguration('opencode.chat.sessionGroupsPerPage') ||
+        event.affectsConfiguration('opencode.chat.sessionArchiveAfterDays') ||
+        event.affectsConfiguration('opencode.chat.busySendMode') ||
+        event.affectsConfiguration('opencode.chat.cacheWarningTokens') ||
+        event.affectsConfiguration('opencode.chat.remoteImages') ||
+        event.affectsConfiguration('opencode.permissions.showAutoApproveDots') ||
+        event.affectsConfiguration('opencode.promptCompletion.model') ||
+        event.affectsConfiguration('opencode.permissions.decisionModel') ||
+        event.affectsConfiguration('opencode.followups.enabled') ||
+        event.affectsConfiguration('opencode.followups.model') ||
+        event.affectsConfiguration('opencode.debug.showQuotaWarning') ||
+        event.affectsConfiguration('opencode.debug.showDecisionModels') ||
+        event.affectsConfiguration('opencode.debug.resetWarningDays') ||
+        event.affectsConfiguration('opencode.chat.autoAttachProblems') ||
+        event.affectsConfiguration('opencode.chat.autoAttachActiveFile') ||
+        event.affectsConfiguration('opencode.permissions.defaultMode') ||
         event.affectsConfiguration('chat.fontSize') ||
         event.affectsConfiguration('chat.editor.fontSize') ||
         event.affectsConfiguration('chat.fontFamily')
@@ -929,7 +930,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       this.schedulesUnsupportedContext = snapshot.unsupported;
       void vscode.commands.executeCommand(
         'setContext',
-        'varro:schedulesUnsupported',
+        'opencode:schedulesUnsupported',
         snapshot.unsupported
       );
     });
@@ -1003,9 +1004,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         readConfig: () => this.readConfig(),
         currentTheme: () => this.currentTheme(),
         readWindowChatThemeReversed: () =>
-          this.globalState.get('varro.windowChatThemeReversed', false),
+          this.globalState.get('opencode.windowChatThemeReversed', false),
         saveWindowChatThemeReversed: (reversed) =>
-          this.globalState.update('varro.windowChatThemeReversed', reversed),
+          this.globalState.update('opencode.windowChatThemeReversed', reversed),
         renderStatus: () => this.serverEventBridge.getStatus(),
         handleReadySideEffects: () => this.cleanupExpiredRecycleBin(),
         handleRecoveryLoadedSideEffects: () => this.reconcilePermissionAutomationOwners(true),
@@ -1423,7 +1424,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           post({ type: 'terminal-selection/update', payload: selection }),
         postConfigState: () => this.postConfigState(),
         saveSessionGrouping: (grouping) =>
-          this.globalState.update('varro.sessionGrouping', grouping),
+          this.globalState.update('opencode.sessionGrouping', grouping),
         handleReadyMessage: async (documentId) => {
           try {
             const ready = await webviewSession.handleReady(documentId);
@@ -1730,13 +1731,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         `resolveWebviewView failed: ${err instanceof Error ? err.message : String(err)}`
       );
       if (this.bridge.getView() === webviewView) {
-        webviewView.webview.html = '<p>Failed to load Varro webview. Please reload.</p>';
+        webviewView.webview.html = '<p>Failed to load OpenCode webview. Please reload.</p>';
       }
     });
   }
 
   // Webview focus never reaches VS Code's focusedView or auxiliaryBarFocus keys, so keybindings
-  // need Varro's own keys to tell whether a chat has focus.
+  // need the extension's own keys to tell whether a chat has focus.
   private syncChatFocusContext() {
     this.syncAgentShortcutContext();
     const surface = [...this.endpoints].find((endpoint) => endpoint.focused)?.surface ?? null;
@@ -1906,14 +1907,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           !isAbsolute(project)
         ) {
           void vscode.window.showWarningMessage(
-            'The Varro window that sent this notification is no longer available.'
+            'The OpenCode window that sent this notification is no longer available.'
           );
           return;
         }
         // An external caller can construct this URI. Show the exact destination before opening it.
         const action = 'Open Project in New Window';
         const choice = await vscode.window.showWarningMessage(
-          'The Varro window that sent this notification is no longer available.',
+          'The OpenCode window that sent this notification is no longer available.',
           { modal: true, detail: project },
           action
         );
@@ -1940,7 +1941,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       const message = error instanceof Error ? error.message : String(error);
       logger.warn('Could not open notification chat', error);
       void vscode.window.showWarningMessage(
-        `Varro could not open the notification chat: ${message}`
+        `The extension could not open the notification chat: ${message}`
       );
     }
   }
@@ -2146,7 +2147,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       state?.[SINGLE_CHAT_CONTAINER_STATE] === true ||
       (!viewId &&
         route.type === 'new-session' &&
-        !state?.['varro.lastOpenedView'] &&
+        !state?.['opencode.lastOpenedView'] &&
         this.isSingleChatTabEnabled())
     ) {
       panel.dispose();
@@ -2465,7 +2466,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const activeSessionId = this.routeRootSessionId(this.contextEditorEndpoint()?.route);
     void vscode.commands.executeCommand(
       'setContext',
-      'varro:activeEditorHasSession',
+      'opencode:activeEditorHasSession',
       activeRoute?.type === 'session'
     );
     const payload: Extract<ExtensionMessage, { type: 'editor-tabs/state' }>['payload'] = {
@@ -2555,10 +2556,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (this.endpoints.size === 0) return;
     const state = this.commandTargetEndpoint()?.webviewSession.commandContext;
     const next = [
-      ['varro:canAbortSession', state?.canAbort === true],
-      ['varro:canSwitchSessions', state?.canSwitchSessions === true],
-      ['varro:canNavigateBack', state?.history.canNavigateBack === true],
-      ['varro:canNavigateForward', state?.history.canNavigateForward === true],
+      ['opencode:canAbortSession', state?.canAbort === true],
+      ['opencode:canSwitchSessions', state?.canSwitchSessions === true],
+      ['opencode:canNavigateBack', state?.history.canNavigateBack === true],
+      ['opencode:canNavigateForward', state?.history.canNavigateForward === true],
     ] as const;
     for (const [key, value] of next) {
       if (this.publishedCommandContext.get(key) === value) continue;
@@ -2573,7 +2574,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     if (!endpoint || route?.type !== 'session') return;
     const value = this.editorTitle(route);
     const title = (
-      await vscode.window.showInputBox({ prompt: 'Rename Varro session', value })
+      await vscode.window.showInputBox({ prompt: 'Rename OpenCode session', value })
     )?.trim();
     if (!title || title === value) return;
     const directory = route.directory ?? endpoint.workspacePath;
@@ -2622,7 +2623,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       (delivered) => {
         if (delivered) return;
         void vscode.window.showErrorMessage(
-          'Varro could not move the session to the Recycle Bin: the chat did not respond. Try again.'
+          'The extension could not move the session to the Recycle Bin: the chat did not respond. Try again.'
         );
       }
     );
@@ -2715,8 +2716,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private editorTitle(route: WebviewRoute) {
-    if (route.type === 'new-session') return 'Varro: New Session';
-    return this.editorSessionTitle(route) || 'Varro: Session';
+    if (route.type === 'new-session') return 'OpenCode: New Session';
+    return this.editorSessionTitle(route) || 'OpenCode: Session';
   }
 
   private editorSessionTitle(route: Extract<WebviewRoute, { type: 'session' }>) {
@@ -2729,7 +2730,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private readPersistedEditorRoute(state: PersistedEditorState): WebviewRoute {
     if (!state) return { type: 'new-session' };
-    const persisted = state['varro.lastOpenedView'];
+    const persisted = state['opencode.lastOpenedView'];
     if (!persisted || typeof persisted !== 'object') return { type: 'new-session' };
     const route = persisted as Record<string, unknown>;
     if (
@@ -2760,12 +2761,12 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   private readPersistedEditorViewId(state: PersistedEditorState) {
-    const value = state?.['varro.editorViewId'];
+    const value = state?.['opencode.editorViewId'];
     return typeof value === 'string' && /^editor-[A-Za-z0-9-]+$/.test(value) ? value : null;
   }
 
   private readPersistedEditorWorkspacePath(state: PersistedEditorState) {
-    const value = state?.['varro.workspacePath'];
+    const value = state?.['opencode.workspacePath'];
     return typeof value === 'string' ? this.getOpenSessionDirectory(value) : null;
   }
 
@@ -4107,7 +4108,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       const path = `/session/${encodeURIComponent(sessionId)}`;
       const session = asRecord(await this.server.request('GET', path, undefined, { directory }));
       if (session?.id !== sessionId) throw new Error('Cannot verify session selection metadata');
-      const metadata = mergeVarroSessionMetadata(session.metadata, selection);
+      const metadata = mergeOpenCodeSessionMetadata(session.metadata, selection);
       const currentModel = readSessionModelMetadata(session.metadata);
       const model = selection.model;
       const modelChanged =
@@ -4180,9 +4181,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       }
       return session;
     }
-    if (!permission && asRecord(metadata.varro)?.permissionMode === mode) return session;
+    if (!permission && asRecord(metadata.opencode)?.permissionMode === mode) return session;
     const body: Pick<Session, 'metadata' | 'permission'> = {
-      metadata: mergeVarroSessionMetadata(metadata, { permissionMode: mode }),
+      metadata: mergeOpenCodeSessionMetadata(metadata, { permissionMode: mode }),
     };
     if (permission) body.permission = permission;
     return this.server.request('PATCH', path, body, { directory });
@@ -4513,7 +4514,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     inputs: ReviewCommentInput[],
     revealSidebar: () => PromiseLike<void>
   ): Promise<AddReviewCommentsResult['rejected']> {
-    if (this.disposing) throw new Error('Varro is shutting down.');
+    if (this.disposing) throw new Error('The extension is shutting down.');
     const holders = new Map<string, SidebarProviderContextFiles>();
     // The sidebar list has no visible draft, so comments it still holds move to an editor chat.
     for (const endpoint of this.endpoints) {
@@ -5194,7 +5195,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       );
       return;
     }
-    // OpenCode commands run the CLI Varro resolved, such as `opencode2` or a configured path.
+    // OpenCode commands run the CLI the extension resolved, such as `opencode2` or a configured path.
     if (text.startsWith('opencode ')) {
       const launch = resolveServerLaunch(this.server.resolveCommand(), text.split(' ').slice(1));
       vscode.window
@@ -5259,7 +5260,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private readConfig() {
     const config = readExtensionConfigState();
-    const grouping = this.globalState.get('varro.sessionGrouping');
+    const grouping = this.globalState.get('opencode.sessionGrouping');
     if (config.sessionList && isSessionGrouping(grouping)) config.sessionList.grouping = grouping;
     return config;
   }
@@ -5401,7 +5402,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       );
     }
     if (versionLines.length > 2) versionLines.push('');
-    versionLines.push(`Varro extension: ${this.extensionVersion}`);
+    versionLines.push(`OpenCode extension: ${this.extensionVersion}`);
     if (
       (cliVersion && differsByMajorOrMinor(cliVersion, maximumTestedOpenCodeVersion)) ||
       (this.openCodeServerVersion &&
@@ -5601,7 +5602,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   }
 
   /**
-   * Badges the Varro view icon with waiting requests, so they stay discoverable while the
+   * Badges the OpenCode view icon with waiting requests, so they stay discoverable while the
    * sidebar is collapsed or shows another session. Editor panels have no badge API.
    */
   private updateViewBadge() {
@@ -5629,10 +5630,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       return {
         visible: true,
         action: 'attention',
-        text: `$(bell-dot) Varro: ${pendingRequests.length} waiting`,
+        text: `$(bell-dot) OpenCode: ${pendingRequests.length} waiting`,
         backgroundColor: new vscode.ThemeColor('statusBarItem.warningBackground'),
         tooltip: [
-          'Varro is waiting for your input.',
+          'The extension is waiting for your input.',
           ...pendingRequests.slice(0, 3).map((request) => {
             const title = this.sessionState.titleFor(request.sessionID);
             return title ? `${title}: ${request.label}` : request.label;
@@ -5668,10 +5669,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       return {
         visible: true,
         action: 'attention',
-        text: `$(bell-dot) Varro: ${localAlerts.length} ${localAlerts.length === 1 ? 'needs' : 'need'} attention`,
+        text: `$(bell-dot) OpenCode: ${localAlerts.length} ${localAlerts.length === 1 ? 'needs' : 'need'} attention`,
         backgroundColor: new vscode.ThemeColor('statusBarItem.warningBackground'),
         tooltip: [
-          'Varro needs your attention.',
+          'The extension needs your attention.',
           ...localAlerts.slice(0, 3).map(([sessionID, kind]) => {
             const title = this.sessionState.titleFor(sessionID) || sessionID;
             return `${title}: ${kind}`;
@@ -5690,10 +5691,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       return {
         visible: true,
         action: 'sibling',
-        text: `$(bell-dot) Varro: ${siblingAlertCount} workspace ${siblingAlertCount === 1 ? 'event' : 'events'}`,
+        text: `$(bell-dot) OpenCode: ${siblingAlertCount} workspace ${siblingAlertCount === 1 ? 'event' : 'events'}`,
         backgroundColor: new vscode.ThemeColor('statusBarItem.warningBackground'),
         tooltip: [
-          'Varro needs your attention in another workspace.',
+          'The extension needs your attention in another workspace.',
           ...siblingAlerts.slice(0, 3).map((alert) => `${alert.name}: ${alert.count}`),
           ...(siblingAlerts.length > 3 ? [`+${siblingAlerts.length - 3} more workspaces`] : []),
           '',

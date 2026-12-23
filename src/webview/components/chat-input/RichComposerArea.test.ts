@@ -975,7 +975,7 @@ describe('RichComposerArea', () => {
   it.each(['plain text', 'link label', 'controlled value'])(
     'keeps a text continuation after the caret before an external link when editing %s',
     (entry) => {
-      const href = 'https://github.com/koltyakov/varro/discussions/42';
+      const href = 'https://github.com/kiakimov/vscode-opencode/discussions/42';
       const prefix = 'When I pasted ';
       const [value, setValue] = createSignal(href);
       const [cursor, setCursor] = createSignal(0);

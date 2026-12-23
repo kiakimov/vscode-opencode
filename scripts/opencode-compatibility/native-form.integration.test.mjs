@@ -52,7 +52,7 @@ function form(fields) {
 }
 
 test(
-  'native validator reproduces the inactive-field rejection and accepts Varro omission',
+  'native validator reproduces the inactive-field rejection and accepts the extension omission',
   { skip },
   () => {
     const request = form([

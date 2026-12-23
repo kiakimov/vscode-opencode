@@ -154,8 +154,8 @@ export function SkillSettingsPanel() {
 
   async function readPermissions(): Promise<SkillPermissions> {
     const [project, global] = await Promise.all([
-      client.varro.openCodePermissionConfig(),
-      client.varro.openCodeGlobalPermissionConfig(),
+      client.opencode.openCodePermissionConfig(),
+      client.opencode.openCodeGlobalPermissionConfig(),
     ]);
     return { project, global };
   }
@@ -191,12 +191,12 @@ export function SkillSettingsPanel() {
         const rules = setSkillRule(current.global.rules, id, enabled, (next: PermissionRule[]) =>
           globalChain(current, next)
         );
-        await client.varro.saveOpenCodeGlobalPermissionConfig(rules);
+        await client.opencode.saveOpenCodeGlobalPermissionConfig(rules);
       } else {
         const rules = setSkillRule(current.project.projectRules, id, enabled, (next) =>
           projectChain(current, next)
         );
-        await client.varro.saveOpenCodePermissionConfig(rules);
+        await client.opencode.saveOpenCodePermissionConfig(rules);
       }
       const next = await readPermissions();
       if (disposed || request !== generation) return;

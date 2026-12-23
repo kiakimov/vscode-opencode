@@ -47,7 +47,7 @@ async function openWindowsChips(page: Page) {
             type: 'file',
             mime: 'text/plain',
             filename: item.filename,
-            url: `varro-content:/part/${item.id}-file`,
+            url: `opencode-content:/part/${item.id}-file`,
             annotation: { selectedText: 'Selected passage', note: 'Review note' },
           }
         : {
@@ -85,7 +85,7 @@ async function openWindowsChips(page: Page) {
       type: 'file',
       mime: 'text/plain',
       filename: `annotation-${suffix}.txt`,
-      url: `varro-content:/part/windows-standalone-${suffix}`,
+      url: `opencode-content:/part/windows-standalone-${suffix}`,
       annotation: {
         selectedText: 'Selected passage',
         note: index === 0 ? 'Проверь фронт, сейчас такое ограничение мешает работе' : 'Test 234',
@@ -98,7 +98,7 @@ async function openWindowsChips(page: Page) {
   await page.evaluate(async (family) => {
     document.documentElement.style.setProperty('--vscode-font-family', family);
     // Windows prose adds 0.5px to this setting, matching the reported 13.5px VS Code text.
-    document.documentElement.style.setProperty('--varro-chat-font-size', '13px');
+    document.documentElement.style.setProperty('--opencode-chat-font-size', '13px');
     await document.fonts.ready;
   }, WINDOWS_FONT);
 }
