@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.0.6 - December 2026
+
+### Fixes
+
+- The highlighted item in slash-command and mention suggestions uses the selection colors of your theme, like the editor suggestion list. Before, some themes made it nearly invisible, so Up, Down, and Enter seemed not to work. High-contrast themes mark the item with a frame.
+- Question prompts and answered-question summaries use the size, font, and color of message text. Before, the question text was smaller and gray, and summaries used 11.5px text. Option descriptions stay a little smaller.
+- Question answers no longer have an outline. Hover and selection show only through the background.
+- The checkbox next to a custom answer in a multiple-choice question is centered on the text line at every chat font size, like the radio button.
+
 ## 3.0.5 - December 2026
 
 ### Fixes

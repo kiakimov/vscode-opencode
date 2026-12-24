@@ -82,6 +82,20 @@ async function checkIntegratedCustomInput(input: Locator, optionHeight: number) 
   }
   await expect(input).toHaveCSS('padding-left', '0px');
   await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const indicatorOffset = await row.evaluate((element) => {
+    const indicator = element
+      .querySelector('.native-multiselect-indicator, input[type="radio"]')!
+      .getBoundingClientRect();
+    const textarea = element.querySelector('textarea')!;
+    const style = getComputedStyle(textarea);
+    const textCenter =
+      textarea.getBoundingClientRect().top +
+      Number.parseFloat(style.borderTopWidth) +
+      Number.parseFloat(style.paddingTop) +
+      Number.parseFloat(style.lineHeight) / 2;
+    return Math.abs(indicator.top + indicator.height / 2 - textCenter);
+  });
+  expect(indicatorOffset).toBeLessThanOrEqual(1);
   await input.hover();
   await expect(input).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
   await input.focus();
@@ -450,9 +464,25 @@ test('keeps question choices and Submit visible with a transparent focus border,
     'background-color',
     'rgb(173, 131, 1)'
   );
-  await expect(choice.locator('..').locator('.question-option-label')).toHaveCSS('font-size', '15px');
-  await expect(form.locator('.native-form-field-heading').first()).toHaveCSS('font-size', '15px');
-  await expect(form.locator(':scope .question-prompt-hint').first()).toHaveCSS('font-size', '14px');
+  // Questions follow the message text, which adds a half pixel outside Linux.
+  const isLinux = await page.evaluate(() => /Linux/.test(navigator.userAgent));
+  const messageSize = isLinux ? '15px' : '15.5px';
+  await expect(choice.locator('..').locator('.question-option-label')).toHaveCSS(
+    'font-size',
+    messageSize
+  );
+  await expect(form.locator('.native-form-field-heading').first()).toHaveCSS(
+    'font-size',
+    messageSize
+  );
+  await expect(form.locator('.native-question-field > .question-prompt-hint').first()).toHaveCSS(
+    'font-size',
+    messageSize
+  );
+  await expect(choice.locator('..').locator('.question-option-desc')).toHaveCSS(
+    'font-size',
+    isLinux ? '14px' : '14.5px'
+  );
 });
 
 for (const theme of ['high-contrast', 'high-contrast-light']) {
@@ -547,39 +577,30 @@ test('shows native question choices, descriptions and custom input without openi
   });
 });
 
-test.describe('question answer hairlines', () => {
+test.describe('question answer outlines', () => {
   test.use({ deviceScaleFactor: 2 });
 
-  test('keeps half-pixel strokes and subtly highlights selected answers', async ({
+  test('shows answers without outlines and highlights the selected answer with a background', async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width: 480, height: 900 });
     await page.goto('/e2e/harness/index.html?scenario=native-question-prompt');
     const choices = page.locator('.native-question-choice');
     await expect(choices).toHaveCount(3);
-    const stroke = await choices.first().evaluate((element) => getComputedStyle(element).boxShadow);
-    expect(stroke).toContain('inset');
-    expect(stroke).toContain('0.5px');
-    expect(stroke).toMatch(/(?:,|\/)\s*0\.08\b/);
-    for (const choice of await choices.all()) {
-      await expect(choice).toHaveCSS('box-shadow', stroke);
+    const expectNoOutline = async (choice: Locator) => {
+      await expect(choice).toHaveCSS('box-shadow', 'none');
       await expect(choice).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    };
+    for (const choice of await choices.all()) {
+      await expectNoOutline(choice);
       await expect(choice).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
     }
     await choices.first().hover();
-    await expect(choices.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(choices.first()).toHaveCSS('box-shadow', stroke);
-    await expect(choices.first()).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    await expectNoOutline(choices.first());
     await page.getByRole('radio', { name: 'Use separate Codex login', exact: true }).check();
     await expect(choices.first()).toHaveClass(/selected/);
     await expect(choices.first()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    const selectedStroke = await choices
-      .first()
-      .evaluate((element) => getComputedStyle(element).boxShadow);
-    expect(selectedStroke).toContain('inset');
-    expect(selectedStroke).toContain('0.5px');
-    expect(selectedStroke).not.toBe(stroke);
-    await expect(choices.first()).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    await expectNoOutline(choices.first());
     const custom = page.getByRole('textbox', {
       name: 'Restore actual limits: custom answer',
       exact: true,
@@ -587,12 +608,62 @@ test.describe('question answer hairlines', () => {
     await custom.fill('Keep the existing account');
     await expect(choices.last()).toHaveClass(/selected/);
     await expect(choices.last()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(choices.last()).toHaveCSS('box-shadow', selectedStroke);
-    await expect(choices.last()).toHaveCSS('border-top-color', 'rgba(0, 0, 0, 0)');
+    await expectNoOutline(choices.last());
     await expect(choices.first()).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
-    await expect(choices.first()).toHaveCSS('box-shadow', stroke);
-    await page.screenshot({ path: testInfo.outputPath('question-answer-hairlines.png') });
+    await page.screenshot({ path: testInfo.outputPath('question-answer-outlines.png') });
   });
+});
+
+test('uses message typography for questions and keeps prompt typography for other forms', async ({
+  page,
+}) => {
+  await page.goto('/e2e/harness/index.html?scenario=native-question-prompt');
+  const form = page.getByRole('form', { name: 'Questions', exact: true });
+  await expect(form).toBeVisible();
+  await page.evaluate(() => {
+    const root = document.documentElement.style;
+    root.setProperty('--opencode-chat-font-family', '"Courier New", monospace');
+    root.setProperty('--opencode-chat-font-size', '15px');
+  });
+  const readTypography = (selector: string) =>
+    form
+      .locator(selector)
+      .first()
+      .evaluate((element) => {
+        const style = getComputedStyle(element);
+        return { fontFamily: style.fontFamily, fontSize: style.fontSize, color: style.color };
+      });
+  const message = await form.evaluate((element) => {
+    const probe = document.createElement('div');
+    probe.className = 'rendered-markdown';
+    element.parentElement!.append(probe);
+    const style = getComputedStyle(probe);
+    const result = { fontFamily: style.fontFamily, fontSize: style.fontSize, color: style.color };
+    probe.remove();
+    return result;
+  });
+  expect(message.fontFamily).toContain('Courier New');
+
+  for (const selector of [
+    '.question-prompt-title',
+    '.native-form-field-heading',
+    '.native-question-field > .question-prompt-hint .rendered-markdown',
+    '.question-option-label',
+  ]) {
+    expect(await readTypography(selector), selector).toEqual(message);
+  }
+
+  await page.goto('/e2e/harness/index.html?scenario=native-form-prompt');
+  const settings = page.getByRole('form', { name: 'Connection settings' });
+  await expect(settings).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty('--opencode-chat-font-size', '15px');
+  });
+  const heading = settings.locator('.native-form-field-heading').first();
+  await expect(heading).toHaveCSS('font-size', '15px');
+  expect(await heading.evaluate((element) => getComputedStyle(element).color)).not.toBe(
+    message.color
+  );
 });
 
 test('retains a native question custom answer on reload and submits multiline text with Enter', async ({

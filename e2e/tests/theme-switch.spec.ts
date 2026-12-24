@@ -53,26 +53,63 @@ for (const theme of ['dark', 'light']) {
     await expect(composer).toHaveCSS('color', foreground);
   });
 
-  test(`${theme} completion selection keeps readable text`, async ({ page }, testInfo) => {
+  test(`${theme} completion selection uses the theme suggest colors`, async ({
+    page,
+  }, testInfo) => {
     await page.setViewportSize({ width: 500, height: 800 });
     await page.goto(`/e2e/harness/index.html?scenario=slash-commands&theme=${theme}`);
     await page.evaluate(() => {
-      document.body.style.setProperty('--vscode-list-activeSelectionForeground', '#ffffff');
+      document.body.style.setProperty('--vscode-editorSuggestWidget-selectedBackground', '#0060c0');
+      document.body.style.setProperty('--vscode-editorSuggestWidget-selectedForeground', '#ffffff');
     });
     const composer = page.locator('.rich-composer').first();
     await composer.fill('/');
-    const selected = page.locator('.composer-completion-item.selected .composer-completion-title');
+    const selected = page.locator('.composer-completion-item.selected');
     const unselected = page
       .locator('.composer-completion-item:not(.selected) .composer-completion-title')
       .first();
     await expect(selected).toBeVisible();
-    const foreground = await unselected.evaluate((element) => getComputedStyle(element).color);
-    expect(foreground).not.toBe('rgb(255, 255, 255)');
-    await expect(selected).toHaveCSS('color', foreground, { timeout: 1000 });
+    expect(await unselected.evaluate((element) => getComputedStyle(element).color)).not.toBe(
+      'rgb(255, 255, 255)'
+    );
+    await expect(selected).toHaveCSS('background-color', 'rgb(0, 96, 192)', { timeout: 1000 });
+    await expect(selected.locator('.composer-completion-title')).toHaveCSS(
+      'color',
+      'rgb(255, 255, 255)'
+    );
+    await expect(selected.locator('.composer-completion-detail')).toHaveCSS(
+      'color',
+      'rgb(255, 255, 255)'
+    );
     await page.locator('.composer-completion-popup').evaluate(async (element) => {
       await Promise.all(element.getAnimations().map((animation) => animation.finished));
     });
     await page.screenshot({ path: testInfo.outputPath('completion-selection.png') });
+  });
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+for (const [theme, ring] of [
+  ['high-contrast', 'rgb(243, 133, 24)'],
+  ['high-contrast-light', 'rgb(15, 74, 133)'],
+] as const) {
+  test(`${theme} completion selection stays distinct from hover`, async ({ page }) => {
+    await page.goto(`/e2e/harness/index.html?scenario=slash-commands&theme=${theme}`);
+    const composer = page.locator('.rich-composer').first();
+    await composer.fill('/');
+    const selected = page.locator('.composer-completion-item.selected');
+    const hovered = page.locator('.composer-completion-item:not(.selected)').first();
+    await expect(selected).toBeVisible();
+    await hovered.hover();
+
+    await expect(selected).toHaveCSS(
+      'box-shadow',
+      new RegExp(`^${escapeRegExp(ring)} 0px 0px 0px 1px inset`)
+    );
+    await expect(hovered).not.toHaveCSS('box-shadow', /inset/);
   });
 }
 

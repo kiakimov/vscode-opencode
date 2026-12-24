@@ -589,15 +589,25 @@
   box-shadow: var(--color-vscode-hover) var(--composer-completion-scrollbar-inset) 0 0;
 }
 
+/* Match the editor suggest widget so the theme controls the highlighted row. */
 .composer-completion-item.selected {
-  background: color-mix(
-    in srgb,
-    var(--color-vscode-accent) 16%,
-    var(--color-vscode-surface-raised)
+  --composer-completion-selected-bg: var(
+    --vscode-editorSuggestWidget-selectedBackground,
+    var(--vscode-list-activeSelectionBackground, var(--color-vscode-hover))
   );
-  box-shadow: color-mix(in srgb, var(--color-vscode-accent) 16%, var(--color-vscode-surface-raised))
-    var(--composer-completion-scrollbar-inset) 0 0;
-  color: var(--color-vscode-fg);
+  background: var(--composer-completion-selected-bg);
+  box-shadow: var(--composer-completion-selected-bg) var(--composer-completion-scrollbar-inset) 0 0;
+  color: var(
+    --vscode-editorSuggestWidget-selectedForeground,
+    var(--vscode-list-activeSelectionForeground, var(--color-vscode-fg))
+  );
+}
+
+/* High-contrast selection fill can be empty; a ring replaces the outline the base layer disables. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .composer-completion-item.selected {
+  box-shadow:
+    inset 0 0 0 1px var(--vscode-list-focusOutline, var(--color-vscode-contrast-active-border)),
+    var(--composer-completion-selected-bg) var(--composer-completion-scrollbar-inset) 0 0;
 }
 
 .composer-completion-icon {
@@ -624,7 +634,7 @@
 }
 
 .composer-completion-item.selected .composer-completion-icon {
-  color: var(--color-vscode-fg);
+  color: var(--vscode-editorSuggestWidget-selectedIconForeground, inherit);
 }
 
 .composer-completion-title-shell {
@@ -705,6 +715,11 @@
   color: color-mix(in srgb, var(--color-vscode-muted) 68%, transparent);
   font-variant-numeric: tabular-nums;
   text-align: right;
+}
+
+/* Muted detail colors can be unreadable on a strong theme selection background. */
+.composer-completion-item.selected .composer-completion-detail {
+  color: inherit;
 }
 
 .toolbar-picker {

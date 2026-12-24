@@ -120,3 +120,27 @@ for (const fontFamily of ['system-ui', 'Arial, sans-serif']) {
     }
   });
 }
+
+test('sizes completed question summaries like message text', async ({ page }) => {
+  await page.goto('/e2e/harness/index.html?scenario=completed-tool-question');
+  const summary = page.locator('.question-summary-card');
+  await expect(summary).toBeVisible();
+  const messageSize = await summary.evaluate((element) => {
+    const probe = document.createElement('div');
+    probe.className = 'rendered-markdown';
+    element.parentElement?.append(probe);
+    const size = getComputedStyle(probe).fontSize;
+    probe.remove();
+    return size;
+  });
+
+  await expect(summary.locator('.question-summary-title')).toHaveCSS('font-size', messageSize);
+  await expect(summary.locator('.question-summary-question').first()).toHaveCSS(
+    'font-size',
+    messageSize
+  );
+  await expect(summary.locator('.question-summary-answer').first()).toHaveCSS(
+    'font-size',
+    messageSize
+  );
+});

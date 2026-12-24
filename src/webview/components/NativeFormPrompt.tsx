@@ -225,7 +225,7 @@ export function NativeFormPrompt(props: { form: NativeForm }) {
   return (
     <div class="chat-tool-invocation-part question-prompt-card">
       <form
-        class="question-prompt native-form"
+        class={['question-prompt native-form', { 'native-question-form': isQuestion() }]}
         ref={(el) => {
           element = el;
         }}
