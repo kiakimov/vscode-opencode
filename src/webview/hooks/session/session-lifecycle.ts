@@ -330,7 +330,10 @@ export function upsertSession(deps: LifecycleDependencies, session: Session) {
     }
     return;
   }
-  if (!existing && !isNewSessionAdmitted(deps, session, sessions)) return;
+  // The open conversation belongs in its own view even outside an exact open folder, such as a
+  // search result in a nested folder; otherwise the next list update would close the chat.
+  if (!existing && session.id !== activeSessionId && !isNewSessionAdmitted(deps, session, sessions))
+    return;
 
   applySessions(deps, [session, ...sessions.filter((item) => item.id !== session.id)]);
 

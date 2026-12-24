@@ -589,6 +589,21 @@ describe('session-lifecycle helpers', () => {
     expect(setup.current.sessions.map((item) => item.id)).toEqual(['session-1']);
   });
 
+  it('upsertSession admits the open conversation outside an exact open folder', () => {
+    const setup = createDeps({
+      activeSessionId: 'opened',
+      sessions: [session('session-1', '/repo', 1)],
+      workspace: '/repo',
+    });
+
+    // A search result in a nested folder loads into the chat; the next list update keeps it.
+    upsertSession(setup.deps, session('opened', '/repo/packages/app', 3));
+    applySessions(setup.deps, setup.current.sessions);
+
+    expect(setup.current.sessions.map((item) => item.id)).toEqual(['opened', 'session-1']);
+    expect(setup.deps.clearActiveSessionState).not.toHaveBeenCalled();
+  });
+
   it('upsertSession adds a new subagent of a listed conversation outside the workspace root', () => {
     const setup = createDeps({
       activeSessionId: 'moved',

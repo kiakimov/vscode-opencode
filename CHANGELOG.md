@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.5 - December 2026
+
+### Fixes
+
+- A chat opened from search in a nested folder or a worktree of an open folder no longer turns into an empty New Session after 20-30 seconds. Before, the next session list update closed it, added a New session row, and moved the focus to it.
+
 ## 3.0.4 - December 2026
 
 ### Fixes
