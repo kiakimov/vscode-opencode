@@ -3681,8 +3681,11 @@ function EditorDraftRow(props: {
 }) {
   const [menuAt, setMenuAt] = createSignal<{ x: number; y: number } | null>(null);
   const active = () => state.activeEditorDraftViewId === props.viewId;
+  const title = () => (props.count > 1 ? `New session ${props.index + 1}` : 'New session');
   let menuRef: HTMLDivElement | undefined;
   let rowRef: HTMLButtonElement | undefined;
+  // A press that starts on the close button and ends elsewhere in the row must not open the draft.
+  let closePressed = false;
 
   createEffect(menuAt, (at) => {
     if (!at) return;
@@ -3708,34 +3711,68 @@ function EditorDraftRow(props: {
 
   return (
     <>
-      <button
-        ref={(element) => {
-          rowRef = element;
-        }}
-        type="button"
+      {/* Mirror a session row: status column, title button, and the hover close action. */}
+      <div
         class={['session-item', { 'is-active-editor': active() }]}
-        aria-current={active() ? 'page' : undefined}
-        onFocus={() => props.onFocus()}
-        onClick={() =>
-          postMessage({ type: 'chat/reveal-draft', payload: { viewId: props.viewId } })
-        }
+        onClick={(event) => {
+          if (
+            closePressed ||
+            (event.target instanceof Element &&
+              event.target.closest('.session-item-working-action'))
+          )
+            return;
+          postMessage({ type: 'chat/reveal-draft', payload: { viewId: props.viewId } });
+        }}
         onContextMenu={(event) => {
           event.preventDefault();
           setMenuAt({ x: event.clientX, y: event.clientY });
         }}
       >
-        {/* Mirror a session row's status column and title stack so the titles line up. */}
         <span class="session-item-leading" aria-hidden="true" />
-        <span class="session-item-main">
+        <button
+          ref={(element) => {
+            rowRef = element;
+          }}
+          type="button"
+          class="session-item-main"
+          aria-current={active() ? 'page' : undefined}
+          onFocus={() => props.onFocus()}
+        >
           <span class="session-item-content">
             <span class="session-item-title">
-              <span class="session-item-title-text">
-                {props.count > 1 ? `New session ${props.index + 1}` : 'New session'}
-              </span>
+              <span class="session-item-title-text">{title()}</span>
             </span>
           </span>
-        </span>
-      </button>
+        </button>
+        <div class="session-item-trailing">
+          <span class="session-item-age-slot">
+            {/* The row menu keeps Close session for the keyboard, so this skips Tab. */}
+            <button
+              type="button"
+              class="session-item-working-action"
+              tabindex={-1}
+              title="Close session"
+              aria-label={`Close session: ${title()}`}
+              onPointerDown={() => {
+                closePressed = true;
+                window.addEventListener(
+                  'pointerup',
+                  () =>
+                    setTimeout(() => {
+                      closePressed = false;
+                    }, 0),
+                  { capture: true, once: true }
+                );
+              }}
+              onClick={() =>
+                postMessage({ type: 'chat/close-draft', payload: { viewId: props.viewId } })
+              }
+            >
+              <UiIcon source={xmarkIcon} width={12} height={12} />
+            </button>
+          </span>
+        </div>
+      </div>
       <Show when={menuAt()}>
         {(at) => (
           <Portal>

@@ -2569,10 +2569,56 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
   }
 
-  async renameActiveEditorSession() {
-    const endpoint = this.activeEditorEndpoint();
-    const route = endpoint?.route;
-    if (!endpoint || route?.type !== 'session') return;
+  /**
+   * The editor chat whose tab menu was opened at `editorIndex`, else the active chat. A right
+   * click does not activate the tab, and the API exposes no editor group IDs, so this finds a
+   * chat tab at that index in each group and matches its panel by column and title, then by
+   * whether the tab is the shown one. A hidden chat of the single chat tab has no tab. Returns
+   * undefined when the tab cannot be told apart from another one, rather than guessing.
+   */
+  private editorEndpointForTab(editorIndex?: number) {
+    if (editorIndex === undefined) return this.activeEditorEndpoint();
+    const matches = new Set<EditorEndpoint>();
+    for (const group of vscode.window.tabGroups?.all ?? []) {
+      const tab = group.tabs[editorIndex];
+      const viewType = asRecord(tab?.input)?.viewType;
+      if (
+        !tab ||
+        typeof viewType !== 'string' ||
+        !viewType.endsWith(SidebarProvider.editorViewType)
+      )
+        continue;
+      const named = [...this.editorPanels.values()].filter(
+        ({ panel }) =>
+          !this.singleChatTab?.hides(panel) &&
+          panel.viewColumn === group.viewColumn &&
+          panel.title === tab.label
+      );
+      // Tabs with the same title in one group differ in which one the group shows.
+      const shown =
+        named.length > 1 ? named.filter(({ panel }) => panel.visible === tab.isActive) : named;
+      for (const endpoint of shown) matches.add(endpoint);
+    }
+    return matches.size === 1 ? [...matches][0] : undefined;
+  }
+
+  /** Renames the session of the chat whose tab menu was opened, else of the active chat. */
+  async renameEditorSession(editorIndex?: number) {
+    const endpoint = this.editorEndpointForTab(editorIndex);
+    if (!endpoint) {
+      if (editorIndex !== undefined)
+        void vscode.window.showInformationMessage(
+          'The extension cannot tell this chat tab from another one. Select the tab, then rename its session.'
+        );
+      return;
+    }
+    const route = endpoint.route;
+    if (route?.type !== 'session') {
+      void vscode.window.showInformationMessage(
+        'This chat has no session yet. Send its first message, then rename it.'
+      );
+      return;
+    }
     const value = this.editorTitle(route);
     const title = (
       await vscode.window.showInputBox({ prompt: 'Rename OpenCode session', value })

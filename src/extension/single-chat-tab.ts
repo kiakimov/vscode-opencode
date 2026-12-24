@@ -110,6 +110,13 @@ export class SingleChatTab {
     }
   }
 
+  /** Whether `panel` is a chat of this tab that the tab does not show, so it has no tab of its own. */
+  hides(panel: vscode.WebviewPanel) {
+    return (
+      this.current?.panel !== panel && [...this.frames.values()].some((f) => f.panel === panel)
+    );
+  }
+
   createPanel(
     id: string,
     title: string,

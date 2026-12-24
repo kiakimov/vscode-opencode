@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.3 - December 2026
+
+### Features
+
+- `Rename Session` is in the context menu of a chat tab. It renames the session of the tab you right-clicked, not only the active one.
+
+### Fixes
+
+- A new, unsent chat in the session list has the same close button on hover as an active session.
+
 ## 3.0.2 - December 2026
 
 ### Fixes

@@ -213,15 +213,22 @@ export function registerCommands(
       await sidebar.openNewEditor();
     }),
 
-    vscode.commands.registerCommand('opencode.chat.renameEditorSession', async () => {
-      try {
-        await sidebar.renameActiveEditorSession();
-      } catch (error) {
-        void vscode.window.showErrorMessage(
-          `The extension could not rename the session: ${error instanceof Error ? error.message : String(error)}`
-        );
+    // A tab menu passes the tab's resource and { groupId, editorIndex }.
+    vscode.commands.registerCommand(
+      'opencode.chat.renameEditorSession',
+      async (_resource?: unknown, tabContext?: unknown) => {
+        const editorIndex = asRecord(tabContext)?.editorIndex;
+        try {
+          await sidebar.renameEditorSession(
+            typeof editorIndex === 'number' ? editorIndex : undefined
+          );
+        } catch (error) {
+          void vscode.window.showErrorMessage(
+            `The extension could not rename the session: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
       }
-    }),
+    ),
 
     vscode.commands.registerCommand('opencode.chat.closeEditorSession', async () => {
       try {

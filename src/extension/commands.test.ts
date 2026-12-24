@@ -138,6 +138,7 @@ function register(
     focusChat: vi.fn(() => Promise.resolve()),
     openSession: vi.fn(async (_sessionId: string, _directory?: string) => {}),
     openNewEditor: vi.fn(() => Promise.resolve()),
+    renameEditorSession: vi.fn((_editorIndex?: number) => Promise.resolve()),
     openNewWindow: vi.fn(() => Promise.resolve()),
     openNewTerminalEditor: vi.fn(),
     setSingleChatTab: vi.fn((_enabled: boolean) => Promise.resolve()),
@@ -252,6 +253,20 @@ describe('review comment commands', () => {
       accepted: ['comment-1'],
       rejected: [{ id: 'comment-2', reason: 'Too large' }],
     });
+  });
+
+  it('renames the session of the tab whose context menu ran the command', async () => {
+    const { sidebar } = register();
+    const rename = registeredCommands.get('opencode.chat.renameEditorSession')!;
+
+    await rename({ scheme: 'webview-panel' }, { groupId: 3, editorIndex: 2 });
+    expect(sidebar.renameEditorSession).toHaveBeenLastCalledWith(2);
+
+    // The palette and the tab's ... menu pass no tab index, so the active chat is renamed.
+    await rename();
+    expect(sidebar.renameEditorSession).toHaveBeenLastCalledWith(undefined);
+    await rename(undefined, { groupId: 3 });
+    expect(sidebar.renameEditorSession).toHaveBeenLastCalledWith(undefined);
   });
 
   it('shows the OpenCode view without taking the focus from the reviewed editor', async () => {

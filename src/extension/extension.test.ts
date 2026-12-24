@@ -1714,6 +1714,20 @@ describe('extension manifest', () => {
         group: 'navigation@0',
       },
     ]);
+    // A tab menu sets the clicked tab's resource keys. VS Code 1.107 and later name a webview
+    // panel's resource webview-panel/webview-<view type>-<uuid>.
+    const tabMenu = packageJson.contributes.menus['editor/title/context'];
+    expect(tabMenu).toEqual([
+      {
+        command: 'opencode.chat.renameEditorSession',
+        when: 'resourceScheme == webview-panel && resourceFilename =~ /^webview-opencode\\.editor-/',
+        group: '1_opencode@1',
+      },
+    ]);
+    const filenamePattern = /resourceFilename =~ \/(.+)\/$/.exec(tabMenu[0]!.when)?.[1] ?? '';
+    expect(new RegExp(filenamePattern).test('webview-opencode.editor-0b1c2d3e')).toBe(true);
+    expect(new RegExp(filenamePattern).test('webview-opencode.about-0b1c2d3e')).toBe(false);
+    expect(new RegExp(filenamePattern).test('webview-opencodeXeditor-0b1c2d3e')).toBe(false);
     for (const command of [
       'opencode.chat.renameEditorSession',
       'opencode.chat.closeEditorSession',

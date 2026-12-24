@@ -135,8 +135,9 @@ test('closes an unsent draft from its row menu and lists it under Active', async
   await expect(draft).toBeFocused();
 
   // A click near the right edge keeps the whole menu inside the window, like session menus.
+  // The hover close button takes the last pixels of the row.
   const row = await draft.boundingBox();
-  await draft.click({ button: 'right', position: { x: (row?.width ?? 0) - 4, y: 8 } });
+  await draft.click({ button: 'right', position: { x: (row?.width ?? 0) - 30, y: 8 } });
   await expect(menu).toBeVisible();
   await expect
     .poll(() => menu.evaluate((element) => element.getBoundingClientRect().right))
@@ -165,11 +166,40 @@ test('closes an unsent draft from its row menu and lists it under Active', async
   const closedDrafts = () =>
     page.evaluate(() => {
       // SAFETY: The browser harness exposes the draft close requests it receives.
-      const harness = (window as typeof window & { __openCodeE2E?: { closedDraftViewIds: string[] } })
-        .__openCodeE2E;
+      const harness = (
+        window as typeof window & { __openCodeE2E?: { closedDraftViewIds: string[] } }
+      ).__openCodeE2E;
       return harness?.closedDraftViewIds;
     });
   await expect.poll(closedDrafts).toEqual(['editor-1']);
+
+  // Hovering the row shows the same close button as an active session row has.
+  const close = page
+    .getByRole('group', { name: 'Open drafts' })
+    .getByRole('button', { name: 'Close session: New session' });
+  await expect(close).toBeHidden();
+  await draft.hover();
+  await expect(close).toBeVisible();
+  // The close button sits beside the open button, not over its edge.
+  const closeBox = (await close.boundingBox())!;
+  const draftBox = (await draft.boundingBox())!;
+  expect(draftBox.x + draftBox.width).toBeLessThanOrEqual(closeBox.x);
+  // A press that starts on the close button and ends on the title neither closes nor opens it.
+  await page.mouse.move(closeBox.x + closeBox.width / 2, closeBox.y + closeBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(draftBox.x + 20, draftBox.y + draftBox.height / 2);
+  await page.mouse.up();
+  await expect.poll(closedDrafts).toEqual(['editor-1']);
+  await close.click();
+  await expect.poll(closedDrafts).toEqual(['editor-1', 'editor-1']);
+  // The close button does not also open the draft.
+  const revealed = await page.evaluate(
+    () =>
+      // SAFETY: The browser harness exposes the draft reveal requests it receives.
+      (window as typeof window & { __openCodeE2E?: { revealedDraftViewIds: string[] } })
+        .__openCodeE2E?.revealedDraftViewIds ?? []
+  );
+  expect(revealed).toEqual([]);
 });
 
 test('opens rows in a narrow grouped list and reveals groups in batches', async ({ page }) => {

@@ -278,10 +278,13 @@ body:not(.vscode-light):not(.vscode-high-contrast):not(.vscode-high-contrast-lig
   overflow-y: auto;
 }
 
-.session-list-drafts > button {
-  border: 0;
+.session-list-drafts > .session-item {
   cursor: pointer;
-  text-align: left;
+}
+
+/* A draft has no age to size the slot, so reserve the close button's width beside the title. */
+.session-list-drafts .session-item-age-slot {
+  min-width: 16px;
 }
 
 .session-list-sections {

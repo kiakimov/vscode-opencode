@@ -4103,7 +4103,7 @@ describe('SidebarProvider editor panels', () => {
         title: 'New name',
       });
 
-    await provider.renameActiveEditorSession();
+    await provider.renameEditorSession();
     expect(server.request).toHaveBeenCalledWith(
       'PATCH',
       '/session/session-1',
@@ -4112,6 +4112,168 @@ describe('SidebarProvider editor panels', () => {
     );
     expect(first.panel.title).toBe('New name');
     expect(second.panel.title).toBe('Other name');
+  });
+
+  it('renames the session of a right-clicked tab rather than the active one', async () => {
+    const { provider, server } = await createSidebarProviderInstance();
+    const first = createPanel();
+    const second = createPanel();
+    const vscode = getVscodeMock();
+    const window = vscode.window as typeof vscode.window & { tabGroups?: unknown };
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    await provider.openSessionInEditor('session-1', 'Old name', undefined, undefined, '/repo');
+    await provider.openSessionInEditor('session-2', 'Other name', undefined, undefined, '/repo');
+    second.setActive(true);
+    const chatTab = (label: string) => ({
+      label,
+      input: { viewType: 'mainThreadWebview-opencode.editor' },
+    });
+    // Another group has a file at the same index, so only one chat tab matches.
+    window.tabGroups = {
+      all: [
+        { viewColumn: 1, tabs: [{ label: 'a.ts', input: { uri: '/repo/a.ts' } }] },
+        { viewColumn: 2, tabs: [chatTab('Old name'), chatTab('Other name')] },
+      ],
+    };
+    vscode.window.showInputBox.mockResolvedValueOnce('New name');
+    server.request
+      .mockResolvedValueOnce({ id: 'session-1', directory: '/repo', title: 'Old name' })
+      .mockResolvedValueOnce({ id: 'session-1', directory: '/repo', title: 'New name' });
+    try {
+      await provider.renameEditorSession(0);
+
+      expect(server.request).toHaveBeenCalledWith(
+        'PATCH',
+        '/session/session-1',
+        { title: 'New name' },
+        { directory: '/repo' }
+      );
+      expect(second.panel.title).toBe('Other name');
+
+      // Same titles in one group: the group shows the active second chat, so the right-clicked
+      // first tab is the hidden one, not the active chat.
+      first.panel.title = 'Same';
+      second.panel.title = 'Same';
+      first.setVisible(false);
+      window.tabGroups = {
+        all: [
+          {
+            viewColumn: 2,
+            tabs: [
+              { ...chatTab('Same'), isActive: false },
+              { ...chatTab('Same'), isActive: true },
+            ],
+          },
+        ],
+      };
+      server.request.mockClear();
+      vscode.window.showInputBox.mockResolvedValueOnce('Renamed');
+      server.request
+        .mockResolvedValueOnce({ id: 'session-1', directory: '/repo', title: 'Same' })
+        .mockResolvedValueOnce({ id: 'session-1', directory: '/repo', title: 'Renamed' });
+      await provider.renameEditorSession(0);
+      expect(server.request).toHaveBeenCalledWith(
+        'PATCH',
+        '/session/session-1',
+        { title: 'Renamed' },
+        { directory: '/repo' }
+      );
+
+      // Chat tabs at the same index in two groups cannot be told apart, so nothing is renamed,
+      // not even the active chat.
+      first.panel.viewColumn = 1;
+      first.setVisible(true);
+      window.tabGroups = {
+        all: [
+          { viewColumn: 1, tabs: [{ ...chatTab(first.panel.title), isActive: true }] },
+          { viewColumn: 2, tabs: [{ ...chatTab(second.panel.title), isActive: true }] },
+        ],
+      };
+      vscode.window.showInputBox.mockClear();
+      vscode.window.showInformationMessage.mockClear();
+      await provider.renameEditorSession(0);
+      expect(vscode.window.showInputBox).not.toHaveBeenCalled();
+      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+        expect.stringContaining('Select the tab')
+      );
+    } finally {
+      delete window.tabGroups;
+    }
+  });
+
+  it('renames the chat a background single chat tab shows, not one it hides', async () => {
+    const { provider, server } = await createSidebarProviderInstance({ singleChatTab: true });
+    const vscode = getVscodeMock();
+    const window = vscode.window as typeof vscode.window & { tabGroups?: unknown };
+    const host = createPanel();
+    vscode.window.createWebviewPanel.mockReturnValue(host.panel);
+    await provider.openSessionInEditor('session-1', 'Same', undefined, undefined, '/repo');
+    await provider.openSessionInEditor('session-2', 'Same', undefined, undefined, '/repo');
+    // The tab is in the background, so neither chat is visible; only the shown one has the tab.
+    host.setVisible(false);
+    window.tabGroups = {
+      all: [
+        {
+          viewColumn: host.panel.viewColumn,
+          tabs: [
+            {
+              label: 'Same',
+              isActive: false,
+              input: { viewType: 'mainThreadWebview-opencode.editor' },
+            },
+          ],
+        },
+      ],
+    };
+    vscode.window.showInputBox.mockResolvedValueOnce('Renamed');
+    server.request
+      .mockResolvedValueOnce({ id: 'session-2', directory: '/repo', title: 'Same' })
+      .mockResolvedValueOnce({ id: 'session-2', directory: '/repo', title: 'Renamed' });
+    try {
+      await provider.renameEditorSession(0);
+      expect(server.request).toHaveBeenCalledWith(
+        'PATCH',
+        '/session/session-2',
+        { title: 'Renamed' },
+        { directory: '/repo' }
+      );
+    } finally {
+      delete window.tabGroups;
+      await provider.dispose();
+    }
+  });
+
+  it('explains that an unsent chat can be renamed after its first message', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const vscode = getVscodeMock();
+    const window = vscode.window as typeof vscode.window & { tabGroups?: unknown };
+    const editor = await openNewEditorPanel(provider);
+    editor.panel.title = 'New Chat';
+    window.tabGroups = {
+      all: [
+        {
+          viewColumn: 2,
+          tabs: [
+            {
+              label: 'New Chat',
+              isActive: true,
+              input: { viewType: 'mainThreadWebview-opencode.editor' },
+            },
+          ],
+        },
+      ],
+    };
+    try {
+      await provider.renameEditorSession(0);
+      expect(vscode.window.showInputBox).not.toHaveBeenCalled();
+      expect(vscode.window.showInformationMessage).toHaveBeenCalledWith(
+        expect.stringContaining('no session yet')
+      );
+    } finally {
+      delete window.tabGroups;
+    }
   });
 
   it('does not rename a session that moved out of its recorded directory', async () => {
@@ -4123,7 +4285,7 @@ describe('SidebarProvider editor panels', () => {
     editor.setActive(true);
     vscode.window.showInputBox.mockResolvedValueOnce('New name');
     server.request.mockResolvedValueOnce({ id: 'session-1', directory: '/elsewhere' });
-    await expect(provider.renameActiveEditorSession()).rejects.toThrow('does not belong');
+    await expect(provider.renameEditorSession()).rejects.toThrow('does not belong');
     expect(server.request).not.toHaveBeenCalledWith(
       'PATCH',
       expect.anything(),

@@ -1,7 +1,7 @@
 {
   "name": "opencode",
   "displayName": "OpenCode",
-  "version": "3.0.2",
+  "version": "3.0.3",
   "description": "OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.",
   "categories": [
     "AI",
@@ -445,6 +445,13 @@
           "command": "opencode.chat.copyQuote",
           "when": "(webviewId == opencode.chat || webviewId == opencode.editor) && openCodeQuoteText",
           "group": "navigation@2"
+        }
+      ],
+      "editor/title/context": [
+        {
+          "command": "opencode.chat.renameEditorSession",
+          "when": "resourceScheme == webview-panel && resourceFilename =~ /^webview-opencode\\.editor-/",
+          "group": "1_opencode@1"
         }
       ],
       "editor/title": [
