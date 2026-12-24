@@ -2052,6 +2052,34 @@ describe('data loaders', () => {
     ]);
   });
 
+  it('keeps the open conversation and its parents when the complete catalog omits them', async () => {
+    const listed = session('listed');
+    const opened = { ...session('opened'), directory: '/other-repo' };
+    const openedChild = {
+      ...session('opened-child'),
+      directory: '/other-repo',
+      parentID: 'opened',
+    };
+    const stale = { ...session('stale'), directory: '/other-repo' };
+    let currentSessions = [listed, opened, openedChild, stale];
+    const operations = createDataLoaderOperations(
+      createLoaderDeps({
+        listSessions: async () => ({ items: [listed], hasMore: false }),
+        getSessions: () => currentSessions,
+        getActiveSessionId: () => 'opened-child',
+        applySessions: (sessions) => {
+          currentSessions = sessions;
+        },
+      })
+    );
+
+    await operations.loadSessions();
+    flushSolid();
+
+    // A search result open in the chat survives the reload; other omitted sessions are pruned.
+    expect(currentSessions.map((item) => item.id)).toEqual(['listed', 'opened', 'opened-child']);
+  });
+
   it('does not prune any cached project history or queues when every folder is missing', async () => {
     const worktree = { ...session('worktree'), directory: '/other-worktree' };
     let currentSessions = [worktree];

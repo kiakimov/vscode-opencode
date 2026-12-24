@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.0.4 - December 2026
+
+### Fixes
+
+- A session that you mark active from search or another list shows in the Active filter, even when it is in another folder or older than the loaded pages.
+- An open chat from search or another folder stays open when the session list reloads. Before, typing in it could leave an empty New Session tab.
+- A chat tab whose session fails to open stays on that session instead of becoming an empty New session draft. Opening the session again retries in the same tab, so failed attempts no longer add drafts to the session list.
+
 ## 3.0.3 - December 2026
 
 ### Features

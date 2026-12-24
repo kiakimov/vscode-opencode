@@ -26,6 +26,7 @@ import {
   shouldShowSessionHeaderBadge,
 } from './chat/SessionListView';
 import { isEmptySession } from '../lib/empty-session';
+import { startNewChatDraft } from '../lib/new-chat-draft';
 import { client } from '../lib/client';
 import { openBackgroundProcessView } from '../lib/background-process-view';
 import { openSubagentSessionsView, subagentSessionsRequest } from '../lib/subagent-sessions-view';
@@ -2407,7 +2408,7 @@ describe('header status badges', () => {
     expect(state.activeSessionId).toBe('session-2');
   });
 
-  it('preserves the saved editor route during directory activation and publishes the fallback if it fails', async () => {
+  it('keeps the session route of an editor tab whose session fails to open and retries on reopen', async () => {
     const savedRoute = { type: 'session', sessionId: 'to-restore' };
     let webviewState: TestWebviewState = { 'opencode.lastOpenedView': savedRoute };
     hostWindow.__vscodeWebviewState = {
@@ -2428,19 +2429,83 @@ describe('header status badges', () => {
       finishActivation = resolve;
     });
     const select = vi.spyOn(openCodeModule, 'selectSession').mockReturnValue(activation);
-    setConnectionInitialized(true);
-    flushSolid();
-    renderChat();
-    expect(select).toHaveBeenCalledExactlyOnceWith('to-restore', {
-      directory: '/another-workspace',
-    });
-    expect(webviewState['opencode.lastOpenedView']).toEqual(savedRoute);
+    const send = vi.fn<(message: WebviewMessage) => void>();
+    // SAFETY: The fixture provides the bridge callback used by postMessage.
+    const bridgeWindow = window as {
+      __sendToExtension?: (message: WebviewMessage) => void;
+    };
+    const previousSend = bridgeWindow.__sendToExtension;
+    bridgeWindow.__sendToExtension = send;
+    try {
+      setConnectionInitialized(true);
+      flushSolid();
+      renderChat();
+      expect(select).toHaveBeenCalledExactlyOnceWith('to-restore', {
+        directory: '/another-workspace',
+      });
+      expect(webviewState['opencode.lastOpenedView']).toEqual(savedRoute);
 
-    // Failed activation settles selectSession without changing the active ID.
-    finishActivation();
-    await activation;
-    flushSolid();
-    expect(webviewState['opencode.lastOpenedView']).toMatchObject({ type: 'new-session' });
+      // Failed activation settles selectSession without changing the active ID. The tab stays
+      // on its session, so the host does not list it as an empty draft.
+      finishActivation();
+      const routes = () =>
+        send.mock.calls.flatMap(([message]) =>
+          message.type === 'editor/route-changed' ? [message.payload.route] : []
+        );
+      await vi.waitFor(() => {
+        flushSolid();
+        expect(routes()).toEqual([
+          { type: 'session', sessionId: 'to-restore', directory: '/another-workspace' },
+        ]);
+      });
+      expect(webviewState['opencode.lastOpenedView']).toMatchObject({
+        type: 'session',
+        sessionId: 'to-restore',
+      });
+
+      // Opening the session again reaches this tab, which retries the load. Selection marks the
+      // session active before its history fails to load; the tab still waits for a real load.
+      const reopen = () => {
+        window.dispatchEvent(
+          new MessageEvent('message', { data: { type: 'command/highlight-session' } })
+        );
+        flushSolid();
+      };
+      select.mockImplementationOnce(async (id) => {
+        setState(storePath('activeSessionId', id));
+        return false;
+      });
+      reopen();
+      expect(select).toHaveBeenCalledTimes(2);
+      expect(select).toHaveBeenLastCalledWith('to-restore', { directory: '/another-workspace' });
+      await vi.waitFor(() => {
+        flushSolid();
+        expect(state.activeSessionId).toBe('to-restore');
+      });
+      expect(routes().at(-1)).toEqual({
+        type: 'session',
+        sessionId: 'to-restore',
+        directory: '/another-workspace',
+      });
+      select.mockResolvedValueOnce(true);
+      reopen();
+      expect(select).toHaveBeenCalledTimes(3);
+      await Promise.resolve();
+      await Promise.resolve();
+      flushSolid();
+      // A loaded session is an ordinary tab; opening it again only highlights it.
+      reopen();
+      expect(select).toHaveBeenCalledTimes(3);
+      setState(storePath('activeSessionId', null));
+      flushSolid();
+
+      // A new chat started in the tab reports a draft as before.
+      startNewChatDraft();
+      flushSolid();
+      expect(webviewState['opencode.lastOpenedView']).toMatchObject({ type: 'new-session' });
+    } finally {
+      bridgeWindow.__sendToExtension = previousSend;
+    }
   });
 
   it('persists the confirmed editor session route for panel serialization', () => {

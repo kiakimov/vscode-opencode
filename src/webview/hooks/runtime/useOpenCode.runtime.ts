@@ -56,8 +56,12 @@ export async function refreshSessionMcps(sessionId?: string | null) {
   await getCurrentOpenCodeRuntime().refreshSessionMcps(sessionId);
 }
 
-export async function selectSession(id: string, options?: SessionSelectionOptions) {
-  await getCurrentOpenCodeRuntime().selectSession(id, options);
+/** Resolves true when the session's history loaded and it is still the selected one. */
+export async function selectSession(
+  id: string,
+  options?: SessionSelectionOptions
+): Promise<boolean | void> {
+  return getCurrentOpenCodeRuntime().selectSession(id, options);
 }
 
 export async function loadFullSessionHistory(sessionId: string) {

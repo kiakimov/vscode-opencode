@@ -6,6 +6,7 @@ import { storePath } from '@solidjs/signals';
 import { normalizeSessionTitle } from '../../../shared/session-title';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import { renameSession } from '../../hooks/useOpenCode';
+import { setSessionWorking } from '../../lib/working-sessions';
 import { postMessage } from '../../lib/bridge';
 import { observePopupViewport, placeMenuAtPoint } from '../../lib/popup-position';
 import { client } from '../../lib/client';
@@ -179,12 +180,11 @@ export function SessionActionsMenu(props: {
   const isTodo = () => state.todoSessionIds.includes(props.session.id);
   const isWorking = () => state.workingSessionIds.includes(props.session.id);
   const toggleWorkingSession = async () => {
-    const { id, directory } = props.session;
+    const session = props.session;
     const active = !isWorking();
     props.state.close();
     try {
-      const ids = await client.opencode.session.setWorkingSession(id, active, directory);
-      setState(storePath('workingSessionIds', ids));
+      await setSessionWorking(session, active);
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     }

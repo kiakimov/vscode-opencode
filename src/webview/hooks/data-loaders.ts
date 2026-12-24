@@ -694,6 +694,17 @@ export function createDataLoaderOperations(deps: {
           const isMovedConversationSubagent = (session: Session) =>
             pendingChainIds.has(session.id) ||
             Boolean(activeRootId && movedConversationChainFor(session.id)?.rootId === activeRootId);
+          // The catalog lists only its scope, so a conversation opened from search or another
+          // folder is missing from it. Keep the open conversation with its parents, or a reload
+          // would close the chat while the user works in it.
+          const openChainIds = new Set<string>();
+          for (
+            let sessionId = activeSessionId;
+            sessionId && !openChainIds.has(sessionId);
+            sessionId = previousById.get(sessionId)?.parentID ?? null
+          ) {
+            openChainIds.add(sessionId);
+          }
           const nextSessions = [
             ...reconciled,
             ...deps
@@ -702,7 +713,8 @@ export function createDataLoaderOperations(deps: {
                 (session) =>
                   !retainedIds.has(session.id) &&
                   (((hasMore || incomplete) && shouldRetainPreviousSession(session)) ||
-                    isMovedConversationSubagent(session))
+                    isMovedConversationSubagent(session) ||
+                    openChainIds.has(session.id))
               ),
           ];
           if (!hasMore) {

@@ -552,14 +552,46 @@ describe('session list preferences', () => {
       await vi.waitFor(() => expect(appState.workingSessionIds).toEqual([]));
       expect(setWorkingSession).toHaveBeenCalledExactlyOnceWith('working', false, '/repo');
       expect(action('working').getAttribute('aria-label')).toBe('Mark active: working');
+      expect(appState.workingSessionRecords).toEqual([]);
 
       click(action('historical'));
       await vi.waitFor(() => expect(appState.workingSessionIds).toEqual(['historical']));
       expect(setWorkingSession).toHaveBeenLastCalledWith('historical', true, '/repo');
+      // A row from search keeps its session record, so the Active filter can show it.
+      expect(appState.workingSessionRecords.map((record) => record.id)).toEqual(['historical']);
       expect(action('historical').getAttribute('aria-label')).toBe('Close session: historical');
     } finally {
       setWorkingSession.mockRestore();
       applyState(storePath('workingSessionIds', []));
+      applyState(storePath('workingSessionRecords', []));
+    }
+  });
+
+  it('shows Active sessions marked from rows outside the loaded catalog', () => {
+    applyState(storePath('sessions', [session('loaded', Date.now() - 2_000)]));
+    applyState(storePath('workingSessionIds', ['loaded', 'searched', 'unmarked']));
+    applyState(
+      storePath('workingSessionRecords', [
+        session('searched', Date.now() - 1_000, { directory: '/other-folder' }),
+        session('unmarked-record', Date.now()),
+      ])
+    );
+    try {
+      cleanup = render(() => <SessionListView sessionFilter="active" />, container);
+      flushSolid();
+      expect(
+        Array.from(container.querySelectorAll('.session-item')).map((row) =>
+          row.getAttribute('data-session-id')
+        )
+      ).toEqual(['searched', 'loaded']);
+      // The default list still shows only the loaded catalog.
+      cleanup();
+      cleanup = render(() => <SessionListView />, container);
+      flushSolid();
+      expect(container.querySelector('[data-session-id="searched"]')).toBeNull();
+    } finally {
+      applyState(storePath('workingSessionIds', []));
+      applyState(storePath('workingSessionRecords', []));
     }
   });
 

@@ -39,7 +39,7 @@ import { ChatWorkspace } from './chat/ChatWorkspace';
 import { ConnectionSetup, type ConnectionChoice } from './ConnectionSetup';
 import { createProviderSetupPrompt } from './chat/provider-setup-prompt';
 import { ralphStore } from '../lib/stores/ralph-store';
-import { newChatDirectory } from '../lib/new-chat-draft';
+import { newChatDirectory, newChatOpened } from '../lib/new-chat-draft';
 import { shouldHideEmptySessionFromList } from '../lib/empty-session';
 import {
   createStableSessionIndicators,
@@ -134,6 +134,10 @@ function isDirectlyRunningSession(session: Session, compactingSessionIds: Readon
  * stop or error, and must not return the tab to the session it first opened.
  */
 const reconciledInitialRoutes = new WeakSet<WebviewRoute>();
+/** Initial session routes whose session loaded; a remounted chat must not report them unopened. */
+const openedInitialRoutes = new WeakSet<WebviewRoute>();
+/** New-chat generation when each initial route arrived; a later new chat replaces the route. */
+const newChatBaselines = new WeakMap<WebviewRoute, number>();
 
 export function Chat(props: { firstConnection?: boolean } = {}) {
   const webviewContext = readWebviewInstanceContext();
@@ -488,38 +492,84 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
 
   let preRestoreSessionId: string | null | undefined;
   const [restoreSettled, setRestoreSettled] = createSignal(false);
+  // A tab opened for a session that never loads keeps that session's route, so the host does not
+  // list it as an empty draft and opening the session again reuses this tab to retry. Only a
+  // confirmed load counts: selection marks the session active before its history loads.
+  const editorInitialRoute = webviewContext?.initialRoute;
+  if (editorInitialRoute && !newChatBaselines.has(editorInitialRoute)) {
+    newChatBaselines.set(editorInitialRoute, newChatOpened());
+  }
+  const [initialRouteOpened, setInitialRouteOpened] = createSignal(
+    Boolean(editorInitialRoute && openedInitialRoutes.has(editorInitialRoute))
+  );
+  let unopenedRoute: Extract<WebviewRoute, { type: 'session' }> | null = null;
+  const openInitialRoute = (route: Extract<WebviewRoute, { type: 'session' }>) =>
+    (route.directory
+      ? selectSession(route.sessionId, { directory: route.directory })
+      : selectSession(route.sessionId)
+    ).then((opened) => {
+      if (!opened) return;
+      openedInitialRoutes.add(route);
+      setInitialRouteOpened(true);
+    });
   createEffect(
     () => {
       if (!isEditorSurface || !connectionInitialized()) return null;
       const sessionId = state.activeSessionId;
+      const initialRoute = webviewContext.initialRoute;
+      const unopened =
+        initialRoute.type === 'session' &&
+        !initialRouteOpened() &&
+        newChatOpened() === newChatBaselines.get(initialRoute) &&
+        (!sessionId || sessionId === initialRoute.sessionId);
       const title = activeSession()?.title;
       const directory = sessionId ? activeSession()?.directory : newChatDirectory();
       const rootSessionId = sessionId ? getSessionTreeRootId(sessionId) || sessionId : undefined;
-      const initialRoute = webviewContext.initialRoute;
       const restorePending =
         initialRoute.type === 'session' &&
         initialRoute.sessionId !== sessionId &&
         !restoreSettled();
-      return { sessionId, title, directory, rootSessionId, initialRoute, restorePending };
+      return { sessionId, title, directory, rootSessionId, initialRoute, restorePending, unopened };
     },
     (route) => {
       if (!route) return;
       const { sessionId, title, directory, rootSessionId, initialRoute } = route;
+      unopenedRoute = route.unopened && initialRoute.type === 'session' ? initialRoute : null;
       if (!reconciledInitialRoutes.has(initialRoute)) {
         reconciledInitialRoutes.add(initialRoute);
         if (initialRoute.type === 'session' && initialRoute.sessionId !== sessionId) {
           preRestoreSessionId = sessionId;
-          void (
-            initialRoute.directory
-              ? selectSession(initialRoute.sessionId, { directory: initialRoute.directory })
-              : selectSession(initialRoute.sessionId)
-          ).finally(() => setRestoreSettled(true));
+          void openInitialRoute(initialRoute).finally(() => setRestoreSettled(true));
+          return;
+        }
+        // The chat already shows the session, as after a remount.
+        if (initialRoute.type === 'session' && sessionId) {
+          openedInitialRoutes.add(initialRoute);
+          setInitialRouteOpened(true);
           return;
         }
       }
       // A selection can wait for directory activation. Don't serialize the old route in that gap.
       if (route.restorePending && preRestoreSessionId === sessionId) return;
       preRestoreSessionId = undefined;
+      if (unopenedRoute) {
+        const { type, sessionId: unopenedId, directory: unopenedDirectory } = unopenedRoute;
+        const sessionRoute = unopenedDirectory
+          ? { type, sessionId: unopenedId, directory: unopenedDirectory }
+          : { type, sessionId: unopenedId };
+        persistLastOpenedView(sessionRoute);
+        postMessage({
+          type: 'editor/route-changed',
+          payload: {
+            route: {
+              ...sessionRoute,
+              rootSessionId: unopenedRoute.rootSessionId,
+              title: title ?? unopenedRoute.title,
+            },
+          },
+        });
+        return;
+      }
       persistLastOpenedView(
         sessionId
           ? directory
@@ -794,6 +844,11 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     const cleanups: Array<() => void> = [];
 
     const disposeBridge = onMessage((message) => {
+      // Opening the session again targets this tab, so retry the load that failed before.
+      if (message.type === 'command/highlight-session' && unopenedRoute) {
+        void openInitialRoute(unopenedRoute);
+        return;
+      }
       if (message.type === 'command/navigate-history') {
         navigateHistory(message.payload.direction);
         return;

@@ -172,6 +172,8 @@ export interface AppState {
   /** Sessions marked to come back to; the host clears a marker on the session's next prompt. */
   todoSessionIds: string[];
   workingSessionIds: string[];
+  /** Sessions marked Active from rows outside the loaded catalog, such as search results. */
+  workingSessionRecords: Session[];
   pendingQuestionSessionIds: string[];
   recycleBinEntries: RecycleBinEntry[];
   activeSessionId: string | null;
@@ -533,6 +535,7 @@ export function createAppState(): AppStateInstance {
     pinnedSessionIds: initialWebviewState.pinnedSessionIds ?? [],
     todoSessionIds: initialWebviewState.todoSessionIds ?? [],
     workingSessionIds: initialWebviewState.workingSessionIds ?? [],
+    workingSessionRecords: [],
     pendingQuestionSessionIds: [],
     recycleBinEntries: initialWebviewState.recycleBinEntries ?? [],
     activeSessionId: null,

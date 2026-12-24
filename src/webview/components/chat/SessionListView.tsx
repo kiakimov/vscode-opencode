@@ -47,6 +47,7 @@ import {
   loadMoreSessions,
   reloadSessions,
 } from '../../hooks/useOpenCode';
+import { setSessionWorking } from '../../lib/working-sessions';
 import { normalizeSessionTitle } from '../../../shared/session-title';
 import {
   DEFAULT_SESSION_ARCHIVE_AFTER_DAYS,
@@ -1633,7 +1634,9 @@ export function SessionListView(props: {
   // ones that a folder filter hides, child sessions, and sessions in the Recycle Bin never do.
   const hasUnloadedActiveSessions = createMemo(() => {
     if (!activeOnly()) return false;
-    const known = new Set(state.sessions.map((session) => session.id));
+    const known = new Set(
+      [...state.sessions, ...state.workingSessionRecords].map((session) => session.id)
+    );
     for (const sessionId of getRecycleBinSessionIds(state.recycleBinEntries || [])) {
       known.add(sessionId);
     }
@@ -1643,8 +1646,22 @@ export function SessionListView(props: {
     const filter = props.sessionFilter;
     if (filter === 'active') {
       const ids = new Set(state.workingSessionIds);
-      return visibleSessionsForList().filter(
+      const loaded = visibleSessionsForList().filter(
         (session) => ids.has(session.id) && isPrimarySession(session)
+      );
+      const loadedIds = new Set(state.sessions.map((session) => session.id));
+      // Rows marked Active from search or another folder may be outside the loaded catalog.
+      const remembered = state.workingSessionRecords.filter(
+        (session) =>
+          ids.has(session.id) &&
+          !loadedIds.has(session.id) &&
+          isPrimarySession(session) &&
+          isVisibleSession(session) &&
+          matchesFolderFilter(session.directory, session.workspaceScope)
+      );
+      if (remembered.length === 0) return loaded;
+      return [...loaded, ...remembered].toSorted(
+        (left, right) => right.time.updated - left.time.updated
       );
     }
     return filter
@@ -2833,10 +2850,8 @@ function SessionListItem(props: {
     );
   };
   const toggleWorking = async () => {
-    const { id, directory } = props.session;
     try {
-      const ids = await client.opencode.session.setWorkingSession(id, !isWorking(), directory);
-      setState(storePath('workingSessionIds', ids));
+      await setSessionWorking(props.session, !isWorking());
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     }
