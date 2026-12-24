@@ -1066,6 +1066,44 @@ $$`,
     });
   });
 
+  it('keeps an open disclosure body in the streaming tail until the disclosure closes', () => {
+    const intro = 'Intro paragraph.';
+    const open = `${intro}\n\n<details>\n<summary>Explored</summary>\n\nInspected files.\n\nMore`;
+    expect(splitStreamingMarkdownContent(open)).toEqual({
+      stableContent: intro,
+      tailContent: open.slice(intro.length + 2),
+    });
+
+    const closed = `${intro}\n\n<details>\n<summary>Explored</summary>\n\nInspected files.\n\n</details>\n\nTail`;
+    expect(splitStreamingMarkdownContent(closed)).toEqual({
+      stableContent: closed.slice(0, closed.indexOf('\n\nTail')),
+      tailContent: 'Tail',
+    });
+  });
+
+  it.each(['``</details>``', '`` a `</details>` b ``', '`</details>`'])(
+    'keeps a disclosure open past the literal %s inside it',
+    (literal) => {
+      const intro = 'Intro paragraph.';
+      const open = `${intro}\n\n<details>\n<summary>Example</summary>\n\nUse ${literal} literally.\n\nStill hidden`;
+      expect(splitStreamingMarkdownContent(open)).toEqual({
+        stableContent: intro,
+        tailContent: open.slice(intro.length + 2),
+      });
+    }
+  );
+
+  it.each(['`<details>`', '``<details>``', '\\<details>'])(
+    'does not treat %s as an open disclosure when choosing streaming boundaries',
+    (literal) => {
+      const stableContent = `Literal ${literal} text.`;
+      expect(splitStreamingMarkdownContent(`${stableContent}\n\nTail`)).toEqual({
+        stableContent,
+        tailContent: 'Tail',
+      });
+    }
+  );
+
   it('renders indented text as prose while preserving fenced code blocks', () => {
     const indentedHtml = __parseMarkdownForTests(
       'Failure details\n\n    Error: expected 37\n    Received: 36.71875',

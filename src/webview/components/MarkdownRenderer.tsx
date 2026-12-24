@@ -115,6 +115,7 @@ type StreamingMarkdownScanState = {
   resumeLastBoundary: number | null;
   resumeOpenFence: MarkdownFenceState | null;
   resumeOpenMath: boolean;
+  resumeOpenDetails: number;
 };
 
 type MarkdownRenderSegments = StreamingMarkdownSegments & {
@@ -1332,6 +1333,49 @@ function scanMathBlockLine(line: string, openMath: boolean): boolean {
   return line.startsWith('$$') && !DISPLAY_MATH_BLOCK_RE.test(line);
 }
 
+// Inline code and escaped tags are text, so they cannot open or close a disclosure.
+const DETAILS_OPEN_RE = /(?<!\\)<details(?=[\s>]|$)/gi;
+const DETAILS_CLOSE_RE = /(?<!\\)<\/details\s*>/gi;
+
+// A code span closes only with a backtick run of its opening length, so ``</details>`` stays literal.
+function stripCodeSpans(line: string): string {
+  let result = '';
+  let cursor = 0;
+  while (cursor < line.length) {
+    const open = line.indexOf('`', cursor);
+    if (open === -1) break;
+    let openEnd = open + 1;
+    while (line[openEnd] === '`') openEnd += 1;
+    let closeEnd = -1;
+    if (!isEscapedMarkdownDelimiter(line, open, 0)) {
+      for (let next = line.indexOf('`', openEnd); next !== -1; next = line.indexOf('`', next)) {
+        let end = next + 1;
+        while (line[end] === '`') end += 1;
+        if (end - next === openEnd - open) {
+          closeEnd = end;
+          break;
+        }
+        next = end;
+      }
+    }
+    if (closeEnd === -1) {
+      result += line.slice(cursor, openEnd);
+      cursor = openEnd;
+    } else {
+      result += line.slice(cursor, open);
+      cursor = closeEnd;
+    }
+  }
+  return result + line.slice(cursor);
+}
+
+function scanDetailsDepth(line: string, depth: number): number {
+  const text = stripCodeSpans(line);
+  const opened = text.match(DETAILS_OPEN_RE)?.length ?? 0;
+  const closed = text.match(DETAILS_CLOSE_RE)?.length ?? 0;
+  return Math.max(0, depth + opened - closed);
+}
+
 function scanLastSafeMarkdownBoundary(
   content: string,
   previousState?: StreamingMarkdownScanState | null
@@ -1345,11 +1389,15 @@ function scanLastSafeMarkdownBoundary(
   // SAFETY: The surrounding shape or discriminator check establishes the MarkdownFenceState contract used below.
   let openFence = null as MarkdownFenceState | null;
   let openMath = false;
+  // A boundary inside an open disclosure moves its body out of the collapsed element until
+  // `</details>` arrives, so the content above jumps when the body folds away.
+  let openDetails = 0;
   if (previousState && content.startsWith(previousState.content)) {
     index = previousState.resumeIndex;
     lastBoundary = previousState.resumeLastBoundary;
     openFence = cloneFenceState(previousState.resumeOpenFence);
     openMath = previousState.resumeOpenMath;
+    openDetails = previousState.resumeOpenDetails;
   }
 
   let resumeIndex = 0;
@@ -1357,12 +1405,14 @@ function scanLastSafeMarkdownBoundary(
   // SAFETY: The surrounding shape or discriminator check establishes the MarkdownFenceState contract used below.
   let resumeOpenFence = null as MarkdownFenceState | null;
   let resumeOpenMath = false;
+  let resumeOpenDetails = 0;
 
   while (index < content.length) {
     resumeIndex = index;
     resumeLastBoundary = lastBoundary;
     resumeOpenFence = cloneFenceState(openFence);
     resumeOpenMath = openMath;
+    resumeOpenDetails = openDetails;
 
     const nextBreak = content.indexOf('\n', index);
     const lineEnd = nextBreak === -1 ? content.length : nextBreak;
@@ -1373,6 +1423,8 @@ function scanLastSafeMarkdownBoundary(
 
     if (!openFence && (openMath || line.startsWith('$$'))) {
       openMath = scanMathBlockLine(line, openMath);
+    } else if (!openFence && !fenceMatch) {
+      openDetails = scanDetailsDepth(line, openDetails);
     } else if (fenceMatch) {
       const marker = fenceMatch[1]!;
       if (!openFence) {
@@ -1384,10 +1436,16 @@ function scanLastSafeMarkdownBoundary(
 
     const nextIndex = nextBreak === -1 ? content.length : nextBreak + 1;
     const closedFence = wasInsideFence && openFence === null;
-    if (closedFence && nextIndex < content.length) {
+    if (closedFence && openDetails === 0 && nextIndex < content.length) {
       lastBoundary = nextIndex;
     }
-    if (!openFence && !openMath && line.trim().length === 0 && nextIndex < content.length) {
+    if (
+      !openFence &&
+      !openMath &&
+      openDetails === 0 &&
+      line.trim().length === 0 &&
+      nextIndex < content.length
+    ) {
       lastBoundary = nextIndex;
     }
 
@@ -1404,6 +1462,7 @@ function scanLastSafeMarkdownBoundary(
     resumeLastBoundary,
     resumeOpenFence,
     resumeOpenMath,
+    resumeOpenDetails,
   };
 }
 

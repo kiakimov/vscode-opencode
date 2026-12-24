@@ -8,6 +8,7 @@ import {
   mixRgb,
   parseThemeColor,
   readableTextColor,
+  syncAccentColor,
   syncReadableTextColors,
   syncSurfaceContrastClass,
   themeClassName,
@@ -274,5 +275,44 @@ describe('readable text colors', () => {
     expect(placeholder && contrastRatio(placeholder, [0xee, 0xee, 0xee])).toBeGreaterThanOrEqual(
       4.5
     );
+  });
+});
+
+describe('accent color', () => {
+  beforeEach(() => {
+    for (const prop of [
+      '--vscode-focusBorder',
+      '--vscode-button-background',
+      '--color-vscode-accent',
+    ])
+      document.body.style.removeProperty(prop);
+  });
+
+  it('uses the button color when the theme makes the focus border transparent', () => {
+    document.body.style.setProperty('--vscode-focusBorder', '#FFFFFF00');
+    document.body.style.setProperty('--vscode-button-background', '#AD8301');
+
+    syncAccentColor();
+
+    expect(document.body.style.getPropertyValue('--color-vscode-accent')).toBe('rgb(173, 131, 1)');
+  });
+
+  it('keeps a visible focus border and clears an earlier override', () => {
+    document.body.style.setProperty('--vscode-focusBorder', '#FFFFFF00');
+    document.body.style.setProperty('--vscode-button-background', '#AD8301');
+    syncAccentColor();
+
+    document.body.style.setProperty('--vscode-focusBorder', '#0078D4');
+    syncAccentColor();
+
+    expect(document.body.style.getPropertyValue('--color-vscode-accent')).toBe('');
+  });
+
+  it('keeps the stylesheet fallback when the theme defines no focus border', () => {
+    document.body.style.setProperty('--vscode-button-background', '#AD8301');
+
+    syncAccentColor();
+
+    expect(document.body.style.getPropertyValue('--color-vscode-accent')).toBe('');
   });
 });

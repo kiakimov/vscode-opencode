@@ -274,6 +274,23 @@ export function syncReadableTextColors(body: HTMLElement = document.body) {
   );
 }
 
+const VISIBLE_ACCENT_MIN_ALPHA = 0.1;
+
+/**
+ * Accent tints, borders, and highlights derive from focusBorder. Themes such as Flexoki set it
+ * to fully transparent, which erases all of them, so those themes use their button color instead.
+ */
+export function syncAccentColor(body: HTMLElement = document.body) {
+  const styles = getComputedStyle(body);
+  const focusBorder = parseThemeColorAlpha(styles.getPropertyValue('--vscode-focusBorder'));
+  const button = parseThemeColorAlpha(styles.getPropertyValue('--vscode-button-background'));
+  if (focusBorder && focusBorder.alpha < VISIBLE_ACCENT_MIN_ALPHA && button) {
+    setStyleProp(body, '--color-vscode-accent', rgbString(button.color));
+  } else {
+    clearStyleProp(body, '--color-vscode-accent');
+  }
+}
+
 export function isFlatDarkSurface(inputBackground: string, sideBarBackground: string): boolean {
   const input = parseThemeColor(inputBackground);
   const sidebar = parseThemeColor(sideBarBackground);
@@ -296,6 +313,7 @@ export function observeSurfaceContrast(body: HTMLElement = document.body): () =>
   const sync = () => {
     syncSurfaceContrastClass(body);
     syncReadableTextColors(body);
+    syncAccentColor(body);
   };
   let queued = false;
   const schedule = () => {

@@ -105,12 +105,22 @@ afterEach(() => {
 });
 
 describe('CompletionMenu', () => {
-  it('shows selected command help in a separate panel above the scrollable menu', () => {
+  it('shows the selected command description and help in a panel above the scrollable menu', () => {
     const [selectedIndex, setSelectedIndex] = createSignal(0);
+    const reviewItem: CompletionItem = {
+      ...slashItem,
+      key: 'slash-review',
+      name: 'review',
+      description: 'Review the current changes',
+    };
     cleanup = render(
       () => (
         <CompletionMenu
-          items={[{ ...slashItem, help: 'OpenCode decides where this runs.' }, agentItem]}
+          items={[
+            { ...slashItem, help: 'OpenCode decides where this runs.' },
+            reviewItem,
+            agentItem,
+          ]}
           selectedIndex={selectedIndex()}
           onSelect={vi.fn()}
         />
@@ -120,11 +130,114 @@ describe('CompletionMenu', () => {
     flushSolid();
     const help = container?.querySelector('[role="note"]');
     const menu = container?.querySelector('.composer-completion-menu');
-    expect(help?.textContent).toBe('OpenCode decides where this runs.');
+    expect(help?.querySelector('.composer-completion-help-description')?.textContent).toBe(
+      'Show the current plan'
+    );
+    expect(help?.querySelector('.composer-completion-help-note')?.textContent).toBe(
+      'OpenCode decides where this runs.'
+    );
     expect(help?.parentElement).toBe(menu?.parentElement);
     expect(help?.nextElementSibling).toBe(menu);
     expect(menu?.contains(help ?? null)).toBe(false);
-    expect(menu?.querySelectorAll('button')).toHaveLength(2);
+    expect(menu?.querySelectorAll('button')).toHaveLength(3);
+
+    // A description that fits its row is not repeated.
+    setSelectedIndex(1);
+    flushSolid();
+    expect(container?.querySelector('[role="note"]')).toBeNull();
+
+    setSelectedIndex(2);
+    flushSolid();
+    expect(container?.querySelector('[role="note"]')).toBeNull();
+  });
+
+  it('updates the open panel when moving between commands that share the same help', () => {
+    const help = 'OpenCode decides where this runs.';
+    const [selectedIndex, setSelectedIndex] = createSignal(0);
+    cleanup = render(
+      () => (
+        <CompletionMenu
+          items={[
+            { ...slashItem, help },
+            {
+              ...slashItem,
+              key: 'slash-audit',
+              name: 'audit',
+              description: 'Audit the repo',
+              help,
+            },
+          ]}
+          selectedIndex={selectedIndex()}
+          onSelect={vi.fn()}
+        />
+      ),
+      container!
+    );
+    flushSolid();
+    const panel = container?.querySelector('[role="note"]');
+    expect(panel?.querySelector('.composer-completion-help-description')?.textContent).toBe(
+      'Show the current plan'
+    );
+
+    setSelectedIndex(1);
+    flushSolid();
+    expect(container?.querySelector('[role="note"]')).toBe(panel);
+    expect(panel?.querySelector('.composer-completion-help-description')?.textContent).toBe(
+      'Audit the repo'
+    );
+    expect(panel?.querySelector('.composer-completion-help-note')?.textContent).toBe(help);
+  });
+
+  it('shows a truncated skill description from $ suggestions in the panel', () => {
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500);
+    const skillItem: CompletionItem = {
+      key: 'skill:browser',
+      type: 'skill',
+      name: 'browser',
+      aliases: [],
+      description: 'Automate browser interactions with a long description',
+      action: vi.fn(),
+      source: 'skill',
+    };
+    cleanup = render(
+      () => <CompletionMenu items={[skillItem]} selectedIndex={0} onSelect={vi.fn()} />,
+      container!
+    );
+    flushSolid();
+
+    expect(
+      container?.querySelector('[role="note"] .composer-completion-help-description')?.textContent
+    ).toBe('Automate browser interactions with a long description');
+  });
+
+  it('shows a truncated command description in full in the panel', () => {
+    // jsdom has no layout, so report a description wider than its row.
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockReturnValue(500);
+    const [selectedIndex, setSelectedIndex] = createSignal(0);
+    const longItem: CompletionItem = {
+      ...slashItem,
+      key: 'slash-review',
+      name: 'review',
+      description: 'Review the current changes with a long description that the row truncates',
+    };
+    cleanup = render(
+      () => (
+        <CompletionMenu
+          items={[longItem, agentItem]}
+          selectedIndex={selectedIndex()}
+          onSelect={vi.fn()}
+        />
+      ),
+      container!
+    );
+    flushSolid();
+
+    const help = container?.querySelector('[role="note"]');
+    expect(help?.querySelector('.composer-completion-help-description')?.textContent).toBe(
+      'Review the current changes with a long description that the row truncates'
+    );
+    expect(help?.querySelector('.composer-completion-help-note')).toBeNull();
+
     setSelectedIndex(1);
     flushSolid();
     expect(container?.querySelector('[role="note"]')).toBeNull();

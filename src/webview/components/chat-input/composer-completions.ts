@@ -498,12 +498,8 @@ export function createComposerCompletions(options: CompletionOptions) {
   function moveCompletionSelection(direction: 1 | -1) {
     const items = composerCompletions();
     if (items.length === 0) return;
-    setCompletionIndex((current) => {
-      const next = current + direction;
-      if (next < 0) return items.length - 1;
-      if (next >= items.length) return 0;
-      return next;
-    });
+    // The list is bounded: the selection stops at the first and last items instead of wrapping.
+    setCompletionIndex((current) => Math.max(0, Math.min(current + direction, items.length - 1)));
   }
 
   // Accepts the highlighted item; /skills and /problems keep completions open for sub-items.

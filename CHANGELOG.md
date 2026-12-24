@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.0.7 - December 2026
+
+### Fixes
+
+- The panel above slash-command suggestions follows the highlighted command. It shows the full description of a server command or of any command whose description the row truncates. Before, every server command showed the same note.
+- Up and Down stop at the first and last suggestions instead of jumping to the other end of the list.
+- Themes with a transparent focus border, such as Flexoki, use their button color for accent tints, borders, and highlights. Before, these were invisible in such themes.
+- High-contrast themes mark the selected question answer with a frame.
+- Text that streams inside a `<details>` block stays folded until the block closes. Before, it showed below an empty disclosure and then folded away, so the text above moved down.
+
 ## 3.0.6 - December 2026
 
 ### Fixes

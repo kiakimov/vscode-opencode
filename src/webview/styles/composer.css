@@ -584,6 +584,15 @@
   overflow-wrap: anywhere;
 }
 
+.composer-completion-help-description {
+  color: var(--color-vscode-fg);
+  font-size: 12px;
+}
+
+.composer-completion-help-description + .composer-completion-help-note {
+  margin-top: 4px;
+}
+
 .composer-completion-item:hover {
   background: var(--color-vscode-hover);
   box-shadow: var(--color-vscode-hover) var(--composer-completion-scrollbar-inset) 0 0;

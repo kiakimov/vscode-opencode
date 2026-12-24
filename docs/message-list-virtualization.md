@@ -1293,6 +1293,10 @@ Direct input acquires ownership only when it can affect the transcript:
   a hidden marker at the root of a raw HTML segment can itself change trailing-block spacing.
   `markdown-streaming-append.spec.ts` streams the complete disclosure response one character at a time
   and checks the preceding paragraph on every frame. Escaped tags, comparisons, and code remain literal.
+- A streaming boundary must not fall inside an open `<details>` element. A blank line inside the
+  disclosure otherwise moves its body into the visible tail beside an empty collapsed element. When
+  `</details>` arrives, the body folds away and the content above moves down by its height. The
+  boundary scanner tracks open disclosures outside fences, inline code, and escaped tags.
 - Prose, list items, and headings use ordinary wrapping during streaming and after completion.
   `text-wrap: pretty` and `balance` redistribute earlier words whenever the unfinished block grows.
   Do not switch wrapping policy on settlement or virtual remount. The Markdown streaming regressions

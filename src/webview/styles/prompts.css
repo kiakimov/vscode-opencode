@@ -803,22 +803,9 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light)
   box-shadow: none;
 }
 
-body:is(.vscode-high-contrast, .vscode-high-contrast-light)
-  :is(
-    .toolbar-picker,
-    .chat-send-button.enabled,
-    .send-mode-options,
-    .question-btn,
-    .question-option,
-    .server-status-action-button
-  ) {
-  outline: 1px solid var(--color-vscode-contrast-border);
-  outline-offset: -1px;
-}
-
-body:is(.vscode-high-contrast, .vscode-high-contrast-light)
-  :is(button:focus-visible, input:focus-visible, textarea:focus-visible) {
-  outline: 2px solid var(--color-vscode-contrast-active-border);
+/* High-contrast selection fills can match the panel; answers have no outline, so mark the selection with a ring. */
+body:is(.vscode-high-contrast, .vscode-high-contrast-light) .question-option.selected {
+  box-shadow: inset 0 0 0 1px var(--color-vscode-contrast-active-border);
 }
 
 /* Permission Prompt */

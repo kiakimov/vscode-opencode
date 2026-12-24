@@ -5215,6 +5215,33 @@ describe('ChatInput', () => {
     }
   );
 
+  it('stops slash completion selection at both ends instead of wrapping', async () => {
+    setStateAndFlush('commands', [
+      { name: 'a-helper', description: 'Run zzvtest checks', template: 'Run checks' },
+      { name: 'zzvtest', description: 'Run tests', template: 'Run tests' },
+    ]);
+    setInputTextAndFlush('/zzv');
+
+    renderChatInput();
+
+    const editor = keyUpInDraft('v');
+    await settle();
+    const selectedTitle = () =>
+      container?.querySelector('.composer-completion-item.selected .composer-completion-title')
+        ?.textContent;
+    expect(selectedTitle()).toBe('/a-helper');
+
+    pressKey(editor, { key: 'ArrowUp' });
+    flushSolid();
+    expect(selectedTitle()).toBe('/a-helper');
+
+    pressKey(editor, { key: 'ArrowDown' });
+    flushSolid();
+    pressKey(editor, { key: 'ArrowDown' });
+    flushSolid();
+    expect(selectedTitle()).toBe('/zzvtest');
+  });
+
   it.each(
     ['skills', 'problems'].flatMap((name) =>
       ['click', 'Tab', 'Enter'].map((selection) => ({ name, selection }))

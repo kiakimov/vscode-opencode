@@ -456,6 +456,14 @@ test('keeps question choices and Submit visible with a transparent focus border,
     root.setProperty('--vscode-button-background', 'rgb(173, 131, 1)');
     root.setProperty('--opencode-chat-font-size', '15px');
   });
+  // Accent tints follow the button color when the focus border is transparent.
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        getComputedStyle(document.body).getPropertyValue('--color-vscode-accent').trim()
+      )
+    )
+    .toBe('rgb(173, 131, 1)');
   const choice = form.getByRole('radio', { name: 'Switch chat to Codex', exact: true });
   await choice.check();
 
@@ -499,6 +507,14 @@ for (const theme of ['high-contrast', 'high-contrast-light']) {
       text: getComputedStyle(element.closest('.question-prompt')!).color,
     }));
     expect(colors.border).toBe(colors.text);
+
+    // Answers have no outline, so the selected row carries the active contrast ring.
+    const ring = theme === 'high-contrast' ? 'rgb(243, 133, 24)' : 'rgb(15, 74, 133)';
+    const row = choice.locator('..');
+    await expect(row).toHaveCSS('box-shadow', `${ring} 0px 0px 0px 1px inset`);
+    await expect(
+      form.getByRole('radio', { name: 'Use separate Codex login', exact: true }).locator('..')
+    ).toHaveCSS('box-shadow', 'none');
   });
 }
 

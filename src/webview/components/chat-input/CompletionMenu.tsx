@@ -1,4 +1,4 @@
-import { createEffect, For, Show, onSettled } from 'solid-js';
+import { createEffect, createSignal, For, Show, onSettled, untrack } from 'solid-js';
 import { FileTypeIcon } from '../FileTypeIcon';
 import { FolderIcon } from '../FolderIcon';
 import { MaterialChipIcon } from '../MaterialChipIcon';
@@ -88,7 +88,16 @@ export function CompletionMenu(props: {
   let popupRef: HTMLDivElement | undefined;
   // oxlint-disable-next-line no-unassigned-vars
   let menuRef: HTMLDivElement | undefined;
+  let helpRef: HTMLDivElement | undefined;
   const itemRefs = new Map<string, HTMLButtonElement>();
+  const [selectedDescriptionTruncated, setSelectedDescriptionTruncated] = createSignal(false);
+  // The panel repeats a description only when the row truncates it; commands with help always
+  // show it so the panel visibly follows the selection.
+  const selectedDescription = () => {
+    const item = props.items[props.selectedIndex];
+    if (!item || !('name' in item)) return '';
+    return item.help || selectedDescriptionTruncated() ? item.description.trim() : '';
+  };
   const selectedHelp = () => {
     const item = props.items[props.selectedIndex];
     return item && 'help' in item ? item.help : undefined;
@@ -116,10 +125,39 @@ export function CompletionMenu(props: {
       clampPopupToViewport(popupRef);
     }
     updateScrollbarInset();
+    const key = untrack(() => props.items[props.selectedIndex]?.key);
+    measureSelectedDescription(key);
+    // The help panel or a resize can shrink the list without changing the selection.
+    // Manual scrolling keeps the height, so it does not snap back to the selected row.
+    if (menuRef && menuRef.clientHeight !== lastMenuHeight) scrollSelectedIntoView(key);
+  }
+
+  let lastMenuHeight = -1;
+
+  function scrollSelectedIntoView(key: string | undefined) {
+    const el = key !== undefined ? itemRefs.get(key) : undefined;
+    if (!menuRef) return;
+    lastMenuHeight = menuRef.clientHeight;
+    if (!el) return;
+    const elTop = el.offsetTop;
+    const elBottom = elTop + el.offsetHeight;
+    const viewTop = menuRef.scrollTop + COMPLETION_MENU_EDGE_INSET;
+    const viewBottom = menuRef.scrollTop + menuRef.clientHeight - COMPLETION_MENU_EDGE_INSET;
+    if (elTop < viewTop) {
+      menuRef.scrollTop = Math.max(0, elTop - COMPLETION_MENU_EDGE_INSET);
+    } else if (elBottom > viewBottom) {
+      menuRef.scrollTop = elBottom - menuRef.clientHeight + COMPLETION_MENU_EDGE_INSET;
+    }
+  }
+
+  function measureSelectedDescription(key: string | undefined) {
+    const detail =
+      key === undefined ? null : itemRefs.get(key)?.querySelector('.composer-completion-detail');
+    setSelectedDescriptionTruncated(!!detail && detail.scrollWidth > detail.clientWidth);
   }
 
   createEffect(
-    () => [props.anchorRect?.(), selectedHelp()],
+    () => [props.anchorRect?.(), selectedDescription(), selectedHelp()],
     () => {
       queueMicrotask(reposition);
     }
@@ -144,17 +182,10 @@ export function CompletionMenu(props: {
   createEffect(
     () => props.items[props.selectedIndex]?.key,
     (key) => {
-      const el = key !== undefined ? itemRefs.get(key) : undefined;
-      if (!el || !menuRef) return;
-      const elTop = el.offsetTop;
-      const elBottom = elTop + el.offsetHeight;
-      const viewTop = menuRef.scrollTop + COMPLETION_MENU_EDGE_INSET;
-      const viewBottom = menuRef.scrollTop + menuRef.clientHeight - COMPLETION_MENU_EDGE_INSET;
-      if (elTop < viewTop) {
-        menuRef.scrollTop = Math.max(0, elTop - COMPLETION_MENU_EDGE_INSET);
-      } else if (elBottom > viewBottom) {
-        menuRef.scrollTop = elBottom - menuRef.clientHeight + COMPLETION_MENU_EDGE_INSET;
-      }
+      measureSelectedDescription(key);
+      scrollSelectedIntoView(key);
+      // The panel stays mounted between commands, so a new description starts at its top.
+      if (helpRef) helpRef.scrollTop = 0;
     }
   );
 
@@ -185,12 +216,21 @@ export function CompletionMenu(props: {
 
   return (
     <div class="composer-completion-popup" ref={popupRef}>
-      <Show when={selectedHelp()}>
-        {(help) => (
-          <div class="composer-completion-help" role="note">
-            {help()}
-          </div>
-        )}
+      <Show when={selectedDescription() || selectedHelp()}>
+        <div
+          class="composer-completion-help"
+          role="note"
+          ref={(element) => {
+            helpRef = element;
+          }}
+        >
+          <Show when={selectedDescription()}>
+            <div class="composer-completion-help-description">{selectedDescription()}</div>
+          </Show>
+          <Show when={selectedHelp()}>
+            <div class="composer-completion-help-note">{selectedHelp()}</div>
+          </Show>
+        </div>
       </Show>
       <div class="composer-completion-menu" ref={menuRef}>
         <Show when={props.header}>
