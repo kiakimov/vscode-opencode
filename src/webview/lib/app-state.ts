@@ -175,6 +175,8 @@ export interface AppState {
   /** Sessions marked Active from rows outside the loaded catalog, such as search results. */
   workingSessionRecords: Session[];
   pendingQuestionSessionIds: string[];
+  /** Sessions with a permission request in any open folder, for session-list indicators. */
+  pendingPermissionSessionIds: string[];
   recycleBinEntries: RecycleBinEntry[];
   activeSessionId: string | null;
   transferredSessions: Record<string, string>;
@@ -537,6 +539,7 @@ export function createAppState(): AppStateInstance {
     workingSessionIds: initialWebviewState.workingSessionIds ?? [],
     workingSessionRecords: [],
     pendingQuestionSessionIds: [],
+    pendingPermissionSessionIds: [],
     recycleBinEntries: initialWebviewState.recycleBinEntries ?? [],
     activeSessionId: null,
     editorTabsOpen: initialWebviewState.editorTabsOpen ?? false,

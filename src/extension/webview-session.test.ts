@@ -46,6 +46,7 @@ type WebviewSessionState = Pick<
   | 'isSessionVisibleInWorkspace'
   | 'isSessionAttentionVisibleInWorkspace'
   | 'pending'
+  | 'pendingForUser'
   | 'replayBlockingRequests'
   | 'rootSessionIdFor'
 >;
@@ -142,6 +143,7 @@ function createSession(options?: {
       WebviewSessionState['isSessionAttentionVisibleInWorkspace']
     >(() => true),
     pending: new Map<string, PendingAttentionEntry>(),
+    pendingForUser: new Map<string, PendingAttentionEntry>(),
     replayBlockingRequests: vi.fn<WebviewSessionState['replayBlockingRequests']>(),
     rootSessionIdFor: vi.fn<WebviewSessionState['rootSessionIdFor']>((id) => id),
   } satisfies WebviewSessionState;
@@ -170,6 +172,7 @@ function createSession(options?: {
     context: {
       workspacePath: '/repo',
       workspaceDirectory: null as string | null,
+      workspaceFolders: undefined as Array<{ name: string; path: string }> | undefined,
       activeFile: null,
       selection: null,
       diagnostics: [],
@@ -280,7 +283,7 @@ describe('WebviewSession', () => {
     await session.handleReady();
     expect(bridge.post).toHaveBeenCalledWith({
       type: 'pending-question-sessions/sync',
-      payload: { sessionIds: ['nearby-child', 'nearby'] },
+      payload: { sessionIds: ['nearby', 'nearby-child'], permissionSessionIds: [] },
     });
 
     bridge.post.mockClear();
@@ -290,7 +293,43 @@ describe('WebviewSession', () => {
     session.postPendingQuestionSessions();
     expect(bridge.post).toHaveBeenCalledWith({
       type: 'pending-question-sessions/sync',
-      payload: { sessionIds: [] },
+      payload: { sessionIds: [], permissionSessionIds: [] },
+    });
+  });
+
+  it('marks questions and visible permissions in every open folder for the session list', async () => {
+    const { session, bridge, sessionState, contextProvider } = createSession();
+    contextProvider.context.workspacePath = '/repo-a';
+    contextProvider.context.workspaceDirectory = '/repo-a';
+    contextProvider.context.workspaceFolders = [
+      { name: 'Repo A', path: '/repo-a' },
+      { name: 'Repo B', path: '/repo-b' },
+    ];
+    // Each session belongs to one folder; only an open folder makes it visible.
+    const folders = new Map([
+      ['in-a', '/repo-a'],
+      ['in-b', '/repo-b'],
+      ['judged-b', '/repo-b'],
+      ['closed', '/repo-c'],
+    ]);
+    sessionState.isSessionAttentionVisibleInWorkspace.mockImplementation(
+      (id, workspacePath) => folders.get(id) === workspacePath
+    );
+    const entry = (kind: 'question' | 'permission', sessionID: string) =>
+      ({ kind, label: kind, props: {}, sessionID }) as const;
+    sessionState.pending.set('q-a', entry('question', 'in-a'));
+    sessionState.pending.set('q-b', entry('question', 'in-b'));
+    sessionState.pending.set('q-closed', entry('question', 'closed'));
+    sessionState.pending.set('p-b', entry('permission', 'in-b'));
+    sessionState.pending.set('p-judged', entry('permission', 'judged-b'));
+    // A permission under automatic review is not yet for the user.
+    sessionState.pendingForUser.set('p-b', entry('permission', 'in-b'));
+
+    await session.handleReady();
+
+    expect(bridge.post).toHaveBeenCalledWith({
+      type: 'pending-question-sessions/sync',
+      payload: { sessionIds: ['in-a', 'in-b'], permissionSessionIds: ['in-b'] },
     });
   });
 

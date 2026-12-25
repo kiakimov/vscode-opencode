@@ -24,6 +24,26 @@ describe('parseExtensionMessage', () => {
       expectRejected({ type: 'pinned-sessions/sync', payload: { sessionIds } });
     }
   });
+  it('keeps permission sessions in pending attention snapshots and rejects malformed ones', () => {
+    expectAccepted({
+      type: 'pending-question-sessions/sync',
+      payload: { sessionIds: ['ses_question'], permissionSessionIds: ['ses_permission'] },
+    });
+    // Hosts without permission indicators send question sessions only.
+    expectAccepted({
+      type: 'pending-question-sessions/sync',
+      payload: { sessionIds: ['ses_question'] },
+    });
+    for (const permissionSessionIds of ['ses_one', [42], ['']]) {
+      expect(
+        parseExtensionMessage({
+          type: 'pending-question-sessions/sync',
+          payload: { sessionIds: [], permissionSessionIds },
+        })
+      ).toBeNull();
+    }
+  });
+
   it('validates dictation results and provider names', () => {
     const message = {
       type: 'dictation/result',

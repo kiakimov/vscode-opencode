@@ -3143,6 +3143,20 @@ describe('header status badges', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
+  it('counts a running session waiting on another folder question only as needing attention', () => {
+    applyState(storePath('sessions', [session('other-folder', Date.now())]));
+    applyState(storePath('sessionStatus', { 'other-folder': { type: 'busy' } }));
+    applyState(storePath('pendingQuestionSessionIds', ['other-folder']));
+    try {
+      openSessionPicker();
+      renderChat();
+      expect(container?.querySelector('.chat-header-attention-badge')).not.toBeNull();
+      expect(container?.querySelector('.chat-header-running-badge')).toBeNull();
+    } finally {
+      applyState(storePath('pendingQuestionSessionIds', []));
+    }
+  });
+
   it('does not offer mark all as read for pending questions', async () => {
     applyState(storePath('sessions', [session('attention-1', 400), session('attention-2', 300)]));
     const questions = [

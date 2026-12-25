@@ -688,8 +688,12 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     const indicators = sessionIndicators();
     return getHeaderSessionCounts(
       recentSessions(),
+      // A session waiting for an answer counts under Needs attention only, also when its
+      // question comes from another folder's host indicator.
       (sessionId) =>
-        isStablyDirectlyRunningSession(sessionId) && !indicators.pendingIds.has(sessionId),
+        isStablyDirectlyRunningSession(sessionId) &&
+        !indicators.pendingIds.has(sessionId) &&
+        !indicators.attentionIds.has(sessionId),
       (sessionId) => indicators.attentionIds.has(sessionId),
       (sessionId) => indicators.failedIds.has(sessionId) && isSessionFailureUnread(sessionId),
       (session) => indicators.newlyCompletedIds.has(session.id)

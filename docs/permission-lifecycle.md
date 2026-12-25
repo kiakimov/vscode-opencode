@@ -140,6 +140,12 @@ plain and v2 `properties.info` wrappers. Do not update only one event shape.
 
 ### Multi-Webview Ownership
 
+The session list in a multi-root window can show every open folder. Its row indicators therefore
+come from host attention in every open folder: the host sends the sessions with a pending question,
+and with a permission request that is not under automatic review, in
+`pending-question-sessions/sync`. These lists only mark rows. Prompts, snapshots, and automatic
+handling still follow the workspace routing below.
+
 Permission events and snapshots are routed to webviews in the same workspace. Only one ready
 webview per workspace may run automatic permission work. The extension host elects those endpoints
 and publishes owner flags with a shared generation lease. A ready sidebar is preferred in its

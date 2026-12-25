@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.2 - December 2026
+
+### Fixes
+
+- In a window with several folders, with **Folder: Workspace** in the session list, a session from a folder other than the current one now shows **Needs attention** while it waits for your answer to a question or permission request, and the header counts it under **Needs attention**, not **Running**. Before, its row kept the running spinner.
+
 ## 3.2.1 - December 2026
 
 ### Fixes

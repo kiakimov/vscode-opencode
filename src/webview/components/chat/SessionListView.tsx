@@ -3484,9 +3484,13 @@ export function deriveSessionIndicators(
   const ralphManagerManualStopIds = new Set<string>();
   const childSessionIdsByParent = new Map<string, string[]>();
   const permissionIds = new Set<string>();
-  for (const permission of state.permissions) {
-    permissionIds.add(permission.sessionID);
-    permissionIds.add(rootSessionId(permission.sessionID));
+  // Requests in other open folders arrive only as host indicators, not as permission prompts.
+  for (const sessionId of [
+    ...state.pendingPermissionSessionIds,
+    ...state.permissions.map((permission) => permission.sessionID),
+  ]) {
+    permissionIds.add(sessionId);
+    permissionIds.add(rootSessionId(sessionId));
   }
   const questionIds = new Set<string>();
   for (const sessionId of [

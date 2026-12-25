@@ -513,6 +513,9 @@ export function handleExtensionMessageWithDependencies(
       break;
     case 'pending-question-sessions/sync':
       appStore.setState(storePath('pendingQuestionSessionIds', msg.payload.sessionIds));
+      appStore.setState(
+        storePath('pendingPermissionSessionIds', msg.payload.permissionSessionIds ?? [])
+      );
       break;
     case 'queued-messages/sync':
       applyQueuedMessagesSnapshot(msg.payload.messages, msg.payload.mutationId);

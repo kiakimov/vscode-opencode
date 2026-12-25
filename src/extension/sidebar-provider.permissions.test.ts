@@ -659,6 +659,15 @@ describe('SidebarProvider permission replay', () => {
         payload: { type: 'question.asked', properties: question, workspaceDirectory: worktree },
       })
     );
+    // The row is marked once the catalog verifies the session, not only when the event arrives.
+    await waitFor(() =>
+      expect(posted).toContainEqual({
+        type: 'pending-question-sessions/sync',
+        payload: expect.objectContaining({
+          sessionIds: expect.arrayContaining(['child-session']),
+        }),
+      })
+    );
 
     // A cold view has not loaded the subagent, so it reads it without a directory to place it
     // in the conversation tree before the prompt can render.

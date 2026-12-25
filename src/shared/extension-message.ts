@@ -526,7 +526,23 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
         !payload.sessionIds.every(isSafePersistedSessionId)
       )
         return null;
-      return { type, payload: { sessionIds: [...payload.sessionIds] } };
+      if (type !== 'pending-question-sessions/sync')
+        return { type, payload: { sessionIds: [...payload.sessionIds] } };
+      // Permission sessions from other open folders mark session-list rows too.
+      const permissionSessionIds = payload.permissionSessionIds;
+      if (
+        permissionSessionIds !== undefined &&
+        (!Array.isArray(permissionSessionIds) ||
+          !permissionSessionIds.every(isSafePersistedSessionId))
+      )
+        return null;
+      return {
+        type,
+        payload: {
+          sessionIds: [...payload.sessionIds],
+          ...(permissionSessionIds && { permissionSessionIds: [...permissionSessionIds] }),
+        },
+      };
     }
 
     case 'session/catalog-invalidated':

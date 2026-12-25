@@ -595,6 +595,26 @@ describe('session list preferences', () => {
     }
   });
 
+  it.each(['pendingQuestionSessionIds', 'pendingPermissionSessionIds'] as const)(
+    'marks a running session from another folder as needing attention from %s',
+    (key) => {
+      applyState(storePath('sessions', [session('other-folder', Date.now())]));
+      applyState(storePath('sessionStatus', { 'other-folder': { type: 'busy' } }));
+      applyState(storePath(key, ['other-folder']));
+      try {
+        renderSessionList();
+        const mark = container.querySelector(
+          '.session-item[data-session-id="other-folder"] .session-status-indicator'
+        );
+        expect(mark?.className).toContain('is-attention');
+        expect(mark?.className).not.toContain('is-running');
+      } finally {
+        applyState(storePath(key, []));
+        applyState(storePath('sessionStatus', {}));
+      }
+    }
+  );
+
   it('marks active sessions with a dot only when no other status or filter says more', () => {
     applyState(storePath('workingSessionIds', ['working', 'todo']));
     applyState(storePath('todoSessionIds', ['todo']));

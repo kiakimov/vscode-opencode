@@ -84,6 +84,9 @@ type PendingCommand = {
   onDelivery: ((delivered: boolean) => void) | undefined;
 };
 
+/** The sent question and permission session lists when nothing waits for an answer. */
+const EMPTY_PENDING_ATTENTION_KEY = JSON.stringify([[], []]);
+
 export class WebviewSession {
   public interruptedSessionsForWebview: InterruptedSessionSnapshot[] = [];
   public blockingRequestsForWebview: BlockingRequestSnapshot[] = [];
@@ -98,7 +101,8 @@ export class WebviewSession {
   private pendingOpenAttentionSessions = false;
   private pendingOpenCompletedSessions = false;
   private pendingCommands: PendingCommand[] = [];
-  private lastPendingQuestionSessionIds = new Set<string>();
+  /** The last question and permission session lists sent to the session list. */
+  private lastPendingAttentionKey: string | undefined;
   private commandStateReady = false;
   private commandState:
     | { canAbort: boolean; canSwitchSessions: boolean; history: CommandHistoryState }
@@ -123,6 +127,7 @@ export class WebviewSession {
       | 'isSessionVisibleInWorkspace'
       | 'isSessionAttentionVisibleInWorkspace'
       | 'pending'
+      | 'pendingForUser'
       | 'replayBlockingRequests'
       | 'rootSessionIdFor'
     >,
@@ -438,9 +443,18 @@ export class WebviewSession {
     return true;
   }
 
+  /**
+   * Sends the session list the sessions that wait for an answer, for its row indicators only.
+   * The list can show every open folder, so this covers all of them; prompts and automatic
+   * handling still follow the workspace routing.
+   */
   postPendingQuestionSessions(force = false) {
     if (!this.webviewReady || this.webviewContext?.surface === 'editor') return;
-    if (!force && !this.sessionState.pending.size && !this.lastPendingQuestionSessionIds.size)
+    if (
+      !force &&
+      !this.sessionState.pending.size &&
+      (this.lastPendingAttentionKey ?? EMPTY_PENDING_ATTENTION_KEY) === EMPTY_PENDING_ATTENTION_KEY
+    )
       return;
     const context = this.getEditorContext();
     const workspaceDirectoryIsOpenRoot = (context.workspaceFolders ?? []).some((folder) =>
@@ -448,31 +462,37 @@ export class WebviewSession {
     );
     const isVisible = (id: string) =>
       !this.isHiddenSession(id) &&
-      this.sessionState.isSessionAttentionVisibleInWorkspace(
+      (this.sessionState.isSessionAttentionVisibleInWorkspace(
         id,
         context.workspacePath,
         context.workspaceDirectory,
         workspaceDirectoryIsOpenRoot
-      );
-    const pendingIds = new Set<string>();
-    for (const request of this.sessionState.pending.values()) {
-      if (request.kind !== 'question' || !isVisible(request.sessionID)) continue;
-      const rootId = this.sessionState.rootSessionIdFor(request.sessionID);
-      if (this.isHiddenSession(rootId)) continue;
-      pendingIds.add(request.sessionID);
-      if (rootId !== request.sessionID && isVisible(rootId)) pendingIds.add(rootId);
-    }
-    const sessionIds = [...pendingIds];
-    if (
-      !force &&
-      pendingIds.size === this.lastPendingQuestionSessionIds.size &&
-      sessionIds.every((id) => this.lastPendingQuestionSessionIds.has(id))
-    )
-      return;
-    this.lastPendingQuestionSessionIds = pendingIds;
+      ) ||
+        (context.workspaceFolders ?? []).some((folder) =>
+          this.sessionState.isSessionAttentionVisibleInWorkspace(id, folder.path, folder.path, true)
+        ));
+    const collect = (kind: 'question' | 'permission') => {
+      const ids = new Set<string>();
+      // A permission still under automatic review does not need the user yet.
+      const pending =
+        kind === 'question' ? this.sessionState.pending : this.sessionState.pendingForUser;
+      for (const request of pending.values()) {
+        if (request.kind !== kind || !isVisible(request.sessionID)) continue;
+        const rootId = this.sessionState.rootSessionIdFor(request.sessionID);
+        if (this.isHiddenSession(rootId)) continue;
+        ids.add(request.sessionID);
+        if (rootId !== request.sessionID && isVisible(rootId)) ids.add(rootId);
+      }
+      return [...ids].toSorted();
+    };
+    const sessionIds = collect('question');
+    const permissionSessionIds = collect('permission');
+    const key = JSON.stringify([sessionIds, permissionSessionIds]);
+    if (!force && key === (this.lastPendingAttentionKey ?? EMPTY_PENDING_ATTENTION_KEY)) return;
+    this.lastPendingAttentionKey = key;
     this.bridge.post({
       type: 'pending-question-sessions/sync',
-      payload: { sessionIds },
+      payload: { sessionIds, permissionSessionIds },
     });
   }
 

@@ -3393,6 +3393,9 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           return;
         const projected = this.projectEventForEndpoint(msg, endpoint);
         if (projected) endpoint.bridge.post(projected);
+        // The verified session can now mark its row, even where its prompt is not routed.
+        if (WORKSPACE_ATTENTION_EVENT_TYPES.has(msg.payload.type))
+          this.webviewSession?.postPendingQuestionSessions();
       })
       .catch(() => undefined);
   }

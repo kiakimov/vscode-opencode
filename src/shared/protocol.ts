@@ -1233,7 +1233,11 @@ export type ExtensionMessage =
   | { type: 'pinned-sessions/sync'; payload: { sessionIds: string[] } }
   | { type: 'todo-sessions/sync'; payload: { sessionIds: string[] } }
   | { type: 'working-sessions/sync'; payload: { sessionIds: string[] } }
-  | { type: 'pending-question-sessions/sync'; payload: { sessionIds: string[] } }
+  | {
+      type: 'pending-question-sessions/sync';
+      /** Sessions waiting for an answer in any open folder, for session-list indicators only. */
+      payload: { sessionIds: string[]; permissionSessionIds?: string[] };
+    }
   | {
       type: 'permission-modes/sync';
       payload: { modes: Record<string, PermissionMode>; recoveringSessionIds?: string[] };
