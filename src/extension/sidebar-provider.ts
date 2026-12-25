@@ -35,7 +35,7 @@ import type {
   TerminalSelection,
 } from '../shared/protocol';
 import { parseServerEvent } from '../shared/protocol';
-import { isPlaceholderSessionTitle } from '../shared/session-title';
+import { isPlaceholderSessionTitle, normalizeSessionTitle } from '../shared/session-title';
 import { isSessionGrouping } from '../shared/session-list-options';
 import { asRecord, type UnknownRecord } from '../shared/type-utils';
 import { isSameWorkspacePath, normalizeWorkspaceIdentity } from '../shared/workspace-path';
@@ -2602,23 +2602,58 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     return matches.size === 1 ? [...matches][0] : undefined;
   }
 
-  /** Renames the session of the chat whose tab menu was opened, else of the active chat. */
-  async renameEditorSession(editorIndex?: number) {
+  /**
+   * The chat and session route for a tab menu command, else for the active chat. Explains why
+   * the command cannot run when the tab or its session is missing, ending with `action.next`.
+   */
+  private editorSessionForTab(
+    editorIndex: number | undefined,
+    action: { forTab: string; next: string }
+  ) {
     const endpoint = this.editorEndpointForTab(editorIndex);
     if (!endpoint) {
       if (editorIndex !== undefined)
         void vscode.window.showInformationMessage(
-          'The extension cannot tell this chat tab from another one. Select the tab, then rename its session.'
+          `The extension cannot tell this chat tab from another one. Select the tab, then ${action.forTab}.`
         );
-      return;
+      return undefined;
     }
     const route = endpoint.route;
     if (route?.type !== 'session') {
       void vscode.window.showInformationMessage(
-        'This chat has no session yet. Send its first message, then rename it.'
+        `This chat has no session yet. Send its first message, then ${action.next}.`
+      );
+      return undefined;
+    }
+    return { endpoint, route };
+  }
+
+  /** Copies the session name of the chat whose tab menu was opened, else of the active chat. */
+  async copyEditorSessionName(editorIndex?: number) {
+    const target = this.editorSessionForTab(editorIndex, {
+      forTab: 'copy its session name',
+      next: 'copy its name',
+    });
+    if (!target) return;
+    // The tab title falls back to "OpenCode: Session" before the session metadata loads.
+    const name = normalizeSessionTitle(this.editorSessionTitle(target.route));
+    if (!name) {
+      void vscode.window.showInformationMessage(
+        'The session name has not loaded yet. Try again in a moment.'
       );
       return;
     }
+    await vscode.env.clipboard.writeText(name);
+  }
+
+  /** Renames the session of the chat whose tab menu was opened, else of the active chat. */
+  async renameEditorSession(editorIndex?: number) {
+    const target = this.editorSessionForTab(editorIndex, {
+      forTab: 'rename its session',
+      next: 'rename it',
+    });
+    if (!target) return;
+    const { endpoint, route } = target;
     const value = this.editorTitle(route);
     const title = (
       await vscode.window.showInputBox({ prompt: 'Rename OpenCode session', value })

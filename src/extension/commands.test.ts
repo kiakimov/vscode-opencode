@@ -139,6 +139,7 @@ function register(
     openSession: vi.fn(async (_sessionId: string, _directory?: string) => {}),
     openNewEditor: vi.fn(() => Promise.resolve()),
     renameEditorSession: vi.fn((_editorIndex?: number) => Promise.resolve()),
+    copyEditorSessionName: vi.fn((_editorIndex?: number) => Promise.resolve()),
     openNewWindow: vi.fn(() => Promise.resolve()),
     openNewTerminalEditor: vi.fn(),
     setSingleChatTab: vi.fn((_enabled: boolean) => Promise.resolve()),
@@ -267,6 +268,16 @@ describe('review comment commands', () => {
     expect(sidebar.renameEditorSession).toHaveBeenLastCalledWith(undefined);
     await rename(undefined, { groupId: 3 });
     expect(sidebar.renameEditorSession).toHaveBeenLastCalledWith(undefined);
+  });
+
+  it('copies the session name of the tab whose context menu ran the command', async () => {
+    const { sidebar } = register();
+    const copy = registeredCommands.get('opencode.chat.copyEditorSessionName')!;
+
+    await copy({ scheme: 'webview-panel' }, { groupId: 3, editorIndex: 2 });
+    expect(sidebar.copyEditorSessionName).toHaveBeenLastCalledWith(2);
+    await copy();
+    expect(sidebar.copyEditorSessionName).toHaveBeenLastCalledWith(undefined);
   });
 
   it('shows the OpenCode view without taking the focus from the reviewed editor', async () => {

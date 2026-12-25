@@ -1684,14 +1684,19 @@ describe('extension manifest', () => {
         group: '1_opencode@1',
       },
       {
-        command: 'opencode.chat.closeEditorSession',
+        command: 'opencode.chat.copyEditorSessionName',
         when: 'activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession',
         group: '1_opencode@2',
       },
       {
-        command: 'opencode.chat.trashEditorSession',
+        command: 'opencode.chat.closeEditorSession',
         when: 'activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession',
         group: '1_opencode@3',
+      },
+      {
+        command: 'opencode.chat.trashEditorSession',
+        when: 'activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession',
+        group: '1_opencode@4',
       },
       {
         command: 'opencode.chat.newEditor',
@@ -1723,6 +1728,11 @@ describe('extension manifest', () => {
         when: 'resourceScheme == webview-panel && resourceFilename =~ /^webview-opencode\\.editor-/',
         group: '1_opencode@1',
       },
+      {
+        command: 'opencode.chat.copyEditorSessionName',
+        when: 'resourceScheme == webview-panel && resourceFilename =~ /^webview-opencode\\.editor-/',
+        group: '1_opencode@2',
+      },
     ]);
     const filenamePattern = /resourceFilename =~ \/(.+)\/$/.exec(tabMenu[0]!.when)?.[1] ?? '';
     expect(new RegExp(filenamePattern).test('webview-opencode.editor-0b1c2d3e')).toBe(true);
@@ -1730,6 +1740,7 @@ describe('extension manifest', () => {
     expect(new RegExp(filenamePattern).test('webview-opencodeXeditor-0b1c2d3e')).toBe(false);
     for (const command of [
       'opencode.chat.renameEditorSession',
+      'opencode.chat.copyEditorSessionName',
       'opencode.chat.closeEditorSession',
       'opencode.chat.trashEditorSession',
     ]) {

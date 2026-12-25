@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
       asExternalUri: vi.fn(async (uri: { toString(): string }) => ({
         toString: () => `${uri.toString()}&windowId=42`,
       })),
+      clipboard: { writeText: vi.fn(async (_text: string) => {}) },
     },
     extensions: {
       getExtension: vi.fn(() => ({ packageJSON: { version: '0.26.4' } })),

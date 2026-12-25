@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.10 - December 2026
+
+### Features
+
+- **Copy Session Name** is below **Rename Session** in the context menu of a chat tab and in its `...` menu. It copies the name of the clicked tab's session, also when the tab is not the active one.
+
 ## 3.0.9 - December 2026
 
 ### Features

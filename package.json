@@ -1,7 +1,7 @@
 {
   "name": "opencode",
   "displayName": "OpenCode",
-  "version": "3.0.9",
+  "version": "3.0.10",
   "description": "OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.",
   "categories": [
     "AI",
@@ -208,6 +208,11 @@
         "command": "opencode.chat.renameEditorSession",
         "title": "OpenCode: Rename Session",
         "shortTitle": "Rename Session"
+      },
+      {
+        "command": "opencode.chat.copyEditorSessionName",
+        "title": "OpenCode: Copy Session Name",
+        "shortTitle": "Copy Session Name"
       },
       {
         "command": "opencode.chat.closeEditorSession",
@@ -452,6 +457,11 @@
           "command": "opencode.chat.renameEditorSession",
           "when": "resourceScheme == webview-panel && resourceFilename =~ /^webview-opencode\\.editor-/",
           "group": "1_opencode@1"
+        },
+        {
+          "command": "opencode.chat.copyEditorSessionName",
+          "when": "resourceScheme == webview-panel && resourceFilename =~ /^webview-opencode\\.editor-/",
+          "group": "1_opencode@2"
         }
       ],
       "editor/title": [
@@ -461,14 +471,19 @@
           "group": "1_opencode@1"
         },
         {
-          "command": "opencode.chat.closeEditorSession",
+          "command": "opencode.chat.copyEditorSessionName",
           "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession",
           "group": "1_opencode@2"
         },
         {
-          "command": "opencode.chat.trashEditorSession",
+          "command": "opencode.chat.closeEditorSession",
           "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession",
           "group": "1_opencode@3"
+        },
+        {
+          "command": "opencode.chat.trashEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession",
+          "group": "1_opencode@4"
         },
         {
           "command": "opencode.chat.newEditor",
@@ -592,6 +607,10 @@
       "commandPalette": [
         {
           "command": "opencode.chat.renameEditorSession",
+          "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession"
+        },
+        {
+          "command": "opencode.chat.copyEditorSessionName",
           "when": "activeWebviewPanelId == opencode.editor && opencode:activeEditorHasSession"
         },
         {

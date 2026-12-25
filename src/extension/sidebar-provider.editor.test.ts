@@ -4114,6 +4114,54 @@ describe('SidebarProvider editor panels', () => {
     expect(second.panel.title).toBe('Other name');
   });
 
+  it('copies the session name of a right-clicked tab, and explains a chat without a session', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const first = createPanel();
+    const second = createPanel();
+    const vscode = getVscodeMock();
+    const window = vscode.window as typeof vscode.window & { tabGroups?: unknown };
+    vscode.window.createWebviewPanel
+      .mockReturnValueOnce(first.panel)
+      .mockReturnValueOnce(second.panel);
+    await provider.openSessionInEditor('session-1', 'First name', undefined, undefined, '/repo');
+    await provider.openNewEditor();
+    second.setActive(true);
+    const chatTab = (label: string) => ({
+      label,
+      input: { viewType: 'mainThreadWebview-opencode.editor' },
+    });
+    window.tabGroups = {
+      all: [{ viewColumn: 2, tabs: [chatTab('First name'), chatTab(second.panel.title)] }],
+    };
+    try {
+      await provider.copyEditorSessionName(0);
+      expect(vscode.env.clipboard.writeText).toHaveBeenLastCalledWith('First name');
+
+      // The active chat is a draft, so there is no session name to copy.
+      vscode.env.clipboard.writeText.mockClear();
+      await provider.copyEditorSessionName();
+      expect(vscode.env.clipboard.writeText).not.toHaveBeenCalled();
+      expect(vscode.window.showInformationMessage).toHaveBeenLastCalledWith(
+        'This chat has no session yet. Send its first message, then copy its name.'
+      );
+
+      // Before its metadata loads, the tab shows a placeholder title that is not the name.
+      const third = createPanel();
+      vscode.window.createWebviewPanel.mockReturnValueOnce(third.panel);
+      await provider.openSessionInEditor('session-3');
+      expect(third.panel.title).toBe('OpenCode: Session');
+      second.setActive(false);
+      third.setActive(true);
+      await provider.copyEditorSessionName();
+      expect(vscode.env.clipboard.writeText).not.toHaveBeenCalled();
+      expect(vscode.window.showInformationMessage).toHaveBeenLastCalledWith(
+        'The session name has not loaded yet. Try again in a moment.'
+      );
+    } finally {
+      delete window.tabGroups;
+    }
+  });
+
   it('renames the session of a right-clicked tab rather than the active one', async () => {
     const { provider, server } = await createSidebarProviderInstance();
     const first = createPanel();
