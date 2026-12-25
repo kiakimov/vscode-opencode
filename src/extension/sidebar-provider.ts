@@ -1096,6 +1096,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       forgetMissingSession: (sessionId) => this.forgetMissingSession(sessionId),
       // The requesting editor closes before its own list update, so other views must reload.
       sessionsMovedToRecycleBin: () => this.post({ type: 'session/catalog-invalidated' }),
+      sessionForked: () => this.post({ type: 'session/catalog-invalidated' }),
       hiddenSessions: this.hiddenSessions,
       internalHelperCleanupCoordinator: this.internalHelperCleanupCoordinator,
       autoApproveJudge: this.autoApproveJudge,

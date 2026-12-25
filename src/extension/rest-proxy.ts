@@ -1109,6 +1109,9 @@ export class RestProxy {
             logger.warn(`Could not mark the new session active: ${String(error)}`);
           });
         }
+        // OpenCode announces a fork with session.forked, which carries no session row, so the
+        // session list would show the fork only after a later read. Other views reload now.
+        if (forkParentSessionID) this.callbacks.sessionForked?.();
       }
       if (method === 'GET' && requestPathname === '/mcp') {
         const servers = asRecord(response);

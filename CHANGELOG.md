@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.1 - December 2026
+
+### Fixes
+
+- A fork appears in the session list under **Active** as soon as it is created. Before, it appeared only after its first message, so you had to search for it.
+
 ## 3.2.0 - December 2026
 
 ### Features

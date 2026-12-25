@@ -917,6 +917,51 @@ describe('SidebarProvider editor panels', () => {
     }
   });
 
+  it('marks a fork active and has every view reload its session list', async () => {
+    const fork = {
+      id: 'fork-a',
+      projectID: 'project-1',
+      directory: '/repo',
+      title: 'Fork of the chat',
+      version: '2',
+      time: { created: 3, updated: 3 },
+      metadata: { opencode: { schemaVersion: 1, workspaceScope: 'folder' } },
+    };
+    const { provider, server } = await createSidebarProviderInstance();
+    server.request.mockImplementation(async (method: string, path: string) => {
+      if (method === 'GET' && path.startsWith('/session/session-a'))
+        return { id: 'session-a', directory: '/repo' };
+      if (method === 'POST' && path.startsWith('/session/session-a/fork')) return fork;
+      if (method === 'GET' && path.startsWith('/session/fork-a')) return fork;
+      if (method === 'PATCH' && path.startsWith('/session/fork-a')) return fork;
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+    const { posted } = attachTestView(provider);
+    try {
+      await provider.handleMessage({
+        type: 'api/request',
+        payload: {
+          id: 9019,
+          method: 'POST',
+          path: '/session/session-a/fork?directory=%2Frepo',
+          body: {},
+        },
+      });
+      expect(posted).toContainEqual({
+        type: 'api/response',
+        payload: { id: 9019, data: expect.objectContaining({ id: 'fork-a' }) },
+      });
+      // session.forked carries no session row; the lists reload instead of waiting for it.
+      expect(posted).toContainEqual({ type: 'session/catalog-invalidated' });
+      expect(posted).toContainEqual({
+        type: 'working-sessions/sync',
+        payload: { sessionIds: expect.arrayContaining(['fork-a']) },
+      });
+    } finally {
+      await provider.dispose();
+    }
+  });
+
   it('persists hiding a moved link and invalidates lists without changing the conversation', async () => {
     const workspaceState = createWorkspaceState();
     const moved = {

@@ -227,6 +227,7 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
     allowPermissionForSession: vi.fn(() => Promise.resolve(undefined)),
     cleanupExpiredRecycleBin: vi.fn(() => Promise.resolve()),
     removeSessionImages: vi.fn(() => Promise.resolve()),
+    sessionForked: vi.fn(),
     rememberServerMemoryPermissions: vi.fn((rules) => {
       for (const rule of rules) {
         serverMemoryPermissions.set(`${rule.projectID}\0${rule.id}`, rule);

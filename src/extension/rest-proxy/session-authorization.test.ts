@@ -1172,6 +1172,34 @@ describe('RestProxy session-authorization', () => {
     ]);
   });
 
+  it('marks a fork active and has the session lists reload to show it', async () => {
+    const fork = {
+      id: 'fork-a',
+      directory: '/repo',
+      metadata: { opencode: { schemaVersion: 1, workspaceScope: 'folder' } },
+    };
+    const serverRequest = vi.fn(async (method: string, path: string) => {
+      if (method === 'GET' && path === '/session/session-a?directory=%2Frepo') {
+        return { id: 'session-a', directory: '/repo' };
+      }
+      if (method === 'POST' && path === '/session/session-a/fork?directory=%2Frepo') return fork;
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+    const { proxy, callbacks } = createProxy({
+      server: serverWith(serverRequest),
+      sessionState: callbackPart('sessionState', { isSessionInWorkspace: vi.fn(() => false) }),
+    });
+
+    await proxy.handleRequest(
+      makePayload(951, 'POST', '/session/session-a/fork?directory=%2Frepo', {})
+    );
+
+    expectApiResponse(callbacks, { id: 951, data: expect.objectContaining({ id: 'fork-a' }) });
+    expect(callbacks.workingSessions.setPinned).toHaveBeenCalledWith('fork-a', true);
+    // session.forked carries no session row, so the lists reload instead of waiting for it.
+    expect(callbacks.sessionForked).toHaveBeenCalledOnce();
+  });
+
   it('accepts a direct session when its explicit directory matches the selected root', async () => {
     const serverRequest = vi.fn(async (method: string, path: string) => {
       if (method === 'GET' && path === '/session/session-a?directory=%2Frepo') {

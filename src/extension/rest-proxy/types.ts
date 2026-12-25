@@ -176,6 +176,8 @@ export interface RestProxyCallbacks {
   forgetMissingSession?(sessionId: string): void;
   /** Lets every view refresh after a session leaves the catalog for the Recycle Bin. */
   sessionsMovedToRecycleBin?(): void;
+  /** A fork was created; views reload their session lists to show it. */
+  sessionForked?(): void;
   rememberServerMemoryPermissions(
     rules: readonly OpenCodeServerMemoryPermission[]
   ): void | Promise<void>;
