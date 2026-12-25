@@ -2,6 +2,7 @@
 /* oxlint-disable anti-slop/require-safety-comment-for-type-assertion -- SAFETY: Webview assertions occur only after bounded structural validation. */
 import { Buffer } from 'buffer';
 import { asRecord } from '../../shared/type-utils';
+import type { UnknownRecord } from '../../shared/type-utils';
 import {
   MAX_NATIVE_PDF_TOTAL_BYTES,
   MAX_NATIVE_PDF_FILENAME_LENGTH,
@@ -46,19 +47,53 @@ export function sanitizeApiRequestBody(
 export function sanitizePromptBodyWithNativePdfs(
   value: unknown
 ): SanitizedJsonValue | typeof INVALID_JSON_VALUE {
+  return sanitizeBodyWithNativePdfs(value, {
+    list: 'parts',
+    isPdf: (record) => record.type === 'file' && record.mime === NATIVE_PDF_MIME,
+    keys: ['type', 'mime', 'filename', 'url'],
+    name: 'filename',
+  });
+}
+
+/** Side-question PDFs get the same 20 MiB bound as prompts instead of the generic string limit. */
+export function sanitizeSideQuestionBodyWithNativePdfs(
+  value: unknown
+): SanitizedJsonValue | typeof INVALID_JSON_VALUE {
+  return sanitizeBodyWithNativePdfs(value, {
+    list: 'attachments',
+    isPdf: (record) =>
+      record.type === 'inline' &&
+      typeof record.url === 'string' &&
+      record.url.startsWith(`data:${NATIVE_PDF_MIME};`),
+    keys: ['type', 'name', 'url'],
+    name: 'name',
+  });
+}
+
+/** Validates PDF data URLs in one list, then applies the generic limits to everything else. */
+function sanitizeBodyWithNativePdfs(
+  value: unknown,
+  options: {
+    list: string;
+    isPdf: (record: UnknownRecord) => boolean;
+    keys: string[];
+    name: string;
+  }
+): SanitizedJsonValue | typeof INVALID_JSON_VALUE {
   const body = asRecord(value);
-  if (!body || !Array.isArray(body.parts)) return sanitizeApiRequestBody(value);
+  const list = body?.[options.list];
+  if (!body || !Array.isArray(list)) return sanitizeApiRequestBody(value);
   let totalPdfBytes = 0;
   const pdfUrls = new Map<number, string>();
-  const parts = body.parts.map((part, index) => {
-    const record = asRecord(part);
-    if (record?.type !== 'file' || record.mime !== NATIVE_PDF_MIME) return part;
-    const keys = Object.keys(record);
+  const entries = list.map((entry, index) => {
+    const record = asRecord(entry);
+    if (!record || !options.isPdf(record)) return entry;
+    const name = record[options.name];
     if (
-      keys.some((key) => !['type', 'mime', 'filename', 'url'].includes(key)) ||
-      typeof record.filename !== 'string' ||
-      record.filename.length === 0 ||
-      record.filename.length > MAX_NATIVE_PDF_FILENAME_LENGTH ||
+      Object.keys(record).some((key) => !options.keys.includes(key)) ||
+      typeof name !== 'string' ||
+      name.length === 0 ||
+      name.length > MAX_NATIVE_PDF_FILENAME_LENGTH ||
       typeof record.url !== 'string'
     ) {
       return INVALID_JSON_VALUE;
@@ -68,18 +103,18 @@ export function sanitizePromptBodyWithNativePdfs(
     totalPdfBytes += size;
     if (totalPdfBytes > MAX_NATIVE_PDF_TOTAL_BYTES) return INVALID_JSON_VALUE;
     pdfUrls.set(index, record.url);
-    return { type: 'file', mime: NATIVE_PDF_MIME, filename: record.filename, url: '' };
+    return { ...record, url: '' };
   });
-  if (parts.includes(INVALID_JSON_VALUE)) return INVALID_JSON_VALUE;
-  const sanitized = sanitizeApiRequestBody({ ...body, parts });
+  if (entries.includes(INVALID_JSON_VALUE)) return INVALID_JSON_VALUE;
+  const sanitized = sanitizeApiRequestBody({ ...body, [options.list]: entries });
   if (sanitized === INVALID_JSON_VALUE) return INVALID_JSON_VALUE;
   const sanitizedBody = sanitized as { [key: string]: SanitizedJsonValue };
-  const sanitizedParts = sanitizedBody.parts;
-  if (!Array.isArray(sanitizedParts)) return INVALID_JSON_VALUE;
+  const sanitizedEntries = sanitizedBody[options.list];
+  if (!Array.isArray(sanitizedEntries)) return INVALID_JSON_VALUE;
   for (const [index, url] of pdfUrls) {
-    const part = sanitizedParts[index];
-    if (!part || Array.isArray(part) || typeof part !== 'object') return INVALID_JSON_VALUE;
-    part.url = url;
+    const entry = sanitizedEntries[index];
+    if (!entry || Array.isArray(entry) || typeof entry !== 'object') return INVALID_JSON_VALUE;
+    entry.url = url;
   }
   return sanitizedBody;
 }

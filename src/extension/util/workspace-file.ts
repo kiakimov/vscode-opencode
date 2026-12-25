@@ -7,13 +7,15 @@ function inside(root: string, path: string) {
 }
 
 /** Check both the requested path and the target of any symlinks. */
-export async function workspaceFile(directory: string, name: string) {
+export async function workspaceFile(directory: string, name: string, allowDirectory = false) {
   if (!name || name.includes('\0') || !isAbsolute(directory)) return null;
   const path = resolve(directory, name);
   if (!inside(directory, path)) return null;
   try {
     const [root, target] = await Promise.all([realpath(directory), realpath(path)]);
-    if (!inside(root, target) || !(await stat(target)).isFile()) return null;
+    if (!inside(root, target)) return null;
+    const info = await stat(target);
+    if (!info.isFile() && !(allowDirectory && info.isDirectory())) return null;
     return { path, relative: relative(directory, path).split(sep).join('/') };
   } catch {
     // An attachment or provider location may no longer exist.

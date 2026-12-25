@@ -55,6 +55,27 @@ interface AvailabilityOptions {
   pendingTableCount: Accessor<number>;
   pendingProblems: Accessor<boolean>;
 }
+
+/** Unknown models are treated as vision-capable, like the rest of the composer. */
+export function composerModelSupportsVision(
+  currentModel: AvailabilityOptions['currentModel']
+): boolean {
+  const current = currentModel();
+  if (!current.providerID || !current.modelID) return true;
+  return modelSupportsVision(current.providerID, current.modelID, state.providers);
+}
+
+/** Why the attached PDFs cannot be sent with the current model, if they cannot. */
+export function composerPdfSendError(
+  currentModel: AvailabilityOptions['currentModel']
+): string | null {
+  if (state.nativePdfs.length === 0) return null;
+  const current = currentModel();
+  return getPdfInputError(
+    modelPdfInputSupport(current.providerID, current.modelID, state.providers)
+  );
+}
+
 export function createSendAvailability(options: AvailabilityOptions) {
   const {
     setShowBusyMenu,
@@ -75,11 +96,7 @@ export function createSendAvailability(options: AvailabilityOptions) {
   const { isPauseSlashCommand, sideQuestionSendUnavailableReason } = options.commands;
   let previousDraftNonempty = options.initialDraftNonempty;
 
-  function currentModelSupportsVision() {
-    const current = currentModel();
-    if (!current.providerID || !current.modelID) return true;
-    return modelSupportsVision(current.providerID, current.modelID, state.providers);
-  }
+  const currentModelSupportsVision = () => composerModelSupportsVision(currentModel);
 
   function currentModelSupportsPdf() {
     const current = currentModel();
@@ -136,13 +153,7 @@ export function createSendAvailability(options: AvailabilityOptions) {
     );
   }
 
-  const pdfSendError = () => {
-    if (state.nativePdfs.length === 0) return null;
-    const current = currentModel();
-    return getPdfInputError(
-      modelPdfInputSupport(current.providerID, current.modelID, state.providers)
-    );
-  };
+  const pdfSendError = () => composerPdfSendError(currentModel);
 
   function hasSendableClipboardImages() {
     return state.clipboardImages.length > 0 && currentPromptCanHandleImages();

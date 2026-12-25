@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.0.9 - December 2026
+
+### Features
+
+- `/btw` side questions include the attachments in the main composer, with the first question and each follow-up. OpenCode reads attached files, folders, and line ranges inside the conversation folder; files outside it go as references only. Images need a model that reads images, and PDFs need a model that reads PDFs, checked against the conversation's current model. The attachments stay attached for your next regular message. Before, `/btw` sent only file references, left images out, and refused PDFs.
+
+### Changes
+
+- The extension requires OpenCode 2.6.5 or later. It was tested with OpenCode 2.6.7.
+- **Resume steering** also runs queued prompts after the steering, because OpenCode 2.6.5 no longer offers a steering-only wake.
+
 ## 3.0.8 - December 2026
 
 ### Fixes

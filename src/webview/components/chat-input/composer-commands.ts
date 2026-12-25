@@ -32,6 +32,7 @@ import { showSessionActionFeedback } from '../chat/SessionActionFeedback';
 import { SKILLS_COMMAND_NAME, PROBLEMS_COMMAND_NAME, getLeadingSlashCommand } from './completion';
 import { forkActiveSession, getSlashCommands } from './slash-commands';
 import { openSideQuestion, sideQuestionUnavailableReason } from '../chat/side-question';
+import type { SideQuestionMedia } from '../chat/side-question';
 import { getSideQuestionText } from '../../../shared/side-question';
 import {
   queuedMessageEdit,
@@ -73,6 +74,11 @@ interface CommandsOptions {
   pendingProblems: Accessor<boolean>;
   setCompletionIndex: Setter<number>;
   setComposerValue: (value: string) => void;
+  /** Composer images and PDFs the current model can read in a side question. */
+  sideQuestionMedia: () => SideQuestionMedia;
+  /** Why the attached PDFs cannot be sent with the current model, if they cannot. */
+  sideQuestionPdfError: () => string | null;
+  pendingPdfReads: Accessor<number>;
 }
 export function createComposerCommands(deps: CommandsOptions) {
   const {
@@ -92,6 +98,9 @@ export function createComposerCommands(deps: CommandsOptions) {
     pendingProblems,
     setCompletionIndex,
     setComposerValue,
+    sideQuestionMedia,
+    sideQuestionPdfError,
+    pendingPdfReads,
   } = deps;
 
   const slashCommands = createMemo(() =>
@@ -168,10 +177,15 @@ export function createComposerCommands(deps: CommandsOptions) {
   }
 
   function sideQuestionSendUnavailableReason(draft = inputText()) {
-    if (pendingTableCount() > 0 || pendingProblems() || pendingPasteTransactions.length > 0) {
+    if (
+      pendingTableCount() > 0 ||
+      pendingProblems() ||
+      pendingPasteTransactions.length > 0 ||
+      pendingPdfReads() > 0
+    ) {
       return 'Wait for attachments to finish';
     }
-    return sideQuestionUnavailableReason(true, draft);
+    return sideQuestionUnavailableReason(true, draft) ?? sideQuestionPdfError();
   }
 
   function requestSideQuestion(question: string, draft = inputText()) {
@@ -188,7 +202,7 @@ export function createComposerCommands(deps: CommandsOptions) {
       showSessionActionFeedback(reason, 'warning');
       return;
     }
-    if (!openSideQuestion(question, draft)) return;
+    if (!openSideQuestion(question, draft, sideQuestionMedia())) return;
     setInputText('');
     setCompletionIndex(0);
   }

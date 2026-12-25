@@ -304,6 +304,9 @@ for (const width of [390, 1100]) {
     });
     expect(body).toMatchObject({
       context: expect.stringContaining('[Attached file: src/extra.ts]'),
+      attachments: [
+        { type: 'file', name: 'src/extra.ts', path: '/workspace/opencode/src/extra.ts' },
+      ],
     });
     await answer(page);
     await dialog.getByLabel('Follow-up question').fill('Why that line?');
@@ -428,7 +431,7 @@ for (const width of [390, 1100]) {
   });
 
   for (const placement of ['strip', 'inline'] as const) {
-    test(`/btw excludes ${placement} images and retains them for a regular send at ${width}px`, async ({
+    test(`/btw includes ${placement} images and retains them for a regular send at ${width}px`, async ({
       page,
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -470,20 +473,9 @@ for (const width of [390, 1100]) {
       await expect(image).toBeVisible();
       await expect(image).not.toHaveClass(/disabled/);
       await composer.fill(`/btw ${prompt}`);
-      await expect(image).toHaveClass(/disabled/);
-      await expect(image.locator('.inline-chip-label, .chip-label')).toHaveCSS(
-        'text-decoration-line',
-        'line-through'
-      );
-      await image.hover();
-      await expect(image).toHaveAttribute(
-        'title',
-        'Images are not included in side questions. Kept attached for your next regular message.'
-      );
+      // Filling replaces unchanged inline chips with text, so only the strip chip stays rendered.
+      if (placement === 'strip') await expect(image).not.toHaveClass(/disabled/);
       await expect(page.getByRole('button', { name: 'Send (Enter)', exact: true })).toBeEnabled();
-      await composer.fill(prompt);
-      await expect(image).not.toHaveClass(/disabled/);
-      await composer.fill(`/btw ${prompt}`);
       const messages = await page.locator('.user-message-card').count();
       await composer.press('Enter');
       const dialog = page.getByRole('dialog', { name: 'Side question' });
@@ -495,7 +487,12 @@ for (const width of [390, 1100]) {
             (request) => request.body
           );
         })
-      ).toEqual([{ question: 'Explain' }]);
+      ).toEqual([
+        {
+          question: prompt,
+          attachments: [{ type: 'inline', name: 'Image 1', url: originalUrl }],
+        },
+      ]);
       await answer(page);
       await expect(dialog.locator('.side-question-answer')).toHaveCount(1);
       await dialog.getByRole('button', { name: 'Close side question' }).click();
@@ -602,9 +599,7 @@ for (const width of [390, 1100]) {
     );
   });
 
-  test(`pasting a side image shows the existing text-only warning at ${width}px`, async ({
-    page,
-  }) => {
+  test(`pasting a side image points to the chat composer at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 800 });
     await prepare(page, 'busy-stop-send');
     const composer = page.locator('.rich-composer').first();
@@ -618,11 +613,11 @@ for (const width of [390, 1100]) {
     await expect(warning).toBeVisible();
     await expect(warning).toHaveCSS('opacity', '1');
     await expect(warning.locator('.session-action-feedback-message')).toHaveText(
-      'Text-only side questions'
+      'Attach images in chat'
     );
     await expect(warning.locator('.session-action-feedback-message')).toHaveAttribute(
       'aria-label',
-      'Side questions support text only'
+      'Attach images in the chat composer before you open a side question'
     );
     await expect(input).toHaveText('Keep this draft');
     await expect(input).toBeFocused();

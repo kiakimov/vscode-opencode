@@ -20,7 +20,8 @@ import type {
   SkillInfo,
 } from '@opencode/client';
 import { randomUUID } from 'node:crypto';
-import { join } from 'node:path';
+import { isAbsolute, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import {
   asRecord,
@@ -32,7 +33,8 @@ import {
 import { isAbortedAssistantError } from '../../../shared/error-classification';
 import { parseFollowupTitle } from '../../../shared/followups';
 import { parseSessionGoal } from '../../../shared/session-goal';
-import { compareVersions, extractVersion } from '../../server-utils';
+import { extractVersion } from '../../server-utils';
+import { workspaceFile } from '../../util/workspace-file';
 import { withStartupDeadline } from '../../../shared/startup';
 import { HOST_CONTEXT_MARKER } from '../../../shared/session-context-prompt';
 import { parseSkillAttachment } from '../../../shared/skill-reference';
@@ -55,11 +57,16 @@ import {
 import {
   MAX_SIDE_QUESTION_LENGTH,
   MAX_SIDE_QUESTION_ANSWER_LENGTH,
+  MAX_SIDE_QUESTION_ATTACHMENTS,
   MAX_SIDE_QUESTION_TURNS,
   formatSideQuestion,
   getSideQuestionLimitError,
 } from '../../../shared/side-question';
-import type { SideQuestionRequest, SideQuestionTurn } from '../../../shared/side-question';
+import type {
+  SideQuestionAnswer,
+  SideQuestionRequest,
+  SideQuestionTurn,
+} from '../../../shared/side-question';
 import { tracePrompt } from '../../prompt-trace';
 import { readSessionFollowupUsage } from '../../followup-usage';
 import {
@@ -171,6 +178,62 @@ function mergeConfiguration(target: UnknownRecord, patch: UnknownRecord): void {
       target[key] = [...(Array.isArray(previous) ? previous : []), ...value];
     } else target[key] = value;
   }
+}
+
+const lineNumber = (value: unknown) => Number.isSafeInteger(value) && Number(value) > 0;
+
+type SideQuestionFile = { uri: string; name: string; media?: 'image' | 'pdf'; path?: string };
+
+/** Maps side-question attachments to session-generation files, which OpenCode reads itself. */
+function parseSideQuestionAttachments(value: unknown): SideQuestionFile[] {
+  const values = value === undefined ? [] : value;
+  if (!Array.isArray(values) || values.length > MAX_SIDE_QUESTION_ATTACHMENTS) {
+    throw new Error('Invalid side-question attachments');
+  }
+  let pdfBytes = 0;
+  const files = values.map((entry): SideQuestionFile => {
+    const attachment = asRecord(entry);
+    if (!attachment || !isString(attachment.name) || !attachment.name.trim()) {
+      throw new Error('Invalid side-question attachments');
+    }
+    if (
+      attachment.type === 'inline' &&
+      Object.keys(attachment).every((key) => ['type', 'name', 'url'].includes(key)) &&
+      isString(attachment.url)
+    ) {
+      if (/^data:image\/[\w.+-]+;base64,/.test(attachment.url)) {
+        return { uri: attachment.url, name: attachment.name, media: 'image' };
+      }
+      const size = getPdfDataUrlSize(attachment.url);
+      if (size !== null && attachment.name.length <= MAX_NATIVE_PDF_FILENAME_LENGTH) {
+        pdfBytes += size;
+        return { uri: attachment.url, name: attachment.name, media: 'pdf' };
+      }
+    }
+    if (
+      attachment.type !== 'file' ||
+      Object.keys(attachment).some(
+        (key) => !['type', 'name', 'path', 'startLine', 'endLine'].includes(key)
+      ) ||
+      !isString(attachment.path) ||
+      !isAbsolute(attachment.path) ||
+      (attachment.startLine === undefined) !== (attachment.endLine === undefined) ||
+      (attachment.startLine !== undefined &&
+        (!lineNumber(attachment.startLine) ||
+          !lineNumber(attachment.endLine) ||
+          Number(attachment.endLine) < Number(attachment.startLine)))
+    ) {
+      throw new Error('Invalid side-question attachments');
+    }
+    const url = pathToFileURL(attachment.path);
+    if (attachment.startLine !== undefined) {
+      url.searchParams.set('start', String(attachment.startLine));
+      url.searchParams.set('end', String(attachment.endLine));
+    }
+    return { uri: url.href, name: attachment.name, path: attachment.path };
+  });
+  if (pdfBytes > MAX_NATIVE_PDF_TOTAL_BYTES) throw new Error('PDFs must total 20 MiB or less.');
+  return files;
 }
 
 function isNotFoundError(error: unknown) {
@@ -629,7 +692,8 @@ export class OpenCodeV2Adapter {
   }
 
   get supportsEditorMcp() {
-    return !!this.serverVersion && compareVersions(this.serverVersion, '2.5.1') >= 0;
+    // Every supported server has the editor MCP endpoint; an unknown version is not yet verified.
+    return !!this.serverVersion;
   }
 
   async request(
@@ -675,6 +739,23 @@ export class OpenCodeV2Adapter {
       if (!response || !('data' in response))
         throw new Error(`Invalid OpenCode v2 response for ${targetPath.split('?')[0]}`);
       return response.data as T;
+    };
+    // Native V2 can replace unsupported media with text, so read the location's catalog.
+    const modelInput = async (
+      selected: { providerID?: unknown; id?: unknown } | undefined,
+      unavailable: string
+    ) => {
+      const catalog = await data<ModelInfo[]>('GET', query('/api/model', true)).catch(
+        (cause: unknown) => {
+          throw new Error(unavailable, { cause });
+        }
+      );
+      const resolved = selected
+        ? (Array.isArray(catalog) ? catalog : []).find(
+            (entry) => entry.providerID === selected.providerID && entry.id === selected.id
+          )
+        : await data<ModelInfo | null>('GET', query('/api/model/default', true));
+      return resolved?.capabilities?.input;
     };
     const input = asRecord(body) ?? {};
     if (method === 'GET' && route === '/openapi.json') return raw('GET', '/openapi.json');
@@ -1171,7 +1252,9 @@ export class OpenCodeV2Adapter {
       }
       if (action === 'side-question' && method === 'POST') {
         if (
-          Object.keys(input).some((key) => !['question', 'context', 'history'].includes(key)) ||
+          Object.keys(input).some(
+            (key) => !['question', 'context', 'history', 'attachments'].includes(key)
+          ) ||
           !isString(input.question) ||
           !input.question.trim() ||
           (input.context !== undefined && !isString(input.context))
@@ -1200,6 +1283,7 @@ export class OpenCodeV2Adapter {
           }
           turns.push({ question: turn.question, context: turn.context, answer: turn.answer });
         }
+        const attachments = parseSideQuestionAttachments(input.attachments);
         const request: SideQuestionRequest = {
           question: input.question,
           context: input.context,
@@ -1219,7 +1303,40 @@ export class OpenCodeV2Adapter {
             'Conversation location changed. Reopen it before asking a side question.'
           );
         }
-        const result = await data<unknown>('POST', `${endpoint}/generate`, {
+        // OpenCode reads file attachments without asking for external-directory permission.
+        // Files outside the conversation folder stay text references, as in a regular prompt.
+        const files: Array<{ uri: string; name: string }> = [];
+        for (const attachment of attachments) {
+          if (
+            attachment.path !== undefined &&
+            !(await workspaceFile(sessionDirectory, attachment.path, true))
+          )
+            continue;
+          files.push({ uri: attachment.uri, name: attachment.name });
+        }
+        // Generation uses the conversation's model, which can differ from the composer selection.
+        const media = new Set(attachments.map((attachment) => attachment.media));
+        if (media.has('image') || media.has('pdf')) {
+          const sessionModel = asRecord(session?.model);
+          const modelInputs = await modelInput(
+            isString(sessionModel?.providerID) && isString(sessionModel.id)
+              ? { providerID: sessionModel.providerID, id: sessionModel.id }
+              : undefined,
+            'Cannot check which attachments the conversation model reads. Refresh the model catalog or remove images and PDFs.'
+          );
+          const reads = (kind: string) => Array.isArray(modelInputs) && modelInputs.includes(kind);
+          if (media.has('image') && !reads('image')) {
+            throw new Error(
+              "The conversation's current model cannot read images. Send a regular message with an image-capable model first, or remove the images."
+            );
+          }
+          if (media.has('pdf') && !reads('pdf')) {
+            throw new Error(
+              "The conversation's current model cannot read PDFs. Send a regular message with a PDF-capable model first, or remove the PDFs."
+            );
+          }
+        }
+        const generation: UnknownRecord = {
           prompt: await tracePrompt(this, {
             purpose: 'side-question',
             sessionID,
@@ -1229,7 +1346,7 @@ export class OpenCodeV2Adapter {
               'The user is asking a quick side question about the conversation so far.',
               'Answer directly and concisely in Markdown from what you already know.',
               'Do not call any tools and do not take any actions.',
-              'File and line references do not imply file contents. Use only included text or existing conversation context, and do not claim to read files.',
+              'Attached files are included. Other file and line references do not imply file contents. Use only included content or existing conversation context, and do not claim to read other files.',
               ...(turns.length
                 ? [
                     'Previous side questions and answers, for context only:',
@@ -1241,7 +1358,9 @@ export class OpenCodeV2Adapter {
               formatSideQuestion(request).trim(),
             ].join('\n'),
           }),
-        });
+        };
+        if (files.length) generation.files = files;
+        const result = await data<unknown>('POST', `${endpoint}/generate`, generation);
         const text = asRecord(result)?.text;
         if (!isString(text) || !text.trim()) {
           throw new Error('OpenCode returned no answer. Side questions cannot run tools.');
@@ -1249,7 +1368,7 @@ export class OpenCodeV2Adapter {
         if (text.length > MAX_SIDE_QUESTION_ANSWER_LENGTH) {
           throw new Error('The side-question answer was too long. Try a narrower question.');
         }
-        return { text: text.trim() };
+        return { text: text.trim() } satisfies SideQuestionAnswer;
       }
       if (method === 'GET' && action === 'background-process') {
         const shells = await data<ShellInfo[]>('GET', query('/api/shell', true));
@@ -1796,20 +1915,14 @@ export class OpenCodeV2Adapter {
             // Admission alone is insufficient: native V2 can replace unsupported media with text.
             // Check the location's authoritative catalog before model changes or revert commits.
             const selected = model ?? (await data<SessionInfo>('GET', endpoint)).model;
-            const catalog = await data<ModelInfo[]>('GET', query('/api/model', true)).catch(
-              (cause: unknown) => {
-                throw new Error(
-                  'Cannot verify PDF input support from the backend model catalog. No PDF was submitted. Refresh the catalog or choose another model.',
-                  { cause }
-                );
-              }
-            );
-            const resolved = selected
-              ? (Array.isArray(catalog) ? catalog : []).find(
-                  (entry) => entry.providerID === selected.providerID && entry.id === selected.id
+            const error = getPdfInputError(
+              getPdfInputSupport(
+                await modelInput(
+                  selected,
+                  'Cannot verify PDF input support from the backend model catalog. No PDF was submitted. Refresh the catalog or choose another model.'
                 )
-              : await data<ModelInfo | null>('GET', query('/api/model/default', true));
-            const error = getPdfInputError(getPdfInputSupport(resolved?.capabilities?.input));
+              )
+            );
             if (error) throw new Error(error);
           }
           const textParts = parts
@@ -1957,8 +2070,8 @@ export class OpenCodeV2Adapter {
         if (!Array.isArray(inbox)) throw new Error('Invalid OpenCode v2 session inbox');
         const pending = inbox.find((item) => item.type === 'user' && item.delivery === 'steer');
         if (!pending) return false;
-        // A prompt wake drains queued input too. Interrupt's steer-scoped wake
-        // resumes existing steering without admitting input or unpausing queues.
+        // Interrupt resumes existing steering without admitting input. Before 2.6.5 its
+        // steer-scoped wake kept queued prompts parked; from 2.6.5 they run afterwards.
         await raw('POST', `${endpoint}/interrupt?resume=true`, {});
         return true;
       }
@@ -2199,14 +2312,9 @@ export class OpenCodeV2Adapter {
     load: (path: string) => Promise<unknown>,
     directory?: string
   ): Promise<ReadonlyMap<string, readonly JobInfo[]> | undefined> {
-    // The experimental route first shipped in 2.2.6. Do not probe older servers or
-    // turn authentication, network, or malformed-response failures into an idle snapshot.
-    if (
-      !this.serverVersion ||
-      compareVersions(this.serverVersion, '2.2.6') < 0 ||
-      this.backgroundJobsAvailable === false
-    )
-      return undefined;
+    // Do not probe an unverified server or turn authentication, network, or
+    // malformed-response failures into an idle snapshot.
+    if (!this.serverVersion || this.backgroundJobsAvailable === false) return undefined;
     const generation = this.taskControlsGeneration;
     let response: unknown;
     try {
@@ -2278,13 +2386,8 @@ export class OpenCodeV2Adapter {
     raw: (verb: string, path: string, payload?: unknown) => Promise<unknown>,
     shellID?: string
   ): Promise<ReadonlySet<string>> {
-    // Native cancellation first shipped in 2.4.0. Older servers keep shell-only Stop.
-    if (
-      !this.serverVersion ||
-      compareVersions(this.serverVersion, '2.4.0') < 0 ||
-      this.backgroundJobsAvailable === false
-    )
-      return new Set();
+    // An unverified server or a missing job route keeps shell-only Stop.
+    if (!this.serverVersion || this.backgroundJobsAvailable === false) return new Set();
     const target = new URL('/api/experimental/job', 'http://localhost');
     target.searchParams.set('sessionID', sessionID);
     if (shellID === undefined) target.searchParams.set('descendants', 'true');
@@ -2862,7 +2965,8 @@ export class OpenCodeV2Adapter {
       ...(Array.isArray(experimentalPolicies) ? experimentalPolicies : []),
       ...(Array.isArray(config?.policies) ? config.policies : []),
     ];
-    const nativeCatalog = this.serverVersion && compareVersions(this.serverVersion, '2.2.0') >= 0;
+    // Supported servers filter their catalogs; only an unverified server gets configured models.
+    const nativeCatalog = !!this.serverVersion;
     for (const [id, entry] of Object.entries(configured)) {
       // Do not restore configured models that the native provider policy removed.
       if (
@@ -2902,15 +3006,6 @@ export class OpenCodeV2Adapter {
         if (!model) continue;
         if (model.type !== undefined && model.type !== 'chat') continue;
         const existing = target.models[modelID];
-        // Recent OpenCode/Go catalogs filter models server-side, including free-model exclusions.
-        // Keep the old-server/custom-provider fallback without undoing those exclusions.
-        if (
-          !existing &&
-          (id === 'opencode' || id === 'opencode-go') &&
-          this.serverVersion &&
-          compareVersions(this.serverVersion, '2.1.2') >= 0
-        )
-          continue;
         target.models[modelID] = {
           id: modelID,
           providerID: id,

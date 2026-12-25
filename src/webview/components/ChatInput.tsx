@@ -183,6 +183,8 @@ import {
   getFileSearchScopeKey,
   clickedOutside,
   createAttachmentID,
+  composerClipboardImages,
+  composerNativePdfs,
 } from './chat-input/composer-context';
 import { captureEditDraftBackup, normalizeEditFiles } from './chat-input/edit-context';
 import type { PasteTransaction } from './chat-input/composer-paste';
@@ -195,7 +197,11 @@ import { createComposerKeyboard } from './chat-input/composer-keyboard';
 import { createComposerSend } from './chat-input/composer-send';
 import { createQueuedEdit } from './chat-input/queued-edit';
 import { createPromptHistory } from './chat-input/prompt-history';
-import { createSendAvailability } from './chat-input/send-availability';
+import {
+  composerModelSupportsVision,
+  composerPdfSendError,
+  createSendAvailability,
+} from './chat-input/send-availability';
 import { createComposerLimits } from './chat-input/composer-limits';
 import { createQueuedSteering } from './chat-input/queued-steering';
 import { createSendAnimation } from './chat-input/send-animation';
@@ -342,7 +348,19 @@ export function ChatInput(
       !!state.attachedDiagnostics
   );
 
+  // Side questions snapshot attachments on open, so they wait for PDFs that are still read.
+  const [pendingPdfReads, setPendingPdfReads] = createSignal(0);
+
   async function attachNativePdfFiles(files: File[], sequences?: ReadonlyMap<File, number>) {
+    setPendingPdfReads((count) => count + 1);
+    try {
+      await readNativePdfFiles(files, sequences);
+    } finally {
+      setPendingPdfReads((count) => count - 1);
+    }
+  }
+
+  async function readNativePdfFiles(files: File[], sequences?: ReadonlyMap<File, number>) {
     const ownerSessionId = composerSessionId();
     const ownerEpoch = pdfAttachmentEpoch;
     const ownsComposer = () =>
@@ -634,6 +652,7 @@ export function ChatInput(
     cancelImageAnalyses,
     compressionOwner,
     pastedFileChipText,
+    sideQuestionReadsImages: () => composerModelSupportsVision(currentModel),
   });
   const {
     imageAnalyses,
@@ -720,6 +739,12 @@ export function ChatInput(
     pendingProblems,
     setCompletionIndex,
     setComposerValue,
+    sideQuestionMedia: () => ({
+      images: composerModelSupportsVision(currentModel) ? composerClipboardImages() : [],
+      pdfs: composerNativePdfs(),
+    }),
+    sideQuestionPdfError: () => composerPdfSendError(currentModel),
+    pendingPdfReads,
   });
   const { sideQuestionSendUnavailableReason, askSideQuestionFromDraft, runSlashCommand } = commands;
 
@@ -2172,7 +2197,9 @@ export function ChatInput(
               nativePdfsSupported={currentModelSupportsPdf()}
               clipboardImagesNeedVision={clipboardImagesNeedVision()}
               clipboardImagesExcludedReason={
-                isSideQuestionDraft() ? SIDE_QUESTION_IMAGE_HINT : undefined
+                isSideQuestionDraft() && !composerModelSupportsVision(currentModel)
+                  ? SIDE_QUESTION_IMAGE_HINT
+                  : undefined
               }
               onToggleActiveContext={() => toggleCurrentDocumentEnabled(composerSessionId())}
               onPinActiveContext={canPinActiveContext() ? pinActiveContext : undefined}

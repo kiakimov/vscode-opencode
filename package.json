@@ -1,7 +1,7 @@
 {
   "name": "opencode",
   "displayName": "OpenCode",
-  "version": "3.0.8",
+  "version": "3.0.9",
   "description": "OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.",
   "categories": [
     "AI",
@@ -101,7 +101,7 @@
   },
   "dependencies": {
     "@imagemagick/magick-wasm": "0.0.47",
-    "@opencode/client": "^2.5.1",
+    "@opencode/client": "^2.6.7",
     "@solidjs/signals": "2.0.5",
     "@solidjs/web": "2.0.5",
     "cross-spawn": "8.0.0",

@@ -2107,7 +2107,7 @@ describe('v2 configured model catalogs', () => {
         },
       ],
     });
-    adapter.setServerVersion('2.2.0');
+    adapter.setServerVersion('2.6.7');
     for (const route of ['/provider', '/config/providers']) {
       const catalog = asRecord(await adapter.request('GET', route, undefined));
       const providers = catalog?.all ?? catalog?.providers;
@@ -2122,16 +2122,12 @@ describe('v2 configured model catalogs', () => {
   });
 
   it.each([
-    [undefined, false],
-    ['2.0.5', false],
-    ['2.1.1', false],
-    ['opencode v2.1.1', false],
-    ['2.1.2-beta.1', false],
-    ['2.1.2', true],
-    ['opencode v2.1.2', true],
+    [undefined, true],
+    ['2.6.7', false],
+    ['opencode v2.6.7', false],
   ] as const)(
-    'respects native OpenCode model exclusions on %s while retaining custom providers',
-    async (version, nativeExclusions) => {
+    'restores configured models only for an unverified server (version %s)',
+    async (version, restored) => {
       const ids = ['opencode', 'opencode-go', 'custom'];
       const adapter = catalogAdapter({
         providers: ids.map((id) => ({ id, name: id })),
@@ -2174,10 +2170,9 @@ describe('v2 configured model catalogs', () => {
           const provider = providers.map(asRecord).find((entry) => entry?.id === id);
           const models = asRecord(provider?.models);
           expect(models?.available).toMatchObject({
-            limit: { context: 64000, output: 1000 },
+            limit: { context: restored ? 64000 : 32000, output: 1000 },
           });
-          const excluded = id !== 'custom' && nativeExclusions;
-          expect(Object.hasOwn(models ?? {}, 'hidden')).toBe(!excluded);
+          expect(Object.hasOwn(models ?? {}, 'hidden')).toBe(restored);
         }
       }
       adapter.reset();
@@ -2203,7 +2198,7 @@ describe('v2 configured model catalogs', () => {
         },
       ],
     });
-    adapter.setServerVersion('2.2.0');
+    adapter.setServerVersion('2.6.7');
     expect(await adapter.request('GET', '/config/providers', undefined)).toMatchObject({
       providers: [{ id: 'custom', models: {} }],
       default: { custom: '' },
@@ -2454,6 +2449,7 @@ describe('OpenCode connection discovery', () => {
         if (path === '/api/session/active')
           return Response.json({ data: { ses_busy: { type: 'running' } } });
         if (path === '/api/shell') return Response.json({ data: [] });
+        if (path === '/api/experimental/job') return Response.json({ data: [] });
         throw new Error(`Unexpected request: ${path}`);
       });
       const transport = stoppedTransport({
@@ -2481,6 +2477,7 @@ describe('OpenCode connection discovery', () => {
         healthPath,
         '/api/session/active',
         '/api/shell',
+        '/api/experimental/job',
       ]);
     }
   );

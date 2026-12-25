@@ -63,7 +63,7 @@ Choose one API family. Complete samples are included in the repository:
 
 | Family | Package and example version | Dockerfile | Compose sample | Health endpoint |
 | --- | --- | --- | --- | --- |
-| v2 | `@opencode/cli@2.5.1` | [Dockerfile.v2](../examples/docker/Dockerfile.v2) | [compose.v2.yaml](../examples/docker/compose.v2.yaml) | `/api/info` |
+| v2 | `@opencode/cli@2.6.7` | [Dockerfile.v2](../examples/docker/Dockerfile.v2) | [compose.v2.yaml](../examples/docker/compose.v2.yaml) | `/api/info` |
 
 From the OpenCode repository root, build the selected image:
 
@@ -81,7 +81,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates git ripgrep \
     && rm -rf /var/lib/apt/lists/*
 
-ARG OPENCODE_VERSION=2.5.1
+ARG OPENCODE_VERSION=2.6.7
 RUN npm install --global --allow-scripts=@opencode/cli "@opencode/cli@${OPENCODE_VERSION}"
 
 EXPOSE 4096

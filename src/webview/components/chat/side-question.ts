@@ -1,6 +1,10 @@
 import { createSignal } from 'solid-js';
 import { getSideQuestionLimitError, getSideQuestionText } from '../../../shared/side-question';
-import type { SideQuestionContextSource } from '../../../shared/side-question';
+import type {
+  SideQuestionAttachment,
+  SideQuestionContextSource,
+} from '../../../shared/side-question';
+import type { ClipboardImage, NativePdfAttachment } from '../../lib/app-state-types';
 import { readPastedTextDataUrl } from '../../../shared/pasted-text';
 import { getSkillReferences } from '../../../shared/skill-reference';
 import { EXTENSION_CONTEXT_MARKER } from '../../../shared/extension-context';
@@ -12,7 +16,7 @@ import { PROBLEMS_REFERENCE, problemReferenceMarker } from '../../lib/editor-pro
 import { stripClipboardImagePlaceholders } from '../../lib/clipboard-images';
 
 export const SIDE_QUESTION_IMAGE_HINT =
-  'Images are not included in side questions. Kept attached for your next regular message.';
+  'This model cannot read images, so side questions leave them out. Kept attached for your next regular message.';
 
 type SideQuestionView = {
   sessionID: string;
@@ -21,7 +25,12 @@ type SideQuestionView = {
   question: string;
   context?: string;
   largestContext?: SideQuestionContextSource;
+  /** Composer attachments captured on open; they also stay attached in the composer. */
+  attachments?: SideQuestionAttachment[];
 };
+
+/** Composer images and PDFs the current model can read. */
+export type SideQuestionMedia = { images: ClipboardImage[]; pdfs: NativePdfAttachment[] };
 
 // The chat shell closes it from cleanup when it unmounts.
 const [sideQuestionView, setSideQuestionView] = createSignal<SideQuestionView | null>(null, {
@@ -58,9 +67,6 @@ export function sideQuestionUnavailableReason(
   const session = state.sessions.find((entry) => entry.id === state.activeSessionId);
   if (!session) return 'Open a conversation';
   if (!checkComposerDraft) return null;
-  if (state.nativePdfs.length) {
-    return 'Remove PDFs to ask a side question';
-  }
   const promptReason = sideQuestionPromptUnavailableReason(draft);
   if (promptReason) return promptReason;
   return null;
@@ -113,6 +119,7 @@ function captureSideQuestionContext(
       modelVariantSelections: {},
       editorContext: state.editorContext,
       terminalSelection: state.terminalSelection,
+      // File references stay as text for the question chips; their contents go as attachments.
       droppedFiles: state.droppedFiles,
       clipboardImages: [],
       nativePdfs: [],
@@ -155,18 +162,56 @@ function formatContextPart(part: SessionSendBody['parts'][number]): string {
   return `[Unsaved buffer from ${part.filename ?? 'pasted-text.txt'} lines 1-${text.split(/\r?\n/).length}]\n${fence}text\n${text}\n${fence}`;
 }
 
-export function openSideQuestion(question = '', draft = inputText()): boolean {
-  const prompt = stripClipboardImagePlaceholders(question, state.clipboardImages).trim();
+type SequencedAttachments = { sequence?: number; attachments: SideQuestionAttachment[] };
+
+/** Keeps the composer's attachment order, as a regular send does. */
+function sideQuestionAttachments(media: SideQuestionMedia): SideQuestionAttachment[] {
+  const files = state.droppedFiles
+    .filter((file) => file.pastedText === undefined && !file.database)
+    .map((file): SequencedAttachments => ({
+      sequence: file.attachmentSequence,
+      attachments: file.lineRanges?.length
+        ? file.lineRanges.map((range) => ({
+            type: 'file',
+            name: `${file.relativePath}:${range.startLine}-${range.endLine}`,
+            path: file.path,
+            startLine: range.startLine,
+            endLine: range.endLine,
+          }))
+        : [{ type: 'file', name: file.relativePath, path: file.path }],
+    }));
+  const inline = [...media.images, ...media.pdfs].map((item): SequencedAttachments => ({
+    sequence: item.attachmentSequence,
+    attachments: [{ type: 'inline', name: item.filename, url: item.url }],
+  }));
+  return [...files, ...inline]
+    .toSorted(
+      (a, b) => (a.sequence ?? Number.MAX_SAFE_INTEGER) - (b.sequence ?? Number.MAX_SAFE_INTEGER)
+    )
+    .flatMap((entry) => entry.attachments);
+}
+
+/** Includes composer files and the given media; placeholders of other images are removed. */
+export function openSideQuestion(
+  question = '',
+  draft = inputText(),
+  media: SideQuestionMedia = { images: [], pdfs: [] }
+): boolean {
+  const excludedImages = state.clipboardImages.filter(
+    (image) => !media.images.some((included) => included.id === image.id)
+  );
+  const prompt = stripClipboardImagePlaceholders(question, excludedImages).trim();
   const reason =
     sideQuestionUnavailableReason(true, draft) ?? sideQuestionPromptUnavailableReason(prompt);
   if (reason || state.serverStatus.state !== 'running') return false;
   const session = state.sessions.find((entry) => entry.id === state.activeSessionId);
   if (!session) return false;
+  const attachments = sideQuestionAttachments(media);
   let captured: ReturnType<typeof captureSideQuestionContext>;
   try {
     captured = captureSideQuestionContext(prompt, session.id);
     const limitError = getSideQuestionLimitError(
-      { question: prompt, context: captured.context },
+      { question: prompt, context: captured.context, attachments },
       captured.largestContext
     );
     if (limitError) {
@@ -177,13 +222,15 @@ export function openSideQuestion(question = '', draft = inputText()): boolean {
     showSessionActionFeedback(cause instanceof Error ? cause.message : String(cause), 'warning');
     return false;
   }
-  setSideQuestionView({
+  const view: SideQuestionView = {
     sessionID: session.id,
     directory: session.directory,
     serverURL: state.serverStatus.url,
     question: prompt,
     ...captured,
-  });
+  };
+  if (attachments.length) view.attachments = attachments;
+  setSideQuestionView(view);
   return true;
 }
 

@@ -95,6 +95,8 @@ interface AttachmentsOptions {
   cancelImageAnalyses: () => void;
   compressionOwner: Accessor<string>;
   pastedFileChipText: Map<string, { ranges: string | null; text: string }>;
+  /** Side questions have no tools, so only a model that reads images natively gets them. */
+  sideQuestionReadsImages: () => boolean;
 }
 export function createComposerAttachments(options: AttachmentsOptions) {
   const {
@@ -108,6 +110,7 @@ export function createComposerAttachments(options: AttachmentsOptions) {
     cancelImageAnalyses,
     compressionOwner,
     pastedFileChipText,
+    sideQuestionReadsImages,
   } = options;
 
   const [imageLoadResults, setImageLoadResults] = createSignal(
@@ -196,6 +199,7 @@ export function createComposerAttachments(options: AttachmentsOptions) {
     const chips: RichComposerChip[] = [];
     const text = inputText();
     const sideQuestion = getSideQuestionText(text) !== null;
+    const imagesExcluded = sideQuestion && !sideQuestionReadsImages();
     const problems = explicitProblemAttachment();
     const terminal = composerTerminalSelection();
     if (terminal && text.includes(TERMINAL_SELECTION_MARKER)) {
@@ -313,8 +317,8 @@ export function createComposerAttachments(options: AttachmentsOptions) {
           label: image.filename,
           path: image.filename,
           icon: 'image',
-          disabled: sideQuestion,
-          title: sideQuestion ? SIDE_QUESTION_IMAGE_HINT : imageError(image.id),
+          disabled: imagesExcluded,
+          title: imagesExcluded ? SIDE_QUESTION_IMAGE_HINT : imageError(image.id),
           previewImage: canPreviewImage(image.id)
             ? { url: image.url, alt: image.filename }
             : undefined,

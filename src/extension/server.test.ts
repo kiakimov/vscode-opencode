@@ -193,7 +193,7 @@ async function registerLocalService(overrides: Registration = {}) {
       JSON.stringify({
         url: `http://127.0.0.1:${SERVICE_PORT}`,
         pid: SERVICE_PID,
-        version: '2.5.1',
+        version: '2.6.7',
         password: 'service-password',
         ...values,
       })
@@ -241,7 +241,7 @@ function replaceRequests(
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
   vi.clearAllMocks();
-  endpoint = { version: '2.5.1', pid: SERVICE_PID };
+  endpoint = { version: '2.6.7', pid: SERVICE_PID };
   openEventStream = pendingEventStream;
   vi.stubGlobal('fetch', fetchMock);
   vi.stubEnv('OPENCODE_SERVER_PASSWORD', undefined);
@@ -332,7 +332,7 @@ describe('remote OpenCode server', () => {
 
   it.each([
     ['1.4.0', 'Unsupported OpenCode server version: 1.4.0. OpenCode V2 is required.'],
-    ['2.0.5', 'OpenCode update required: the running server is 2.0.5.'],
+    ['2.6.4', 'OpenCode update required: the running server is 2.6.4.'],
   ])('refuses an unsupported %s server', async (version, message) => {
     endpoint.version = version;
     const server = createServer('remote');
@@ -674,7 +674,7 @@ describe('local OpenCode service', () => {
 
   it.each([
     ['a different PID', { pid: SERVICE_PID + 1 }],
-    ['a different version', { version: '2.6.0' }],
+    ['a different version', { version: '2.6.8' }],
   ])('refuses a health response from %s than the registration', async (_name, answer) => {
     await registerLocalService();
     Object.assign(endpoint, answer);
@@ -772,7 +772,7 @@ describe('local OpenCode service', () => {
 
     const replacementPid = SERVICE_PID + 1;
     await service.write({ pid: replacementPid, url: 'http://127.0.0.1:43124' });
-    endpoint = { version: '2.5.1', pid: replacementPid };
+    endpoint = { version: '2.6.7', pid: replacementPid };
     mocks.inspectLocalServerAccount.mockResolvedValue(sameUser(replacementPid));
     await vi.advanceTimersByTimeAsync(HEAL_INTERVAL_MS);
 

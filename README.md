@@ -164,7 +164,7 @@ The extension reloads OpenCode after its own configuration changes, when no sess
 
 - [VS Code](https://code.visualstudio.com/) or [VSCodium](https://vscodium.com/) 1.107 or newer
 - [Node.js](https://nodejs.org/) 22.22.2+ on Node 22, or Node 24.15.0+
-- [OpenCode V2 CLI](https://opencode.ai/docs/) 2.0.6 or newer, on `PATH` or configured through `opencode.server.command`.
+- [OpenCode V2 CLI](https://opencode.ai/docs/) 2.6.5 or newer, on `PATH` or configured through `opencode.server.command`.
 - A trusted, non-virtual workspace. Remote workspaces run the extension and OpenCode on the remote extension host
 
 ## Documentation

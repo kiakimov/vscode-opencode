@@ -6,6 +6,7 @@ import type { ClipboardImage, NativePdfAttachment } from '../../lib/app-state-ty
 import { fixture } from '../../test-fixtures';
 import * as feedback from './SessionActionFeedback';
 import {
+  MAX_SIDE_QUESTION_ATTACHMENTS,
   MAX_SIDE_QUESTION_CONTEXT_LENGTH,
   MAX_SIDE_QUESTION_LENGTH,
   formatSideQuestion,
@@ -91,27 +92,134 @@ describe('side-question prompt compatibility and context', () => {
     expect(state.clipboardImages).toEqual([image]);
   });
 
-  it('still blocks PDFs instead of silently dropping them', () => {
+  it('includes the given images, keeps their placeholders, and leaves them attached', () => {
+    const included = fixture<ClipboardImage>({
+      id: 'included',
+      filename: 'Image 1',
+      mime: 'image/png',
+      url: 'data:image/png;base64,eA==',
+    });
+    const excluded = fixture<ClipboardImage>({
+      id: 'excluded',
+      filename: 'Image 2',
+      mime: 'image/png',
+      url: 'data:image/png;base64,eQ==',
+    });
+    setState(storePath('clipboardImages', [included, excluded]));
+    flushSolid();
+    setInputText('/btw [Image 1] [Image 2] Why?');
+    flushSolid();
+    expect(
+      openSideQuestion('[Image 1] [Image 2] Why?', inputText(), { images: [included], pdfs: [] })
+    ).toBe(true);
+    flushSolid();
+    expect(sideQuestionView()).toMatchObject({
+      question: '[Image 1] Why?',
+      attachments: [{ type: 'inline', name: 'Image 1', url: included.url }],
+    });
+    expect(state.clipboardImages).toEqual([included, excluded]);
+  });
+
+  it('keeps the composer attachment order across files, line ranges, images, and PDFs', () => {
+    const pdf = fixture<NativePdfAttachment>({
+      id: 'pdf',
+      filename: 'spec.pdf',
+      url: 'data:application/pdf;base64,eA==',
+      attachmentSequence: 1,
+    });
+    const image = fixture<ClipboardImage>({
+      id: 'image',
+      filename: 'Image 1',
+      url: 'data:image/png;base64,eA==',
+      attachmentSequence: 3,
+    });
     setState(
-      storePath('nativePdfs', [
-        fixture<NativePdfAttachment>({
-          id: 'pdf',
-          filename: 'file.pdf',
-          url: 'data:application/pdf;base64,eA==',
-        }),
+      storePath('droppedFiles', [
+        {
+          path: '/repo/a.ts',
+          relativePath: 'a.ts',
+          type: 'file',
+          attachmentSequence: 2,
+          lineRanges: [
+            { startLine: 1, endLine: 2 },
+            { startLine: 5, endLine: 6 },
+          ],
+        },
+        { path: '/repo/late.ts', relativePath: 'late.ts', type: 'file' },
+      ])
+    );
+    flushSolid();
+    setInputText('/btw Compare them');
+    flushSolid();
+    expect(openSideQuestion('Compare them', inputText(), { images: [image], pdfs: [pdf] })).toBe(
+      true
+    );
+    flushSolid();
+    expect(sideQuestionView()?.attachments?.map((attachment) => attachment.name)).toEqual([
+      'spec.pdf',
+      'a.ts:1-2',
+      'a.ts:5-6',
+      'Image 1',
+      'late.ts',
+    ]);
+  });
+
+  it.each([
+    [MAX_SIDE_QUESTION_ATTACHMENTS, true],
+    [MAX_SIDE_QUESTION_ATTACHMENTS + 1, false],
+  ])('checks %s attachments before opening and keeps the draft', (ranges, opens) => {
+    setState(
+      storePath('droppedFiles', [
+        {
+          path: '/repo/a.ts',
+          relativePath: 'a.ts',
+          type: 'file',
+          lineRanges: Array.from({ length: ranges }, (_, index) => ({
+            startLine: index * 2 + 1,
+            endLine: index * 2 + 1,
+          })),
+        },
       ])
     );
     flushSolid();
     setInputText('/btw Why?');
     flushSolid();
-    expect(sideQuestionUnavailableReason()).toBe('Remove PDFs to ask a side question');
-    expect(openSideQuestion('Why?')).toBe(false);
+    expect(openSideQuestion('Why?')).toBe(opens);
     flushSolid();
     expect(inputText()).toBe('/btw Why?');
-    expect(state.clipboardImages.length + state.nativePdfs.length).toBe(1);
+    if (opens) {
+      expect(sideQuestionView()?.attachments).toHaveLength(ranges);
+    } else {
+      expect(sideQuestionView()).toBeNull();
+      expect(feedback.showSessionActionFeedback).toHaveBeenCalledWith(
+        `The side question has ${ranges} attachments and line ranges; the limit is ${MAX_SIDE_QUESTION_ATTACHMENTS}. Remove some from the composer.`,
+        'warning',
+        undefined,
+        true
+      );
+    }
   });
 
-  it('captures normal file/line references without confusing file names with agent mentions', () => {
+  it('includes the given PDFs as attachments and leaves them attached', () => {
+    const pdf = fixture<NativePdfAttachment>({
+      id: 'pdf',
+      filename: 'file.pdf',
+      url: 'data:application/pdf;base64,eA==',
+    });
+    setState(storePath('nativePdfs', [pdf]));
+    flushSolid();
+    setInputText('/btw Why?');
+    flushSolid();
+    expect(sideQuestionUnavailableReason()).toBeNull();
+    expect(openSideQuestion('Why?', inputText(), { images: [], pdfs: [pdf] })).toBe(true);
+    flushSolid();
+    expect(sideQuestionView()?.attachments).toEqual([
+      { type: 'inline', name: 'file.pdf', url: pdf.url },
+    ]);
+    expect(state.nativePdfs).toEqual([pdf]);
+  });
+
+  it('attaches files and line ranges for OpenCode to read without confusing file names with agent mentions', () => {
     setInputText('/btw @build.ts Explain this');
     flushSolid();
     setState(storePath('editorContext', 'workspacePath', '/repo'));
@@ -133,6 +241,10 @@ describe('side-question prompt compatibility and context', () => {
     expect(openSideQuestion('@build.ts Explain this')).toBe(true);
     flushSolid();
     expect(sideQuestionView()?.question).toBe('@build.ts Explain this');
+    expect(sideQuestionView()?.attachments).toEqual([
+      { type: 'file', name: 'build.ts', path: '/repo/build.ts' },
+      { type: 'file', name: 'other.ts:2-4', path: '/repo/other.ts', startLine: 2, endLine: 4 },
+    ]);
     expect(sideQuestionView()?.context).toContain('[Attached file: build.ts]');
     expect(sideQuestionView()?.context).toContain('[Selection from other.ts lines 2-4]');
     expect(state.droppedFiles).toBe(files);

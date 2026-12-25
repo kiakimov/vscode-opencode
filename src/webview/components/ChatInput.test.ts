@@ -11057,7 +11057,12 @@ describe('ChatInput', () => {
     expect(container?.querySelector('.busy-menu')).toBeNull();
     expect(state.droppedFiles).toHaveLength(1);
     expect(state.clipboardImages).toHaveLength(1);
-    expect(sideQuestionView()?.context).not.toContain('data:image');
+    expect(sideQuestionView()?.context ?? '').not.toContain('data:image');
+    // The pasted image has an attachment sequence; the preset file sorts after it.
+    expect(sideQuestionView()?.attachments).toEqual([
+      { type: 'inline', name: 'Image 1', url: 'data:image/png;base64,aW1hZ2U=' },
+      { type: 'file', name: 'keep.ts', path: '/repo/keep.ts' },
+    ]);
     expect(state.sessionStatus['session-1']).toEqual({ type: 'busy' });
     expect(state.queuedMessages).toEqual([]);
     expect(sendMessageMock).not.toHaveBeenCalled();
@@ -11070,10 +11075,61 @@ describe('ChatInput', () => {
       ['send', 'enter'].map((action) => ({ placement, action }))
     )
   )(
-    'excludes a $placement image from /btw using $action and keeps it for the next regular send',
+    'includes a $placement image in /btw using $action and keeps it for the next regular send',
     async ({ placement, action }) => {
       setupModelState();
       setState(storePath('providers', 0, 'models', 'gpt-4o', 'capabilities', 'vision', true));
+      flushSolid();
+      viewSession1OnV2Server();
+      addClipboardImage({
+        id: 'side-image',
+        filename: 'Image 1',
+        mime: 'image/png',
+        url: 'data:image/png;base64,aW1hZ2U=',
+        size: 5,
+      });
+      flushSolid();
+      const attachedImage = { ...state.clipboardImages[0]! };
+      const prompt = placement === 'inline' ? '[Image 1] Why?' : 'Why?';
+      setInputTextAndFlush(prompt);
+      renderChatInput();
+      await settle();
+      const editor = container!.querySelector<HTMLDivElement>('.rich-composer')!;
+      enterComposerText(editor, `/btw ${prompt}`);
+      await flushAsyncWork();
+      flushSolid();
+      // Unchanged inline chips are not re-rendered after replacing the text, so check the strip.
+      if (placement === 'strip') {
+        const stripChip = container!.querySelector<HTMLElement>('.chat-attachment-chip')!;
+        expect(stripChip.classList.contains('disabled')).toBe(false);
+      }
+      if (action === 'send')
+        container!.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]')!.click();
+      else
+        editor.dispatchEvent(
+          new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+        );
+      await settle();
+
+      expect(sideQuestionView()).toMatchObject({
+        sessionID: 'session-1',
+        question: prompt,
+        attachments: [{ type: 'inline', name: 'Image 1', url: attachedImage.url }],
+      });
+      expect(state.clipboardImages).toEqual([attachedImage]);
+      expect(inputText()).toBe('');
+      expect(sendMessageMock).not.toHaveBeenCalled();
+      expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
+    }
+  );
+
+  // The strip already marks images for a model without vision, so check the inline chip.
+  it.each(['send', 'enter'])(
+    'excludes an inline image from /btw for a model without vision using %s and keeps it for the next regular send',
+    async (action) => {
+      const placement = 'inline';
+      setupModelState();
+      setState(storePath('providers', 0, 'models', 'gpt-4o', 'capabilities', 'vision', false));
       flushSolid();
       viewSession1OnV2Server();
       const image = {
@@ -11101,7 +11157,7 @@ describe('ChatInput', () => {
       flushSolid();
       expect(imageChip().classList.contains('disabled')).toBe(true);
       expect(imageChip().title).toBe(
-        'Images are not included in side questions. Kept attached for your next regular message.'
+        'This model cannot read images, so side questions leave them out. Kept attached for your next regular message.'
       );
       enterComposerText(editor, prompt);
       await flushAsyncWork();
@@ -11125,7 +11181,6 @@ describe('ChatInput', () => {
       expect(sideQuestionView()?.context ?? '').toBe('');
       expect(state.clipboardImages).toEqual([attachedImage]);
       expect(inputText()).toBe('');
-      expect(container!.querySelector('.chat-attachment-chip.disabled')).toBeNull();
       expect(container!.querySelector('.chat-attachment-chip')?.textContent).toContain('Image 1');
       expect(sendMessageMock).not.toHaveBeenCalled();
       expect(runSlashCommandByNameMock).not.toHaveBeenCalled();
@@ -11133,6 +11188,9 @@ describe('ChatInput', () => {
 
       closeSideQuestion();
       flushSolid();
+      setState(storePath('providers', 0, 'models', 'gpt-4o', 'capabilities', 'vision', true));
+      flushSolid();
+      expect(container!.querySelector('.chat-attachment-chip.disabled')).toBeNull();
       setInputTextAndFlush('Now inspect the image');
       const sentImages: (typeof image)[] = [];
       sendMessageMock.mockImplementationOnce(async () => {
@@ -11146,6 +11204,89 @@ describe('ChatInput', () => {
       expect(sentImages).toEqual([attachedImage]);
     }
   );
+
+  it.each([
+    ['includes', ['text', 'pdf']],
+    ['blocks', ['text']],
+  ])('%s a PDF in /btw for a model with input %j and keeps it attached', async (result, input) => {
+    setupModelState();
+    setState(storePath('providers', 0, 'models', 'gpt-4o', 'capabilities', { input }));
+    flushSolid();
+    viewSession1OnV2Server();
+    const pdf = {
+      id: 'side-pdf',
+      mime: 'application/pdf' as const,
+      filename: 'spec.pdf',
+      size: 5,
+      url: 'data:application/pdf;base64,JVBERi0=',
+    };
+    setStateAndFlush('nativePdfs', [pdf]);
+    setInputTextAndFlush('/btw Summarize it');
+    renderChatInput();
+    pressComposerEnter();
+    await settle();
+
+    if (result === 'includes') {
+      expect(sideQuestionView()?.attachments).toEqual([
+        { type: 'inline', name: 'spec.pdf', url: pdf.url },
+      ]);
+      expect(inputText()).toBe('');
+    } else {
+      expect(sideQuestionView()).toBeNull();
+      expect(inputText()).toBe('/btw Summarize it');
+      expect(showSessionActionFeedbackMock).toHaveBeenCalledWith(
+        expect.stringContaining('does not support PDF input'),
+        'warning'
+      );
+    }
+    expect(state.nativePdfs).toEqual([pdf]);
+    expect(sendMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('waits for a pasted PDF before /btw snapshots the attachments', async () => {
+    await withControllableFileReader(async (fileReader) => {
+      setupModelState();
+      setState(
+        storePath('providers', 0, 'models', 'pdf-model', {
+          id: 'pdf-model',
+          name: 'PDF Model',
+          capabilities: {
+            input: { text: true, audio: false, image: false, video: false, pdf: true },
+          },
+          cost: { input: 0, output: 0 },
+        })
+      );
+      flushSolid();
+      setStateAndFlush('selectedModel', { providerID: 'openai', modelID: 'pdf-model' });
+      viewSession1OnV2Server();
+      renderChatInput();
+      const editor = composerEditor();
+      dispatchImagePaste(editor, [
+        new File(['%PDF-1.7\n'], 'side-delayed.pdf', { type: 'application/pdf' }),
+      ]);
+      await settle();
+      expect(fileReader.hasPending('side-delayed.pdf')).toBe(true);
+
+      enterComposerText(editor, '/btw Summarize it');
+      await flushAsyncWork();
+      flushSolid();
+      pressComposerEnter();
+      await settle();
+      expect(sideQuestionView()).toBeNull();
+      expect(inputText()).toBe('/btw Summarize it');
+      expect(
+        container!.querySelector<HTMLButtonElement>('[aria-label="Send (Enter)"]')!.disabled
+      ).toBe(true);
+
+      fileReader.resolve('side-delayed.pdf');
+      await settle();
+      pressComposerEnter();
+      await settle();
+      expect(sideQuestionView()?.attachments).toMatchObject([
+        { type: 'inline', name: 'side-delayed.pdf' },
+      ]);
+    });
+  });
 
   it.each(['/b', '/bt'])(
     'opens the /btw suggestion from %s without treating the draft as a command',

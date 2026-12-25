@@ -1144,6 +1144,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
             question={view.question}
             context={view.context}
             largestContext={view.largestContext}
+            attachments={view.attachments}
             onClose={closeSideQuestion}
           />
         )}

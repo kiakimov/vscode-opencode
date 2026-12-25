@@ -56,10 +56,11 @@ consumes nor removes pending input and does not automatically resume it. Parked
 steering now exposes **Resume steering** when the session is idle and no approval
 blocks it. The host checks authoritative status/attention and normal prompt
 admission, then confirms the inbox still holds a pending steering message before
-calling the native steer-scoped `interrupt?resume=true` wake. It does not
-re-admit the prompt, because a prompt wake also drains queued input. The existing
-content and attachments are retained, no new user message is added, and queued
-prompts stay parked. Failed resumes leave the prompt available for retry.
+calling the native `interrupt?resume=true` wake. It does not re-admit the
+prompt. The existing content and attachments are retained, and no new user
+message is added. The wake rings a doorbell that also runs queued prompts in
+order after the steering finishes. OpenCode has no steering-only wake, so the
+extension accepts this. Failed resumes leave the prompt available for retry.
 
 ## Regression verification
 

@@ -7,10 +7,23 @@ export const MAX_SIDE_QUESTION_TURNS = 12;
 /** The question, its captured context, and all earlier side questions and answers. */
 export const MAX_SIDE_QUESTION_CONTEXT_LENGTH = 128_000;
 
+export const MAX_SIDE_QUESTION_ATTACHMENTS = 64;
+
 export type SideQuestionAnswer = { text: string };
 export type SideQuestionPrompt = { question: string; context?: string };
 export type SideQuestionTurn = SideQuestionPrompt & { answer: string };
-export type SideQuestionRequest = SideQuestionPrompt & { history?: SideQuestionTurn[] };
+/**
+ * A composer attachment sent with every side question, because the history carries text only.
+ * Inline attachments are image or PDF data URLs. OpenCode reads file attachments itself,
+ * limited to the given lines.
+ */
+export type SideQuestionAttachment =
+  | { type: 'inline'; name: string; url: string }
+  | { type: 'file'; name: string; path: string; startLine?: number; endLine?: number };
+export type SideQuestionRequest = SideQuestionPrompt & {
+  history?: SideQuestionTurn[];
+  attachments?: SideQuestionAttachment[];
+};
 /** The largest captured item, so an overflow error can say what to remove and how. */
 export type SideQuestionContextSource = { label: string; length: number; removal: string };
 
@@ -26,6 +39,10 @@ export function getSideQuestionLimitError(
   const count = (value: number) => value.toLocaleString('en-US');
   if (request.question.length > MAX_SIDE_QUESTION_LENGTH) {
     return `The question is ${count(request.question.length)} characters; the limit is ${count(MAX_SIDE_QUESTION_LENGTH)}. Shorten it.`;
+  }
+  const attachments = request.attachments?.length ?? 0;
+  if (attachments > MAX_SIDE_QUESTION_ATTACHMENTS) {
+    return `The side question has ${count(attachments)} attachments and line ranges; the limit is ${MAX_SIDE_QUESTION_ATTACHMENTS}. Remove some from the composer.`;
   }
   const history = request.history ?? [];
   if (history.length >= MAX_SIDE_QUESTION_TURNS) {

@@ -1,6 +1,6 @@
 # OpenCode V2 support
 
-The extension requires OpenCode V2, starting at 2.0.6. The tested version is 2.5.1.
+The extension requires OpenCode V2, starting at 2.6.5. The tested version is 2.6.7.
 
 See the [usage guide](usage.md#choose-and-update-opencode) for installation and updates.
 
@@ -173,6 +173,34 @@ which still requires v2.0.20.
 The macOS ARM64 run passed all 164 applicable checks with no recovered server
 processes. Logs are in `artifacts/opencode-2.0.6-floor-adapters.log` and
 `artifacts/opencode-2.0.6-global-config-reload.log`.
+
+### 2.6.7 compatibility review
+
+Between `v2.5.1` and `v2.6.7`, OpenCode grows from 171 to 174 HTTP paths. It
+removes the experimental secrets endpoint and the `env_secret.updated` event,
+which the extension does not use. It adds session assets behind the
+`session_asset` flag, speech and transcription generation, a scratch location,
+and `PATCH` for automations. The session, message, permission, and form schemas
+the extension reads are unchanged. Assistant messages and step events gain an
+optional `credentialID`, and jobs gain optional `progress` and `persistent`
+fields. The extension ignores them.
+
+Two changes affect the extension, and the support floor moves to 2.6.5 for them:
+
+- From 2.6.0, `POST /api/session/{id}/generate` accepts `files` and `skills`.
+  Side questions send composer files, line ranges, images, and PDFs as `files`.
+  OpenCode reads `file:` URIs itself and limits them with `start` and `end`.
+- From 2.6.5, `interrupt?resume=true` rings a doorbell that also runs queued
+  prompts after the resumed steering. Before 2.6.5, queued prompts stayed parked.
+  OpenCode has no steering-only wake, so **Resume steering** accepts the new
+  behavior. See [session stall recovery](session-stall-recovery.md).
+
+With the 2.6.5 floor, the adapter no longer checks for older releases before it
+uses background jobs, job cancellation, native model catalogs, or the editor MCP
+endpoint.
+
+From 2.6.4, the server compresses `/api/event` with gzip when the client accepts
+it, and Node fetch decompresses the stream transparently.
 
 ### 2.5.1 compatibility review
 

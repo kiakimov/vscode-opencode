@@ -22,6 +22,7 @@ import { asRecord, isString } from '../../shared/type-utils';
 import type {
   SideQuestionAnswer,
   SideQuestionContextSource,
+  SideQuestionAttachment,
   SideQuestionTurn,
   SideQuestionPrompt,
   SideQuestionRequest,
@@ -55,6 +56,7 @@ export function SideQuestionDialog(props: {
   question: string;
   context?: string;
   largestContext?: SideQuestionContextSource;
+  attachments?: SideQuestionAttachment[];
   onClose: () => void;
 }) {
   const titleID = createUniqueId();
@@ -118,7 +120,7 @@ export function SideQuestionDialog(props: {
     event.stopPropagation();
     if (!clipboard?.getData('text/plain')) event.preventDefault();
     showSessionActionFeedback(
-      'Side questions support text only',
+      'Attach images in the chat composer before you open a side question',
       'warning',
       inputRef?.closest<HTMLElement>('.chat-input-container') ?? undefined
     );
@@ -202,6 +204,8 @@ export function SideQuestionDialog(props: {
     if (history.length) {
       body.history = history.map(({ durationMs: _, ...turn }) => turn);
     }
+    // The history is text only, so follow-ups resend the attachments for the model to see them.
+    if (props.attachments?.length) body.attachments = props.attachments;
     const limitError = getSideQuestionLimitError(body, props.largestContext);
     if (limitError) {
       // Context was captured on open, so removing an attachment needs a new dialog.

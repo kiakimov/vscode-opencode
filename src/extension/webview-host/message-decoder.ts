@@ -59,6 +59,7 @@ import {
   INVALID_JSON_VALUE,
   sanitizeApiRequestBody,
   sanitizePromptBodyWithNativePdfs,
+  sanitizeSideQuestionBodyWithNativePdfs,
 } from './api-body';
 import { isAllowedApiRequest } from './api-policy';
 import { WEBVIEW_MESSAGE_TYPES } from './message-types';
@@ -1027,7 +1028,9 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       }
       const body = /\/session\/[^/]+\/prompt_async(?:\?|$)/.test(path)
         ? sanitizePromptBodyWithNativePdfs(payload.body)
-        : sanitizeApiRequestBody(payload.body);
+        : /\/session\/[^/]+\/side-question(?:\?|$)/.test(path)
+          ? sanitizeSideQuestionBodyWithNativePdfs(payload.body)
+          : sanitizeApiRequestBody(payload.body);
       if (body === INVALID_JSON_VALUE) return null;
       requestPayload.body = body;
       return { type, payload: requestPayload };

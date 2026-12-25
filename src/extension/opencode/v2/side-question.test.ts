@@ -1,8 +1,14 @@
 /* oxlint-disable anti-slop/no-module-mocking -- The native adapter imports the VS Code logger. */
+import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import type { SessionGenerateResponse } from '@opencode/client';
 import { describe, expect, it, vi } from 'vitest';
+import type { TestContext } from 'vitest';
 import {
   MAX_SIDE_QUESTION_ANSWER_LENGTH,
+  MAX_SIDE_QUESTION_ATTACHMENTS,
   MAX_SIDE_QUESTION_LENGTH,
   MAX_SIDE_QUESTION_TURNS,
   MAX_SIDE_QUESTION_CONTEXT_LENGTH,
@@ -17,8 +23,8 @@ type FixtureValue =
   | { text: string }
   | SessionGenerateResponse['data']
   | { ses_side: { type: string } }
-  | { id: string; location: { directory: string } }
-  | Array<{ id: string }>
+  | { id: string; location: { directory: string }; model?: { providerID: string; id: string } }
+  | Array<{ id: string; providerID?: string; capabilities?: { input: string[] } }>
   | null;
 
 function fixtureWire(overrides: Record<string, FixtureValue> = {}) {
@@ -126,6 +132,137 @@ describe('native V2 side questions', () => {
         history,
       })
     ).rejects.toThrow('history');
+    expect(wire).not.toHaveBeenCalled();
+  });
+
+  const pdf = `data:application/pdf;base64,${Buffer.from('%PDF-1.7\n').toString('base64')}`;
+  const image = 'data:image/png;base64,aW1hZ2U=';
+
+  /** A conversation folder with a file and folder inside, and a file next to it. */
+  async function conversationFolder(context: TestContext) {
+    const root = await mkdtemp(join(tmpdir(), 'side-question-'));
+    context.onTestFinished(() => rm(root, { recursive: true, force: true }));
+    await mkdir(join(root, 'repo', 'src'), { recursive: true });
+    await writeFile(join(root, 'repo', 'src', 'a#b.ts'), 'one\ntwo\nthree\nfour\n');
+    await writeFile(join(root, 'outside.ts'), 'secret');
+    return join(root, 'repo');
+  }
+
+  function mediaWire(directory: string, input = ['text', 'image', 'pdf']) {
+    return fixtureWire({
+      '/api/session/ses_side': {
+        id: 'ses_side',
+        location: { directory },
+        model: { providerID: 'fixture', id: 'reader' },
+      },
+      '/api/model': [{ id: 'reader', providerID: 'fixture', capabilities: { input } }],
+    });
+  }
+
+  it('sends media and files inside the conversation folder as generation files', async (context) => {
+    const directory = await conversationFolder(context);
+    const wire = mediaWire(directory);
+    const file = join(directory, 'src', 'a#b.ts');
+    await expect(
+      ask(new OpenCodeV2Adapter(wire), {
+        question: '[Image 1] What is this?',
+        attachments: [
+          { type: 'inline', name: 'Image 1', url: image },
+          { type: 'inline', name: 'spec.pdf', url: pdf },
+          { type: 'file', name: 'src/a#b.ts', path: file },
+          { type: 'file', name: 'src/a#b.ts:2-4', path: file, startLine: 2, endLine: 4 },
+          { type: 'file', name: 'src', path: join(directory, 'src') },
+        ],
+      })
+    ).resolves.toEqual({ text: '**Because** the default was missing.' });
+    const ranged = pathToFileURL(file);
+    ranged.searchParams.set('start', '2');
+    ranged.searchParams.set('end', '4');
+    expect(wire).toHaveBeenLastCalledWith(
+      'POST',
+      '/api/session/ses_side/generate',
+      {
+        prompt: expect.stringContaining('Attached files are included.'),
+        files: [
+          { uri: image, name: 'Image 1' },
+          { uri: pdf, name: 'spec.pdf' },
+          { uri: pathToFileURL(file).href, name: 'src/a#b.ts' },
+          { uri: ranged.href, name: 'src/a#b.ts:2-4' },
+          { uri: pathToFileURL(join(directory, 'src')).href, name: 'src' },
+        ],
+      },
+      expect.anything()
+    );
+  });
+
+  it('keeps files outside the conversation folder, including through links, as references only', async (context) => {
+    const directory = await conversationFolder(context);
+    try {
+      await symlink(join(directory, '..', 'outside.ts'), join(directory, 'escape.ts'));
+      await symlink(join(directory, 'src', 'a#b.ts'), join(directory, 'inner.ts'));
+    } catch (error) {
+      // Windows needs Developer Mode or elevation for file symlinks.
+      if (process.platform === 'win32') return context.skip();
+      throw error;
+    }
+    const wire = mediaWire(directory);
+    await ask(new OpenCodeV2Adapter(wire), {
+      question: 'Compare them',
+      context: '[Attached file: ../outside.ts]',
+      attachments: [
+        { type: 'file', name: 'outside.ts', path: join(directory, '..', 'outside.ts') },
+        { type: 'file', name: 'escape.ts', path: join(directory, 'escape.ts') },
+        { type: 'file', name: 'missing.ts', path: join(directory, 'missing.ts') },
+        { type: 'file', name: 'repo', path: directory },
+        { type: 'file', name: 'inner.ts', path: join(directory, 'inner.ts') },
+      ],
+    });
+    expect(wire).toHaveBeenLastCalledWith(
+      'POST',
+      '/api/session/ses_side/generate',
+      {
+        prompt: expect.stringContaining('[Attached file: ../outside.ts]'),
+        files: [{ uri: pathToFileURL(join(directory, 'inner.ts')).href, name: 'inner.ts' }],
+      },
+      expect.anything()
+    );
+  });
+
+  it.each([
+    ['images', ['text', 'pdf'], { type: 'inline', name: 'Image 1', url: image }],
+    ['PDFs', ['text', 'image'], { type: 'inline', name: 'spec.pdf', url: pdf }],
+  ])("rejects %s that the conversation's model cannot read", async (kind, input, attachment) => {
+    const wire = mediaWire('/repo', input);
+    await expect(
+      ask(new OpenCodeV2Adapter(wire), { question: 'What is this?', attachments: [attachment] })
+    ).rejects.toThrow(`current model cannot read ${kind}`);
+    expect(wire.mock.calls.some(([method]) => method === 'POST')).toBe(false);
+  });
+
+  it.each([
+    'not a list',
+    [{ type: 'inline', name: 'Image 1' }],
+    [{ type: 'inline', name: '', url: 'data:image/png;base64,eA==' }],
+    [{ type: 'inline', name: 'Image 1', url: 'https://example.com/a.png' }],
+    [{ type: 'inline', name: 'notes', url: 'data:text/plain;base64,eA==' }],
+    [{ type: 'inline', name: 'fake.pdf', url: 'data:application/pdf;base64,bm90IGEgcGRm' }],
+    [{ type: 'inline', name: 'x'.repeat(513), url: pdf }],
+    [{ type: 'inline', name: 'Image 1', url: 'data:image/png;base64,eA==', mime: 'image/png' }],
+    [{ type: 'file', name: 'a.ts', path: 'relative/a.ts' }],
+    [{ type: 'file', name: 'a.ts', path: join(tmpdir(), 'a.ts'), startLine: 2 }],
+    [{ type: 'file', name: 'a.ts', path: join(tmpdir(), 'a.ts'), startLine: 4, endLine: 2 }],
+    [{ type: 'file', name: 'a.ts', path: join(tmpdir(), 'a.ts'), startLine: 0, endLine: 2 }],
+    [{ type: 'other', name: 'a.ts', path: join(tmpdir(), 'a.ts') }],
+    Array.from({ length: MAX_SIDE_QUESTION_ATTACHMENTS + 1 }, () => ({
+      type: 'inline',
+      name: 'Image 1',
+      url: 'data:image/png;base64,eA==',
+    })),
+  ])('rejects malformed or excessive attachments', async (attachments) => {
+    const wire = fixtureWire();
+    await expect(
+      ask(new OpenCodeV2Adapter(wire), { question: 'Why?', attachments })
+    ).rejects.toThrow('attachments');
     expect(wire).not.toHaveBeenCalled();
   });
 

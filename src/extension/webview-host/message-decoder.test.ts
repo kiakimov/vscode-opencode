@@ -713,6 +713,47 @@ describe('webview message validation', () => {
     ).toBeNull();
   });
 
+  it('accepts side-question PDFs up to the 20 MiB PDF limit and rejects invalid ones', () => {
+    const pdfUrl = (bytes: number) => {
+      const content = Buffer.alloc(bytes, 0x20);
+      content.write('%PDF-1.7');
+      return `data:application/pdf;base64,${content.toString('base64')}`;
+    };
+    const request = (attachments: unknown[]) =>
+      parseWebviewMessage({
+        type: 'api/request',
+        payload: {
+          id: 3,
+          method: 'POST',
+          path: '/session/session-1/side-question?directory=%2Frepo',
+          body: { question: 'Summarize it', attachments },
+        },
+      });
+    const mib = 1024 * 1024;
+    for (const bytes of [6 * mib, 20 * mib]) {
+      const url = pdfUrl(bytes);
+      const parsed = request([{ type: 'inline', name: 'spec.pdf', url }]);
+      if (parsed?.type !== 'api/request') throw new Error('Side question rejected');
+      expect(parsed.payload.body).toEqual({
+        question: 'Summarize it',
+        attachments: [{ type: 'inline', name: 'spec.pdf', url }],
+      });
+    }
+    const half = pdfUrl(10 * mib + 1);
+    expect(
+      request([
+        { type: 'inline', name: 'a.pdf', url: half },
+        { type: 'inline', name: 'b.pdf', url: half },
+      ])
+    ).toBeNull();
+    expect(
+      request([
+        { type: 'inline', name: 'fake.pdf', url: 'data:application/pdf;base64,bm90IGEgcGRm' },
+      ])
+    ).toBeNull();
+    expect(request([{ type: 'inline', name: 'x'.repeat(513), url: pdfUrl(16) }])).toBeNull();
+  });
+
   it('rejects malformed queued message routing records atomically', () => {
     const valid = {
       id: 'queue-1',

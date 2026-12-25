@@ -6,7 +6,7 @@ This document covers source setup, packaging, and debugging for the OpenCode VS 
 
 - [Node.js](https://nodejs.org/) 22.22.2+ on Node 22, or Node 24.15.0+
 - [VS Code](https://code.visualstudio.com/) 1.107 or newer
-- [OpenCode V2 CLI](https://opencode.ai/v2/docs/) 2.0.6+
+- [OpenCode V2 CLI](https://opencode.ai/v2/docs/) 2.6.5+
 
 ```sh
 npm install -g --allow-scripts=@opencode/cli @opencode/cli

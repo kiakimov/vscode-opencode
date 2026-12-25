@@ -108,7 +108,7 @@ function fixture(jobs: JobInfo[] = []) {
     throw new Error(`404 session not found: ${id}`);
   });
   const adapter = new OpenCodeV2Adapter(wire);
-  adapter.setServerVersion('2.2.6');
+  adapter.setServerVersion('2.6.7');
   const status = () => adapter.request('GET', '/session/status', undefined, { directory: '/repo' });
   return { state, wire, adapter, status };
 }
@@ -359,22 +359,19 @@ describe('native v2 background jobs', () => {
     state.sessions.get('ses_root')!.location.directory = '/nested';
     state.shells = [];
     adapter.reset();
-    adapter.setServerVersion('2.2.6');
+    adapter.setServerVersion('2.6.7');
     expect(await status()).toEqual({});
     expect(adapter.eventContext('ses_child')?.backgroundPending).toBe(false);
   });
 
-  it.each(['2.0.5', '2.2.5', undefined])(
-    'keeps the shell fallback for server version %s',
-    async (version) => {
-      const { adapter, wire, status } = fixture([imageJob]);
-      adapter.setServerVersion(version);
-      expect(await status()).toMatchObject({
-        ses_root: { background: true, backgroundCommand: 'npm test' },
-      });
-      expect(wire.mock.calls.some(([, path]) => path === '/api/experimental/job')).toBe(false);
-    }
-  );
+  it('keeps the shell fallback for an unverified server', async () => {
+    const { adapter, wire, status } = fixture([imageJob]);
+    adapter.setServerVersion(undefined);
+    expect(await status()).toMatchObject({
+      ses_root: { background: true, backgroundCommand: 'npm test' },
+    });
+    expect(wire.mock.calls.some(([, path]) => path === '/api/experimental/job')).toBe(false);
+  });
 
   it('caches an unavailable route and retries native jobs after reconnect', async () => {
     const { state, adapter, wire, status } = fixture();
@@ -518,7 +515,7 @@ describe('native v2 background job cancellation', () => {
         subagentJob,
         shellJob,
       ]);
-      adapter.setServerVersion('2.4.0');
+      adapter.setServerVersion('2.6.7');
       await markService(adapter, service);
       const from = wire.mock.calls.length;
       await expect(stopProcess(adapter)).resolves.toBe(true);
@@ -535,7 +532,7 @@ describe('native v2 background job cancellation', () => {
     'falls back to deleting the selected shell with %s',
     async (reason) => {
       const { state, wire, adapter } = fixture(reason === 'no job' ? [subagentJob] : [shellJob]);
-      adapter.setServerVersion('2.5.1');
+      adapter.setServerVersion('2.6.7');
       if (reason === 'missing list') state.jobError = new Error('404 Not Found');
       if (reason === 'missing cancel') state.cancelError = new Error('404 Not Found');
       await expect(stopProcess(adapter)).resolves.toBe(true);
@@ -554,7 +551,7 @@ describe('native v2 background job cancellation', () => {
     'keeps the service tracked without deleting the shell on %s',
     async (failure) => {
       const { state, wire, adapter } = fixture([shellJob]);
-      adapter.setServerVersion('2.4.0');
+      adapter.setServerVersion('2.6.7');
       await markService(adapter, true);
       state[failure] = new Error('500 Storage is read-only');
       await expect(stopProcess(adapter)).rejects.toThrow('500 Storage is read-only');
@@ -570,7 +567,7 @@ describe('native v2 background job cancellation', () => {
       nestedVideo,
       { ...imageJob, id: 'job_done', sessionID: 'ses_root', status: 'completed' },
     ]);
-    adapter.setServerVersion('2.4.0');
+    adapter.setServerVersion('2.6.7');
     expect(await status()).toMatchObject({ ses_root: { background: true } });
     const from = wire.mock.calls.length;
     await expect(stop(adapter)).resolves.toBe(true);
@@ -586,7 +583,7 @@ describe('native v2 background job cancellation', () => {
 
   it('keeps a service shell job running when Stop cancels other work', async () => {
     const { wire, adapter, status } = fixture([shellJob, videoJob]);
-    adapter.setServerVersion('2.4.0');
+    adapter.setServerVersion('2.6.7');
     await markService(adapter, true);
     expect(await status()).toMatchObject({ ses_root: { background: true, backgroundServices: 1 } });
     const from = wire.mock.calls.length;
@@ -598,24 +595,21 @@ describe('native v2 background job cancellation', () => {
     expect(adapter.eventContext('ses_root')?.backgroundServices).toBe(1);
   });
 
-  it.each(['2.2.6', '2.3.2'])(
-    'keeps shell-only Stop on %s without probing the cancellation route',
-    async (version) => {
-      const { wire, adapter, status } = fixture([shellJob, videoJob]);
-      adapter.setServerVersion(version);
-      expect(await status()).toMatchObject({ ses_root: { background: true } });
-      const from = wire.mock.calls.length;
-      await stop(adapter);
-      expect(stopCalls(wire, from)).toEqual([
-        ['DELETE', '/api/shell/sh_one?location%5Bdirectory%5D=%2Frepo'],
-        ['POST', '/api/session/ses_root/interrupt?resume=false'],
-      ]);
-    }
-  );
+  it('keeps shell-only Stop for an unverified server without probing the cancellation route', async () => {
+    const { wire, adapter, status } = fixture([shellJob, videoJob]);
+    adapter.setServerVersion(undefined);
+    expect(await status()).toMatchObject({ ses_root: { background: true } });
+    const from = wire.mock.calls.length;
+    await stop(adapter);
+    expect(stopCalls(wire, from)).toEqual([
+      ['DELETE', '/api/shell/sh_one?location%5Bdirectory%5D=%2Frepo'],
+      ['POST', '/api/session/ses_root/interrupt?resume=false'],
+    ]);
+  });
 
   it('falls back to deleting shells when the cancellation route is unavailable', async () => {
     const { state, wire, adapter, status } = fixture([shellJob]);
-    adapter.setServerVersion('2.4.0');
+    adapter.setServerVersion('2.6.7');
     expect(await status()).toMatchObject({ ses_root: { background: true } });
     state.cancelError = new Error('404 Not Found');
     const from = wire.mock.calls.length;
@@ -630,7 +624,7 @@ describe('native v2 background job cancellation', () => {
 
   it('reports a failed cancellation instead of claiming Stop succeeded', async () => {
     const { state, wire, adapter, status } = fixture([videoJob]);
-    adapter.setServerVersion('2.4.0');
+    adapter.setServerVersion('2.6.7');
     expect(await status()).toMatchObject({ ses_root: { background: true } });
     state.cancelError = new Error('500 Storage is read-only');
     const from = wire.mock.calls.length;
@@ -643,7 +637,7 @@ describe('native v2 background job cancellation', () => {
 
   it('only interrupts a running session without listing its background jobs', async () => {
     const { state, wire, adapter, status } = fixture([videoJob]);
-    adapter.setServerVersion('2.4.0');
+    adapter.setServerVersion('2.6.7');
     state.active = { ses_root: { type: 'running' } };
     expect(await status()).toMatchObject({ ses_root: { type: 'busy' } });
     const from = wire.mock.calls.length;

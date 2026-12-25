@@ -1,7 +1,8 @@
 // Bump this only when the extension starts relying on APIs from a newer OpenCode release.
 // Keeping it explicit avoids forcing a CLI update for SDK-only patch releases.
-// Global configuration refresh requires POST /api/location/reload, added in 2.0.6.
-export const MINIMUM_SUPPORTED_OPENCODE_V2_VERSION = '2.0.6';
+// Side questions send attachments to session generation, added in 2.6.0, and Resume steering
+// assumes the doorbell wake from 2.6.5 that also runs queued prompts.
+export const MINIMUM_SUPPORTED_OPENCODE_V2_VERSION = '2.6.5';
 export const MINIMUM_SUPPORTED_OPENCODE_VERSION = MINIMUM_SUPPORTED_OPENCODE_V2_VERSION;
 
 export function getMaximumTestedOpenCodeVersion<T>(packageJson: T): string {

@@ -80,7 +80,7 @@ For WSL, open the project in a VS Code WSL window, then install, authenticate, a
 
 | Version | Minimum supported | Tested with this release | npm package |
 | --- | --- | --- | --- |
-| OpenCode V2 | 2.0.6 | 2.5.1 | `@opencode/cli` |
+| OpenCode V2 | 2.6.5 | 2.6.7 | `@opencode/cli` |
 
 OpenCode v2.0.5 lacks the API the extension uses to reload global configuration. If you're still using it, let active sessions finish and update OpenCode before reconnecting.
 
@@ -310,17 +310,43 @@ shows elapsed request time, measured from sending the question to receiving the
 completed answer. The native endpoint does not return token usage, so token counts
 and tokens per second are unavailable for side answers.
 
-Side questions accept text only. Pasting an image shows a warning and does not
-attach it. If the clipboard also contains plain text, that text is still pasted.
+Attachments in the main composer go with a `/btw` question and with each
+follow-up, because the side history is text only. They also stay attached for your
+next regular message:
+
+- Attached files, folders, and line ranges inside the conversation folder: OpenCode
+  reads them again for each question, so the server must be able to open the same
+  paths. A folder goes as a list of its entries. An unreadable file or an opaque
+  binary file fails the side question with OpenCode's error. Files outside the
+  conversation folder, also through links, go as references only. OpenCode would
+  read them without asking for external-directory permission.
+- Images: only with a model that reads images. With another model, the image chips
+  show that side questions leave them out.
+- PDFs: only with a model that reads PDFs. With another model, `/btw` shows why
+  and keeps the draft.
+
+Attachments keep their composer order. A side question takes up to 64 attachments,
+and each line range counts as one. With more, `/btw` names the limit and keeps the
+draft. `/btw` waits until pasted PDFs finish loading.
+
+The side question runs on the conversation's current model. A model picked in the
+composer applies after the next regular message. If the conversation's model cannot
+read the attached images or PDFs, the side question shows an error.
+
+**Ask side-question** from the conversation's title menu includes attached files
+but not images or PDFs. Pasting an image into the side-question input shows a
+warning and does not attach it. If the clipboard also contains plain text, that
+text is still pasted.
 
 Text contexts, captured editor/terminal selections, diagnostics, pasted text, and
 file/line references use the main chat's attachment formatting and chips. Context
-is captured when the dialog opens and retained in its local history. File and line
-references do not automatically read files; contents are available only when captured
-text or the existing conversation provides them.
+is captured when the dialog opens and retained in its local history. References
+that are not attachments, such as file paths typed in the question, do not read
+files; contents are available only when captured text or the existing conversation
+provides them.
 
-Images, PDFs, inline subagent/skill directives, commands, and other-conversation
-directives disable side-question sending instead of silently dropping prompt content.
+Inline subagent/skill directives, commands, and other-conversation directives
+disable side-question sending instead of silently dropping prompt content.
 The typed question is limited to 8,000 characters. Captured context does not count
 toward that limit: the question, its context, and earlier side questions and answers
 share a 128,000-character budget. Unsaved text from the current file is captured
@@ -519,7 +545,7 @@ If agents, models, commands, skills, MCP servers, or other settings do not refle
 - Pick the provider/model from the model picker.
 - Choose a reasoning variant when the selected model exposes variants.
 - Open the MCP picker to connect or disconnect session MCPs.
-- Turn on `opencode.vscodeMcp.enableIntegration` under **OpenCode > Utilities** to give chats and their subagents read-only access to VS Code diagnostics, symbols, definitions, references, and hover information. This requires a trusted local folder and a verified local OpenCode service, version 2.5.1 or newer. The integration is off by default. This setting controls it for all chats, so it has no entry in the MCP picker or **Manage MCPs**.
+- Turn on `opencode.vscodeMcp.enableIntegration` under **OpenCode > Utilities** to give chats and their subagents read-only access to VS Code diagnostics, symbols, definitions, references, and hover information. This requires a trusted local folder and a verified local OpenCode service. The integration is off by default. This setting controls it for all chats, so it has no entry in the MCP picker or **Manage MCPs**.
 - MCP servers that require OAuth open an authorization flow with code entry and saved-credential recovery. Servers that require a pre-registered OAuth client show configuration guidance instead of starting an unsupported flow.
 - Open the model picker footer to hide or show providers and individual models.
 - Pin frequently used models to a dedicated group in the picker, or assign a local display name from the Models view. These preferences do not change the OpenCode provider/model ID.
@@ -648,7 +674,7 @@ icon: binocular
 Review the code for correctness and regressions.
 ```
 
-Starting with v2.4.3, `name` in frontmatter overrides the filename. For example, replacing the frontmatter above with the following makes the same file appear as `code-reviewer` and sets its icon using the native v2 `request.body.icon` field:
+`name` in frontmatter overrides the filename. For example, replacing the frontmatter above with the following makes the same file appear as `code-reviewer` and sets its icon using the native v2 `request.body.icon` field:
 
 ```yaml
 ---
@@ -660,8 +686,6 @@ request:
     icon: binocular
 ---
 ```
-
-With this native frontmatter on v2.0.6, the catalog still lists the agent as `reviewer` and supplies no icon. Use the first Markdown example for a custom icon on that release. In tests on v2.0.5 and v2.0.18, the catalog the extension reads omitted Markdown-defined agents. Use the JSON definition above for those two releases.
 
 ### Agent picker
 
@@ -1224,9 +1248,9 @@ Other settings were renamed or removed without backward compatibility. The exten
 
 - `No verified local OpenCode V2 service`: run `opencode service start` on the extension host, then select **Reconnect**. The extension also rejects a registration whose listener belongs to another OS user or whose PID does not match. See [First Run And Connection](#first-run-and-connection).
 - `No OpenCode V2 server at http://127.0.0.1:<port>`: in remote mode, start the server or check the forwarded port and `opencode.server.port`.
-- OpenCode CLI incompatible: The extension requires OpenCode V2 `2.0.6` or later. This release was tested with `2.5.1`. The extension checks the reported version, including when `opencode.server.command` points to a custom binary such as `opencode2`. Install OpenCode V2 as described in [Choose And Update OpenCode](#choose-and-update-opencode).
+- OpenCode CLI incompatible: The extension requires OpenCode V2 `2.6.5` or later. This release was tested with `2.6.7`. The extension checks the reported version, including when `opencode.server.command` points to a custom binary such as `opencode2`. Install OpenCode V2 as described in [Choose And Update OpenCode](#choose-and-update-opencode).
 - OpenCode V2 authentication: a local service uses the password in its registration. A remote server uses `OPENCODE_SERVER_PASSWORD` and `OPENCODE_SERVER_USERNAME` from the extension host's environment. If the server rejects them, the extension asks for a username and password and saves verified credentials in VS Code secret storage for that server address. The extension redacts credentials from output.
-- OpenCode V2 session settings: The extension stores mutable session annotations locally. OpenCode 2.0.6 to 2.0.14 cannot update session metadata, and local storage works across the whole supported range. The V2 API has no session sharing. OpenCode V2 also accepts the legacy configuration format.
+- OpenCode V2 session settings: The extension stores mutable session annotations locally. The V2 API has no session sharing. OpenCode V2 also accepts the legacy configuration format.
 - CLI not on `PATH`: set `opencode.server.command` to the executable path.
 - Windows host mismatch: install OpenCode in Windows for a native VS Code window, or inside the distribution for a VS Code WSL window. Run `OpenCode: About` and check `Platform` if the active extension host is unclear.
 - Windows update reports a locked file: finish active sessions and stop the OpenCode service before you update it. The extension does not stop OpenCode.

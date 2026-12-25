@@ -17,7 +17,7 @@ import {
   state,
 } from '../lib/state';
 import { MAX_SIDE_QUESTION_CONTEXT_LENGTH } from '../../shared/side-question';
-import type { SideQuestionContextSource } from '../../shared/side-question';
+import type { SideQuestionAttachment, SideQuestionContextSource } from '../../shared/side-question';
 import { closeSideQuestion } from './chat/side-question';
 import { flushInputDraft } from '../lib/input-draft-persistence';
 import type { Session } from '../types';
@@ -31,7 +31,12 @@ async function settle() {
   for (let index = 0; index < 8; index++) await Promise.resolve();
 }
 
-function mount(question = '', context?: string, largestContext?: SideQuestionContextSource) {
+function mount(
+  question = '',
+  context?: string,
+  largestContext?: SideQuestionContextSource,
+  attachments?: SideQuestionAttachment[]
+) {
   const onClose = vi.fn(() => {
     cleanup?.();
     cleanup = undefined;
@@ -44,6 +49,7 @@ function mount(question = '', context?: string, largestContext?: SideQuestionCon
         question={question}
         context={context}
         largestContext={largestContext}
+        attachments={attachments}
         onClose={onClose}
       />
     ),
@@ -332,7 +338,7 @@ describe('SideQuestionDialog', () => {
         expect(getAsFile).not.toHaveBeenCalled();
         expect(documentPaste).not.toHaveBeenCalled();
         expect(feedback.showSessionActionFeedback).toHaveBeenCalledExactlyOnceWith(
-          'Side questions support text only',
+          'Attach images in the chat composer before you open a side question',
           'warning',
           input.closest('.chat-input-container')
         );
@@ -703,6 +709,36 @@ describe('SideQuestionDialog', () => {
     );
     expect(state.messages).toBe(messages);
     expect(inputText()).toBe('Unsent task draft');
+  });
+
+  it('resends attachments with each follow-up because the side history is text only', async () => {
+    const attachments: SideQuestionAttachment[] = [
+      { type: 'file', name: 'src/a.ts:2-4', path: '/repo/src/a.ts', startLine: 2, endLine: 4 },
+      { type: 'inline', name: 'Image 1', url: 'data:image/png;base64,aW1hZ2U=' },
+    ];
+    vi.mocked(bridge.apiCall).mockResolvedValue({ text: 'An answer' });
+    mount('[Image 1] What is this?', undefined, undefined, attachments);
+    flushSolid();
+    await settle();
+    flushSolid();
+    edit('And the color?');
+    dialog()
+      .querySelector<HTMLDivElement>('[aria-label="Follow-up question"]')!
+      .dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      );
+    flushSolid();
+    await settle();
+    flushSolid();
+
+    expect(vi.mocked(bridge.apiCall).mock.calls.map((call) => call[2])).toEqual([
+      { question: '[Image 1] What is this?', attachments },
+      {
+        question: 'And the color?',
+        history: [{ question: '[Image 1] What is this?', answer: 'An answer' }],
+        attachments,
+      },
+    ]);
   });
 
   it('preserves a follow-up being typed while a later answer is pending', async () => {

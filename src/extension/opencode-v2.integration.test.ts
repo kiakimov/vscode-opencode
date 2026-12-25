@@ -14,7 +14,6 @@ import { parseServerEvent } from '../shared/protocol';
 import { parseHealthResponse } from '../shared/health';
 import { OpenCodeTransport } from './open-code-transport';
 import { getOpenCodeApiCapabilities } from './opencode-api-capabilities';
-import { compareVersions } from './server-utils';
 import { basicAuthorization, OpenCodeStartupOutput } from './opencode-connection';
 import { tryGenerateOneShot } from './one-shot-generation';
 import { NativeDecisions } from './native-decisions';
@@ -712,9 +711,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   }, 30_000);
 
-  it('reports native side-question and warming usage without adding assistant messages', async (context) => {
-    const health = await transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.2.7') < 0) return context.skip();
+  it('reports native side-question and warming usage without adding assistant messages', async () => {
     const created = asRecord(
       await transport.request('POST', '/session', {
         title: 'Auxiliary usage fixture',
@@ -757,9 +754,8 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   }, 30000);
 
-  it('reloads global provider config without restarting OpenCode', async (context) => {
+  it('reloads global provider config without restarting OpenCode', async () => {
     const health = await transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.0.6') < 0) return context.skip();
     const pid = transport.serverPid;
     expect(pid).toBeGreaterThan(0);
     const providerPath = `/api/provider/silent?location[directory]=${encodeURIComponent(join(root, 'workspace'))}`;
@@ -787,12 +783,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   }, 30000);
 
-  it('bounds silent provider WebSockets after reloading an old runtime timeout policy', async (context) => {
-    const health = await transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.0.20') < 0) {
-      context.skip();
-      return;
-    }
+  it('bounds silent provider WebSockets after reloading an old runtime timeout policy', async () => {
     const providerPath = `/api/provider/silent?location[directory]=${encodeURIComponent(join(root, 'workspace'))}`;
     await vi.waitFor(
       async () => {
@@ -948,47 +939,6 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   }, 30000);
 
-  it('falls back once on a cold older server without admission retry', async (context) => {
-    if (compareVersions((await transport.readHealthInfo()).version ?? '', '2.0.27') >= 0)
-      return context.skip();
-    // The admission retry primes v2.0.6's catalog. Give the no-retry caller its own cold server.
-    const cold = createAdapterFixture();
-    context.onTestFinished(() => cold.stop());
-    await cold.start();
-    const request = cold.transport.request.bind(cold.transport);
-    const before = await request('GET', '/session');
-    const result = await tryGenerateOneShot(
-      { request },
-      {
-        prompt: 'Return the fixture response.',
-        model: { providerID: 'fixture', modelID: 'fixture' },
-        directory: join(cold.root, 'workspace'),
-        signal: AbortSignal.timeout(20000),
-      }
-    );
-    expect(result).toBeNull();
-    expect(cold.modelRequests).toHaveLength(0);
-    expect(await request('GET', '/session')).toEqual(before);
-    const session = asRecord(
-      await request('POST', '/session', { title: 'Fixture helper fallback' })
-    );
-    const id = session?.id;
-    if (!isString(id)) throw new Error('Missing fallback fixture session');
-    try {
-      const generated = asRecord(
-        await request('POST', `/session/${id}/message`, {
-          model: { providerID: 'fixture', modelID: 'fixture' },
-          parts: [{ type: 'text', text: 'Return the fixture response.' }],
-          format: { type: 'json_schema', schema: { type: 'object' } },
-        })
-      );
-      expect(generated?.parts).toEqual([{ type: 'text', text: 'Adapter stream verified.' }]);
-      expect(cold.modelRequests).toHaveLength(1);
-    } finally {
-      await request('DELETE', `/session/${id}`);
-    }
-  }, 30000);
-
   it('generates once with a configured custom model and admission retry', async () => {
     expect(
       JSON.stringify(await transport.request('GET', '/api/config', undefined, { unscoped: true }))
@@ -1056,11 +1006,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     expect(modelRequests).toHaveLength(before);
   });
 
-  it('preserves Markdown agent names and icons in the catalog', async (context) => {
-    const version = (await transport.readHealthInfo()).version;
-    if (version === '2.0.5' || version === '2.0.18')
-      return context.skip('These releases omitted Markdown agents from the catalog');
-    const supportsMarkdownName = compareVersions(version ?? '0', '2.4.3') >= 0;
+  it('preserves Markdown agent names and icons in the catalog', async () => {
     await vi.waitFor(
       async () => {
         const agents = (await transport.request('GET', '/agent')) as UnknownRecord[];
@@ -1068,13 +1014,11 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
           mode: 'subagent',
           options: { icon: 'eye' },
         });
-        if (supportsMarkdownName) {
-          expect(agents.find((agent) => agent.name === 'icon-native-markdown')).toMatchObject({
-            mode: 'primary',
-            options: { icon: 'binocular' },
-          });
-          expect(agents.some((agent) => agent.name === 'native-markdown-file')).toBe(false);
-        }
+        expect(agents.find((agent) => agent.name === 'icon-native-markdown')).toMatchObject({
+          mode: 'primary',
+          options: { icon: 'binocular' },
+        });
+        expect(agents.some((agent) => agent.name === 'native-markdown-file')).toBe(false);
       },
       { timeout: 5000 }
     );
@@ -1192,9 +1136,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     });
   });
 
-  it('does not restore configured providers denied by native v2 policies', async (context) => {
-    const health = await transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.0.29') < 0) return context.skip();
+  it('does not restore configured providers denied by native v2 policies', async () => {
     const directory = join(root, 'native-provider-policy');
     await mkdir(directory);
     await writeFile(
@@ -1232,9 +1174,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     );
   });
 
-  it('does not restore free models hidden by the native v2 catalog', async (context) => {
-    const health = await transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.1.2') < 0) return context.skip();
+  it('does not restore free models hidden by the native v2 catalog', async () => {
     const directory = join(root, 'native-free-models');
     await mkdir(directory);
     await writeFile(
@@ -1281,9 +1221,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   });
 
-  it('negotiates native decision and signed-out usage endpoints on 2.2.0', async (context) => {
-    if (compareVersions((await transport.readHealthInfo()).version ?? '0', '2.2.0') < 0)
-      return context.skip();
+  it('negotiates native decision and signed-out usage endpoints on 2.2.0', async () => {
     const before = modelRequests.length;
     const native = new NativeDecisions({ request: transport.request.bind(transport) }, () => '');
     expect(await native.status()).toMatchObject({
@@ -1300,9 +1238,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     expect(modelRequests).toHaveLength(before);
   });
 
-  it('does not restore configured non-chat models to modern chat catalogs', async (context) => {
-    if (compareVersions((await transport.readHealthInfo()).version ?? '0', '2.2.0') < 0)
-      return context.skip();
+  it('does not restore configured non-chat models to modern chat catalogs', async () => {
     const directory = join(root, 'non-chat-models');
     await mkdir(directory);
     await writeFile(
@@ -2332,9 +2268,10 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
         );
         release?.();
         adapter.streamGate = undefined;
+        // Since 2.6.5, the resume doorbell also runs queued prompts after the steering.
         await transport.request('POST', `/api/session/${id}/prompt`, {
           id: 'msg_still_queued',
-          text: 'This queued prompt must stay parked.',
+          text: 'This queued prompt runs after the resumed steering.',
           delivery: 'queue',
           resume: false,
         });
@@ -2369,11 +2306,11 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
               messages.filter(
                 (message) => message.info.role === 'user' && !message.info.pendingDelivery
               )
-            ).toHaveLength(2);
+            ).toHaveLength(3);
             expect(
               messages.find((message) => message.info.id === 'msg_still_queued')?.info
                 .pendingDelivery
-            ).toBe('queue');
+            ).toBeUndefined();
             expect(
               messages.some((message) =>
                 message.parts.some((part) => part.text === 'Adapter stream verified.')
@@ -2642,9 +2579,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   });
 
-  it('keeps a fork notice pending through redo until the next real prompt', async (context) => {
-    const health = await transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.4.1') < 0) return context.skip();
+  it('keeps a fork notice pending through redo until the next real prompt', async () => {
     const source = asRecord(await transport.request('POST', '/session', { title: 'Fork redo' }));
     if (!isString(source?.id)) throw new Error('Missing source ID');
     const prompt = (id: string, text: string) =>
@@ -2717,10 +2652,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     expect(await transport.request('DELETE', `/session/${sessionID}`)).toBe(true);
   }, 30000);
 
-  it('routes a primary request to the configured model and variant while preserving the session selection', async (context) => {
-    const health = await transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.4.3') < 0) return context.skip();
-
+  it('routes a primary request to the configured model and variant while preserving the session selection', async () => {
     const directory = join(root, 'routed-project');
     await mkdir(directory);
     await writeFile(
@@ -2921,9 +2853,7 @@ describe.skipIf(!binary)('released OpenCode adapter contract with isolated turn 
     }, 35000);
   }
 
-  it('reports Stop process to the model as a cancellation instead of a shell failure', async (context) => {
-    const health = await adapter.transport.readHealthInfo();
-    if (compareVersions(health.version ?? '0', '2.4.0') < 0) return context.skip();
+  it('reports Stop process to the model as a cancellation instead of a shell failure', async () => {
     const id = await turn.createSession('Background process fixture');
     await turn.request('PATCH', `/session/${id}`, {
       metadata: { opencode: { permissionMode: 'full' } },
