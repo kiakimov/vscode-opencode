@@ -49,17 +49,15 @@ export type ScheduleInfo = {
 };
 
 export type SchedulesSnapshot = {
-  /** `unknown` until the first answer; `unavailable` on a stopped server, or a missing route. */
+  /** `unknown` until the first answer; `unavailable` on a stopped server or with automations off. */
   availability: 'unknown' | 'available' | 'unavailable';
   /** Why schedules are unavailable. */
   reason?: string;
-  /** True without the automation routes, or with automations turned off; not while stopped. */
+  /** True with automations turned off in configuration; not while stopped. */
   unsupported: boolean;
   schedules: readonly ScheduleInfo[];
   /** The last refresh failure. Earlier rows stay visible. */
   error?: string;
-  /** Run now first shipped in OpenCode 2.4.5. */
-  runNow: boolean;
   loading: boolean;
   updatedAt?: number;
 };
@@ -87,15 +85,12 @@ export type SchedulesServiceOptions = {
 };
 
 const STOPPED_REASON = 'OpenCode is not running.';
-const MISSING_ROUTE_REASON =
-  'This OpenCode server does not provide automations. Update OpenCode to 2.3.1 or newer.';
 
 export class SchedulesService {
   private snapshot: SchedulesSnapshot = {
     availability: 'unknown',
     unsupported: false,
     schedules: [],
-    runNow: true,
     loading: false,
   };
   private readonly listeners = new Set<(snapshot: SchedulesSnapshot) => void>();
@@ -104,8 +99,6 @@ export class SchedulesService {
   private readGeneration = 0;
   private connectionGeneration = 0;
   private previousStatus: ServerStatus;
-  private routeMissing = false;
-  private runNowMissing = false;
   private panelVisible = false;
   private disposed = false;
   private readonly setTimer: NonNullable<SchedulesServiceOptions['setTimer']>;
@@ -162,8 +155,6 @@ export class SchedulesService {
       this.update({
         availability: 'unavailable',
         reason: unavailable,
-        // A stopped server keeps what was known about its support.
-        unsupported: unavailable === STOPPED_REASON ? this.snapshot.unsupported : true,
         schedules: [],
         error: undefined,
         loading: false,
@@ -200,24 +191,12 @@ export class SchedulesService {
         unsupported: false,
         schedules,
         error: undefined,
-        runNow: !this.runNowMissing,
         loading: false,
         updatedAt: this.now(),
       });
     } catch (error: unknown) {
       if (generation !== this.readGeneration || this.disposed) return;
-      if (isHttpStatus(error, 404)) {
-        // The experimental route first shipped in OpenCode 2.3.1.
-        this.routeMissing = true;
-        this.update({
-          availability: 'unavailable',
-          reason: MISSING_ROUTE_REASON,
-          unsupported: true,
-          schedules: [],
-          error: undefined,
-          loading: false,
-        });
-      } else if (isHttpStatus(error, 403)) {
+      if (isHttpStatus(error, 403)) {
         // `automations: false` in config turns the routes off for that location.
         this.update({
           availability: 'unavailable',
@@ -228,7 +207,13 @@ export class SchedulesService {
           loading: false,
         });
       } else {
-        this.update({ error: errorMessage(error), loading: false });
+        // A failed read after a stop or a 403 no longer shows the old unavailable reason.
+        const stale = this.snapshot.availability === 'unavailable';
+        this.update({
+          ...(stale && { availability: 'unknown', reason: undefined, unsupported: false }),
+          error: errorMessage(error),
+          loading: false,
+        });
       }
     }
   }
@@ -239,7 +224,7 @@ export class SchedulesService {
     const schedule = this.snapshot.schedules.find((item) => item.id === id);
     if (!schedule) throw new Error('This schedule no longer exists.');
     if (control === 'run') {
-      if (!canRunNow(schedule, this.snapshot.runNow))
+      if (!canRunNow(schedule))
         throw new Error('Only active timer schedules that are not running can run now.');
     } else if (control === 'pause' ? schedule.status !== 'active' : schedule.status !== 'paused') {
       throw new Error(`This schedule is ${schedule.status} and cannot be ${control}d.`);
@@ -261,16 +246,8 @@ export class SchedulesService {
       }
     } catch (error: unknown) {
       if (connection !== this.connectionGeneration) return;
-      if (isHttpStatus(error, 404)) {
-        if (/automation not found/i.test(errorMessage(error)))
-          throw new Error('This schedule no longer exists.', { cause: error });
-        if (control === 'run') {
-          // The run route first shipped in OpenCode 2.4.5. Hide the control until a restart.
-          this.runNowMissing = true;
-          this.update({ runNow: false });
-          throw new Error('Run now needs OpenCode 2.4.5 or newer.', { cause: error });
-        }
-      }
+      if (isHttpStatus(error, 404) && /automation not found/i.test(errorMessage(error)))
+        throw new Error('This schedule no longer exists.', { cause: error });
       throw new Error(stripStatus(errorMessage(error)), { cause: error });
     } finally {
       this.refreshAfterMutation(connection);
@@ -353,10 +330,6 @@ export class SchedulesService {
     this.readGeneration += 1;
     this.inflight = null;
     if (status.state === 'running') {
-      // A restart or upgrade can add the routes; probe again.
-      this.routeMissing = false;
-      this.runNowMissing = false;
-      this.update({ runNow: true });
       void this.refresh();
       return;
     }
@@ -372,7 +345,6 @@ export class SchedulesService {
 
   private unavailableReason(): string | undefined {
     if (this.disposed || this.server.status.state !== 'running') return STOPPED_REASON;
-    if (this.routeMissing) return MISSING_ROUTE_REASON;
     return undefined;
   }
 
@@ -415,13 +387,8 @@ export function canDelete(schedule: ScheduleInfo): boolean {
   return schedule.status !== 'active' && !schedule.running;
 }
 
-export function canRunNow(schedule: ScheduleInfo, runNowSupported: boolean): boolean {
-  return (
-    runNowSupported &&
-    schedule.status === 'active' &&
-    schedule.trigger.type !== 'event' &&
-    !schedule.running
-  );
+export function canRunNow(schedule: ScheduleInfo): boolean {
+  return schedule.status === 'active' && schedule.trigger.type !== 'event' && !schedule.running;
 }
 
 /** Parses the list response; returns null when it is not a list. Malformed rows are skipped. */

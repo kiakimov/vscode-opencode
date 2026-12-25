@@ -140,22 +140,28 @@ describe('SchedulesService', () => {
     await waitFor(() => expect(server.request).toHaveBeenCalledTimes(2));
   });
 
-  it('stops polling when the route is missing and probes again after a restart', async () => {
-    const { service, server, pending, emitStatus } = setup();
+  it('reports a missing route as a refresh failure, not as unsupported automations', async () => {
+    // Supported OpenCode releases always serve the automation routes.
+    const { service, server } = setup();
     server.request.mockRejectedValueOnce(new Error('404 Not Found'));
 
     await service.refresh();
 
-    expect(service.state).toMatchObject({ availability: 'unavailable', unsupported: true });
-    expect(service.state.reason).toContain('2.3.1');
-    expect(pending()).toHaveLength(0);
+    expect(service.state).toMatchObject({ unsupported: false, error: '404 Not Found' });
+  });
 
+  it('replaces the stopped reason with the refresh error after a reconnect', async () => {
+    const { service, server, emitStatus } = setup();
+    await service.refresh();
     emitStatus({ state: 'stopped' });
-    expect(service.state).toMatchObject({ availability: 'unavailable', unsupported: true });
-
+    expect(service.state).toMatchObject({
+      availability: 'unavailable',
+      reason: 'OpenCode is not running.',
+    });
+    server.request.mockRejectedValueOnce(new Error('500 Storage is read-only'));
     emitStatus({ state: 'running', url: 'http://127.0.0.1:4096' });
-    await waitFor(() => expect(service.state.availability).toBe('available'));
-    expect(service.state.unsupported).toBe(false);
+    await waitFor(() => expect(service.state.error).toBe('500 Storage is read-only'));
+    expect(service.state).toMatchObject({ availability: 'unknown', reason: undefined });
   });
 
   it('reports automations turned off in config', async () => {
@@ -228,7 +234,6 @@ describe('SchedulesService', () => {
       await pending;
       expect(changed).not.toHaveBeenCalled();
       expect(server.request).toHaveBeenCalledTimes(3);
-      expect(service.state.runNow).toBe(true);
       expect(service.state.schedules[0]?.name).toBe('Morning summary');
     }
   );
@@ -236,11 +241,10 @@ describe('SchedulesService', () => {
   it('keeps control responses valid when only event stream health changes', async () => {
     const { service, server, emitStatus } = setup();
     await service.refresh();
-    server.request.mockRejectedValueOnce(new Error('404 Not Found'));
+    server.request.mockRejectedValueOnce(new Error('500 Storage is read-only'));
     const run = service.control('aut_1', 'run');
     emitStatus({ state: 'running', url: 'http://127.0.0.1:4096', eventStream: 'healthy' });
-    await expect(run).rejects.toThrow('2.4.5');
-    expect(service.state.runNow).toBe(false);
+    await expect(run).rejects.toThrow('Storage is read-only');
   });
 
   it('pauses a schedule, shows the returned status at once, and refreshes', async () => {
@@ -282,27 +286,6 @@ describe('SchedulesService', () => {
     expect(server.request).toHaveBeenCalledOnce();
   });
 
-  it('hides Run now on servers older than 2.4.5', async () => {
-    const { service, server } = setup();
-    await service.refresh();
-    server.request.mockRejectedValueOnce(new Error('404 Not Found'));
-    // Controlled time lets a later re-enable of Run Now show before the final check. The
-    // service's own polling uses the injected timers, not these.
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-    try {
-      await expect(service.control('aut_1', 'run')).rejects.toThrow('2.4.5');
-
-      expect(service.state.runNow).toBe(false);
-      // Under fake timers each poll also advances the fake clock.
-      await waitFor(() => expect(server.request).toHaveBeenCalledTimes(3));
-      await waitFor(() => expect(service.state.loading).toBe(false));
-      await vi.advanceTimersByTimeAsync(1_000);
-    } finally {
-      vi.useRealTimers();
-    }
-    expect(service.state.runNow).toBe(false);
-  });
-
   it('explains a schedule deleted elsewhere', async () => {
     const { service, server } = setup();
     await service.refresh();
@@ -311,7 +294,6 @@ describe('SchedulesService', () => {
     await expect(service.control('aut_1', 'pause')).rejects.toThrow(
       'This schedule no longer exists.'
     );
-    expect(service.state.runNow).toBe(true);
   });
 
   it('deletes a schedule, removes its row at once, and refreshes', async () => {

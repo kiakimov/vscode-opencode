@@ -40,7 +40,6 @@ function snapshot(schedules: ScheduleInfo[], patch: Partial<SchedulesSnapshot> =
     availability: 'available',
     unsupported: false,
     schedules,
-    runNow: true,
     loading: false,
     ...patch,
   } satisfies SchedulesSnapshot;
@@ -181,11 +180,6 @@ describe('buildSchedulesViewState', () => {
     ]);
     expect(buildSchedulesViewState(snapshot([schedule()]), []).project).toBeUndefined();
   });
-
-  it('hides Run now when the server lacks the route', () => {
-    const state = buildSchedulesViewState(snapshot([schedule()], { runNow: false }), []);
-    expect(state.rows[0]).toMatchObject({ canRunNow: false, location: '/repo/packages/app' });
-  });
 });
 
 function openPage(page = document.implementation.createHTMLDocument()) {
@@ -299,8 +293,8 @@ describe('Schedules page', () => {
       )
     ).toBe(true);
 
-    view.receive({ type: 'control-result', id: 'aut_1', error: 'Run now needs OpenCode 2.4.5' });
-    expect(view.page.querySelector('.row-error')?.textContent).toBe('Run now needs OpenCode 2.4.5');
+    view.receive({ type: 'control-result', id: 'aut_1', error: 'Storage is read-only' });
+    expect(view.page.querySelector('.row-error')?.textContent).toBe('Storage is read-only');
     expect(view.page.querySelector<HTMLButtonElement>('.actions button')?.disabled).toBe(false);
   });
 

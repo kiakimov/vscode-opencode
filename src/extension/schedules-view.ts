@@ -71,7 +71,7 @@ export function buildSchedulesViewState(
         right.updated - left.updated
     )
     .map((schedule) => ({
-      ...toRow(schedule, snapshot.runNow, folders, locale),
+      ...toRow(schedule, folders, locale),
       inProject:
         !!projectPath && getRelativePathWithinWorkspace(schedule.directory, projectPath) !== null,
     }));
@@ -90,7 +90,6 @@ export function buildSchedulesViewState(
 
 function toRow(
   schedule: ScheduleInfo,
-  runNowSupported: boolean,
   folders: readonly ScheduleWorkspaceFolder[],
   locale?: string
 ): Omit<ScheduleRowView, 'inProject'> {
@@ -136,7 +135,7 @@ function toRow(
     expires: schedule.expires,
     canPause: schedule.status === 'active',
     canResume: schedule.status === 'paused',
-    canRunNow: canRunNow(schedule, runNowSupported),
+    canRunNow: canRunNow(schedule),
     canDelete: canDelete(schedule),
   };
 }
