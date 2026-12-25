@@ -1,7 +1,7 @@
 {
   "name": "opencode",
   "displayName": "OpenCode",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "OpenCode agent workbench with project-aware chat, parallel sessions, plan and change review, model and permission controls, commit messages, and usage insights.",
   "categories": [
     "AI",
@@ -331,7 +331,7 @@
       {
         "command": "opencode.schedules.open",
         "title": "OpenCode: Show OpenCode Schedules",
-        "shortTitle": "OpenCode Schedules"
+        "shortTitle": "Show Schedules"
       },
       {
         "command": "opencode.about",
@@ -588,8 +588,13 @@
           "group": "1_main@4"
         },
         {
-          "command": "opencode.chat.openOpenCodeConfig",
+          "command": "opencode.schedules.open",
+          "when": "!opencode:schedulesUnsupported",
           "group": "1_main@5"
+        },
+        {
+          "command": "opencode.chat.openOpenCodeConfig",
+          "group": "1_main@6"
         },
         {
           "command": "opencode.openOpenCodeChangelog",

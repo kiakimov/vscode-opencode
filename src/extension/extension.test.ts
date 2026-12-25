@@ -1590,6 +1590,11 @@ describe('extension manifest', () => {
       shortTitle: 'Manage MCPs',
     });
     expect(packageJson.contributes.commands).toContainEqual({
+      command: 'opencode.schedules.open',
+      title: 'OpenCode: Show OpenCode Schedules',
+      shortTitle: 'Show Schedules',
+    });
+    expect(packageJson.contributes.commands).toContainEqual({
       command: 'opencode.chat.openOpenCodeConfig',
       title: 'OpenCode: Open Global OpenCode Config',
       shortTitle: 'OpenCode.json',
@@ -1633,7 +1638,13 @@ describe('extension manifest', () => {
       { command: 'opencode.chat.openSkillSettings', group: '1_main@2' },
       { command: 'opencode.chat.openMcpSettings', group: '1_main@3' },
       { command: 'opencode.chat.openPluginSettings', group: '1_main@4' },
-      { command: 'opencode.chat.openOpenCodeConfig', group: '1_main@5' },
+      // Hidden with a server without automations, as in the Command Palette.
+      {
+        command: 'opencode.schedules.open',
+        when: '!opencode:schedulesUnsupported',
+        group: '1_main@5',
+      },
+      { command: 'opencode.chat.openOpenCodeConfig', group: '1_main@6' },
       // A separator keeps the version history, GitHub, and About at the end of the menu.
       { command: 'opencode.openOpenCodeChangelog', group: '9_info@1' },
       { command: 'opencode.openGitHub', group: '9_info@2' },
@@ -1659,6 +1670,10 @@ describe('extension manifest', () => {
         {
           command: 'opencode.chat.disableSingleChatTab',
           when: 'opencode:singleChatTab',
+        },
+        {
+          command: 'opencode.schedules.open',
+          when: '!opencode:schedulesUnsupported',
         },
       ])
     );

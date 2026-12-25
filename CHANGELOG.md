@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.1.1 - December 2026
+
+### Changes
+
+- **Show Schedules** is in the **...** menu of the **OpenCode** view, next to **Manage MCPs** and **Manage Plugins**. The calendar count in the composer and the Command Palette command stay.
+
 ## 3.1.0 - December 2026
 
 ### Features
