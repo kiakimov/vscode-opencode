@@ -307,6 +307,45 @@ test('opens the MCP picker and syncs connection requests', async ({ page }) => {
     .toEqual(['POST /mcp/github/connect', 'POST /mcp/github/disconnect']);
 });
 
+for (const theme of ['dark', 'light'] as const) {
+  test(`${theme} MCP rows stay highlighted when the theme hover matches the popup`, async ({
+    page,
+  }) => {
+    await page.goto(`/e2e/harness/index.html?scenario=mcp-pickers&theme=${theme}`);
+    await page.getByRole('button', { name: /MCPs? enabled/i }).click();
+    const picker = page.locator('.mcp-picker-menu');
+    const lines = picker.locator('.mcp-picker-server-line');
+    await expect(lines.nth(2)).toBeVisible();
+    const popupBackground = await picker.evaluate(
+      (element) => getComputedStyle(element).backgroundColor
+    );
+    // Light themes such as Solarized Light use a list hover close to the raised popup fill.
+    await page.evaluate((color) => {
+      document.documentElement.style.setProperty('--vscode-list-hoverBackground', color);
+    }, popupBackground);
+
+    const background = (selector: string) =>
+      picker.locator(selector).evaluate((element) => getComputedStyle(element).backgroundColor);
+    const expectHighlighted = async (selector: string) => {
+      const highlighted = await background(selector);
+      expect(highlighted).not.toBe('rgba(0, 0, 0, 0)');
+      expect(highlighted).not.toBe(popupBackground);
+      expect(await background(`${selector} .mcp-picker-item`)).toBe('rgba(0, 0, 0, 0)');
+    };
+
+    await lines.nth(1).hover();
+    await expectHighlighted('.mcp-picker-server-line:hover');
+
+    await page.mouse.move(0, 0);
+    await page.keyboard.press('ArrowDown');
+    await expect(lines.nth(2)).toHaveClass(/keyboard-focus/);
+    await expectHighlighted('.mcp-picker-server-line.keyboard-focus');
+    expect(
+      await lines.nth(1).evaluate((element) => getComputedStyle(element).backgroundColor)
+    ).toBe('rgba(0, 0, 0, 0)');
+  });
+}
+
 test('recognizes a completed browser callback without asking for an authorization code', async ({
   page,
 }) => {

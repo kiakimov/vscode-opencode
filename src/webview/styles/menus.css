@@ -403,9 +403,10 @@ body:is(.vscode-high-contrast, .vscode-high-contrast-light) .mcp-picker-item .dr
   padding-right: var(--space-5);
 }
 
+/* Theme list hover can match the raised popup fill, so tint relative to the popup like the model picker. */
 .mcp-picker-server-line:hover,
 .mcp-picker-server-line.keyboard-focus {
-  background: var(--color-vscode-hover);
+  background: color-mix(in srgb, var(--color-vscode-fg) 6%, transparent);
 }
 
 .mcp-picker-server-line .mcp-picker-item {

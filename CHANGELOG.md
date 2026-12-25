@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.0.8 - December 2026
+
+### Fixes
+
+- The row under the pointer or the keyboard in the MCP picker is visible in every theme. Before, light themes such as Solarized Light made it nearly invisible. The row now uses the same highlight as the model picker.
+
 ## 3.0.7 - December 2026
 
 ### Fixes
