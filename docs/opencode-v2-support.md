@@ -190,6 +190,8 @@ Two changes affect the extension, and the support floor moves to 2.6.5 for them:
 - From 2.6.0, `POST /api/session/{id}/generate` accepts `files` and `skills`.
   Side questions send composer files, line ranges, images, and PDFs as `files`.
   OpenCode reads `file:` URIs itself and limits them with `start` and `end`.
+  Skills named as `$[skill]` in the question or in earlier side questions go as
+  `skills`.
 - From 2.6.5, `interrupt?resume=true` rings a doorbell that also runs queued
   prompts after the resumed steering. Before 2.6.5, queued prompts stayed parked.
   OpenCode has no steering-only wake, so **Resume steering** accepts the new
@@ -197,10 +199,32 @@ Two changes affect the extension, and the support floor moves to 2.6.5 for them:
 
 With the 2.6.5 floor, the adapter no longer checks for older releases before it
 uses background jobs, job cancellation, native model catalogs, or the editor MCP
-endpoint.
+endpoint. It also no longer adds models from configuration files to the native
+catalog, and **Redo** clears a revert without moving a parked fork notice.
 
-From 2.6.4, the server compresses `/api/event` with gzip when the client accepts
-it, and Node fetch decompresses the stream transparently.
+Other 2.6 changes the extension adopts:
+
+- From 2.6.4, a job cancellation notice wakes its session. **Stop** cancels
+  background jobs with `quiet=true`, so the agent does not start another turn
+  before the interrupt. **Stop process** keeps the notice, so the agent learns
+  that the process is gone.
+- From 2.6.5, OpenCode continues on its own after an empty model response, as it
+  already did after the output token limit. The transcript labels these
+  continuations. An `empty-response` or `output-limit` failure after two
+  continuations shows what to do next instead of the retry count.
+- Cross-session tools let an agent prompt another local conversation. The prompt
+  carries `metadata.sessionOrigin.sessionID`, and its message shows **From
+  conversation** with a link to the sender. OpenCode plans to rename the key to
+  `metadata.origin`.
+- From 2.6.4, the server compresses `/api/event` with gzip when the client accepts
+  it. Node fetch accepts gzip and decompresses each event as it arrives.
+- A permission request pending while a location shuts down is rejected with
+  "Permission request cancelled because the location shut down." The extension
+  removes the request and does not count it as a user decision.
+- A question asked inside Code Mode links to the parent `execute` call, so it
+  appears in the Code Mode card.
+- A message attachment whose stored media is gone reads as a text file that
+  names the lost media, such as `[media unavailable: shot.png (image/png)]`.
 
 ### 2.5.1 compatibility review
 

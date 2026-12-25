@@ -127,7 +127,7 @@ export function projectV2Agent(agent: AgentInfo): UnknownRecord {
   };
 }
 
-export function projectV2ModelCost(value: unknown) {
+function projectV2ModelCost(value: unknown) {
   const tiers = (Array.isArray(value) ? value : [value])
     .map(asRecord)
     .filter((tier) => tier !== null);
@@ -246,9 +246,30 @@ export type V2MessageContext = {
   takeStepFiles?: (messageID: string) => UnknownRecord | null;
 };
 
+// Step failures whose OpenCode text describes the retry mechanics, not what the user can do.
+const STEP_FAILURE_MESSAGES = new Map([
+  [
+    'empty-response',
+    'The model returned no visible response three times in a row. Try again or choose another model.',
+  ],
+  [
+    'output-limit',
+    'The response hit the output token limit three times in a row. Ask for a smaller step or choose a model with a larger output limit.',
+  ],
+]);
+
+/** Reads the conversation that sent a prompt through OpenCode's cross-session tools. */
+function crossSessionOrigin(metadata: unknown): string | undefined {
+  // OpenCode plans to move this to `metadata.origin` (anomalyco/opencode#67208).
+  const sessionID = asRecord(asRecord(metadata)?.sessionOrigin)?.sessionID;
+  return isString(sessionID) && sessionID.length > 0 ? sessionID : undefined;
+}
+
 export function normalizeV2Error(value: unknown): SessionStructuredError | undefined {
   const error = asRecord(value);
   if (!isString(error?.message)) return undefined;
+  const known = isString(error.type) ? STEP_FAILURE_MESSAGES.get(error.type) : undefined;
+  if (known) return { type: String(error.type), message: known };
   const authorization = /^(?:Integration\.Authorization:\s*)?Request failed:\s*(401|403)\b/i.exec(
     error.message
   );
@@ -464,6 +485,8 @@ export function projectV2Message(
     if (followupTitle) info.followupTitle = followupTitle;
     const delivery = sent?.delivery;
     if (delivery === 'steer' || delivery === 'queue') info.delivery = delivery;
+    const originSessionID = crossSessionOrigin(message.metadata);
+    if (originSessionID) info.originSessionID = originSessionID;
     const prompt = splitPromptTextAttachments(message.text);
     const files = [
       ...(message.files ?? []).map((file) => ({

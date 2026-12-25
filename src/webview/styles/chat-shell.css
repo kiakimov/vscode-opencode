@@ -921,6 +921,29 @@ input:focus-visible {
   gap: 6px;
 }
 
+.user-message-origin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-bottom: 4px;
+  color: var(--color-vscode-muted);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.user-message-origin-label {
+  flex-shrink: 0;
+}
+
+.user-message-origin > .session-reference-link,
+.user-message-origin-id {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-turn-manual-compaction > .message-sent-time {
   left: 0;
   right: auto;

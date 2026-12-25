@@ -284,6 +284,13 @@ function getAutomaticAction(part: TextPart): string | null {
     )
   )
     return 'Continued after context compaction';
+  // OpenCode continues on its own after an empty or truncated model response.
+  if (text.startsWith('Your previous response had no visible output.')) {
+    return 'Continued after an empty response';
+  }
+  if (text.startsWith('Your last response hit the output token limit')) {
+    return 'Continued after the output limit';
+  }
   if (text === 'Summarize the task tool output above and continue with your task.') {
     return 'Continued after subagent task';
   }

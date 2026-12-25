@@ -10988,7 +10988,6 @@ describe('ChatInput', () => {
 
   it.each([
     ['@explore Why?', 'subagents'],
-    ['$[docs] Why?', 'skills'],
     ['/test example', 'commands'],
     ['session:ses_other Why?', 'other conversations'],
   ])('disables side-question sends for incompatible inline content %s', async (prompt, reason) => {

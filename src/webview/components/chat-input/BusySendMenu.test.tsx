@@ -29,7 +29,7 @@ describe('BusySendMenu', () => {
           onSteer={() => {}}
           onStopAndSend={() => {}}
           onSideQuestion={action}
-          sideQuestionDisabledReason="Side questions cannot use skills"
+          sideQuestionDisabledReason="Side questions cannot run commands"
         />
       ),
       container!
@@ -38,7 +38,7 @@ describe('BusySendMenu', () => {
       (element) => element.textContent?.trim() === 'Side question'
     )!;
     expect(button.disabled).toBe(true);
-    expect(button.title).toBe('Side questions cannot use skills');
+    expect(button.title).toBe('Side questions cannot run commands');
     button.click();
     expect(action).not.toHaveBeenCalled();
   });

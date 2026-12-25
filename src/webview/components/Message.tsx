@@ -65,6 +65,7 @@ import {
 } from './message/AssistantMessageContent';
 import { CompactionDivider } from './message/CompactionDivider';
 import {
+  SessionReferenceLink,
   UserMessageContent,
   getUserMessageEditContext,
   getUserMessageEditText,
@@ -77,7 +78,12 @@ import {
   parseUserMessageContent,
 } from '../lib/user-message-content';
 import { isString } from '../lib/runtime-values';
-import { playIcon, xmarkCircleSolidIcon } from '../lib/ui-icons';
+import { forwardMessageIcon, playIcon, xmarkCircleSolidIcon } from '../lib/ui-icons';
+import { resolveSessionReference } from '../lib/session-reference';
+import {
+  getSessionReferenceLookupScope,
+  lookupSessionReference,
+} from '../lib/session-reference-lookups';
 import { getStopProcessActionLabel } from '../lib/background-process-action';
 import { getFollowupActionTitle } from '../../shared/followups';
 import { InlineCodeText } from './InlineCodeText';
@@ -572,6 +578,23 @@ export function Message(props: {
   const stopProcessActionLabel = createMemo(() =>
     getStopProcessActionLabel(props.info, normalizedParts())
   );
+  // An agent in another conversation sent this prompt with OpenCode's cross-session tools.
+  const originSessionId = () =>
+    props.info.role === 'user' ? props.info.originSessionID : undefined;
+  // Only prompts from another conversation read the lookup scope, which tracks workspace folders.
+  createEffect(
+    () => {
+      const id = originSessionId();
+      return id ? { id, scope: getSessionReferenceLookupScope() } : undefined;
+    },
+    (origin) => {
+      if (origin && origin.scope !== null) void lookupSessionReference(origin.id);
+    }
+  );
+  const originSession = createMemo(() => {
+    const id = originSessionId();
+    return id ? { id, reference: resolveSessionReference(id) } : undefined;
+  });
   const followupActionTitle = createMemo(() =>
     getFollowupActionTitle(props.info, normalizedParts())
   );
@@ -872,6 +895,22 @@ export function Message(props: {
                 )}
               </Show>
               <Show when={isUser() && hasUserContent()}>
+                {/* Show the sender before the compact form, so a forwarded action is not taken as local. */}
+                <Show when={originSession()}>
+                  {(origin) => (
+                    <div class="user-message-origin" role="note">
+                      <UiIcon source={forwardMessageIcon} width={14} height={14} />
+                      <span class="user-message-origin-label">From conversation:</span>
+                      <Show
+                        when={origin().reference}
+                        keyed
+                        fallback={<code class="user-message-origin-id">{origin().id}</code>}
+                      >
+                        {(reference) => <SessionReferenceLink reference={reference} />}
+                      </Show>
+                    </div>
+                  )}
+                </Show>
                 <Show
                   when={!isCompactUserAction()}
                   fallback={

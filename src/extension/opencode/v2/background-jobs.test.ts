@@ -560,7 +560,7 @@ describe('native v2 background job cancellation', () => {
     }
   );
 
-  it('cancels running jobs, including descendants, instead of deleting their shells on 2.4', async () => {
+  it('quietly cancels running jobs, including descendants, instead of deleting their shells', async () => {
     const { wire, adapter, status } = fixture([
       shellJob,
       codeModeJob,
@@ -573,9 +573,9 @@ describe('native v2 background job cancellation', () => {
     await expect(stop(adapter)).resolves.toBe(true);
     expect(stopCalls(wire, from)).toEqual([
       ['GET', '/api/experimental/job?sessionID=ses_root&descendants=true&status=running'],
-      ['POST', '/api/experimental/job/job_shell/cancel'],
-      ['POST', '/api/experimental/job/job_codemode/cancel'],
-      ['POST', '/api/experimental/job/job_nested_video/cancel'],
+      ['POST', '/api/experimental/job/job_shell/cancel?quiet=true'],
+      ['POST', '/api/experimental/job/job_codemode/cancel?quiet=true'],
+      ['POST', '/api/experimental/job/job_nested_video/cancel?quiet=true'],
       ['POST', '/api/session/ses_root/interrupt?resume=false'],
     ]);
     expect(adapter.eventContext('ses_root')?.backgroundPending).toBe(false);
@@ -589,8 +589,8 @@ describe('native v2 background job cancellation', () => {
     const from = wire.mock.calls.length;
     await stop(adapter);
     const calls = stopCalls(wire, from);
-    expect(calls).toContainEqual(['POST', '/api/experimental/job/job_video/cancel']);
-    expect(calls).not.toContainEqual(['POST', '/api/experimental/job/job_shell/cancel']);
+    expect(calls).toContainEqual(['POST', '/api/experimental/job/job_video/cancel?quiet=true']);
+    expect(calls).not.toContainEqual(['POST', '/api/experimental/job/job_shell/cancel?quiet=true']);
     expect(calls.some(([method]) => method === 'DELETE')).toBe(false);
     expect(adapter.eventContext('ses_root')?.backgroundServices).toBe(1);
   });
@@ -616,7 +616,7 @@ describe('native v2 background job cancellation', () => {
     await stop(adapter);
     expect(stopCalls(wire, from)).toEqual([
       ['GET', '/api/experimental/job?sessionID=ses_root&descendants=true&status=running'],
-      ['POST', '/api/experimental/job/job_shell/cancel'],
+      ['POST', '/api/experimental/job/job_shell/cancel?quiet=true'],
       ['DELETE', '/api/shell/sh_one?location%5Bdirectory%5D=%2Frepo'],
       ['POST', '/api/session/ses_root/interrupt?resume=false'],
     ]);

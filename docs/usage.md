@@ -345,8 +345,12 @@ that are not attachments, such as file paths typed in the question, do not read
 files; contents are available only when captured text or the existing conversation
 provides them.
 
-Inline subagent/skill directives, commands, and other-conversation directives
-disable side-question sending instead of silently dropping prompt content.
+Skills named with `$[skill]` load for the side question. They load again for each
+follow-up, because the side history is text only. An unknown skill fails the side
+question with OpenCode's error.
+
+Inline subagent directives, commands, and other-conversation directives disable
+side-question sending instead of silently dropping prompt content.
 The typed question is limited to 8,000 characters. Captured context does not count
 toward that limit: the question, its context, and earlier side questions and answers
 share a 128,000-character budget. Unsaved text from the current file is captured

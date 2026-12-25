@@ -1057,6 +1057,61 @@ describe('Message user prompt rendering', () => {
     expect(selectSessionMock).toHaveBeenCalledWith('ses_found123', { directory: '/repo' });
   });
 
+  it('labels a prompt sent from another conversation and opens that conversation', () => {
+    applyState(
+      storePath('sessions', [
+        {
+          id: 'ses_sender',
+          projectID: 'project-1',
+          directory: '/repo',
+          title: 'Release checklist',
+          version: '1',
+          time: { created: 0, updated: 0 },
+        },
+      ])
+    );
+    mount(() =>
+      Message({
+        info: { ...userMessage('message-cross-session'), originSessionID: 'ses_sender' },
+        parts: [textPart('text-1', 'Check the build')],
+      })
+    );
+
+    const origin = container?.querySelector('.user-message-origin');
+    expect(origin?.textContent).toContain('From conversation:');
+    const link = origin?.querySelector<HTMLAnchorElement>('a.session-reference-link');
+    expect(link?.textContent).toBe('Release checklist');
+    link?.click();
+    flushSolid();
+    expect(selectSessionMock).toHaveBeenCalledWith('ses_sender', { directory: '/repo' });
+    expect(container?.querySelector('.user-message-text')?.textContent).toBe('Check the build');
+  });
+
+  it('shows the sender of a compact action prompt from another conversation', () => {
+    mount(() =>
+      Message({
+        info: { ...userMessage('message-cross-plan'), agent: 'build', originSessionID: 'ses_gone' },
+        parts: [textPart('text-1', buildPlanImplementationPrompt([]))],
+      })
+    );
+    const action = container?.querySelector('.plan-implementation-action');
+    expect(action?.querySelector('.user-message-origin-id')?.textContent).toBe('ses_gone');
+    expect(action?.querySelector('.plan-implementation-action-label')?.textContent?.trim()).toBe(
+      'Implement the plan'
+    );
+  });
+
+  it('shows the sender ID when the other conversation is not available', () => {
+    mount(() =>
+      Message({
+        info: { ...userMessage('message-cross-missing'), originSessionID: 'ses_gone' },
+        parts: [textPart('text-1', 'Check the build')],
+      })
+    );
+    expect(container?.querySelector('.user-message-origin-id')?.textContent).toBe('ses_gone');
+    expect(container?.querySelector('.user-message-origin a')).toBeNull();
+  });
+
   it('renders HTTP and HTTPS URLs as icon-prefixed external links in user messages', () => {
     const send = vi.fn();
     // SAFETY: The fixture provides the unknown fields read by this statement.
@@ -2142,6 +2197,14 @@ describe('Message user editing', () => {
       'Entered plan mode',
     ],
     ['Reading MCP resource: example (resource://example)', 'Added MCP resource context'],
+    [
+      'Your previous response had no visible output. Continue and produce a visible response.',
+      'Continued after an empty response',
+    ],
+    [
+      'Your last response hit the output token limit (stop reason: length). Do not apologize, recap, or repeat yourself. Break the remaining work into smaller pieces.',
+      'Continued after the output limit',
+    ],
     ['Unknown internal instruction with a long private payload', 'Added automatic context'],
   ])('shows a short action for automatic prompt %s', (text, label, count = '1 action') => {
     mount(() =>

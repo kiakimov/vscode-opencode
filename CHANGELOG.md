@@ -1,5 +1,23 @@
 # Changelog
 
+## 3.1.0 - December 2026
+
+### Features
+
+- `/btw` side questions can use skills named with `$[skill]`. A skill from an earlier side question loads again for each follow-up. Before, `/btw` refused skills.
+- A prompt that an agent in another conversation sent with OpenCode's cross-session tools shows **From conversation** with a link to that conversation. Before, it looked like your own message.
+
+### Fixes
+
+- **Stop** on a conversation that waits for background jobs no longer starts another model turn. OpenCode 2.6.4 and later sent a cancellation notice that woke the conversation before the stop landed.
+- The transcript labels OpenCode's automatic continuations after an empty response or after the output token limit, instead of "Added automatic context".
+- When the model returns no visible response or hits the output token limit three times in a row, the error says what to do next instead of OpenCode's retry count.
+
+### Changes
+
+- Models from configuration files are no longer added to the model catalog. Supported OpenCode releases already list them.
+- **Redo** after a rewind in a forked conversation only clears the rewind. OpenCode 2.6.5 and later keep the fork notice waiting for your next prompt.
+
 ## 3.0.10 - December 2026
 
 ### Features

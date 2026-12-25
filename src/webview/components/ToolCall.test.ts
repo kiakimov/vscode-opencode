@@ -3204,6 +3204,22 @@ describe('ToolCall', () => {
     expect(container?.textContent).toContain('Which command should run?');
   });
 
+  it('shows a Code Mode question in its running execute card', () => {
+    // OpenCode 2.6 links a question asked inside Code Mode to the parent execute call.
+    const part = toolPart('execute', {
+      status: 'running',
+      input: { code: 'await tools.question({})' },
+      time: { start: 1 },
+    });
+    applyState(storePath('questions', [linkedCommandQuestion()]));
+
+    renderToolCall(part);
+
+    expect(container?.querySelector('.tool-invocation-header')).not.toBeNull();
+    expect(container?.querySelector('.question-prompt-card')).not.toBeNull();
+    expect(container?.textContent).toContain('Which command should run?');
+  });
+
   it('hides the synthetic question tool row when a linked question prompt is pending', () => {
     const part = toolPart('question', completedState({}, 'question'));
 

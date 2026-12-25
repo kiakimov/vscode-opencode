@@ -295,12 +295,12 @@ describe('SideQuestionDialog', () => {
     expect(bridge.apiCall).toHaveBeenCalledOnce();
   });
 
-  it('blocks unsupported inline skills in follow-ups instead of sending them as plain text', async () => {
+  it('blocks other-conversation directives in follow-ups instead of sending them as plain text', async () => {
     mount('First');
     flushSolid();
     await settle();
     flushSolid();
-    edit('$[docs] Explain');
+    edit('session:ses_other Explain');
     expect(button('Send (Enter)').disabled).toBe(true);
     dialog()
       .querySelector('.rich-composer')!
@@ -312,7 +312,7 @@ describe('SideQuestionDialog', () => {
     flushSolid();
     expect(bridge.apiCall).toHaveBeenCalledTimes(1);
     expect(feedback.showSessionActionFeedback).toHaveBeenCalledWith(
-      'Side questions cannot use skills',
+      'Side questions cannot load other conversations',
       'warning',
       expect.any(HTMLElement)
     );

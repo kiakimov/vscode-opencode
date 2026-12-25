@@ -492,6 +492,17 @@ describe('isPermissionRejectedToolError', () => {
     ).toBe(true);
   });
 
+  it('does not count a request cancelled by a location shutdown as a user decision', () => {
+    // OpenCode 2.6 replies `reject` to pending requests when a location reloads or closes.
+    for (const error of [
+      'Permission request cancelled because the location shut down.',
+      'Interaction cancelled because the location shut down',
+    ]) {
+      expect(isPermissionRejectedToolError({ status: 'error', error })).toBe(false);
+      expect(isQuestionSkippedToolError({ status: 'error', error })).toBe(false);
+    }
+  });
+
   it('does not confuse command-level permission failures with a user rejection', () => {
     expect(isPermissionRejectedToolError({ status: 'error', error: 'permission denied' })).toBe(
       false

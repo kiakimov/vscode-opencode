@@ -602,6 +602,25 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
 
   afterAll(() => adapter.stop());
 
+  it('reads the gzip event stream that fetch negotiates without waiting for more data', async () => {
+    // OpenCode 2.6.4+ compresses `/api/event` when the client accepts gzip, as Node fetch does.
+    const controller = new AbortController();
+    const headers = new Headers({ Accept: 'text/event-stream' });
+    if (authorization) headers.set('Authorization', authorization);
+    const response = await fetch(new URL('/api/event', url), {
+      headers,
+      signal: controller.signal,
+    });
+    try {
+      expect(response.headers.get('content-encoding')).toBe('gzip');
+      const reader = response.body!.getReader();
+      const first = await reader.read();
+      expect(new TextDecoder().decode(first.value)).toMatch(/^(?:data|event|id|retry|:)/m);
+    } finally {
+      controller.abort();
+    }
+  });
+
   it('reads native bare project and worktree inventories for move authorization', async () => {
     const project = asRecord(await transport.request('GET', '/project/current'));
     if (!isString(project?.id)) throw new Error('Missing isolated workspace project');
@@ -2157,6 +2176,35 @@ describe.skipIf(!binary)('released OpenCode adapter contract', () => {
     }
   }, 45000);
 
+  it('loads a skill named in a side question and reports an unknown one', async () => {
+    const session = asRecord(
+      await transport.request('POST', '/session', {
+        title: 'Side-question skill fixture',
+        model: { providerID: 'fixture', modelID: 'fixture' },
+      })
+    );
+    const id = String(session?.id);
+    const before = providerPrompts.length;
+    try {
+      expect(
+        await transport.request('POST', `/session/${id}/side-question`, {
+          question: '$[fixture-skill] Why?',
+        })
+      ).toEqual({ text: 'Adapter stream verified.' });
+      expect(JSON.stringify(providerPrompts.slice(before))).toContain(
+        'Reply with the fixture response. Do not call tools.'
+      );
+      await expect(
+        transport.request('POST', `/session/${id}/side-question`, {
+          question: '$[missing-skill] Why?',
+        })
+      ).rejects.toThrow(/missing-skill/);
+      expect(await transport.request('GET', `/session/${id}/message`)).toEqual([]);
+    } finally {
+      await transport.request('DELETE', `/session/${id}`);
+    }
+  }, 45000);
+
   it('compacts with the selected model through the common API', async () => {
     const session = asRecord(
       await transport.request('POST', '/session', { title: 'Compaction fixture' })
@@ -2893,6 +2941,42 @@ describe.skipIf(!binary)('released OpenCode adapter contract with isolated turn 
       },
       { timeout: 10000 }
     );
+  }, 35000);
+
+  it('stops a session waiting for a background job without starting another turn', async () => {
+    const id = await turn.createSession('Background Stop fixture');
+    await turn.request('PATCH', `/session/${id}`, {
+      metadata: { opencode: { permissionMode: 'full' } },
+      permission: [{ permission: '*', pattern: '*', action: 'allow' }],
+    });
+    await turn.request('POST', `/session/${id}/prompt_async`, {
+      model: { providerID: 'fixture', modelID: 'fixture' },
+      parts: [{ type: 'text', text: 'RUN_BACKGROUND_FIXTURE' }],
+    });
+    const path = `/session/${id}/background-process`;
+    await vi.waitFor(
+      async () => {
+        const status = asRecord(await turn.request('GET', '/session/status'));
+        expect(status?.[id]).toMatchObject({ background: true });
+        const shells = await turn.request('GET', path);
+        expect(Array.isArray(shells) && asRecord(shells[0])?.status).toBe('running');
+      },
+      { timeout: 15000, interval: 100 }
+    );
+    const prompts = adapter.providerPrompts.length;
+    await turn.request('POST', `/session/${id}/abort`, {});
+    await vi.waitFor(
+      async () =>
+        expect(await turn.request('GET', path)).not.toContainEqual(
+          expect.objectContaining({ status: 'running' })
+        ),
+      { timeout: 10000 }
+    );
+    // A loud cancellation notice would wake the session and send it to the provider.
+    await delay(1500);
+    expect(adapter.providerPrompts.length).toBe(prompts);
+    const status = asRecord(await turn.request('GET', '/session/status'))?.[id];
+    expect(status === undefined || asRecord(status)?.type === 'idle').toBe(true);
   }, 35000);
 
   it('runs helper generation through the common message API', async () => {

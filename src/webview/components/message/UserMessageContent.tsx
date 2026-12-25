@@ -1403,7 +1403,7 @@ function ExternalLink(props: { link: Extract<InlineTextSegment, { type: 'externa
   );
 }
 
-function SessionReferenceLink(props: { reference: SessionReference }) {
+export function SessionReferenceLink(props: { reference: SessionReference }) {
   const firstWord = props.reference.title.match(/^\S+/)?.[0] ?? '';
   const openSession = (event: MouseEvent) => {
     event.preventDefault();

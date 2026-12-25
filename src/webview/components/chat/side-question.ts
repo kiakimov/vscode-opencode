@@ -6,7 +6,7 @@ import type {
 } from '../../../shared/side-question';
 import type { ClipboardImage, NativePdfAttachment } from '../../lib/app-state-types';
 import { readPastedTextDataUrl } from '../../../shared/pasted-text';
-import { getSkillReferences } from '../../../shared/skill-reference';
+import { parseSkillAttachment } from '../../../shared/skill-reference';
 import { EXTENSION_CONTEXT_MARKER } from '../../../shared/extension-context';
 import { buildSessionSendBody } from '../../hooks/session/session-send';
 import type { SessionSendBody } from '../../hooks/session/session-send';
@@ -40,7 +40,6 @@ export { sideQuestionView };
 
 export function sideQuestionPromptUnavailableReason(text: string): string | null {
   const prompt = getSideQuestionText(text) ?? text;
-  if (getSkillReferences(prompt).length) return 'Side questions cannot use skills';
   if (
     !state.autoAttachProblems &&
     (prompt.includes(PROBLEMS_REFERENCE) ||
@@ -134,7 +133,10 @@ function captureSideQuestionContext(
     getCurrentDocumentEnabled
   );
   // The question remains editable; opening from the title menu must not copy the main draft.
-  const parts = payload?.body.parts.slice(sourcePrompt.trim() ? 1 : 0) ?? [];
+  // Skills go as native `skills`, so drop the regular send's tool instructions for them.
+  const parts = (payload?.body.parts.slice(sourcePrompt.trim() ? 1 : 0) ?? []).filter(
+    (part) => part.type !== 'text' || parseSkillAttachment(part.text ?? '') === null
+  );
   let largestContext: SideQuestionContextSource | undefined;
   const blocks = parts.map((part) => {
     const text = formatContextPart(part);

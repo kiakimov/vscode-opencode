@@ -112,6 +112,26 @@ describe('native V2 side questions', () => {
     expect(wire.mock.calls.filter(([method]) => method !== 'GET')).toHaveLength(1);
   });
 
+  it('loads skills named in the question and earlier side questions', async () => {
+    const wire = fixtureWire();
+    await ask(new OpenCodeV2Adapter(wire), {
+      question: '$[docs] And $[release%20notes]?',
+      history: [
+        { question: '$[docs] What changed?', answer: 'The default.' },
+        { question: 'Use $[style] here', answer: 'Done.' },
+      ],
+    });
+    expect(wire).toHaveBeenLastCalledWith(
+      'POST',
+      '/api/session/ses_side/generate',
+      {
+        prompt: expect.stringContaining('$[docs] And $[release%20notes]?'),
+        skills: [{ id: 'docs' }, { id: 'style' }, { id: 'release notes' }],
+      },
+      expect.anything()
+    );
+  });
+
   it.each([
     null,
     'not a thread',

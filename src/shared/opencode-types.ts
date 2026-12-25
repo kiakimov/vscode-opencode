@@ -29,6 +29,8 @@ export type UserMessage = {
   delivery?: 'steer' | 'queue';
   /** Short label for an explicitly clicked generated follow-up, retained in native metadata. */
   followupTitle?: string;
+  /** Conversation whose agent sent this prompt with OpenCode's cross-session tools. */
+  originSessionID?: string;
   time: { created: number };
   format?: OutputFormat;
   summary?: {

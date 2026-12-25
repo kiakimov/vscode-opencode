@@ -2003,6 +2003,35 @@ describe('SessionStateManager notifications', () => {
     expect(manager.busy.has('root-1')).toBe(false);
   });
 
+  it('keeps a grandchild subagent permission attached to the busy root', () => {
+    // OpenCode 2.6 lets subagents start their own subagents by default.
+    const manager = createManager(() => false);
+    emit(manager, 'session.updated', { info: { id: 'child-1', parentID: 'root-1' } });
+    emit(manager, 'session.updated', { info: { id: 'grandchild-1', parentID: 'child-1' } });
+    manager.markSessionBusy('root-1');
+    emit(manager, 'permission.asked', {
+      id: 'permission-1',
+      sessionID: 'grandchild-1',
+      permission: 'bash',
+    });
+
+    expect(manager.rootSessionIdFor('grandchild-1')).toBe('root-1');
+    expect(manager.sessionLineageFor('grandchild-1')).toEqual([
+      'grandchild-1',
+      'child-1',
+      'root-1',
+    ]);
+    expect(manager.pending.get('permission-1')).toMatchObject({
+      sessionID: 'grandchild-1',
+      kind: 'permission',
+    });
+    markIdle(manager, 'root-1');
+    expect(manager.completed.has('root-1')).toBe(false);
+
+    emit(manager, 'permission.replied', { requestID: 'permission-1', sessionID: 'grandchild-1' });
+    expect(manager.pending.has('permission-1')).toBe(false);
+  });
+
   it('does not clear pending requests from another workspace during scoped reconciliation', () => {
     const manager = createManager();
     emit(manager, 'session.created', { info: { id: 'session-a', directory: '/repo-a' } });

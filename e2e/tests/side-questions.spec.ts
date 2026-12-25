@@ -403,7 +403,6 @@ for (const width of [390, 1100]) {
     const composer = page.locator('.rich-composer').first();
     for (const prompt of [
       '@build Explain',
-      '$[docs] Explain',
       '/test example',
       'session:ses_other Explain',
     ]) {
@@ -415,13 +414,13 @@ for (const width of [390, 1100]) {
       await expect(page.getByRole('dialog', { name: 'Side question' })).toHaveCount(0);
       expect(await composer.textContent()).toBe(displayedDraft);
     }
-    await composer.fill('$[docs] Explain');
+    await composer.fill('session:ses_other Explain');
     await page.getByRole('button', { name: 'More send options' }).click();
     const action = page
       .locator('.busy-menu')
       .getByRole('button', { name: 'Side question', exact: true });
     await expect(action).toBeDisabled();
-    await expect(action).toHaveAttribute('title', 'Side questions cannot use skills');
+    await expect(action).toHaveAttribute('title', 'Side questions cannot load other conversations');
     expect(
       await page.evaluate(() => {
         // SAFETY: Reads only the isolated harness's captured side requests.

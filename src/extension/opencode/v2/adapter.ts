@@ -37,7 +37,7 @@ import { extractVersion } from '../../server-utils';
 import { workspaceFile } from '../../util/workspace-file';
 import { withStartupDeadline } from '../../../shared/startup';
 import { HOST_CONTEXT_MARKER } from '../../../shared/session-context-prompt';
-import { parseSkillAttachment } from '../../../shared/skill-reference';
+import { getSkillReferences, parseSkillAttachment } from '../../../shared/skill-reference';
 import { isNativeFormAnswer, parseNativeForm } from '../../../shared/native-form';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import { readPastedTextDataUrl } from '../../../shared/pasted-text';
@@ -114,7 +114,6 @@ import {
   projectV2Form,
   projectV2Message,
   projectV2Model,
-  projectV2ModelCost,
   projectV2Permission,
   projectV2Session,
   openCodeAction,
@@ -705,8 +704,9 @@ export class OpenCodeV2Adapter {
     options.signal?.throwIfAborted();
     const url = new URL(path, 'http://localhost');
     const route = url.pathname;
-    // VS Code lowercases drive letters. OpenCode 2.0.6 can overflow its instruction
-    // discovery stack when that differs from the filesystem's uppercase drive.
+    // VS Code lowercases drive letters. OpenCode 2.0.6 could overflow its instruction
+    // discovery stack when that differs from the filesystem's uppercase drive. The
+    // compatibility runs are Linux-only, so keep the canonical drive for later releases.
     const directory = (url.searchParams.get('directory') ?? options.directory)?.replace(
       /^[a-z]:[\\/]/,
       (drive) => drive.toUpperCase()
@@ -1360,6 +1360,11 @@ export class OpenCodeV2Adapter {
           }),
         };
         if (files.length) generation.files = files;
+        // Skills from earlier questions load again, because the side history is text only.
+        const skills = new Set(
+          [...turns.map((turn) => turn.question), input.question].flatMap(getSkillReferences)
+        );
+        if (skills.size) generation.skills = [...skills].map((id) => ({ id }));
         const result = await data<unknown>('POST', `${endpoint}/generate`, generation);
         const text = asRecord(result)?.text;
         if (!isString(text) || !text.trim()) {
@@ -2097,36 +2102,8 @@ export class OpenCodeV2Adapter {
       }
       if (action === 'unrevert') {
         return this.submit(sessionID, async () => {
-          const inbox = await data<SessionInboxInfo[]>('GET', `${endpoint}/inbox`);
-          if (!Array.isArray(inbox)) throw new Error('Invalid OpenCode v2 session inbox');
-          const notice = inbox.length === 1 ? inbox[0] : undefined;
-          // V2 wakes the runner on clear, even for a fork notice parked with resume:false.
-          // Wait for that wake to finish before putting the notice back.
-          if (notice?.type === 'synthetic' && notice.id === `msg_fork_notice_${sessionID}`) {
-            if (!isString(notice.payload?.text)) throw new Error('Invalid OpenCode fork notice');
-            // Once removal starts, finish restoring the notice even if the view closes.
-            options.signal?.throwIfAborted();
-            const redo: WireRequest = (verb, target, payload) =>
-              this.wire(verb, target, payload, { ...options, unscoped: true, signal: undefined });
-            await redo('DELETE', `${endpoint}/inbox/${encodeURIComponent(notice.id)}`);
-            try {
-              await redo('DELETE', `${endpoint}/revert`);
-              await redo(
-                'POST',
-                `/api/experimental/session/${encodeURIComponent(sessionID)}/wait`,
-                {}
-              );
-            } finally {
-              await redo('POST', `${endpoint}/synthetic`, {
-                ...notice.payload,
-                id: notice.id,
-                delivery: notice.delivery,
-                resume: false,
-              });
-            }
-          } else {
-            await raw('DELETE', `${endpoint}/revert`);
-          }
+          // A parked fork notice keeps waiting: clearing a revert drains only a ringing doorbell.
+          await raw('DELETE', `${endpoint}/revert`);
           return this.session(await data<SessionInfo>('GET', endpoint), options);
         });
       }
@@ -2416,10 +2393,13 @@ export class OpenCodeV2Adapter {
         (job) => job.kind !== 'shell' || services.get(job.sessionID)?.[job.shellID] !== true
       );
     }
+    // Stop cancels quietly: a cancellation notice wakes the session before the interrupt lands.
+    // An explicit process stop keeps the notice so the agent learns the process is gone.
+    const quiet = shellID === undefined ? '?quiet=true' : '';
     const cancelled = new Set<string>();
     const results = await Promise.allSettled(
       jobs.map(async (job) => {
-        await raw('POST', `/api/experimental/job/${encodeURIComponent(job.id)}/cancel`, {});
+        await raw('POST', `/api/experimental/job/${encodeURIComponent(job.id)}/cancel${quiet}`, {});
         if (job.kind === 'shell') cancelled.add(job.shellID);
       })
     );
@@ -2956,7 +2936,7 @@ export class OpenCodeV2Adapter {
           models: {},
         });
     }
-    // 2.0.5's catalog omits custom configuration entries even though prompt resolution accepts them.
+    // The catalog already filters models. Configuration only labels sources and denies providers.
     const config = asRecord(configResult);
     const configured = asRecord(config?.providers) ?? {};
     const experimentalPolicies = asRecord(config?.experimental)?.policies;
@@ -2965,9 +2945,7 @@ export class OpenCodeV2Adapter {
       ...(Array.isArray(experimentalPolicies) ? experimentalPolicies : []),
       ...(Array.isArray(config?.policies) ? config.policies : []),
     ];
-    // Supported servers filter their catalogs; only an unverified server gets configured models.
-    const nativeCatalog = !!this.serverVersion;
-    for (const [id, entry] of Object.entries(configured)) {
+    for (const id of Object.keys(configured)) {
       // Do not restore configured models that the native provider policy removed.
       if (
         policies.findLast((value) => {
@@ -2980,61 +2958,11 @@ export class OpenCodeV2Adapter {
         if (index !== -1) all.splice(index, 1);
         continue;
       }
-      const provider = asRecord(entry);
-      if (!provider) continue;
-      let target = all.find((item) => item.id === id);
+      const target = all.find((item) => item.id === id);
       if (target?.source === 'custom') target.source = 'config';
-      // Keep source labels and deny filtering above, but never restore native omissions.
-      // Modern model catalogs exclude non-chat models and unavailable packages.
-      if (nativeCatalog) continue;
-      if (!target) {
-        target = {
-          id,
-          disconnectMode: ['ollama', 'lmstudio', 'vllm'].includes(id) ? 'disable' : undefined,
-          name: isString(provider.name) ? provider.name : id,
-          package: String(provider.package ?? ''),
-          activation: 'enabled',
-          env: [],
-          source: 'config',
-          options: {},
-          models: {},
-        };
-        all.push(target);
-      }
-      for (const [modelID, definition] of Object.entries(asRecord(provider.models) ?? {})) {
-        const model = asRecord(definition);
-        if (!model) continue;
-        if (model.type !== undefined && model.type !== 'chat') continue;
-        const existing = target.models[modelID];
-        target.models[modelID] = {
-          id: modelID,
-          providerID: id,
-          name: model.name ?? modelID,
-          api: { id: model.modelID ?? modelID, npm: provider.package ?? '', url: '' },
-          capabilities: { tools: true, input: ['text'], output: ['text'] },
-          ...existing,
-          ...model,
-          cost:
-            model.cost !== undefined
-              ? projectV2ModelCost(model.cost)
-              : (existing?.cost ?? projectV2ModelCost([])),
-          limit: {
-            context: 0,
-            output: 0,
-            ...asRecord(existing?.limit),
-            ...asRecord(model.limit),
-          },
-          enabled: model.disabled !== true,
-          variants: Array.isArray(model.variants)
-            ? Object.fromEntries(
-                model.variants.map((variant) => [String(asRecord(variant)?.id), variant])
-              )
-            : (existing?.variants ?? {}),
-        };
-      }
     }
     // The native catalog can offer Flex and Cyber despite the subscription route rejecting them.
-    // Filter after legacy config restoration too, and before selecting defaults.
+    // Filter before selecting defaults.
     for (const provider of all) {
       provider.models = Object.fromEntries(
         Object.entries(provider.models).filter(

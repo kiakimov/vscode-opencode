@@ -59,7 +59,6 @@ describe('side-question prompt compatibility and context', () => {
 
   it.each([
     ['/btw @explore Why?', 'subagents'],
-    ['/btw $[docs] Why?', 'skills'],
     ['/btw /test example', 'commands'],
     ['/btw session:ses_other Why?', 'other conversations'],
   ])('blocks incompatible inline content in %s without losing the draft', (text, reason) => {
@@ -70,6 +69,27 @@ describe('side-question prompt compatibility and context', () => {
     flushSolid();
     expect(inputText()).toBe(text);
     expect(sideQuestionView()).toBeNull();
+  });
+
+  it('asks with an inline skill and keeps the skill marker in the question', () => {
+    setInputText('/btw $[docs] Why?');
+    flushSolid();
+    expect(sideQuestionUnavailableReason()).toBeNull();
+    expect(openSideQuestion('$[docs] Why?')).toBe(true);
+    flushSolid();
+    expect(sideQuestionView()).toMatchObject({ question: '$[docs] Why?' });
+    // The skill goes as a native skill, not as an instruction to call the skill tool.
+    expect(sideQuestionView()?.context ?? '').not.toContain('Use the skill tool');
+  });
+
+  it('does not copy skill instructions from the main draft into an empty side question', () => {
+    setInputText('$[docs] Draft for later');
+    flushSolid();
+    expect(openSideQuestion()).toBe(true);
+    flushSolid();
+    expect(sideQuestionView()?.question).toBe('');
+    expect(sideQuestionView()?.context ?? '').not.toContain('Use the skill tool');
+    expect(sideQuestionView()?.context ?? '').not.toContain('[Attached skill:');
   });
 
   it('excludes images and their placeholders without consuming the attachments', () => {

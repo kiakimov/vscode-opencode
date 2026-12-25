@@ -571,6 +571,58 @@ describe('v2 prompt delivery', () => {
     ]);
   });
 
+  it('keeps an attachment whose stored media is gone as a named file, not prompt text', () => {
+    // OpenCode 2.6 replaces a missing blob with a text file that names the lost media.
+    const marker = '[media unavailable: shot.png (image/png)]';
+    const user: SessionMessageUser = {
+      id: 'msg_lost',
+      type: 'user',
+      text: 'What is in the screenshot?',
+      time: { created: 1 },
+      files: [
+        {
+          data: Buffer.from(marker).toString('base64'),
+          mime: 'text/plain',
+          name: 'shot.png',
+          source: { type: 'inline' },
+        },
+      ],
+    };
+    const projected = projectV2Message(user, 'ses_lost');
+    expect(projected.parts).toMatchObject([
+      { type: 'text', text: 'What is in the screenshot?' },
+      {
+        type: 'file',
+        mime: 'text/plain',
+        filename: 'shot.png',
+        url: `data:text/plain;base64,${Buffer.from(marker).toString('base64')}`,
+      },
+    ]);
+  });
+
+  it('projects the conversation that sent a cross-session prompt', () => {
+    const prompt = (metadata?: SessionMessageUser['metadata']): SessionMessageUser => ({
+      id: 'msg_cross',
+      type: 'user',
+      text: 'Check the build',
+      time: { created: 1 },
+      metadata,
+    });
+    expect(
+      projectV2Message(prompt({ sessionOrigin: { sessionID: 'ses_sender' } }), 'ses_one').info
+    ).toMatchObject({ role: 'user', originSessionID: 'ses_sender' });
+    const ignored: Array<SessionMessageUser['metadata']> = [
+      undefined,
+      { sessionOrigin: { sessionID: '' } },
+      { origin: 'x' },
+    ];
+    for (const metadata of ignored) {
+      expect(projectV2Message(prompt(metadata), 'ses_one').info).not.toHaveProperty(
+        'originSessionID'
+      );
+    }
+  });
+
   it('keeps unbacked skill markers and attachment examples as plain text', async () => {
     const wire = vi.fn(async () => ({ data: { id: 'ses_skills' } }));
     const adapter = new OpenCodeV2Adapter(wire);
@@ -1671,7 +1723,7 @@ describe('v2 provider disconnect', () => {
   });
 
   it.each(['experimental', 'native', 'mixed'])(
-    'offers local-provider disabling without restoring models denied by %s policies',
+    'offers local-provider disabling and hides it when %s policies deny it',
     async (format) => {
       let disabled = false;
       const adapter = new OpenCodeV2Adapter(async (_method, path) => {
@@ -1701,13 +1753,7 @@ describe('v2 provider disconnect', () => {
         throw new Error(`Unexpected request: ${path}`);
       });
       expect(await adapter.request('GET', '/provider', undefined)).toMatchObject({
-        all: [
-          expect.objectContaining({
-            id: 'ollama',
-            disconnectMode: 'disable',
-            models: expect.objectContaining({ qwen3: expect.objectContaining({ enabled: true }) }),
-          }),
-        ],
+        all: [expect.objectContaining({ id: 'ollama', disconnectMode: 'disable', models: {} })],
         connected: [],
       });
       disabled = true;
@@ -1893,10 +1939,9 @@ describe('v2 agent catalog', () => {
 });
 
 describe('v2 configured model catalogs', () => {
-  const tier = { tier: { type: 'context', size: 128_000 }, input: 4, output: 16 };
   const base = { input: 2, output: 8, cache: { read: 0.5, write: 1 } };
 
-  it.each([undefined, '2.2.0'])(
+  it.each([undefined, '2.6.7'])(
     'filters unsupported subscription models from both catalogs and defaults on %s',
     async (version) => {
       const providers = [
@@ -2121,13 +2166,9 @@ describe('v2 configured model catalogs', () => {
     }
   });
 
-  it.each([
-    [undefined, true],
-    ['2.6.7', false],
-    ['opencode v2.6.7', false],
-  ] as const)(
-    'restores configured models only for an unverified server (version %s)',
-    async (version, restored) => {
+  it.each([undefined, '2.6.7', 'opencode v2.6.7'])(
+    'never restores configured models into the native catalog (version %s)',
+    async (version) => {
       const ids = ['opencode', 'opencode-go', 'custom'];
       const adapter = catalogAdapter({
         providers: ids.map((id) => ({ id, name: id })),
@@ -2169,20 +2210,14 @@ describe('v2 configured model catalogs', () => {
         for (const id of ids) {
           const provider = providers.map(asRecord).find((entry) => entry?.id === id);
           const models = asRecord(provider?.models);
-          expect(models?.available).toMatchObject({
-            limit: { context: restored ? 64000 : 32000, output: 1000 },
-          });
-          expect(Object.hasOwn(models ?? {}, 'hidden')).toBe(restored);
+          expect(models?.available).toMatchObject({ limit: { context: 32000, output: 1000 } });
+          expect(Object.hasOwn(models ?? {}, 'hidden')).toBe(false);
         }
       }
-      adapter.reset();
-      expect(await adapter.request('GET', '/config/providers', undefined)).toMatchObject({
-        providers: ids.map((id) => ({ id, models: { hidden: expect.any(Object) } })),
-      });
     }
   );
 
-  it('does not restore image, decision, excluded models or unavailable providers on 2.2.0', async () => {
+  it('does not restore image, decision, excluded models or unavailable providers', async () => {
     const adapter = catalogAdapter({
       providers: [{ id: 'custom', name: 'Custom' }],
       config: [
@@ -2302,77 +2337,6 @@ describe('v2 configured model catalogs', () => {
         redirect: 'error',
       })
     );
-  });
-
-  it.each([
-    ['single price', base, 0.5, 1, []],
-    ['tiered prices', [tier, base], 0.5, 1, [tier]],
-    ['omitted cache prices', { input: 2, output: 8 }, 0, 0, []],
-  ])('normalizes configured %s for catalog consumers', async (_name, cost, read, write, tiers) => {
-    const adapter = catalogAdapter({
-      config: [
-        {
-          info: {
-            providers: { fixture: { models: { priced: { cost, limit: { context: 64000 } } } } },
-          },
-        },
-      ],
-    });
-    expect(await adapter.request('GET', '/config/providers', undefined)).toMatchObject({
-      providers: [
-        {
-          id: 'fixture',
-          models: {
-            priced: {
-              cost: {
-                input: 2,
-                output: 8,
-                cache_read: read,
-                cache_write: write,
-                cache: { read, write },
-                tiers,
-              },
-              limit: { context: 64000, output: 0 },
-            },
-          },
-        },
-      ],
-    });
-  });
-
-  it('preserves resolved prices and output limits when configuration only overrides context', async () => {
-    const model: ModelInfo = {
-      id: 'priced',
-      modelID: 'priced',
-      providerID: 'fixture',
-      name: 'Priced',
-      capabilities: { tools: true, input: ['text'], output: ['text'] },
-      variants: [],
-      time: { released: 0 },
-      cost: [base],
-      status: 'active',
-      enabled: true,
-      limit: { context: 32000, input: 30000, output: 1000 },
-    };
-    const adapter = catalogAdapter({
-      providers: [{ id: 'fixture', name: 'Fixture' }],
-      models: [model],
-      config: [
-        { info: { providers: { fixture: { models: { priced: { limit: { context: 64000 } } } } } } },
-      ],
-    });
-    expect(await adapter.request('GET', '/provider', undefined)).toMatchObject({
-      all: [
-        {
-          models: {
-            priced: {
-              cost: { ...base, cache_read: 0.5, cache_write: 1, tiers: [] },
-              limit: { context: 64000, input: 30000, output: 1000 },
-            },
-          },
-        },
-      ],
-    });
   });
 });
 
@@ -3010,6 +2974,27 @@ describe('v2 transcript and permission projection', () => {
     });
   });
 
+  it.each([
+    ['empty-response', 'Response remained empty after two continuations', 'no visible response'],
+    [
+      'output-limit',
+      'Response still truncated after two output token limit continuations',
+      'output token limit three times',
+    ],
+  ])('explains an exhausted %s continuation', (type, original, explanation) => {
+    const events = projectV2Event({
+      id: 'evt_exhausted',
+      created: 20,
+      type: 'session.execution.failed',
+      durable: { seq: 8 },
+      data: { sessionID: 'ses_one', error: { type, message: original } },
+    }).map(parseServerEvent);
+    for (const event of events.slice(0, 2)) {
+      expect(JSON.stringify(event)).toContain(explanation);
+      expect(JSON.stringify(event)).not.toContain(original);
+    }
+  });
+
   it('creates an error row before reporting a pre-turn authentication failure', () => {
     const events = projectV2Event(
       {
@@ -3388,50 +3373,11 @@ describe('v2 transcript and permission projection', () => {
     ).toBe(true);
   });
 
-  it('restores the parked fork notice without waking the model when redo fails', async () => {
-    const notice = {
-      id: 'msg_fork_notice_ses_one',
-      type: 'synthetic',
-      delivery: 'steer',
-      payload: { text: 'Fork context', description: 'Fork', metadata: { source: 'parent' } },
-    };
-    const wire = vi.fn(async (method: string, path: string) => {
-      if (method === 'GET' && path.endsWith('/inbox')) return { data: [notice] };
-      if (method === 'DELETE' && path.endsWith('/revert')) throw new Error('Restore failed');
-      return undefined;
-    });
-    const adapter = new OpenCodeV2Adapter(wire);
-    await expect(adapter.request('POST', '/session/ses_one/unrevert', {})).rejects.toThrow(
-      'Restore failed'
-    );
-    expect(wire).toHaveBeenCalledWith(
-      'DELETE',
-      `/api/session/ses_one/inbox/${notice.id}`,
-      undefined,
-      expect.anything()
-    );
-    expect(wire).toHaveBeenLastCalledWith(
-      'POST',
-      '/api/session/ses_one/synthetic',
-      { ...notice.payload, id: notice.id, delivery: 'steer', resume: false },
-      expect.anything()
-    );
-  });
-
-  it('lets redo resume a real prompt alongside the fork notice in original order', async () => {
-    const writes: string[] = [];
+  it('clears a revert without moving the parked fork notice', async () => {
+    const calls: string[] = [];
     const adapter = new OpenCodeV2Adapter(async (method, path) => {
-      if (method !== 'GET') {
-        writes.push(`${method} ${path}`);
-        return undefined;
-      }
-      if (path.endsWith('/inbox'))
-        return {
-          data: [
-            { type: 'synthetic', id: 'msg_fork_notice_ses_one', payload: { text: 'Fork context' } },
-            { type: 'user', id: 'msg_user', delivery: 'steer' },
-          ],
-        };
+      calls.push(`${method} ${path}`);
+      if (method === 'DELETE') return undefined;
       return {
         data: {
           id: 'ses_one',
@@ -3442,7 +3388,7 @@ describe('v2 transcript and permission projection', () => {
       };
     });
     await adapter.request('POST', '/session/ses_one/unrevert', {});
-    expect(writes).toEqual(['DELETE /api/session/ses_one/revert']);
+    expect(calls).toEqual(['DELETE /api/session/ses_one/revert', 'GET /api/session/ses_one']);
   });
 
   it('commits a staged rewind and returns the refreshed session', async () => {
