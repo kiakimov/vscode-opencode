@@ -510,6 +510,8 @@ export type SessionStatus =
       backgroundServices?: number;
       /** Why the background judge thinks waited-for work may be stuck. Never stops anything. */
       backgroundStuck?: string;
+      /** Live progress of the work named by `backgroundCommand`, reported by OpenCode jobs. */
+      backgroundProgress?: string;
     };
 
 export type FileDiff = {
@@ -660,6 +662,10 @@ export type Provider = {
   freeModelIDs?: string[];
   disconnectMode?: 'disable';
   source: 'env' | 'config' | 'custom' | 'api';
+  /** OpenCode asks the user to sign in again, optionally at `url`. */
+  authStatus?: { message: string; url?: string };
+  /** Stored sign-ins for this provider, by credential ID, without their secrets. */
+  credentials?: Array<{ id: string; label: string }>;
   env?: string[];
   key?: string;
   options?: UnknownRecord;
@@ -684,6 +690,11 @@ export type Provider = {
       release_date?: string;
       variants?: {
         [key: string]: UnknownRecord;
+      };
+      /** Experimental OpenCode model fields. */
+      experimental?: {
+        /** The provider's effort when no variant is selected. */
+        defaultVariant?: string;
       };
     };
   };
@@ -919,6 +930,8 @@ export type ProviderAuthAuthorization = {
   attemptID?: string;
   /** An automatic attempt also accepts a pasted browser redirect URL as its code. */
   paste?: true;
+  /** A note the provider wants shown while the user signs in, such as terms that apply. */
+  notice?: string;
 };
 
 type DeferredToolEventDetails = {

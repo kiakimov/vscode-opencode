@@ -86,7 +86,12 @@ describe('session summary context', () => {
     reasoning?: number;
     cache?: { read: number; write: number };
   };
-  type HistoryRoute = { mode?: string; providerID?: string; modelID?: string };
+  type HistoryRoute = {
+    mode?: string;
+    providerID?: string;
+    modelID?: string;
+    credentialID?: string;
+  };
   const assistant = (id: string, tokens: HistoryTokens | undefined, route: HistoryRoute = {}) => ({
     info: { id, role: 'assistant', providerID: 'openai', modelID: 'gpt', tokens, ...route },
     parts: [],
@@ -132,6 +137,18 @@ describe('session summary context', () => {
       (await summarize([before, compaction('completed'), assistant('after', { input: 30 })]))
         .context
     ).toEqual({ used: 30, providerID: 'openai', modelID: 'gpt' });
+  });
+
+  it('names the sign-in that served the latest response', async () => {
+    const summary = await summarize([
+      assistant('first', { input: 5 }, { credentialID: 'cred_work' }),
+      assistant('latest', { input: 6 }, { credentialID: 'cred_personal' }),
+    ]);
+    expect(summary.model).toEqual({
+      providerID: 'openai',
+      modelID: 'gpt',
+      credentialID: 'cred_personal',
+    });
   });
 
   it('reads a nested model route', async () => {

@@ -714,6 +714,13 @@ export function ProviderConnectionDialog(props: {
                                 You can cancel without reinstalling OpenCode.
                               </p>
                             </Show>
+                            <Show when={auth().notice}>
+                              {(notice) => (
+                                <p class="provider-connect-notice" role="note">
+                                  {notice()}
+                                </p>
+                              )}
+                            </Show>
                             <AuthorizationInstructions text={auth().instructions} />
                             <Show when={auth().url}>
                               <div class="provider-connect-field">

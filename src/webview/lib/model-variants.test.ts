@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { getVariantsForModel } from './model-variants';
+import { getDefaultVariantForModel, getVariantsForModel } from './model-variants';
 import type { Provider } from '../types';
 
 function providerWithVariants(
@@ -36,5 +36,28 @@ describe('getVariantsForModel', () => {
       'xhigh',
       'max',
     ]);
+  });
+});
+
+describe('getDefaultVariantForModel', () => {
+  const withDefault = (defaultVariant: string | undefined, modelID = 'model') => {
+    const provider = providerWithVariants({ low: {}, medium: {}, high: {} }, modelID);
+    provider.models[modelID]!.experimental = { defaultVariant };
+    return [provider];
+  };
+
+  it('returns the provider default when the model offers it', () => {
+    expect(getDefaultVariantForModel('provider', 'model', withDefault('medium'))).toBe('medium');
+  });
+
+  it.each([undefined, 'xhigh', 'default'])(
+    'ignores a missing or unselectable default %s',
+    (value) => {
+      expect(getDefaultVariantForModel('provider', 'model', withDefault(value))).toBeNull();
+    }
+  );
+
+  it('ignores an unknown model', () => {
+    expect(getDefaultVariantForModel('provider', 'other', withDefault('medium'))).toBeNull();
   });
 });

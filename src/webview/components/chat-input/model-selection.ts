@@ -26,7 +26,7 @@ import { ralphStore } from '../../lib/stores/ralph-store';
 import { ralphRunner } from '../ralph/ralph-runner';
 import type { RalphSelectedModel } from '../../../shared/ralph';
 import { formatAgentLabel, formatVariantLabel } from '../../lib/format';
-import { getVariantsForModel } from '../../lib/model-variants';
+import { getDefaultVariantForModel, getVariantsForModel } from '../../lib/model-variants';
 import { buildAgentPickerGroups, isAgentPickerSearchable } from './agent-picker-groups';
 import type { MessageEntry } from '../../types';
 import { matchesActiveTurnSelection, getActiveTurnSelection } from './active-turn-selection';
@@ -101,6 +101,11 @@ export function createModelSelection(deps: RoutingOptions) {
   const availableVariants = createMemo(() => {
     const model = currentModel();
     return getVariantsForModel(model.providerID, model.modelID, state.providers);
+  });
+
+  const defaultVariant = createMemo(() => {
+    const model = currentModel();
+    return getDefaultVariantForModel(model.providerID, model.modelID, state.providers);
   });
 
   const effectiveVariant = createMemo(() => {
@@ -346,6 +351,7 @@ export function createModelSelection(deps: RoutingOptions) {
   }
   return {
     availableVariants,
+    defaultVariant,
     effectiveVariant,
     selectionCostWarning,
     queueOnlySelection,

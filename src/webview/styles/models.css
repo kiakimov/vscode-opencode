@@ -805,6 +805,14 @@
   color: var(--color-vscode-accent);
 }
 
+.provider-connect-notice {
+  margin: 0;
+  color: var(--color-vscode-muted);
+  font-size: 11px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+}
+
 .provider-connect-instructions {
   position: relative;
   display: flex;

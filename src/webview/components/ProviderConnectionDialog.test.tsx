@@ -1603,6 +1603,27 @@ describe('ProviderConnectionDialog OAuth flow', () => {
     }
   );
 
+  it('shows the provider notice while the user signs in', async () => {
+    clientMocks.authorizeProvider.mockResolvedValue({
+      url: 'https://auth.example.com/oauth',
+      method: 'auto',
+      instructions: 'Approve access in your browser',
+      notice: 'Usage is subject to the Anthropic terms.',
+    });
+    clientMocks.completeProviderAuth.mockImplementation(() => deferred<boolean>().promise);
+    renderDialog();
+
+    chooseProvider('Anthropic');
+    chooseMethod('Claude subscription');
+    click(primaryButton());
+    await flush();
+    flushSolid();
+
+    expect(dialog()?.querySelector('.provider-connect-notice')?.textContent).toBe(
+      'Usage is subject to the Anthropic terms.'
+    );
+  });
+
   it('authorizes, opens the browser, and completes an automatic exchange', async () => {
     const completion = deferred<boolean>();
     clientMocks.completeProviderAuth.mockImplementation(() => completion.promise);

@@ -2796,6 +2796,7 @@ function SessionListItem(props: {
   };
   const modelDetails = createMemo(() => {
     const selectedModel = getSessionDisplayModel(props.session, props.diffSummary);
+    const credentialID = props.diffSummary?.model?.credentialID;
     const model = selectedModel
       ? {
           providerID: selectedModel.providerID,
@@ -2811,11 +2812,18 @@ function SessionListItem(props: {
       provider?.models[model.id]?.name || model.id
     );
     const reasoningLabel = model.variant ? formatVariantLabel(model.variant) : 'Default';
+    // Name the account only when the provider has several sign-ins to choose from.
+    const credentials = provider?.credentials ?? [];
+    const account =
+      credentials.length > 1
+        ? credentials.find((credential) => credential.id === credentialID)?.label
+        : undefined;
     return {
       providerID: model.providerID,
       providerName: provider?.name || model.providerID,
       modelName,
       reasoningLabel,
+      account,
     };
   });
   const indicatorKind = () =>
@@ -3210,7 +3218,11 @@ function SessionListItem(props: {
               )}
             </Show>
           </span>
-          <span class="session-item-meta session-item-stats-meta">
+          <span
+            class="session-item-meta session-item-stats-meta"
+            // The account comes last and can be clipped; the visible line still names it.
+            title={modelDetails()?.account ? `Account: ${modelDetails()?.account}` : undefined}
+          >
             <Show when={props.folderLabel}>
               <span class="session-item-folder" title={props.session.directory}>
                 <SessionFolderIcon session={props.session} />
@@ -3287,6 +3299,13 @@ function SessionListItem(props: {
                   {' · '}
                   <FormattedModelName name={details().modelName} showFastTooltip={false} />
                   {` · ${details().reasoningLabel}`}
+                  <Show when={details().account}>
+                    {(account) => (
+                      <span class="session-item-account" title={`Account: ${account()}`}>
+                        {` · ${account()}`}
+                      </span>
+                    )}
+                  </Show>
                 </span>
               )}
             </Show>

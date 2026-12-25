@@ -3227,6 +3227,17 @@ img.chat-image-img.chat-image-img-fits-frame {
   white-space: nowrap;
 }
 
+.background-process-progress {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 45%;
+  overflow: hidden;
+  color: var(--color-vscode-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .interactive-loading-row.trailing-assistant-summary-row {
   height: auto;
   min-height: 24px;

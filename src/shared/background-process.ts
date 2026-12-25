@@ -3,6 +3,7 @@ import { asRecord, isBoolean, isNumber, isString } from './type-utils';
 export const BACKGROUND_OUTPUT_CHUNK_BYTES = 64 * 1024;
 export const BACKGROUND_COMMAND_SUMMARY_CHARS = 512;
 export const BACKGROUND_STUCK_REASON_CHARS = 240;
+export const BACKGROUND_PROGRESS_CHARS = 160;
 
 /** Non-shell background work a session waits on. Shell processes leave the kind unset. */
 export type BackgroundWorkKind = 'subagent' | 'task';

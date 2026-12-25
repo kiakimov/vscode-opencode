@@ -221,3 +221,79 @@ test('shows a background process card until the resumed response finishes', asyn
   await expect(page.locator('.loading-indicator')).toHaveCount(0);
   await expect(page.locator('.toolbar-turn-timer')).toHaveCount(0);
 });
+
+for (const width of [360, 494]) {
+  test(`shows job progress beside a background task at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 600 });
+    const created = Date.now() - 10_000;
+    const session: Session = {
+      id: 'session-background-progress',
+      projectID: 'project-test',
+      directory: '/workspace',
+      title: 'Video',
+      version: '1.0.0',
+      time: { created, updated: created },
+    };
+    await installPlaybackCapture(page, {
+      session,
+      initialMessages: [
+        {
+          info: {
+            id: 'user-progress',
+            sessionID: session.id,
+            role: 'user',
+            time: { created },
+            agent: 'build',
+            model: { providerID: 'openai', modelID: 'gpt-5' },
+          },
+          parts: [
+            {
+              id: 'prompt-progress',
+              messageID: 'user-progress',
+              sessionID: session.id,
+              type: 'text',
+              text: 'Render the video',
+            },
+          ],
+        },
+      ],
+    });
+    await page.goto('/e2e/harness/index.html?scenario=session-playback');
+    await expect(page.locator('.user-message-card')).toContainText('Render the video');
+    await page.evaluate(
+      ({ sessionID, startedAt }) => {
+        // SAFETY: The controlled playback page exposes the mock event transport.
+        const harness = (
+          window as typeof window & {
+            __openCodeE2E: { replayServerEvent(event: ServerEvent): void };
+          }
+        ).__openCodeE2E;
+        harness.replayServerEvent({
+          type: 'session.status',
+          properties: {
+            sessionID,
+            status: {
+              type: 'busy',
+              background: true,
+              backgroundStartedAt: startedAt,
+              backgroundCommand: '/workspace/renders/launch-trailer.mp4',
+              backgroundKind: 'task',
+              backgroundProgress: '40% · Rendering · about 3 min left',
+            },
+          },
+        });
+      },
+      { sessionID: session.id, startedAt: created }
+    );
+    const card = page.locator('.background-process');
+    await expect(card.locator('.background-process-progress')).toHaveText(
+      '40% · Rendering · about 3 min left'
+    );
+    // The badge stays on the header line beside the title and the elapsed time.
+    const header = await card.locator('.tool-invocation-header').boundingBox();
+    const badge = await card.locator('.background-process-progress').boundingBox();
+    expect(badge!.y).toBeGreaterThanOrEqual(header!.y);
+    expect(badge!.y + badge!.height).toBeLessThanOrEqual(header!.y + header!.height + 0.5);
+    await card.screenshot({ path: testInfo.outputPath(`background-progress-${width}.png`) });
+  });
+}

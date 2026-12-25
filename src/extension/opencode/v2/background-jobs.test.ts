@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { JobInfo, SessionActive, ShellInfo } from '@opencode/client';
 import { OpenCodeV2Adapter } from './adapter';
+import { formatJobProgress } from './background-work';
 
 vi.mock('../../logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 
@@ -489,6 +490,199 @@ describe('native v2 background jobs', () => {
       ses_child: { background: true },
     });
     expect(wire.mock.calls.filter(([, path]) => path === '/api/session/ses_root')).toHaveLength(1);
+  });
+});
+
+describe('native v2 persistent shells', () => {
+  const persistentJob: JobInfo = { ...shellJob, persistent: true };
+  const processes = (adapter: OpenCodeV2Adapter) =>
+    adapter.request('GET', '/session/ses_root/background-process', undefined, {
+      directory: '/repo',
+    });
+
+  it('treats a persistent shell as a service without asking the background judge', async () => {
+    const { wire, state } = fixture([persistentJob]);
+    const classify = vi.fn();
+    const adapter = new OpenCodeV2Adapter(
+      wire,
+      undefined,
+      undefined,
+      undefined,
+      classify,
+      async () => {}
+    );
+    adapter.setServerVersion('2.6.7');
+    state.active = {};
+    expect(
+      await adapter.request('GET', '/session/status', undefined, { directory: '/repo' })
+    ).toEqual({ ses_root: { type: 'idle', backgroundServices: 1 } });
+    // The marker is saved as an automatic choice for the process list and later reads.
+    await vi.waitFor(async () =>
+      expect(await processes(adapter)).toMatchObject([{ id: 'sh_one', service: true }])
+    );
+    expect(classify).not.toHaveBeenCalled();
+  });
+
+  it('keeps an explicit wait over the persistent marker', async () => {
+    const { adapter, status } = fixture([persistentJob]);
+    await markService(adapter, false);
+    expect(await status()).toMatchObject({ ses_root: { type: 'busy', background: true } });
+    expect(await processes(adapter)).toMatchObject([{ id: 'sh_one', service: undefined }]);
+  });
+
+  it('keeps a persistent shell running when Stop cancels other work', async () => {
+    const { wire, adapter, status } = fixture([persistentJob, videoJob]);
+    expect(await status()).toMatchObject({ ses_root: { background: true, backgroundServices: 1 } });
+    const from = wire.mock.calls.length;
+    await adapter.request('POST', '/session/ses_root/abort', {}, { directory: '/repo' });
+    const calls = wire.mock.calls.slice(from).map(([method, path]) => [method, path]);
+    expect(calls).toContainEqual(['POST', '/api/experimental/job/job_video/cancel?quiet=true']);
+    expect(calls).not.toContainEqual(['POST', '/api/experimental/job/job_shell/cancel?quiet=true']);
+    expect(calls.some(([method]) => method === 'DELETE')).toBe(false);
+    // Let the saved choice finish before the state folder is removed.
+    await vi.waitFor(async () =>
+      expect(await processes(adapter)).toMatchObject([{ id: 'sh_one', service: true }])
+    );
+  });
+});
+
+describe('native v2 persistent shells before their job', () => {
+  const persistentShell: ShellInfo = {
+    ...shell,
+    metadata: { sessionID: 'ses_root', persistent: true },
+  };
+
+  it('treats a shell marked persistent at creation as a service before its job appears', async () => {
+    const { wire, state } = fixture([]);
+    state.shells = [persistentShell];
+    const classify = vi.fn();
+    const adapter = new OpenCodeV2Adapter(
+      wire,
+      undefined,
+      undefined,
+      undefined,
+      classify,
+      async () => {}
+    );
+    adapter.setServerVersion('2.6.7');
+    expect(
+      await adapter.request('GET', '/session/status', undefined, { directory: '/repo' })
+    ).toEqual({ ses_root: { type: 'idle', backgroundServices: 1 } });
+    expect(classify).not.toHaveBeenCalled();
+    await vi.waitFor(async () =>
+      expect(
+        await adapter.request('GET', '/session/ses_root/background-process', undefined, {
+          directory: '/repo',
+        })
+      ).toMatchObject([{ id: 'sh_one', service: true }])
+    );
+  });
+
+  it('counts a shell.created persistent marker as a service at once', () => {
+    const { adapter } = fixture([]);
+    adapter.observe('shell.created', { info: persistentShell }, 'evt_shell', '/repo');
+    expect(adapter.eventContext('ses_root')).toMatchObject({
+      backgroundServices: 1,
+      backgroundPending: false,
+    });
+  });
+
+  it('does not delete a shell that Stop keeps running as a persistent service', async () => {
+    const { state, wire, adapter, status } = fixture([shellJob]);
+    // The first snapshot sees the shell as blocking work, before OpenCode reports the marker.
+    expect(await status()).toMatchObject({ ses_root: { background: true } });
+    state.jobs = [{ ...shellJob, persistent: true }, videoJob];
+    const from = wire.mock.calls.length;
+    await adapter.request('POST', '/session/ses_root/abort', {}, { directory: '/repo' });
+    const calls = wire.mock.calls.slice(from).map(([method, path]) => [method, path]);
+    expect(calls).toContainEqual(['POST', '/api/experimental/job/job_video/cancel?quiet=true']);
+    expect(calls.some(([method]) => method === 'DELETE')).toBe(false);
+  });
+});
+
+describe('native v2 job progress', () => {
+  it.each([
+    [
+      { message: 'Rendering', progress: 0.4, etaSeconds: 150 },
+      '40% · Rendering · about 3 min left',
+    ],
+    [{ phase: 'refining', progress: 3, total: 4 }, '75% · refining'],
+    [{ progress: 2, total: 0, etaSeconds: 12.2 }, '13 s left'],
+    [{ previews: ['file:///preview.png'] }, undefined],
+    [undefined, undefined],
+  ])('formats %j as %s', (progress, label) => {
+    expect(formatJobProgress(progress)).toBe(label);
+  });
+
+  it('shows the progress of the waited-for job and republishes it when it changes', async () => {
+    const { wire, state } = fixture([
+      { ...videoJob, progress: { message: 'Rendering', progress: 0.25 } },
+    ]);
+    state.shells = [];
+    const changed = vi.fn(async () => {});
+    const adapter = new OpenCodeV2Adapter(
+      wire,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      changed
+    );
+    adapter.setServerVersion('2.6.7');
+    expect(
+      await adapter.request('GET', '/session/status', undefined, { directory: '/repo' })
+    ).toMatchObject({
+      ses_root: { background: true, backgroundProgress: '25% · Rendering' },
+    });
+    expect(adapter.eventContext('ses_root')?.backgroundProgress).toBe('25% · Rendering');
+
+    const update = (progress: JobInfo['progress'], status = 'running') =>
+      adapter.observe(
+        'experimental.job.updated',
+        { info: { ...videoJob, status, progress } },
+        'evt_job',
+        '/repo'
+      );
+    update({ message: 'Rendering', progress: 0.5 });
+    update({ message: 'Rendering', progress: 0.5 });
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(changed).toHaveBeenCalledWith('ses_root', '/repo');
+    // Finishing clears the shown label once; a new running label publishes again.
+    update({ message: 'Rendering', progress: 0.5 }, 'completed');
+    update({ message: 'Rendering', progress: 0.5 }, 'completed');
+    expect(changed).toHaveBeenCalledTimes(2);
+    update({ message: 'Rendering', progress: 0.5 });
+    expect(changed).toHaveBeenCalledTimes(3);
+
+    // A finished job keeps its last progress in OpenCode; the row stops showing it.
+    state.jobs = [{ ...videoJob, status: 'completed', progress: { progress: 0.5 } }];
+    expect(
+      await adapter.request('GET', '/session/status', undefined, { directory: '/repo' })
+    ).not.toHaveProperty('ses_root.backgroundProgress');
+    state.jobs = [{ ...videoJob, progress: { message: 'Rendering', progress: 0.5 } }];
+
+    // Without a folder the regular poll refreshes, so the status keeps its workspace scope.
+    adapter.observe(
+      'experimental.job.updated',
+      { info: { ...videoJob, status: 'running', progress: { progress: 0.9 } } },
+      'evt_job'
+    );
+    expect(changed).toHaveBeenLastCalledWith('ses_root', '/repo');
+    // Progress of a session nobody waits on causes no status read.
+    adapter.observe(
+      'experimental.job.updated',
+      {
+        info: {
+          ...videoJob,
+          sessionID: 'ses_other',
+          status: 'running',
+          progress: { progress: 0.1 },
+        },
+      },
+      'evt_other',
+      '/other'
+    );
+    expect(changed).toHaveBeenCalledTimes(4);
   });
 });
 

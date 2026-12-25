@@ -85,13 +85,17 @@ export function createSessionActivity() {
             command: status.backgroundCommand,
             kind: status.backgroundKind,
             sessionID: status.backgroundSessionID,
+            progress: status.backgroundProgress,
           };
       }
       return undefined;
     },
     {
       equals: (a, b) =>
-        a?.command === b?.command && a?.kind === b?.kind && a?.sessionID === b?.sessionID,
+        a?.command === b?.command &&
+        a?.kind === b?.kind &&
+        a?.sessionID === b?.sessionID &&
+        a?.progress === b?.progress,
     }
   );
   const backgroundWorkStuck = createMemo(() =>

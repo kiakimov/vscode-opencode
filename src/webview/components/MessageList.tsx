@@ -9774,6 +9774,7 @@ export function MessageList(props: { quotaResetSection?: QuotaResetSection | nul
                   waitingCommand={backgroundWorkLead()?.command}
                   waitingKind={backgroundWorkLead()?.kind}
                   waitingSessionID={backgroundWorkLead()?.sessionID}
+                  waitingProgress={backgroundWorkLead()?.progress}
                   waitingStuck={backgroundWorkStuck()}
                   waitingSubagents={runningSubagentTitles()}
                   turnStartedAt={loadingTurnStartedAt()}

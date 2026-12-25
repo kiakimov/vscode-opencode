@@ -1,13 +1,18 @@
-import type { JobInfo, ShellInfo } from '@opencode/client';
-import { BACKGROUND_COMMAND_SUMMARY_CHARS } from '../../../shared/background-process';
+import type { JobInfo, JobProgress, ShellInfo } from '@opencode/client';
+import {
+  BACKGROUND_COMMAND_SUMMARY_CHARS,
+  BACKGROUND_PROGRESS_CHARS,
+} from '../../../shared/background-process';
 import type { BackgroundWorkKind } from '../../../shared/background-process';
 import { asRecord, isNumber, isString, type UnknownRecord } from '../../../shared/type-utils';
 
-/** The work a waiting session names: its command or title, kind, and subagent session. */
+/** The work a waiting session names: its command or title, kind, subagent session, and progress. */
 export type BackgroundWorkSummary = {
   command?: string;
   kind?: BackgroundWorkKind;
   childSessionID?: string;
+  /** Live job progress, such as `40% · Rendering · about 2 min left`. */
+  progress?: string;
 };
 
 type PendingBackgroundWork = BackgroundWorkSummary & { directory?: string; startedAt?: number };
@@ -54,7 +59,10 @@ export class OpenCodeV2BackgroundWork {
           directory,
           startedAt: isNumber(startedAt) && Number.isFinite(startedAt) ? startedAt : undefined,
           command: isString(info.command) ? summarizeCommand(info.command) : undefined,
-          service: this.shells.get(info.id)?.service,
+          // OpenCode marks a shell persistent at creation; the next status read applies saved choices.
+          service:
+            this.shells.get(info.id)?.service ??
+            (asRecord(info.metadata)?.persistent === true || undefined),
         });
         this.mutations.set(info.id, ++this.revision);
         this.sessionMutations.set(sessionID, this.revision);
@@ -154,13 +162,25 @@ export class OpenCodeV2BackgroundWork {
     return starts.length > 0 ? Math.min(...starts) : undefined;
   }
 
+  /** The folder of the status snapshot that marked the session as waiting. */
+  waitingDirectory(sessionID: string): string | undefined {
+    return this.waiting.get(sessionID)?.directory;
+  }
+
   describe(sessionID: string): BackgroundWorkSummary {
     return this.leadWork(sessionID) ?? this.waiting.get(sessionID)?.work ?? {};
   }
 
   private leadWork(sessionID: string): BackgroundWorkSummary | undefined {
     const work = this.pending(sessionID).find((candidate) => candidate.command);
-    return work && { command: work.command, kind: work.kind, childSessionID: work.childSessionID };
+    return (
+      work && {
+        command: work.command,
+        kind: work.kind,
+        childSessionID: work.childSessionID,
+        progress: work.progress,
+      }
+    );
   }
 
   snapshotVersion(): number {
@@ -293,6 +313,9 @@ export class OpenCodeV2BackgroundWork {
           work.kind = 'subagent';
           work.childSessionID = job.childSessionID;
         } else if (job.kind !== 'shell') work.kind = 'task';
+        // A finished job keeps its last progress until its result is consumed.
+        const progress = job.status === 'running' ? formatJobProgress(job.progress) : undefined;
+        if (progress) work.progress = progress;
         return [work];
       }),
       ...shells,
@@ -315,6 +338,39 @@ export class OpenCodeV2BackgroundWork {
     this.snapshots.clear();
     this.revision = 0;
   }
+}
+
+/**
+ * A short label for live job progress: the percent done first, so it survives truncation,
+ * then the step and the time left.
+ */
+export function formatJobProgress(progress: JobProgress | undefined): string | undefined {
+  // Fields are still checked: jobs come from the server without a full schema check.
+  if (!progress) return undefined;
+  const parts: string[] = [];
+  const done = progress.progress;
+  const total = progress.total;
+  // Without a total, OpenCode reports a 0..1 fraction.
+  const fraction =
+    isNumber(done) && Number.isFinite(done)
+      ? isNumber(total) && Number.isFinite(total)
+        ? total > 0
+          ? done / total
+          : undefined
+        : done
+      : undefined;
+  if (fraction !== undefined) {
+    parts.push(`${Math.round(Math.min(1, Math.max(0, fraction)) * 100)}%`);
+  }
+  const step = [progress.message, progress.phase].find(
+    (item): item is string => isString(item) && item.trim().length > 0
+  );
+  if (step) parts.push(step.replace(/\s+/g, ' ').trim());
+  const eta = progress.etaSeconds;
+  if (isNumber(eta) && Number.isFinite(eta) && eta > 0) {
+    parts.push(eta < 60 ? `${Math.ceil(eta)} s left` : `about ${Math.round(eta / 60)} min left`);
+  }
+  return parts.length ? parts.join(' · ').slice(0, BACKGROUND_PROGRESS_CHARS) : undefined;
 }
 
 function summarizeCommand(command: string): string {

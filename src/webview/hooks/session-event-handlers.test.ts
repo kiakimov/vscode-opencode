@@ -4226,6 +4226,29 @@ describe('registerSessionEventHandlers', () => {
     ]);
   });
 
+  it('retains bounded job progress only on background work', () => {
+    const handlers = installHandlers();
+    flushSolid();
+    const setSessionStatusEntry = vi.fn();
+    registerSessionEventHandlers(
+      createDefaultDeps({ getActiveSessionId: () => 'session-1', setSessionStatusEntry })
+    );
+    for (const status of [
+      { type: 'busy', background: true, backgroundProgress: '40% · Rendering' },
+      { type: 'busy', background: true, backgroundProgress: 'x'.repeat(500) },
+      { type: 'busy', background: true, backgroundProgress: 42 },
+      { type: 'busy', backgroundProgress: 'not waiting' },
+    ])
+      handlers.get('session.status')?.({ properties: { sessionID: 'session-1', status } });
+    flushSolid();
+    expect(setSessionStatusEntry.mock.calls.map(([, status]) => status)).toEqual([
+      { type: 'busy', background: true, backgroundProgress: '40% · Rendering' },
+      { type: 'busy', background: true, backgroundProgress: 'x'.repeat(160) },
+      { type: 'busy', background: true },
+      { type: 'busy' },
+    ]);
+  });
+
   it.each(['idle', 'busy'] as const)('retains validated service counts in %s events', (type) => {
     const handlers = installHandlers();
     flushSolid();

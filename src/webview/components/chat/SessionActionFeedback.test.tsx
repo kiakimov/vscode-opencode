@@ -1,7 +1,11 @@
 import { flush as flushSolid, createSignal } from 'solid-js';
 import { render } from '@solidjs/web';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { SessionActionFeedback, showSessionActionFeedback } from './SessionActionFeedback';
+import {
+  SessionActionFeedback,
+  dismissSessionActionFeedback,
+  showSessionActionFeedback,
+} from './SessionActionFeedback';
 
 let cleanup: (() => void) | undefined;
 
@@ -31,6 +35,28 @@ describe('SessionActionFeedback compact copy', () => {
     expect(document.body.querySelector('.session-action-feedback')?.getAttribute('role')).toBe(
       'alert'
     );
+  });
+
+  it('keeps a toast for the requested time and dismisses only its own message', () => {
+    vi.useFakeTimers();
+    cleanup = render(() => <SessionActionFeedback />, document.body);
+    const feedback = () => document.body.querySelector('.session-action-feedback');
+    showSessionActionFeedback('Press Escape again to stop', 'warning', undefined, false, 1_000);
+    flushSolid();
+    expect(feedback()?.textContent).toContain('Press Escape again to stop');
+    vi.advanceTimersByTime(1_000 + 160);
+    flushSolid();
+    expect(feedback()).toBeNull();
+
+    showSessionActionFeedback('Press Escape again to stop', 'warning', undefined, false, 1_000);
+    showSessionActionFeedback('Agent changed');
+    dismissSessionActionFeedback('Press Escape again to stop');
+    flushSolid();
+    expect(feedback()?.textContent).toContain('Agent changed');
+    dismissSessionActionFeedback('Agent changed');
+    flushSolid();
+    expect(feedback()).toBeNull();
+    vi.useRealTimers();
   });
 
   it('wraps only messages that ask for it', () => {

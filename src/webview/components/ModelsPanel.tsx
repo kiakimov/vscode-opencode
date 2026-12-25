@@ -59,6 +59,7 @@ import {
 } from '../lib/provider-connection-state';
 import { client } from '../lib/client';
 import { onMessage, postMessage } from '../lib/bridge';
+import { isSafeExternalHref } from '../lib/external-link';
 import { canDelegateVision, VISION_AGENT_NAME } from '../lib/vision-delegation';
 import { refreshRoutingState } from '../hooks/useOpenCode';
 import type { OpenCodeModelRouting, Provider } from '../types';
@@ -309,7 +310,9 @@ export function ModelsPanel() {
           ? entry.providerMatches || entry.models.length > 0
           : entry.models.length > 0 ||
             isLargeModelCatalog(entry.provider) ||
-            hasManagedModelCatalog(entry.provider.id)
+            hasManagedModelCatalog(entry.provider.id) ||
+            // A sign-in problem can be why the catalog is empty; keep Reconnect reachable.
+            !!entry.provider.authStatus
       )
       .toSorted((a, b) => {
         const availabilityOrder =
@@ -955,7 +958,9 @@ export function ModelsPanel() {
                       models={entry().models}
                       maxCapabilityCount={maxCapabilityCount()}
                       visionDelegationAvailable={visionDelegationAvailable()}
-                      reconnectRequired={providerRequiresReconnection(providerID)}
+                      reconnectRequired={
+                        providerRequiresReconnection(providerID) || !!entry().provider.authStatus
+                      }
                       forceExpanded={normalizedQuery().length > 0}
                       routing={displayedRouting()}
                       jevHandlesAutoApprove={jevHandlesAutoApprove()}
@@ -1949,7 +1954,27 @@ function ProviderSection(props: {
           when={!props.reconnectRequired}
           fallback={
             <div class="models-provider-auth-required">
-              <span>Authentication is required to load available models.</span>
+              <span>
+                {props.provider.authStatus?.message ||
+                  'Authentication is required to load available models.'}
+              </span>
+              <Show
+                when={
+                  isSafeExternalHref(props.provider.authStatus?.url ?? null) &&
+                  props.provider.authStatus?.url
+                }
+              >
+                {(url) => (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      postMessage({ type: 'vscode/open-external', payload: { url: url() } })
+                    }
+                  >
+                    Sign in
+                  </button>
+                )}
+              </Show>
               <button type="button" onClick={() => requestProviderConnection(props.provider.id)}>
                 Re-authenticate
               </button>

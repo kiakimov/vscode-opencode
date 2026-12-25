@@ -324,6 +324,36 @@ describe('MessageListChrome', () => {
       expect((await hoverTooltip())?.textContent).toBe('npm test');
     });
 
+    it('shows live job progress beside the waited-for task', async () => {
+      vi.useFakeTimers();
+      setState(storePath('activeSessionId', 'ses_background'));
+      flushSolid();
+      startLoading();
+      flushSolid();
+      const [progress, setProgress] = createSignal<string | undefined>('40% · Rendering');
+      cleanup = render(
+        () => (
+          <LoadingRow
+            compacting={false}
+            visible
+            waiting
+            waitingCommand="/repo/video.mp4"
+            waitingKind="task"
+            waitingProgress={progress()}
+          />
+        ),
+        container!
+      );
+      flushSolid();
+      const badge = () => container!.querySelector('.background-process-progress');
+      expect(badge()?.textContent).toBe('40% · Rendering');
+      const lines = [...((await hoverTooltip())?.querySelectorAll('div') ?? [])];
+      expect(lines.map((line) => line.textContent)).toEqual(['/repo/video.mp4', '40% · Rendering']);
+      setProgress(undefined);
+      flushSolid();
+      expect(badge()).toBeNull();
+    });
+
     it('flags a possibly stuck process and explains why without stopping progress UI', async () => {
       vi.useFakeTimers();
       setState(storePath('activeSessionId', 'ses_background'));

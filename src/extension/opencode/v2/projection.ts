@@ -240,6 +240,8 @@ export type V2MessageContext = {
   backgroundServices?: number;
   /** Why a waited-for background process appears stuck. */
   backgroundStuck?: string;
+  /** Live progress of the waited-for job. */
+  backgroundProgress?: string;
   error?: SessionStructuredError;
   generationTiming?: OpenCodeV2GenerationTiming;
   /** Removes and returns the files a finished claude-agent step recorded. */
@@ -433,6 +435,8 @@ export function projectV2Message(
         providerID: message.model.providerID,
         modelID: message.model.id,
         variant: message.model.variant,
+        // The stored sign-in that served this response, when the provider has several.
+        credentialID: message.credentialID,
         path: { cwd: directory, root: directory },
         cost: message.cost ?? 0,
         tokens: message.tokens ?? {

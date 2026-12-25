@@ -1109,6 +1109,8 @@ export function VariantPicker(props: {
   alignTo?: 'left' | 'right';
   popupGap?: number;
   variants: string[];
+  /** The provider's effort when no variant is selected, shown beside Default. */
+  defaultVariant?: string | null;
   selectedVariant: string | null;
   selectedLabel: string;
   showPicker: boolean;
@@ -1195,6 +1197,11 @@ export function VariantPicker(props: {
             onClick={() => props.onSelect(null)}
           >
             Default
+            <Show when={props.defaultVariant}>
+              {(variant) => (
+                <span class="variant-default-effort"> ({props.getLabel(variant())})</span>
+              )}
+            </Show>
           </button>
           <For each={props.variants}>
             {(variant) => (

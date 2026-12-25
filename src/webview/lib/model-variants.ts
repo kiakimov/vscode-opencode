@@ -26,3 +26,17 @@ export function getVariantsForModel(
     )
   ).filter((variant): variant is string => !!variant);
 }
+
+/** The provider's effort when no variant is selected, if the model offers it as a variant. */
+export function getDefaultVariantForModel(
+  providerID: string | null | undefined,
+  modelID: string | null | undefined,
+  providers: Provider[]
+): string | null {
+  if (!providerID || !modelID) return null;
+  const model = providers.find((item) => item.id === providerID)?.models[modelID];
+  const variant = normalizeModelVariant(modelID, model?.experimental?.defaultVariant);
+  return variant && getVariantsForModel(providerID, modelID, providers).includes(variant)
+    ? variant
+    : null;
+}

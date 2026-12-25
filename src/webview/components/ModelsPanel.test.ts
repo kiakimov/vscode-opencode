@@ -1754,6 +1754,56 @@ describe('ModelsPanel', () => {
     expect(container?.querySelector('.models-provider-count')?.textContent).toBe('Reconnect');
   });
 
+  it.each([
+    ['https://sso.example/login', true],
+    ['javascript:alert(1)', false],
+  ])('explains a sign-in problem OpenCode reports for a provider (url %s)', async (url, signIn) => {
+    const send = vi.fn();
+    window.__sendToExtension = send;
+    applyState(
+      storePath('providers', 0, 'authStatus', { message: 'Sign in to Acme SSO first.', url })
+    );
+    renderPanel();
+    await Promise.resolve();
+    flushSolid();
+
+    expect(container?.querySelector('.models-provider-count')?.textContent).toBe('Reconnect');
+    expect(container?.querySelector('.models-model-row')).toBeNull();
+    expect(container?.querySelector('.models-provider-auth-required')?.textContent).toContain(
+      'Sign in to Acme SSO first.'
+    );
+    const button = findButton(container, 'Sign in');
+    expect(!!button).toBe(signIn);
+    click(button);
+    if (signIn)
+      expect(send).toHaveBeenCalledWith({ type: 'vscode/open-external', payload: { url } });
+    expect(findButton(container, 'Re-authenticate')).toBeInstanceOf(HTMLButtonElement);
+  });
+
+  it('keeps a provider that needs a new sign-in visible when it has no models', async () => {
+    applyState(
+      storePath('providers', (providers) => [
+        ...providers,
+        {
+          id: 'acme',
+          name: 'Acme',
+          source: 'api' as const,
+          authStatus: { message: 'Sign in to Acme SSO first.' },
+          models: {},
+        },
+      ])
+    );
+    renderPanel();
+    await Promise.resolve();
+    flushSolid();
+
+    const names = [...(container?.querySelectorAll('.models-provider-name') ?? [])].map(
+      (name) => name.textContent
+    );
+    expect(names).toContain('Acme');
+    expect(container?.textContent).toContain('Sign in to Acme SSO first.');
+  });
+
   it('connects an API provider from the embedded dialog', async () => {
     const send = vi.fn();
     window.__sendToExtension = send;

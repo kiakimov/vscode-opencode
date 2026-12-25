@@ -1377,6 +1377,32 @@ describe('v2 authentication fields', () => {
     ).toStrictEqual(paste === true ? { ...expected, paste: true } : expected);
   });
 
+  it.each([
+    ['Usage is subject to the Acme terms.', { notice: 'Usage is subject to the Acme terms.' }],
+    ['   ', {}],
+    [undefined, {}],
+  ])('passes the provider notice %j shown while signing in', async (notice, extra) => {
+    const adapter = new OpenCodeV2Adapter(async (_method, path) => {
+      if (path === '/api/provider/fixture') return { data: {} };
+      if (path === '/api/integration/fixture')
+        return { data: { methods: [{ id: 'browser', type: 'oauth' }] } };
+      if (path === '/api/integration/fixture/connect/oauth')
+        return {
+          data: { attemptID: 'attempt-notice', mode: 'auto', url: 'https://example.test', notice },
+        };
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    expect(
+      await adapter.request('POST', '/provider/fixture/oauth/authorize', { method: 0 })
+    ).toStrictEqual({
+      attemptID: 'attempt-notice',
+      url: 'https://example.test',
+      method: 'auto',
+      instructions: '',
+      ...extra,
+    });
+  });
+
   it('submits a pasted redirect URL unchanged and waits for authoritative OAuth completion', async () => {
     // The adapter polls through node:timers/promises, which only this option fakes.
     vi.useFakeTimers({ fakeNodeBuiltins: true });
@@ -1695,6 +1721,110 @@ describe('v2 provider disconnect', () => {
       undefined,
       expect.anything()
     );
+  });
+
+  it.each([
+    [
+      'the integration',
+      {
+        status: {
+          status: 'needs_auth',
+          message: 'Sign in to Acme SSO first.',
+          url: 'https://sso.example',
+        },
+      },
+      [],
+      { message: 'Sign in to Acme SSO first.', url: 'https://sso.example' },
+    ],
+    [
+      'a connection',
+      undefined,
+      [{ status: 'needs_auth', message: 'The Work sign-in expired.' }],
+      { message: 'The Work sign-in expired.', url: undefined },
+    ],
+  ])(
+    'reports a sign-in problem of %s and names sign-ins without their secrets',
+    async (_owner, experimental, statuses, authStatus) => {
+      const integration = {
+        id: 'acme',
+        name: 'Acme',
+        methods: [],
+        experimental,
+        connections: [
+          {
+            type: 'credential',
+            id: 'cred_work',
+            label: 'Work',
+            method: 'oauth',
+            status: statuses[0],
+          },
+          { type: 'credential', id: 'cred_home', label: 'Home', method: 'key' },
+          { type: 'env', name: 'ACME_API_KEY' },
+        ],
+      };
+      const adapter = new OpenCodeV2Adapter(async (_method, path) => {
+        if (path === '/api/provider') return { data: [{ id: 'acme', name: 'Acme' }] };
+        if (path === '/api/model') return { data: [] };
+        if (path === '/api/config') return [];
+        if (path === '/api/integration') return { data: [integration] };
+        throw new Error(`Unexpected request: ${path}`);
+      });
+      const catalog = asRecord(await adapter.request('GET', '/provider', undefined));
+      const provider = Array.isArray(catalog?.all) ? asRecord(catalog.all[0]) : null;
+      expect(provider).toMatchObject({ id: 'acme', authStatus });
+      // Only the ID and label: method, status, and identity stay on the server.
+      expect(provider?.credentials).toEqual([
+        { id: 'cred_work', label: 'Work' },
+        { id: 'cred_home', label: 'Home' },
+      ]);
+    }
+  );
+
+  it('does not mark a provider for a problem with a sign-in OpenCode does not use', async () => {
+    const adapter = new OpenCodeV2Adapter(async (_method, path) => {
+      if (path === '/api/provider') return { data: [{ id: 'acme', name: 'Acme' }] };
+      if (path === '/api/model') return { data: [] };
+      if (path === '/api/config') return [];
+      if (path === '/api/integration')
+        return {
+          data: [
+            {
+              id: 'acme',
+              name: 'Acme',
+              methods: [],
+              connections: [
+                { type: 'credential', id: 'cred_work', label: 'Work', method: 'key' },
+                {
+                  type: 'credential',
+                  id: 'cred_home',
+                  label: 'Home',
+                  method: 'oauth',
+                  status: { status: 'needs_auth', message: 'The Home sign-in expired.' },
+                },
+              ],
+            },
+          ],
+        };
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const catalog = asRecord(await adapter.request('GET', '/provider', undefined));
+    const provider = Array.isArray(catalog?.all) ? asRecord(catalog.all[0]) : null;
+    expect(provider).not.toHaveProperty('authStatus');
+  });
+
+  it('omits sign-in status and accounts for a provider without problems or sign-ins', async () => {
+    const adapter = new OpenCodeV2Adapter(async (_method, path) => {
+      if (path === '/api/provider') return { data: [{ id: 'acme', name: 'Acme' }] };
+      if (path === '/api/model') return { data: [] };
+      if (path === '/api/config') return [];
+      if (path === '/api/integration')
+        return { data: [{ id: 'acme', name: 'Acme', methods: [], connections: [] }] };
+      throw new Error(`Unexpected request: ${path}`);
+    });
+    const catalog = asRecord(await adapter.request('GET', '/provider', undefined));
+    const provider = Array.isArray(catalog?.all) ? asRecord(catalog.all[0]) : null;
+    expect(provider).not.toHaveProperty('authStatus');
+    expect(provider).not.toHaveProperty('credentials');
   });
 
   it('reports environment connections separately from saved credentials', async () => {

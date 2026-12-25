@@ -215,6 +215,7 @@ const {
   loadOlderSessionPromptsMock,
   redoSessionMock,
   showSessionActionFeedbackMock,
+  dismissSessionActionFeedbackMock,
   undoSessionMock,
   runSlashCommandByNameMock,
   sendMessageMock,
@@ -230,6 +231,7 @@ const {
   loadOlderSessionPromptsMock: vi.fn(async () => false),
   redoSessionMock: vi.fn(async () => {}),
   showSessionActionFeedbackMock: vi.fn(),
+  dismissSessionActionFeedbackMock: vi.fn(),
   undoSessionMock: vi.fn(async () => {}),
   runSlashCommandByNameMock: vi.fn(async () => true),
   sendMessageMock: vi.fn<typeof UseOpenCodeModule.sendMessage>(async () => true),
@@ -271,6 +273,7 @@ vi.mock('../hooks/useOpenCode', async () => {
 
 vi.mock('./chat/SessionActionFeedback', () => ({
   showSessionActionFeedback: showSessionActionFeedbackMock,
+  dismissSessionActionFeedback: dismissSessionActionFeedbackMock,
 }));
 
 vi.mock('./chat-input/queued-message-history', () => ({
@@ -10144,6 +10147,92 @@ describe('ChatInput', () => {
 
     expect(inputText()).toBe('@helper ');
     expect(sendMessageMock).not.toHaveBeenCalled();
+  });
+
+  it('stops the running turn on a double Escape and explains the first press', async () => {
+    setupLoadingActiveTurn();
+    setInputTextAndFlush('Keep this draft');
+    renderChatInput();
+    const escape = () =>
+      composerEditor().dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+      );
+
+    escape();
+    await settle();
+    expect(abortSessionMock).not.toHaveBeenCalled();
+    // The hint lasts as long as the second press counts and goes away on stop.
+    expect(showSessionActionFeedbackMock).toHaveBeenCalledWith(
+      'Press Escape again to stop',
+      'warning',
+      undefined,
+      false,
+      1_000
+    );
+    escape();
+    await settle();
+    expect(abortSessionMock).toHaveBeenCalledTimes(1);
+    expect(dismissSessionActionFeedbackMock).toHaveBeenCalledWith('Press Escape again to stop');
+    expect(inputText()).toBe('Keep this draft');
+  });
+
+  it('leaves Escape to an open settings panel while a turn runs', async () => {
+    setupLoadingActiveTurn();
+    renderChatInput();
+    setShowMcpSettings(true);
+    flushSolid();
+    try {
+      for (let press = 0; press < 2; press++) {
+        const event = new KeyboardEvent('keydown', {
+          key: 'Escape',
+          bubbles: true,
+          cancelable: true,
+        });
+        document.body.dispatchEvent(event);
+        await settle();
+        expect(Object.hasOwn(event, 'openCodeHandled')).toBe(false);
+      }
+      expect(abortSessionMock).not.toHaveBeenCalled();
+      expect(showSessionActionFeedbackMock.mock.calls.map(([message]) => message)).not.toContain(
+        'Press Escape again to stop'
+      );
+    } finally {
+      setShowMcpSettings(false);
+      flushSolid();
+    }
+  });
+
+  it('leaves Escape to return from a running sub-agent chat', async () => {
+    setupLoadingActiveTurn();
+    setStateAndFlush('sessions', [
+      session('session-1', 1_000, { parentID: 'session-parent' }),
+      session('session-parent', 900),
+    ]);
+    renderChatInput();
+    for (let press = 0; press < 2; press++) {
+      const event = new KeyboardEvent('keydown', {
+        key: 'Escape',
+        bubbles: true,
+        cancelable: true,
+      });
+      composerEditor().dispatchEvent(event);
+      await settle();
+      expect(Object.hasOwn(event, 'openCodeHandled')).toBe(false);
+    }
+    expect(abortSessionMock).not.toHaveBeenCalled();
+  });
+
+  it('leaves a single Escape and an idle session alone', async () => {
+    setupMatchingActiveTurn();
+    renderChatInput();
+    const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+    composerEditor().dispatchEvent(event);
+    composerEditor().dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    );
+    await settle();
+    expect(Object.hasOwn(event, 'openCodeHandled')).toBe(false);
+    expect(abortSessionMock).not.toHaveBeenCalled();
   });
 
   it('runs /abort with attachments while a question blocks normal sends', async () => {

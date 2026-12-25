@@ -109,6 +109,8 @@ export type ToolbarSharedProps = {
   onToggleProviderLimitPopup: () => void;
   onCloseProviderLimitPopup: () => void;
   availableVariants: string[];
+  /** The provider's effort when no variant is selected. */
+  defaultVariant: string | null;
   selectedVariant: string | null;
   selectedVariantLabel: string;
   showVariantPicker: boolean;
@@ -331,6 +333,7 @@ export function ChatInputMainToolbar(props: ChatInputMainToolbarProps) {
             buttonRef={props.variantButtonRef}
             popoverRef={props.variantPopoverRef}
             variants={props.availableVariants}
+            defaultVariant={props.defaultVariant}
             selectedVariant={props.selectedVariant}
             queueOnly={props.queueOnly}
             selectedLabel={props.selectedVariantLabel}

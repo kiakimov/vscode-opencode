@@ -1,5 +1,20 @@
 # Changelog
 
+## 3.2.0 - December 2026
+
+### Features
+
+- A background task that reports progress, such as video generation, shows its percent done, step, and time left beside the waiting row.
+- A background process that the model marks as persistent with OpenCode's `subagent_join` flag is a service. The chat does not wait for it, **Stop** leaves it running, and the background judge does not review it. **Wait for completion** in the process dialog still wins.
+- The reasoning menu names the provider's default effort beside **Default**, such as **Default (Medium)**.
+- A session row names the account that served its latest response when the provider has several sign-ins.
+- Press `Escape` twice within a second to stop the running turn, as **Stop** does. The first press says that a second one stops. In a sub-agent chat, `Escape` keeps returning to the parent.
+- The Models view marks a provider **Reconnect** when OpenCode reports that it needs a new sign-in, with OpenCode's message and a **Sign in** link when available. The connection dialog shows the provider's note while you sign in.
+
+### Changes
+
+- The Schedules tab no longer checks for OpenCode releases before 2.6.5. A missing automation route shows as a refresh error.
+
 ## 3.1.1 - December 2026
 
 ### Changes

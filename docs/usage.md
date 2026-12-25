@@ -270,7 +270,7 @@ The `vision` agent must be visible, have subagent or all mode, and have an expli
 - The send menu offers `Queue`, `Steer`, and `Stop and Send` while a turn is running.
 - `ArrowUp` and `ArrowDown` can step through previous user prompts when the composer is empty.
 - `Cmd+Z` / `Ctrl+Z` undoes the last composer edit, including pasted text and file, image, or PDF attachment changes. `Cmd+Shift+Z`, `Ctrl+Shift+Z`, or `Ctrl+Y` redoes it.
-- `Escape` closes any open composer popup or cancels message editing; otherwise, it returns to the session list without stopping a running session.
+- `Escape` closes any open composer popup or cancels message editing. In a sub-agent, Ralph iteration, or jumped-to chat, it then returns to that chat's origin without stopping anything. In another chat with work running, pressing it twice within a second stops the work.
 - `Tab` accepts the highlighted slash-command, mention, or session completion.
 - Slash commands are available directly in the composer.
 
@@ -497,11 +497,12 @@ cleared by a failed read.
 - `OpenCode: New Session` opens a new editor chat, or returns to the unsent one.
 - Search uses OpenCode's native root-session search across loaded and older history and returns up to 30 results. Matching fields depend on the installed OpenCode version. Run `OpenCode: Search Sessions` to open and focus search directly.
 - Filter the list to `Running`, `Needs attention`, `Failed`, and `Completed` sessions with the header badges.
+- A session row shows the model and reasoning of its latest response. When that provider has several sign-ins, it also names the account that served the response.
 - Open sub-agent sessions with `Show sub-agent sessions` in a parent session's right-click menu, or with the sub-agent counter on its row. The back button returns to all sessions.
 - Top-level sessions can be renamed, pinned, or moved to the recycle bin. Drag a pinned session's handle, or focus it and press `ArrowUp` or `ArrowDown`, to reorder pinned sessions. Any session can open in an editor tab, a separate window, or the OpenCode TUI, and its ID can be copied. The session menu's `Open` action does the same as a click on the session row, so it opens an editor tab or reuses an open one. OpenCode has discontinued sharing.
 - The session menu can also open the session folder outside VS Code: `Reveal in Finder` (`Reveal in File Explorer` on Windows, `Open Containing Folder` on Linux), `Open in IntelliJ IDEA` (runs `idea <folder>`), and `Open in Sublime Merge` (runs `smerge <folder>`). The two app actions are also in the Explorer context menu for local folders. Install each app's command-line launcher and make sure it is on the `PATH` of the VS Code process. On Windows, the `idea` and `smerge` launchers are batch files that the extension cannot start.
 - Deleted session roots move into a recycle bin section where you can restore them or delete them permanently for 24 hours before they expire.
-- Stop the active run with `OpenCode: Abort Session`.
+- Stop the active run with `OpenCode: Abort Session`, or press `Escape` twice within a second in the chat. The first press only says that a second one stops. Menus, suggestions, image previews, dialogs, settings panels, and message edits take `Escape` first. In a sub-agent, Ralph iteration, or jumped-to chat, `Escape` keeps returning to its origin.
 - Use `/export` to open the current session as JSON in the editor.
 - Changed-file rows open the selected session's before/after snapshot in VS Code's native diff editor when OpenCode provides both sides, with the working-tree Git diff as a fallback.
 - Use the conversation-turn rail beside the transcript to jump between user prompts. If the target turn is outside the loaded message window, the extension loads older history before navigating to it.
@@ -547,7 +548,7 @@ If agents, models, commands, skills, MCP servers, or other settings do not refle
 
 - Pick the agent from the composer toolbar.
 - Pick the provider/model from the model picker.
-- Choose a reasoning variant when the selected model exposes variants.
+- Choose a reasoning variant when the selected model exposes variants. When the provider names its default effort, the menu shows it beside **Default**, such as **Default (Medium)**.
 - Open the MCP picker to connect or disconnect session MCPs.
 - Turn on `opencode.vscodeMcp.enableIntegration` under **OpenCode > Utilities** to give chats and their subagents read-only access to VS Code diagnostics, symbols, definitions, references, and hover information. This requires a trusted local folder and a verified local OpenCode service. The integration is off by default. This setting controls it for all chats, so it has no entry in the MCP picker or **Manage MCPs**.
 - MCP servers that require OAuth open an authorization flow with code entry and saved-credential recovery. Servers that require a pre-registered OAuth client show configuration guidance instead of starting an unsupported flow.
@@ -743,7 +744,7 @@ The Models view reads OpenCode's provider catalog and authentication methods. De
 
 Disconnect removes the selected saved credential from OpenCode. Providers without a usable embedded method, providers missing from the dialog, and connection problems can use the terminal fallback instead.
 
-When an assistant response fails because a provider credential expired, was revoked, or is otherwise unauthorized, the response offers `Re-authenticate`. The Models view also marks that provider with `Reconnect`. Successful embedded reauthentication refreshes provider data without requiring a server restart when only authentication changed; send a new prompt to continue the failed turn.
+When an assistant response fails because a provider credential expired, was revoked, or is otherwise unauthorized, the response offers `Re-authenticate`. The Models view also marks that provider with `Reconnect`. It does the same when OpenCode reports that the provider needs a new sign-in, shows OpenCode's message, and offers **Sign in** when OpenCode gives a sign-in page. A note from the provider, such as terms that apply, shows in the connection dialog while you sign in. Successful embedded reauthentication refreshes provider data without requiring a server restart when only authentication changed; send a new prompt to continue the failed turn.
 
 The composer can show model and session metadata:
 

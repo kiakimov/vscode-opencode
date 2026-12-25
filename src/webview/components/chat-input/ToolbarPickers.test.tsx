@@ -1378,6 +1378,27 @@ describe('ToolbarPickers', () => {
   });
 
   it.each([
+    ['medium', 'Default (MEDIUM)'],
+    [null, 'Default'],
+  ])('names the provider default %s beside Default', (defaultVariant, label) => {
+    renderAndFlush(() => (
+      <VariantPicker
+        variants={['low', 'medium', 'high']}
+        defaultVariant={defaultVariant}
+        selectedVariant={null}
+        selectedLabel="Default"
+        showPicker
+        getLabel={(value) => value.toUpperCase()}
+        onToggle={vi.fn()}
+        onSelect={vi.fn()}
+      />
+    ));
+    expect(container?.querySelector('.variant-popover .toolbar-popover-item')?.textContent).toBe(
+      label
+    );
+  });
+
+  it.each([
     ['max', 'Maximum'],
     ['Ultra', 'Ultra'],
     ['xhigh', 'Extra-high'],

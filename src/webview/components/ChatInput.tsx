@@ -64,6 +64,11 @@ import {
   loadingLastActivityAt,
   getReviewerModelNames,
   getMessageLookup,
+  showModels,
+  showMcpSettings,
+  showSkillSettings,
+  showPluginSettings,
+  showPermissionSettings,
 } from '../lib/state';
 import { onMessage, postMessage } from '../lib/bridge';
 import { readWebviewInstanceContext } from '../lib/state-stored-values';
@@ -107,7 +112,16 @@ import { isResolvedTodoStatus, TodoList } from './TodoList';
 import { ChangedFilesList, type ChangedFilesSummary } from './ChangedFilesList';
 import { ImagePreviewOverlay } from './ImagePreview';
 import { UiIcon } from './UiIcon';
-import { showSessionActionFeedback } from './chat/SessionActionFeedback';
+import {
+  dismissSessionActionFeedback,
+  showSessionActionFeedback,
+} from './chat/SessionActionFeedback';
+import {
+  createStopEscape,
+  STOP_ESCAPE_HINT,
+  STOP_ESCAPE_WINDOW_MS,
+} from './chat-input/stop-escape';
+import { hasSessionReturnTarget } from '../lib/session-navigation';
 import { AttachmentStrip } from './chat-input/AttachmentStrip';
 import { ImageCompressionMenu } from './chat-input/ImageCompressionMenu';
 import { ChatInputMainToolbar, ChatInputMetaToolbar } from './chat-input/ChatInputToolbar';
@@ -1093,7 +1107,39 @@ export function ChatInput(
       handlePasteInsertion(e, null);
     };
 
+    // Settings panels cover the chat; their Escape closes the panel, not the hidden turn.
+    const settingsOpen = () =>
+      showModels() ||
+      showMcpSettings() ||
+      showSkillSettings() ||
+      showPluginSettings() ||
+      showPermissionSettings();
+    const stopEscape = createStopEscape({
+      // In a sub-agent, Ralph iteration, or jumped-to chat, Escape keeps returning to its origin.
+      stopKey: () =>
+        isDisplayBusyWithoutInterruption() &&
+        !composerEditingMessage() &&
+        !settingsOpen() &&
+        !hasSessionReturnTarget(composerSessionId())
+          ? `${composerSessionId()}:${activeTurnStartedAt() ?? ''}`
+          : null,
+      stop: () => {
+        dismissSessionActionFeedback(STOP_ESCAPE_HINT);
+        requestAbortSession();
+      },
+      // The hint lasts as long as the second press counts.
+      hint: () =>
+        showSessionActionFeedback(
+          STOP_ESCAPE_HINT,
+          'warning',
+          undefined,
+          false,
+          STOP_ESCAPE_WINDOW_MS
+        ),
+    });
     window.addEventListener('keydown', handlePopupEscape, true);
+    window.addEventListener('keydown', stopEscape.capture, true);
+    window.addEventListener('keydown', stopEscape.bubble);
     window.addEventListener('click', handleWindowClick, true);
     window.addEventListener('blur', hideDropTarget);
     document.addEventListener('paste', handleAttachmentPaste, true);
@@ -1108,6 +1154,8 @@ export function ChatInput(
     cleanups.push(() => {
       disposeBridge();
       window.removeEventListener('keydown', handlePopupEscape, true);
+      window.removeEventListener('keydown', stopEscape.capture, true);
+      window.removeEventListener('keydown', stopEscape.bubble);
       window.removeEventListener('click', handleWindowClick, true);
       window.removeEventListener('blur', hideDropTarget);
       document.removeEventListener('paste', handleAttachmentPaste, true);
@@ -1432,6 +1480,7 @@ export function ChatInput(
   });
   const {
     availableVariants,
+    defaultVariant,
     effectiveVariant,
     selectionCostWarning,
     queueOnlySelection,
@@ -2524,6 +2573,7 @@ export function ChatInput(
             providerLimit={showCurrentProviderLimit() ? currentCompactProviderLimit() : null}
             showProviderLimitPopup={showCurrentProviderLimit() && showProviderLimitPopup()}
             availableVariants={availableVariants()}
+            defaultVariant={defaultVariant()}
             selectedVariant={effectiveVariant() ?? null}
             selectedVariantLabel={selectedVariantLabel() ?? ''}
             showVariantPicker={showVariantPicker()}
@@ -2645,6 +2695,7 @@ export function ChatInput(
           providerLimit={showCurrentProviderLimit() ? currentCompactProviderLimit() : null}
           showProviderLimitPopup={showCurrentProviderLimit() && showProviderLimitPopup()}
           availableVariants={availableVariants()}
+          defaultVariant={defaultVariant()}
           selectedVariant={effectiveVariant() ?? null}
           selectedVariantLabel={selectedVariantLabel() ?? ''}
           showVariantPicker={showVariantPicker()}

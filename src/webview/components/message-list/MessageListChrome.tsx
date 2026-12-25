@@ -543,6 +543,8 @@ export function LoadingRow(props: {
   waitingSessionID?: string;
   /** Why a waited-for background process may be stuck. The row only flags it. */
   waitingStuck?: string;
+  /** Live progress of the waited-for job, such as `40% · Rendering`. */
+  waitingProgress?: string;
   /** Titles of the subagent sessions still running in the waiting tree. */
   waitingSubagents?: readonly string[];
   turnStartedAt?: number;
@@ -641,6 +643,7 @@ export function LoadingRow(props: {
   // Subagent rows name only the wait, so the description lives in the tooltip.
   const waitingCommandHidden = () => waitingClock()?.kind === 'subagent';
   const waitingStuck = () => (waiting() ? props.waitingStuck : undefined);
+  const waitingProgress = () => (waiting() && !waitingStuck() ? props.waitingProgress : undefined);
   const waitingTooltipLines = (): readonly string[] => {
     const command = waitingClock()?.command;
     const stuck = waitingStuck();
@@ -650,6 +653,8 @@ export function LoadingRow(props: {
         : command
           ? [command]
           : [];
+    const progress = waitingProgress();
+    if (progress) return [...lines, progress];
     return stuck ? [...lines, `Possibly stuck: ${stuck}`] : lines;
   };
   const [waitingTitleClipped, setWaitingTitleClipped] = createSignal(false);
@@ -769,7 +774,10 @@ export function LoadingRow(props: {
             anchor={() => waitingCard}
             disabled={
               waitingTooltipLines().length === 0 ||
-              (!waitingCommandHidden() && !waitingTitleClipped() && !waitingStuck())
+              (!waitingCommandHidden() &&
+                !waitingTitleClipped() &&
+                !waitingStuck() &&
+                !waitingProgress())
             }
             content={
               <For each={waitingTooltipLines()}>
@@ -812,6 +820,9 @@ export function LoadingRow(props: {
               </span>
               <Show when={waitingStuck()}>
                 <span class="background-process-stuck-badge">Possibly stuck</span>
+              </Show>
+              <Show when={waitingProgress()}>
+                {(progress) => <span class="background-process-progress">{progress()}</span>}
               </Show>
               <span class="tool-invocation-duration">{formatElapsed()}</span>
               <UiIcon source={navArrowRightIcon} width="14" height="14" aria-hidden="true" />

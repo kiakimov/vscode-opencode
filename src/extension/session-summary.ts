@@ -388,6 +388,8 @@ function summarizeSessionModel(value: unknown): SessionDiffSummary['model'] {
       modelID: info.modelID,
     };
     if (typeof info.variant === 'string' && info.variant) model.variant = info.variant;
+    if (typeof info.credentialID === 'string' && info.credentialID)
+      model.credentialID = info.credentialID;
   }
   return model;
 }

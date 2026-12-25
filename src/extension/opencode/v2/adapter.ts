@@ -17,6 +17,7 @@ import type {
   ModelRef,
   ShellInfo,
   JobInfo,
+  JobProgress,
   SkillInfo,
 } from '@opencode/client';
 import { randomUUID } from 'node:crypto';
@@ -93,7 +94,7 @@ import type { OpenCodeRequestOptions } from '../../open-code-transport';
 import { OpenCodeResponseTooLargeError } from '../../opencode-response-error';
 import { OpenCodeV2SessionState } from './session-state';
 import { getOpenCodeApiCapabilities } from '../../opencode-api-capabilities';
-import { OpenCodeV2BackgroundWork } from './background-work';
+import { formatJobProgress, OpenCodeV2BackgroundWork } from './background-work';
 import {
   BACKGROUND_OUTPUT_CHUNK_BYTES,
   parseBackgroundProcessOutput,
@@ -273,6 +274,12 @@ function isFreeChatModel(model: ModelInfo): boolean {
 
 function connectionInfo(integration: IntegrationInfo | undefined) {
   const connections = integration?.connections ?? [];
+  // A problem with the integration itself comes first, then one with the connection OpenCode
+  // uses, which is the first. Another sign-in's problem does not block working models.
+  const status = integration?.experimental?.status ?? connections[0]?.status;
+  const credentials = connections.flatMap((connection) =>
+    connection.type === 'credential' ? [{ id: connection.id, label: connection.label }] : []
+  );
   return {
     env: connections.flatMap((connection) => (connection.type === 'env' ? [connection.name] : [])),
     source: connections.some((connection) => connection.type === 'credential')
@@ -280,6 +287,9 @@ function connectionInfo(integration: IntegrationInfo | undefined) {
       : connections.some((connection) => connection.type === 'env')
         ? 'env'
         : 'custom',
+    ...(status && { authStatus: { message: status.message, url: status.url } }),
+    // Labels only, so the webview can name the account behind a response without secrets.
+    ...(credentials.length && { credentials }),
   };
 }
 
@@ -473,6 +483,19 @@ function nextBackgroundReviewAt(startedAt: number, now: number): number {
   return startedAt + nextMinute * 60_000;
 }
 
+/**
+ * Whether a shell is a service that nobody waits for. An explicit choice wins.
+ * Otherwise a saved automatic choice or OpenCode's persistent marker makes it a service.
+ */
+function isServiceShell(
+  shellID: string,
+  persistent: boolean,
+  saved: UnknownRecord | undefined
+): boolean {
+  if (saved?.[`manual:${shellID}`] === true) return saved[shellID] === true;
+  return saved?.[shellID] === true || persistent;
+}
+
 function parseBackgroundJobs(value: unknown): JobInfo[] {
   if (!Array.isArray(value)) throw new Error('Invalid OpenCode v2 background-job list');
   for (const item of value) {
@@ -513,6 +536,8 @@ export class OpenCodeV2Adapter {
   private readonly stuckProcesses = new Map<string, { sessionID: string; reason: string }>();
   /** Processes this window has seen; the first sighting of a long job reviews it at once. */
   private readonly seenBackgroundProcesses = new Set<string>();
+  /** The last progress label published for each running job. */
+  private readonly jobProgress = new Map<string, string>();
   private readonly permissions = new Map<string, string>();
   private readonly forms = new Map<string, FormInfo>();
   private readonly formResponses = new Set<string>();
@@ -571,6 +596,7 @@ export class OpenCodeV2Adapter {
     this.stepFiles.observe(type, data, created);
     if ((type === 'shell.exited' || type === 'shell.deleted') && isString(data.id))
       this.forgetBackgroundProcess(data.id);
+    if (type === 'experimental.job.updated') this.observeJobProgress(data, eventDirectory);
     this.backgroundWork.observe(type, data, eventDirectory);
     if (isString(data.sessionID) && isString(data.assistantMessageID) && isString(data.id)) {
       const key = `${data.sessionID}:${data.assistantMessageID}:${data.id}`;
@@ -685,6 +711,7 @@ export class OpenCodeV2Adapter {
       backgroundSessionID: work.childSessionID,
       backgroundServices: this.backgroundWork.serviceCount(sessionID),
       backgroundStuck: this.stuckReason(sessionID),
+      backgroundProgress: work.progress,
       generationTiming: this.generationTiming,
       takeStepFiles: (messageID) => this.stepFiles.takeFinished(messageID),
     };
@@ -897,18 +924,54 @@ export class OpenCodeV2Adapter {
       options.signal?.throwIfAborted();
       if (generation !== this.taskControlsGeneration)
         throw new Error('OpenCode background status was reset');
-      const serviceIDs = new Set([
-        ...shells
-          .filter(
-            (shell) =>
-              isString(shell.metadata.sessionID) &&
-              choices.get(shell.metadata.sessionID)?.[shell.id] === true
+      // OpenCode marks a persistent shell at creation and on its job, which can appear later.
+      const marked = [
+        ...shells.flatMap((shell) =>
+          isString(shell.metadata.sessionID)
+            ? [
+                {
+                  sessionID: shell.metadata.sessionID,
+                  shellID: shell.id,
+                  persistent: shell.metadata.persistent === true,
+                },
+              ]
+            : []
+        ),
+        ...nativeShells.map((job) => ({
+          sessionID: job.sessionID,
+          shellID: job.shellID,
+          persistent: job.persistent === true,
+        })),
+      ];
+      const serviceIDs = new Set(
+        marked
+          .filter((item) =>
+            isServiceShell(item.shellID, item.persistent, choices.get(item.sessionID))
           )
-          .map((shell) => shell.id),
-        ...nativeShells
-          .filter((job) => choices.get(job.sessionID)?.[job.shellID] === true)
-          .map((job) => job.shellID),
-      ]);
+          .map((item) => item.shellID)
+      );
+      // Keep OpenCode's persistent marker as an automatic choice, so later reads, the process
+      // list, and Stop treat the shell as a service without asking the background judge.
+      const persistentIDs = new Set<string>();
+      for (const { sessionID, shellID, persistent } of marked) {
+        const saved = choices.get(sessionID);
+        if (!persistent || persistentIDs.has(shellID) || saved?.[`manual:${shellID}`] === true)
+          continue;
+        persistentIDs.add(shellID);
+        if (saved?.[shellID] === true) continue;
+        void this.backgroundServices
+          .update(
+            sessionID,
+            { [shellID]: true, [`stuck:${shellID}`]: undefined },
+            undefined,
+            `manual:${shellID}`
+          )
+          .catch((error: unknown) =>
+            logger.warn(
+              `Could not save a persistent background process: ${error instanceof Error ? error.message : String(error)}`
+            )
+          );
+      }
       const waiting = this.backgroundWork.reconcile(
         shells,
         new Set(Object.keys(active)),
@@ -924,6 +987,10 @@ export class OpenCodeV2Adapter {
         this.applyStuck(shell.id, sessionID, saved[`stuck:${shell.id}`]);
         const review = asRecord(saved[`review:${shell.id}`]);
         const manual = saved[`manual:${shell.id}`] === true;
+        if (persistentIDs.has(shell.id)) {
+          this.cancelBackgroundReview(shell.id);
+          continue;
+        }
         // An explicit service is never reviewed. Explicit waits are reviewed only for stuck evidence.
         if (
           (manual && saved[shell.id] !== false) ||
@@ -975,6 +1042,7 @@ export class OpenCodeV2Adapter {
           };
           if (work.kind) projected.backgroundKind = work.kind;
           if (work.childSessionID) projected.backgroundSessionID = work.childSessionID;
+          if (work.progress) projected.backgroundProgress = work.progress;
           if (backgroundServices > 0) projected.backgroundServices = backgroundServices;
           const stuck = this.stuckReason(id);
           if (stuck) projected.backgroundStuck = stuck;
@@ -2058,11 +2126,11 @@ export class OpenCodeV2Adapter {
       }
       if (action === 'abort') {
         if (this.backgroundWork.isWaiting(sessionID)) {
-          const cancelledShells = await this.cancelBackgroundJobs(sessionID, raw);
+          const handledShells = await this.cancelBackgroundJobs(sessionID, raw);
           await Promise.all(
             this.backgroundWork
               .shellIDs(sessionID)
-              .filter((id) => !cancelledShells.has(id))
+              .filter((id) => !handledShells.has(id))
               .map((id) => raw('DELETE', query(`/api/shell/${encodeURIComponent(id)}`, true)))
           );
           this.backgroundWork.clearSession(sessionID);
@@ -2357,7 +2425,10 @@ export class OpenCodeV2Adapter {
     return grouped;
   }
 
-  /** Stop one selected process, or all non-service jobs in a waiting session's tree. */
+  /**
+   * Stop one selected process, or all non-service jobs in a waiting session's tree. Returns the
+   * shells the jobs covered: cancelled ones, and services left running, so Stop deletes neither.
+   */
   private async cancelBackgroundJobs(
     sessionID: string,
     raw: (verb: string, path: string, payload?: unknown) => Promise<unknown>,
@@ -2379,6 +2450,7 @@ export class OpenCodeV2Adapter {
       if (isNotFoundError(error)) return new Set();
       throw error;
     }
+    const handled = new Set<string>();
     if (shellID !== undefined) {
       // An explicit process stop includes services but never other jobs or descendants.
       jobs = jobs.filter(
@@ -2389,18 +2461,23 @@ export class OpenCodeV2Adapter {
         [],
         jobs.filter((job) => job.kind === 'shell').map((job) => job.sessionID)
       );
-      jobs = jobs.filter(
-        (job) => job.kind !== 'shell' || services.get(job.sessionID)?.[job.shellID] !== true
-      );
+      jobs = jobs.filter((job) => {
+        if (
+          job.kind !== 'shell' ||
+          !isServiceShell(job.shellID, job.persistent === true, services.get(job.sessionID))
+        )
+          return true;
+        handled.add(job.shellID);
+        return false;
+      });
     }
     // Stop cancels quietly: a cancellation notice wakes the session before the interrupt lands.
     // An explicit process stop keeps the notice so the agent learns the process is gone.
     const quiet = shellID === undefined ? '?quiet=true' : '';
-    const cancelled = new Set<string>();
     const results = await Promise.allSettled(
       jobs.map(async (job) => {
         await raw('POST', `/api/experimental/job/${encodeURIComponent(job.id)}/cancel${quiet}`, {});
-        if (job.kind === 'shell') cancelled.add(job.shellID);
+        if (job.kind === 'shell') handled.add(job.shellID);
       })
     );
     const failure = results.find(
@@ -2408,7 +2485,7 @@ export class OpenCodeV2Adapter {
         result.status === 'rejected' && !isNotFoundError(result.reason)
     );
     if (failure) throw failure.reason;
-    return cancelled;
+    return handled;
   }
 
   private scheduleBackgroundJudgment(
@@ -2694,6 +2771,28 @@ export class OpenCodeV2Adapter {
     clearTimeout(this.backgroundReviewTimers.get(shellID));
     this.backgroundReviewTimers.delete(shellID);
     this.backgroundJudgments.get(shellID)?.abort();
+  }
+
+  /** Republishes a waiting session's status when its job reports new progress. */
+  private observeJobProgress(data: UnknownRecord, directory?: string): void {
+    const info = asRecord(data.info);
+    if (!isString(info?.id)) return;
+    const progress =
+      info.status === 'running'
+        ? // SAFETY: formatJobProgress checks each field before use.
+          formatJobProgress(asRecord(info.progress) as JobProgress | undefined)
+        : undefined;
+    if (this.jobProgress.get(info.id) === progress || !isString(info.sessionID)) return;
+    // A finished job clears its shown progress; a running one updates it.
+    if (progress === undefined) this.jobProgress.delete(info.id);
+    else this.jobProgress.set(info.id, progress);
+    while (this.jobProgress.size > 256)
+      this.jobProgress.delete(this.jobProgress.keys().next().value!);
+    // A status read without a folder would rescope every waiting session. Without a known
+    // folder, or for a session nobody waits on, the regular status poll picks the change up.
+    const scope = directory ?? this.backgroundWork.waitingDirectory(info.sessionID);
+    if (scope === undefined || !this.backgroundWork.isWaiting(info.sessionID)) return;
+    this.notifyBackgroundChange(info.sessionID, scope);
   }
 
   private notifyBackgroundChange(sessionID: string, directory?: string): void {
@@ -3105,13 +3204,15 @@ export class OpenCodeV2Adapter {
         directory,
         paste: result.mode === 'auto' && result.paste === true,
       });
-      const authorization = {
+      const authorization: UnknownRecord = {
         attemptID: result.attemptID,
         url: result.url,
         method: result.mode === 'code' ? 'code' : 'auto',
         instructions: result.instructions ?? '',
       };
-      return result.paste === true ? { ...authorization, paste: true } : authorization;
+      if (result.paste === true) authorization.paste = true;
+      if (isString(result.notice) && result.notice.trim()) authorization.notice = result.notice;
+      return authorization;
     }
     if (action === 'callback') {
       const candidates = [...this.oauth.values()].filter(

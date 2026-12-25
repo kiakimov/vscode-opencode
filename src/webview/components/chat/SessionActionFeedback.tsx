@@ -57,7 +57,9 @@ export function showSessionActionFeedback(
   nextKind: 'success' | 'warning' = 'success',
   nextAnchor?: HTMLElement,
   /** Shows multi-sentence instructions in full instead of cutting them to one line. */
-  wrap = false
+  wrap = false,
+  /** How long the toast stays, when the default for its kind is too long or short. */
+  visibleMs?: number
 ) {
   reset();
   (() => {
@@ -66,13 +68,21 @@ export function showSessionActionFeedback(
     setWrapped(wrap);
     setMessage(nextMessage);
   })();
-  const visibleMs = nextKind === 'warning' ? WARNING_VISIBLE_MS : SUCCESS_VISIBLE_MS;
-  leaveTimeout = setTimeout(() => setLeaving(true), visibleMs);
+  const duration = visibleMs ?? (nextKind === 'warning' ? WARNING_VISIBLE_MS : SUCCESS_VISIBLE_MS);
+  leaveTimeout = setTimeout(() => setLeaving(true), duration);
   clearTimeoutHandle = setTimeout(() => {
     setMessage(null);
     setAnchor(undefined);
     setLeaving(false);
-  }, visibleMs + LEAVE_MS);
+  }, duration + LEAVE_MS);
+}
+
+/** Hides the toast when it still shows this message, so a newer one stays. */
+export function dismissSessionActionFeedback(shownMessage: string) {
+  if (message() !== shownMessage) return;
+  reset();
+  setMessage(null);
+  setAnchor(undefined);
 }
 
 interface SessionActionFeedbackProps {

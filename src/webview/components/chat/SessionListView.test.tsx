@@ -1958,6 +1958,56 @@ describe('SessionListView model details', () => {
     flushSolid();
   });
 
+  it.each([
+    [['cred_work', 'cred_personal'], ' · Claude Sonnet · Default · Personal'],
+    [['cred_personal'], ' · Claude Sonnet · Default'],
+  ])(
+    'names the account of the latest response only with several sign-ins (%j)',
+    async (credentialIDs, meta) => {
+      mockEmptyDiffSummary({
+        model: {
+          providerID: 'local-gateway',
+          modelID: 'claude-sonnet',
+          credentialID: 'cred_personal',
+        },
+      });
+      const labels = new Map([
+        ['cred_work', 'Work'],
+        ['cred_personal', 'Personal'],
+      ]);
+      applyState(
+        storePath('providers', [
+          {
+            id: 'local-gateway',
+            name: 'Local Gateway',
+            source: 'api',
+            credentials: credentialIDs.map((id) => ({ id, label: labels.get(id) ?? id })),
+            models: {
+              'claude-sonnet': {
+                id: 'claude-sonnet',
+                name: 'Claude Sonnet',
+                capabilities: {},
+                cost: { input: 0, output: 0 },
+              },
+            },
+          },
+        ])
+      );
+      applyState(storePath('sessions', [session('session-1', Date.now())]));
+
+      renderSessionList();
+
+      await vi.waitFor(() =>
+        expect(container.querySelector('.session-item-model-meta')?.textContent).toBe(meta)
+      );
+      // A clipped account name stays available from the visible stats line.
+      expect(container.querySelector('.session-item-stats-meta')?.getAttribute('title')).toBe(
+        meta.endsWith('Personal') ? 'Account: Personal' : null
+      );
+      flushSolid();
+    }
+  );
+
   it('shows the provider name when no provider icon is available', async () => {
     mockEmptyDiffSummary();
     applyState(

@@ -343,7 +343,8 @@ export type SessionDiffSummary = {
   additions: number;
   deletions: number;
   tokens: number;
-  model?: { providerID: string; modelID: string; variant?: string };
+  /** The route of the latest response, with the stored sign-in that served it. */
+  model?: { providerID: string; modelID: string; variant?: string; credentialID?: string };
   /** Distinct models with recorded usage in the session and its nested sessions. */
   models?: SessionModelRoute[];
   tokenBreakdown?: SessionTokenBreakdown;

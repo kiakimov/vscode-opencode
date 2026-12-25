@@ -1,5 +1,6 @@
 import {
   BACKGROUND_COMMAND_SUMMARY_CHARS,
+  BACKGROUND_PROGRESS_CHARS,
   BACKGROUND_STUCK_REASON_CHARS,
 } from '../../../shared/background-process';
 import {
@@ -1970,6 +1971,8 @@ function parseSessionStatus<T>(value: T): SessionStatus | null {
       pending.backgroundSessionID = status.backgroundSessionID;
     if (isString(status.backgroundStuck) && status.backgroundStuck.trim())
       pending.backgroundStuck = status.backgroundStuck.slice(0, BACKGROUND_STUCK_REASON_CHARS);
+    if (isString(status.backgroundProgress) && status.backgroundProgress.trim())
+      pending.backgroundProgress = status.backgroundProgress.slice(0, BACKGROUND_PROGRESS_CHARS);
     return pending;
   }
   if (

@@ -54,6 +54,19 @@ instructions also cover. Other job lookup or cancellation errors surface in the 
 **Stop** on a session waiting for background work includes descendant jobs, skips
 services, and interrupts the session after cancelling its work.
 
+### Persistent shells and job progress
+
+A shell job with `persistent: true` is a service: the model marked it as used after
+the task ends. The extension saves this as an automatic choice, so the background
+judge does not review it, **Stop** leaves it running, and the process list shows it
+as a service. An explicit **Wait for completion** choice still wins. OpenCode sends the
+marker only with its `subagent_join` flag on.
+
+A running job's `progress` shows beside the waiting row as its percent done, step,
+and time left, such as `40% · Rendering · about 3 min left`. `experimental.job.updated`
+events republish the status when the label changes. In 2.6.7 only video generation
+reports progress.
+
 ### Background-job reconciliation
 
 On v2.2.6+, status snapshots use `/api/experimental/job` for shell, subagent,
@@ -225,6 +238,19 @@ Other 2.6 changes the extension adopts:
   appears in the Code Mode card.
 - A message attachment whose stored media is gone reads as a text file that
   names the lost media, such as `[media unavailable: shot.png (image/png)]`.
+- `experimental.defaultVariant` names the provider's effort for a model. The
+  reasoning menu shows it beside **Default**, such as **Default (Medium)**.
+- Assistant messages can carry the `credentialID` of the sign-in that served them.
+  When the provider has several sign-ins, the session list names that account with
+  the connection labels from `/api/integration`. This feature does not read
+  `/api/credential`, which returns secrets. A response without `credentialID` names
+  no account.
+- `needs_auth` on a sign-in other than the first, which OpenCode uses, does not mark
+  the provider.
+- `needs_auth` status on an integration (`experimental.status`) or on its first
+  connection marks the provider **Reconnect** in the Models view with OpenCode's
+  message and a **Sign in** link when it gives a URL. An OAuth attempt's `notice`
+  shows in the connection dialog while you sign in.
 
 ### 2.5.1 compatibility review
 
