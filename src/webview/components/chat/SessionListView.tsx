@@ -53,7 +53,11 @@ import {
   DEFAULT_SESSION_ARCHIVE_AFTER_DAYS,
   type SessionGrouping,
 } from '../../../shared/session-list-options';
-import { isSameWorkspacePath } from '../../../shared/workspace-path';
+import {
+  getRelativePathWithinWorkspace,
+  isSameWorkspacePath,
+  normalizeWorkspaceIdentity,
+} from '../../../shared/workspace-path';
 import type {
   RecycleBinEntry,
   SessionDiffSummary,
@@ -186,6 +190,31 @@ const PINNED_SESSION_DRAG_TYPE = 'application/x-opencode-pinned-session';
 function getDirectoryName(directory: string) {
   const normalized = directory.replace(/\\/g, '/').replace(/\/+$/, '');
   return normalized.slice(normalized.lastIndexOf('/') + 1) || normalized || directory;
+}
+
+/**
+ * The direct child folders of a single open folder that hold listed sessions, such as the
+ * repositories under a folder of repositories. Sessions deeper down belong to their child folder.
+ */
+export function getNestedSessionFolders(
+  root: string,
+  sessions: Iterable<Pick<Session, 'directory' | 'parentID'>>
+): WorkspaceFolderContext[] {
+  const separator = /^(?:[A-Za-z]:\\|\\\\)/.test(root) ? '\\' : '/';
+  const base = root.replace(/[\\/]+$/, '');
+  // Keyed by path identity, so Windows case variants of one folder make one entry.
+  const folders = new Map<string, WorkspaceFolderContext>();
+  for (const session of sessions) {
+    // Sub-agent sessions have no rows of their own to filter.
+    if (session.parentID) continue;
+    const relative = getRelativePathWithinWorkspace(session.directory, root);
+    if (!relative || relative === '.') continue;
+    const name = relative.split('/')[0]!;
+    const path = `${base}${separator}${name}`;
+    const key = normalizeWorkspaceIdentity(path) ?? path;
+    if (!folders.has(key)) folders.set(key, { name, path });
+  }
+  return [...folders.values()].toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
 function SessionHistoryScopePicker(props: {
@@ -1198,6 +1227,9 @@ function SessionListContinuation(props: {
 }
 
 function SessionListWorkspaceSelector(props: {
+  folders: WorkspaceFolderContext[];
+  allLabel: string;
+  allDescription?: string;
   selectedPath: string | null;
   onSelect: (path: string | null) => void;
 }) {
@@ -1229,36 +1261,35 @@ function SessionListWorkspaceSelector(props: {
   });
 
   return (
-    <Show when={(state.editorContext.workspaceFolders?.length ?? 0) > 1}>
-      <div class="session-list-workspace-selector">
-        <span class="session-list-workspace-label">Folder:</span>
-        <div class="session-list-workspace-picker">
-          <WorkspacePicker
-            buttonRef={(element) => {
-              buttonRef = element;
-            }}
-            popoverRef={(element) => {
-              popoverRef = element;
-            }}
-            folders={state.editorContext.workspaceFolders ?? []}
-            selectedPath={props.selectedPath}
-            showIcon={false}
-            allLabel="Workspace"
-            popoverTitle="Session folder"
-            showPicker={showPicker()}
-            onToggle={() => setShowPicker((open) => !open)}
-            onSelect={(path) => {
-              setShowPicker(false);
-              props.onSelect(path);
-            }}
-            onSelectAll={() => {
-              setShowPicker(false);
-              props.onSelect(null);
-            }}
-          />
-        </div>
+    <div class="session-list-workspace-selector">
+      <span class="session-list-workspace-label">Folder:</span>
+      <div class="session-list-workspace-picker">
+        <WorkspacePicker
+          buttonRef={(element) => {
+            buttonRef = element;
+          }}
+          popoverRef={(element) => {
+            popoverRef = element;
+          }}
+          folders={props.folders}
+          selectedPath={props.selectedPath}
+          showIcon={false}
+          allLabel={props.allLabel}
+          allDescription={props.allDescription}
+          popoverTitle="Session folder"
+          showPicker={showPicker()}
+          onToggle={() => setShowPicker((open) => !open)}
+          onSelect={(path) => {
+            setShowPicker(false);
+            props.onSelect(path);
+          }}
+          onSelectAll={() => {
+            setShowPicker(false);
+            props.onSelect(null);
+          }}
+        />
       </div>
-    </Show>
+    </div>
   );
 }
 
@@ -1298,6 +1329,8 @@ export function SessionListView(props: {
   const [allSessionsForSubagent, setAllSessionsForSubagent] = createSignal<Session[] | null>(null);
   const [isResolvingSubagents, setIsResolvingSubagents] = createSignal(false);
   const [nativeSearchResults, setNativeSearchResults] = createSignal<Session[] | null>(null);
+  // The search returns a bounded page; a nested folder filter may leave none of it.
+  const [nativeSearchHasMore, setNativeSearchHasMore] = createSignal(false);
   const [isSearchingAllSessions, setIsSearchingAllSessions] = createSignal(false);
   const [showAllModelDetails, setShowAllModelDetails] = createSignal(false);
   const [frozenSessionOrder, setFrozenSessionOrder] = createSignal<string[] | null>(null);
@@ -1354,6 +1387,28 @@ export function SessionListView(props: {
     }
     return [...folders.values()];
   });
+  // A single open folder that lists nested sessions can narrow the list to one child folder.
+  // This filters rows only; new chats still start in the open folder.
+  const [nestedFolderFilter, setNestedFolderFilter] = createSignal<string | null>(null);
+  const nestedFolderRoot = createMemo(() =>
+    (state.editorContext.workspaceFolders?.length ?? 0) > 1 || sessionHistoryScope() === 'directory'
+      ? null
+      : sessionHistoryDirectory()
+  );
+  const nestedFolders = createMemo(() => {
+    const root = nestedFolderRoot();
+    return root ? getNestedSessionFolders(root, state.sessions) : [];
+  });
+  const selectedNestedFolder = createMemo(() => {
+    const selected = nestedFolderFilter();
+    return selected && nestedFolders().some((folder) => isSameWorkspacePath(folder.path, selected))
+      ? selected
+      : null;
+  });
+  const matchesNestedFolderFilter = (directory: string | null | undefined) => {
+    const selected = selectedNestedFolder();
+    return !selected || getRelativePathWithinWorkspace(directory, selected) !== null;
+  };
   const getSessionFolderLabel = (session: Session): string | null => {
     if (session.isGitWorktree)
       return (
@@ -1365,7 +1420,7 @@ export function SessionListView(props: {
       !isSameWorkspacePath(session.directory, session.transfer.originDirectory)
     )
       return `Moved to ${getWorkspaceCompactLabel(session.directory, state.editorContext.workspaceFolders ?? []) ?? getDirectoryName(session.directory)}`;
-    const currentDirectory = sessionHistoryDirectory();
+    const currentDirectory = selectedNestedFolder() ?? sessionHistoryDirectory();
     const showWorkspaceFolder =
       !folderFilter() && (state.editorContext.workspaceFolders?.length ?? 0) > 1;
     const showScopedFolder =
@@ -1450,6 +1505,7 @@ export function SessionListView(props: {
       searchAbortController = undefined;
       searchRequestKey += 1;
       setNativeSearchResults(null);
+      setNativeSearchHasMore(false);
       if (!showSearch || !query) {
         setIsSearchingAllSessions(false);
         return;
@@ -1471,6 +1527,7 @@ export function SessionListView(props: {
           .then((page) => {
             if (requestKey !== searchRequestKey || controller.signal.aborted) return;
             setNativeSearchResults(page.items);
+            setNativeSearchHasMore(page.hasMore);
           })
           .catch((error) => {
             if (requestKey !== searchRequestKey || controller.signal.aborted) return;
@@ -1516,9 +1573,17 @@ export function SessionListView(props: {
       !selected || (workspaceScope !== 'workspace' && isSameWorkspacePath(directory, selected))
     );
   };
+  // A workspace folder owns a moved session by origin; a nested folder by its current folder.
+  const matchesSessionFolders = (session: Session) =>
+    matchesFolderFilter(
+      session.transfer?.originDirectory ?? session.directory,
+      session.transfer ? undefined : session.workspaceScope
+    ) && matchesNestedFolderFilter(session.directory);
   const recycleBinEntries = createMemo(() =>
-    (state.recycleBinEntries || []).filter((entry) =>
-      matchesFolderFilter(entry.root?.directory, entry.root?.workspaceScope)
+    (state.recycleBinEntries || []).filter(
+      (entry) =>
+        matchesFolderFilter(entry.root?.directory, entry.root?.workspaceScope) &&
+        matchesNestedFolderFilter(entry.root?.directory)
     )
   );
   const recycleBinSessionIds = createMemo(() => getRecycleBinSessionIds(recycleBinEntries()));
@@ -1540,14 +1605,7 @@ export function SessionListView(props: {
     });
   };
   const visibleSessionsForList = createMemo(() =>
-    state.sessions.filter(
-      (session) =>
-        isVisibleSession(session) &&
-        matchesFolderFilter(
-          session.transfer?.originDirectory ?? session.directory,
-          session.transfer ? undefined : session.workspaceScope
-        )
-    )
+    state.sessions.filter((session) => isVisibleSession(session) && matchesSessionFolders(session))
   );
   createEffect(
     () =>
@@ -1583,12 +1641,7 @@ export function SessionListView(props: {
     const mergedSessions = new Map(resolvedSessions.map((session) => [session.id, session]));
     for (const session of state.sessions) mergedSessions.set(session.id, session);
     return [...mergedSessions.values()].filter(
-      (session) =>
-        isVisibleSession(session) &&
-        matchesFolderFilter(
-          session.transfer?.originDirectory ?? session.directory,
-          session.transfer ? undefined : session.workspaceScope
-        )
+      (session) => isVisibleSession(session) && matchesSessionFolders(session)
     );
   });
   const subagentSessions = createMemo(() =>
@@ -1621,14 +1674,7 @@ export function SessionListView(props: {
     const loadedSessions = new Map(state.sessions.map((session) => [session.id, session]));
     return results
       .map((session) => loadedSessions.get(session.id) ?? session)
-      .filter(
-        (session) =>
-          isVisibleSession(session) &&
-          matchesFolderFilter(
-            session.transfer?.originDirectory ?? session.directory,
-            session.transfer ? undefined : session.workspaceScope
-          )
-      );
+      .filter((session) => isVisibleSession(session) && matchesSessionFolders(session));
   });
   // Only active sessions missing from the loaded pages can appear after loading more. Loaded
   // ones that a folder filter hides, child sessions, and sessions in the Recycle Bin never do.
@@ -1657,7 +1703,8 @@ export function SessionListView(props: {
           !loadedIds.has(session.id) &&
           isPrimarySession(session) &&
           isVisibleSession(session) &&
-          matchesFolderFilter(session.directory, session.workspaceScope)
+          matchesFolderFilter(session.directory, session.workspaceScope) &&
+          matchesNestedFolderFilter(session.directory)
       );
       if (remembered.length === 0) return loaded;
       return [...loaded, ...remembered].toSorted(
@@ -1774,6 +1821,7 @@ export function SessionListView(props: {
       [
         sessionHistoryDirectory(),
         sessionHistoryScope(),
+        selectedNestedFolder(),
         state.sessionList.grouping,
         state.sessionList.groupsPerPage,
         props.sessionFilter,
@@ -1911,19 +1959,33 @@ export function SessionListView(props: {
     }
   );
 
-  createEffect(folderFilter, () => {
-    setActiveGroupedSection(null);
-    setFocusedIndex(-1);
-  });
+  createEffect(
+    () => [folderFilter(), selectedNestedFolder()] as const,
+    () => {
+      setActiveGroupedSection(null);
+      setFocusedIndex(-1);
+    }
+  );
+
+  // Another open folder has other nested folders. A scope change only hides the picker: the
+  // scope picker reports Folder while it reloads after the Active or sub-agent view.
+  createEffect(
+    sessionHistoryDirectory,
+    () => {
+      setNestedFolderFilter(null);
+    },
+    { defer: true }
+  );
 
   createEffect(
     () => {
       const selected = folderFilter();
+      const folders = state.editorContext.workspaceFolders ?? [];
+      // With one folder left, the workspace picker is gone, so its exact filter must not linger.
       return (
         selected &&
-        !(state.editorContext.workspaceFolders ?? []).some((folder) =>
-          isSameWorkspacePath(folder.path, selected)
-        )
+        (folders.length <= 1 ||
+          !folders.some((folder) => isSameWorkspacePath(folder.path, selected)))
       );
     },
     (missing) => {
@@ -2159,7 +2221,7 @@ export function SessionListView(props: {
           (!props.sessionFilter || (activeOnly() && hasUnloadedActiveSessions()))
         }
       >
-        <SessionListContinuation manual={activeOnly()} />
+        <SessionListContinuation manual={activeOnly() || Boolean(selectedNestedFolder())} />
       </Show>
     </div>
   );
@@ -2203,7 +2265,8 @@ export function SessionListView(props: {
             <Show when={expanded()}>
               <div class="session-list-scroll session-list-section-scroll">
                 {renderSessionItems(overflowOtherSessions)}
-                <SessionListContinuation />
+                {/* A nested folder may match few rows per page; load more only on request. */}
+                <SessionListContinuation manual={Boolean(selectedNestedFolder())} />
               </div>
             </Show>
           </div>
@@ -2216,7 +2279,9 @@ export function SessionListView(props: {
               count={recycleBinEntries().length}
               expanded={expanded()}
               onToggle={() => toggleGroupedSection('recycle-bin')}
-              onArchive={() => void emptyRecycleBin()}
+              // Empty removes every folder's entries, so it is unavailable while a nested folder
+              // shows only some of them.
+              onArchive={selectedNestedFolder() ? undefined : () => void emptyRecycleBin()}
               archiveLabel="Empty"
             />
             <Show when={expanded()}>
@@ -2371,6 +2436,9 @@ export function SessionListView(props: {
     if (props.subagentParentId && isResolvingSubagents()) return 'Loading sub-agent sessions…';
     if (props.subagentParentId) return 'No sub-agent sessions';
     if (trimmedSearchQuery() && isSearchingAllSessions()) return 'Searching sessions…';
+    const nestedFolder = selectedNestedFolder();
+    if (trimmedSearchQuery() && nestedFolder && nativeSearchHasMore())
+      return `No matching sessions in ${getDirectoryName(nestedFolder)} among the first ${SESSION_SEARCH_LIMIT} results. Refine the search.`;
     if (trimmedSearchQuery()) return 'No matching sessions';
     if (activeOnly()) return 'No active sessions';
     const label = getSessionListFilterLabel(props.sessionFilter ?? null);
@@ -2418,16 +2486,35 @@ export function SessionListView(props: {
       }}
       onKeyDown={handleKeydown}
     >
-      <SessionListWorkspaceSelector
-        selectedPath={folderFilter()}
-        onSelect={(path) => {
-          setFolderFilter(path);
-          setManualWorkspaceSelection(path !== null);
-          requestWorkspaceSelection(
-            path && !isSameWorkspacePath(path, state.editorContext.workspacePath) ? path : null
-          );
-        }}
-      />
+      <Show
+        when={(state.editorContext.workspaceFolders?.length ?? 0) > 1}
+        fallback={
+          <Show when={nestedFolders().length > 0 ? nestedFolderRoot() : null} keyed>
+            {(root) => (
+              <SessionListWorkspaceSelector
+                folders={nestedFolders()}
+                allLabel={getDirectoryName(root)}
+                allDescription={`${nestedFolders().length} nested ${nestedFolders().length === 1 ? 'folder' : 'folders'} with sessions`}
+                selectedPath={selectedNestedFolder()}
+                onSelect={setNestedFolderFilter}
+              />
+            )}
+          </Show>
+        }
+      >
+        <SessionListWorkspaceSelector
+          folders={state.editorContext.workspaceFolders ?? []}
+          allLabel="Workspace"
+          selectedPath={folderFilter()}
+          onSelect={(path) => {
+            setFolderFilter(path);
+            setManualWorkspaceSelection(path !== null);
+            requestWorkspaceSelection(
+              path && !isSameWorkspacePath(path, state.editorContext.workspacePath) ? path : null
+            );
+          }}
+        />
+      </Show>
       <Show when={shouldShowSearch()}>
         <div class="session-list-search">
           <input

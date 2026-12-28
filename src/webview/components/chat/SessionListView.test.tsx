@@ -11,6 +11,7 @@ import { render } from '@solidjs/web';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Provider, Session } from '../../types';
 import type { SessionDiffSummary } from '../../../shared/protocol';
+import type { SessionListFilter } from '../../lib/session-history';
 import { readSessionListOptions } from '../../../shared/session-list-options';
 import { isRecord } from '../../../shared/type-utils';
 import { client } from '../../lib/client';
@@ -36,6 +37,7 @@ import {
   createStableSessionIndicators,
   sameSessionIndicators,
   arrangeSubagentSessions,
+  getNestedSessionFolders,
   getSessionStatusIndicatorKind,
   getSubagentSessionsForParent,
   isRunningSession,
@@ -1386,6 +1388,281 @@ describe('SessionListView model details', () => {
       flushSolid();
     }
   );
+
+  it('filters a single open folder by its nested folders in nested scope', async () => {
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
+      scope: 'descendants',
+      git: false,
+    });
+    const send = installBridgeSender();
+    openRepoWorkspace();
+    applyState(
+      storePath('sessions', [
+        session('root-session', 5, { directory: '/repo' }),
+        session('app-a-session', 4, { directory: '/repo/app-a' }),
+        session('app-a-docs-session', 3, { directory: '/repo/app-a/docs' }),
+        session('app-b-session', 2, { directory: '/repo/app-b' }),
+        session('moved-session', 1, {
+          directory: '/repo/app-b',
+          transfer: { originDirectory: '/repo', available: true },
+        }),
+        // A folder with only sub-agent sessions has no rows of its own to filter.
+        session('child-session', 0, { directory: '/repo/app-c', parentID: 'root-session' }),
+      ])
+    );
+    const titles = () =>
+      Array.from(container.querySelectorAll('.session-item-title-text')).map(
+        (element) => element.textContent
+      );
+
+    renderSessionList();
+    await vi.waitFor(() =>
+      expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
+    );
+    flushSolid();
+    const selector = container.querySelector('.session-list-workspace-selector')!;
+    expect(selector.textContent).toContain('Folder:');
+    expect(selector.textContent).toContain('repo');
+    expect(titles()).toHaveLength(5);
+
+    click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+    expect(
+      Array.from(selector.querySelectorAll<HTMLElement>('[data-workspace-path]')).map(
+        (option) => option.dataset.workspacePath
+      )
+    ).toEqual(['/repo/app-a', '/repo/app-b']);
+    expect(selector.querySelector('.workspace-popover-all')?.textContent).toContain(
+      '2 nested folders with sessions'
+    );
+
+    click(selector.querySelector<HTMLButtonElement>('[data-workspace-path="/repo/app-b"]')!);
+    expect(titles()).toEqual(['app-b-session', 'moved-session']);
+    expect(selector.querySelector('.workspace-picker-button')?.textContent).toContain('app-b');
+
+    click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+    click(selector.querySelector<HTMLButtonElement>('[data-workspace-path="/repo/app-a"]')!);
+    expect(titles()).toEqual(['app-a-session', 'app-a-docs-session']);
+
+    click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+    click(selector.querySelector<HTMLButtonElement>('.workspace-popover-all')!);
+    expect(titles()).toHaveLength(5);
+    // The nested filter only narrows rows; it never changes the selected workspace folder.
+    expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'workspace/select' }));
+  });
+
+  it('keeps whole-catalog actions manual while a nested folder is selected', async () => {
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
+      scope: 'descendants',
+      git: false,
+    });
+    openRepoWorkspace();
+    const deleted = (id: string, directory: string) => ({
+      rootID: id,
+      root: session(id, 1, { directory }),
+      sessions: [session(id, 1, { directory })],
+      deletedAt: Date.now(),
+      expiresAt: Date.now() + 60_000,
+    });
+    applyState(
+      storePath('sessions', [
+        session('app-a-session', 2, { directory: '/repo/app-a' }),
+        session('app-b-session', 1, { directory: '/repo/app-b' }),
+      ])
+    );
+    applyState(
+      storePath('recycleBinEntries', [
+        deleted('app-a-deleted', '/repo/app-a'),
+        deleted('app-b-deleted', '/repo/app-b'),
+      ])
+    );
+    applyState(storePath('sessionsHasMore', true));
+    try {
+      renderSessionList();
+      await vi.waitFor(() =>
+        expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
+      );
+      flushSolid();
+      const emptyButton = () => container.querySelector('[aria-label^="Empty"]');
+      const more = () => container.querySelector('button[aria-label="Show more sessions"]');
+      expect(emptyButton()).not.toBeNull();
+      expect(more()).toBeNull();
+
+      const selector = container.querySelector('.session-list-workspace-selector')!;
+      click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+      click(selector.querySelector<HTMLButtonElement>('[data-workspace-path="/repo/app-a"]')!);
+
+      // Emptying would also delete app-b's entry, which this view hides.
+      expect(emptyButton()).toBeNull();
+      // A sparse folder must not page through the whole catalog on its own.
+      expect(more()).not.toBeNull();
+    } finally {
+      applyState(storePath('recycleBinEntries', []));
+      applyState(storePath('sessionsHasMore', false));
+    }
+  });
+
+  it('keeps the nested folder after visiting the Active list', async () => {
+    const scope = deferred<{ scope: 'descendants'; git: false }>();
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get')
+      .mockResolvedValueOnce({ scope: 'descendants', git: false })
+      .mockReturnValueOnce(scope.promise);
+    openRepoWorkspace();
+    applyState(
+      storePath('sessions', [
+        session('app-a-session', 2, { directory: '/repo/app-a' }),
+        session('app-b-session', 1, { directory: '/repo/app-b' }),
+      ])
+    );
+    const [filter, setFilter] = createSignal<SessionListFilter | null>(null);
+    cleanup = render(() => <SessionListView sessionFilter={filter()} />, container);
+    flushSolid();
+    await vi.waitFor(() =>
+      expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
+    );
+    flushSolid();
+    let selector = container.querySelector('.session-list-workspace-selector')!;
+    click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+    click(selector.querySelector<HTMLButtonElement>('[data-workspace-path="/repo/app-b"]')!);
+
+    setFilter('active');
+    flushSolid();
+    setFilter(null);
+    flushSolid();
+    scope.resolve({ scope: 'descendants', git: false });
+    await vi.waitFor(() =>
+      expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
+    );
+    flushSolid();
+
+    selector = container.querySelector('.session-list-workspace-selector')!;
+    expect(selector.querySelector('.workspace-picker-button')?.textContent).toContain('app-b');
+    expect(
+      Array.from(container.querySelectorAll('.session-item-title-text')).map(
+        (element) => element.textContent
+      )
+    ).toEqual(['app-b-session']);
+  });
+
+  it('says when a nested folder has no match in a truncated search page', async () => {
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
+      scope: 'descendants',
+      git: false,
+    });
+    vi.spyOn(client.session, 'list').mockResolvedValueOnce({
+      items: [session('app-b-match', 1, { directory: '/repo/app-b', title: 'Radar notes' })],
+      hasMore: true,
+    });
+    openRepoWorkspace();
+    applyState(
+      storePath('sessions', [
+        session('app-a-session', 2, { directory: '/repo/app-a' }),
+        session('app-b-session', 1, { directory: '/repo/app-b' }),
+      ])
+    );
+    renderSessionList();
+    await vi.waitFor(() =>
+      expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
+    );
+    flushSolid();
+    const selector = container.querySelector('.session-list-workspace-selector')!;
+    click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+    click(selector.querySelector<HTMLButtonElement>('[data-workspace-path="/repo/app-a"]')!);
+
+    const search = container.querySelector<HTMLInputElement>('.session-list-search-input')!;
+    search.value = 'radar';
+    search.dispatchEvent(new InputEvent('input', { bubbles: true }));
+    flushSolid();
+
+    await vi.waitFor(() =>
+      expect(container.querySelector('.session-empty')?.textContent).toBe(
+        'No matching sessions in app-a among the first 30 results. Refine the search.'
+      )
+    );
+  });
+
+  it('drops the workspace folder filter when one folder remains open', async () => {
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
+      scope: 'descendants',
+      git: false,
+    });
+    installBridgeSender();
+    const openFolders = (folders: string[]) =>
+      applyState(
+        storePath('editorContext', {
+          workspacePath: '/repo-a',
+          workspaceFolders: folders.map((path) => ({ name: path.slice(1), path })),
+          activeFile: null,
+          selection: null,
+          diagnostics: [],
+        })
+      );
+    openFolders(['/repo-a', '/repo-b']);
+    applyState(
+      storePath('sessions', [
+        session('root-session', 2, { directory: '/repo-a' }),
+        session('app-session', 1, { directory: '/repo-a/app' }),
+      ])
+    );
+    renderSessionList();
+    const selector = container.querySelector('.session-list-workspace-selector')!;
+    click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+    click(selector.querySelector<HTMLButtonElement>('[data-workspace-path="/repo-a"]')!);
+
+    openFolders(['/repo-a']);
+    flushSolid();
+
+    await vi.waitFor(() =>
+      expect(
+        Array.from(container.querySelectorAll('.session-item-title-text')).map(
+          (element) => element.textContent
+        )
+      ).toEqual(['root-session', 'app-session'])
+    );
+  });
+
+  it('lists each direct child folder that holds sessions once', () => {
+    const at = (directory: string, parentID?: string) => ({ directory, parentID });
+    expect(
+      getNestedSessionFolders('/repo/', [
+        at('/repo'),
+        at('/repo/b/docs'),
+        at('/repo/a'),
+        at('/repo/b'),
+        at('/other/c'),
+        at('/repo/child-only', 'parent'),
+      ])
+    ).toEqual([
+      { name: 'a', path: '/repo/a' },
+      { name: 'b', path: '/repo/b' },
+    ]);
+    // Case variants of one Windows folder make a single entry.
+    expect(
+      getNestedSessionFolders('C:\\Repo', [
+        at('c:\\repo\\App\\src'),
+        at('C:\\Repo\\app'),
+        at('C:\\Repo'),
+      ])
+    ).toEqual([{ name: 'App', path: 'C:\\Repo\\App' }]);
+  });
+
+  it('does not offer nested folders in folder scope', async () => {
+    const getScope = vi
+      .spyOn(client.opencode.sessionHistoryScope, 'get')
+      .mockResolvedValue({ scope: 'directory', git: false });
+    openRepoWorkspace();
+    applyState(
+      storePath('sessions', [
+        session('root-session', 2, { directory: '/repo' }),
+        session('app-a-session', 1, { directory: '/repo/app-a' }),
+      ])
+    );
+
+    renderSessionList();
+    await vi.waitFor(() => expect(getScope).toHaveBeenCalledWith('/repo'));
+    flushSolid();
+
+    expect(container.querySelector('.session-list-workspace-selector')).toBeNull();
+  });
 
   it('shows folder scope only after selecting a folder in a multi-root workspace', async () => {
     const onPrimarySessionsCountChange = vi.fn();

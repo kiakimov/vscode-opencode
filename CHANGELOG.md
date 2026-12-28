@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.4 - December 2026
+
+### Features
+
+- With one folder open, such as a folder of repositories, and **Nested** or **Project** session history, a **Folder** picker above the session search narrows the list to one child folder that has sessions. The first entry, named after the open folder, shows them all. New chats still start in the open folder.
+
 ## 3.2.3 - December 2026
 
 ### Fixes

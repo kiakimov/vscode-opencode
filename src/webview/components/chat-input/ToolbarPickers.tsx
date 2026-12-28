@@ -180,6 +180,8 @@ export function WorkspacePicker(props: {
   showIcon?: boolean;
   showPicker: boolean;
   allLabel?: string;
+  /** Replaces the folder count under the all-folders entry and in its tooltip. */
+  allDescription?: string;
   popoverTitle?: string;
   onToggle: () => void;
   onSelect: (path: string) => void;
@@ -206,6 +208,7 @@ export function WorkspacePicker(props: {
     const folder = selected();
     if (folder) return folder.path;
     if (!props.onSelectAll) return 'Select workspace folder';
+    if (props.allDescription) return props.allDescription;
     return `${props.folders.length} ${props.folders.length === 1 ? 'folder' : 'folders'} in workspace`;
   };
   let popupEl: HTMLDivElement | undefined;
@@ -309,8 +312,8 @@ export function WorkspacePicker(props: {
                   {props.allLabel ?? 'All folders'}
                 </span>
                 <span class="workspace-popover-path block truncate text-[10px] text-vscode-muted">
-                  {props.folders.length} workspace{' '}
-                  {props.folders.length === 1 ? 'folder' : 'folders'}
+                  {props.allDescription ??
+                    `${props.folders.length} workspace ${props.folders.length === 1 ? 'folder' : 'folders'}`}
                 </span>
               </span>
             </button>
