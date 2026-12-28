@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.1 - December 2026
+
+### Fixes
+
+- **Move to Archive** now closes the session's chat, like **Close session** and **Move to Recycle Bin**, both in a regular chat tab and in the single chat tab. The **Active** list stays as it was, because tabs do not change it.
+- The OpenCode log names the type of a rejected webview message, and says when opening a session reveals a chat that is already open instead of opening a new tab.
+
 ## 3.3.0 - December 2026
 
 ### Features

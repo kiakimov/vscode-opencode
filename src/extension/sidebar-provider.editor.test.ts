@@ -4464,6 +4464,78 @@ describe('SidebarProvider editor panels', () => {
     expect(unrelated.panel.dispose).not.toHaveBeenCalled();
   });
 
+  const closingSessionRequests = [
+    ['Close session', '/opencode/session/session-1/working?directory=%2Frepo', { active: false }],
+    [
+      'Move to Archive',
+      '/opencode/session/session-1/archive?directory=%2Frepo',
+      { archived: true },
+    ],
+  ] as const;
+
+  it.each(closingSessionRequests)(
+    'closes the session chat in the single chat tab on %s',
+    async (_label, path, body) => {
+      const vscode = getVscodeMock();
+      const { provider, server } = await createSidebarProviderInstance({ singleChatTab: true });
+      const { posted } = attachTestView(provider);
+      const editor = createPanel();
+      vscode.window.createWebviewPanel.mockReturnValue(editor.panel);
+      const sent = () =>
+        editor.panel.webview.postMessage.mock.calls.map(
+          ([message]) => message as { type: string; id: string }
+        );
+      try {
+        await provider.openSessionInEditor('session-1', undefined, undefined, undefined, '/repo');
+        editor.receive({ type: 'container-ready', instanceId: 'first' });
+        await provider.openSessionInEditor('session-2', undefined, undefined, undefined, '/repo');
+        const [first] = sent()
+          .filter((message) => message.type === 'show')
+          .map((message) => message.id);
+        server.request.mockResolvedValue({ id: 'session-1', directory: '/repo' });
+
+        await provider.handleMessage({
+          type: 'api/request',
+          payload: { id: 1, method: 'POST', path, body },
+        });
+
+        expect(sent()).toContainEqual(expect.objectContaining({ type: 'remove', id: first }));
+        // The shared tab stays open for the other session.
+        expect(editor.panel.dispose).not.toHaveBeenCalled();
+        const tabs = posted.filter(
+          (message) => (message as { type?: string }).type === 'editor-tabs/state'
+        );
+        expect(tabs.at(-1)).toMatchObject({ payload: { openSessionIds: ['session-2'] } });
+      } finally {
+        await provider.dispose();
+      }
+    }
+  );
+
+  it.each(closingSessionRequests)(
+    'closes the regular session tab on %s',
+    async (_label, path, body) => {
+      const { provider, server } = await createSidebarProviderInstance();
+      attachTestView(provider);
+      const target = createPanel();
+      const unrelated = createPanel();
+      getVscodeMock()
+        .window.createWebviewPanel.mockReturnValueOnce(target.panel)
+        .mockReturnValueOnce(unrelated.panel);
+      await provider.openSessionInEditor('session-1', undefined, undefined, undefined, '/repo');
+      await provider.openSessionInEditor('session-2', undefined, undefined, undefined, '/repo');
+      server.request.mockResolvedValue({ id: 'session-1', directory: '/repo' });
+
+      await provider.handleMessage({
+        type: 'api/request',
+        payload: { id: 1, method: 'POST', path, body },
+      });
+
+      expect(target.panel.dispose).toHaveBeenCalledOnce();
+      expect(unrelated.panel.dispose).not.toHaveBeenCalled();
+    }
+  );
+
   describe('tab menu session actions', () => {
     /** Answers session lookups as OpenCode would, with parent links the extension has not seen. */
     function mockSessionTree(

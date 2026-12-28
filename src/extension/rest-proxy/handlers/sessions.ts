@@ -90,6 +90,9 @@ export function matchSessionChanges(
         archiveRequest.sessionID,
         archiveRequest.archived
       );
+      // Like Close session and the Recycle Bin, Archive closes the session's chat, in a regular
+      // or the single chat tab. Tabs do not change the Active list, so Archive leaves it as is.
+      if (archiveRequest.archived) callbacks.closeSessionEditors?.([archiveRequest.sessionID]);
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 

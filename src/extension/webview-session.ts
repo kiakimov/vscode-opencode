@@ -27,7 +27,7 @@ import type {
   WebviewInstanceContext,
 } from '../shared/protocol';
 import type { ExtensionConfigState } from '../shared/provider-limit-config';
-import { isObject } from '../shared/type-utils';
+import { asRecord, isObject, isString } from '../shared/type-utils';
 import { isSameWorkspacePath } from '../shared/workspace-path';
 
 export type WebviewHost = vscode.WebviewView | vscode.WebviewPanel;
@@ -868,7 +868,10 @@ export class WebviewSession {
         return;
       const message = parseWebviewMessage(raw);
       if (!message) {
-        logger.warn('Ignoring invalid webview message');
+        // Name only the type; the payload can hold prompt text or paths.
+        const type = asRecord(raw)?.type;
+        const label = isString(type) ? type.slice(0, 80).replace(/[^\w/.-]/g, '?') : '';
+        logger.warn(`Ignoring invalid webview message${label ? `: ${label}` : ''}`);
         return;
       }
       let requestGeneration = generation;

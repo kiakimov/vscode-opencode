@@ -1016,7 +1016,10 @@ describe('WebviewSession', () => {
       type: 'ready',
       payload: { documentId: session.getRequestGeneration() },
     });
-    expect(loggerMock.warn).toHaveBeenCalledWith('Ignoring invalid webview message');
+    // The type names the rejected message without logging its payload.
+    expect(loggerMock.warn).toHaveBeenCalledWith(
+      'Ignoring invalid webview message: invalid/message'
+    );
   });
 
   it('forwards a parsed Ralph start message to the message handler', async () => {

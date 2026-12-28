@@ -46,12 +46,16 @@ describe('RestProxy sessions', () => {
   });
 
   it('updates archived sessions and rejects malformed archive requests', async () => {
-    const { proxy, callbacks } = createProxy();
+    const closeSessionEditors = vi.fn();
+    const { proxy, callbacks } = createProxy({ closeSessionEditors });
 
     await proxy.handleRequest(
       makePayload(12, 'POST', '/opencode/session/session-1/archive', { archived: true })
     );
     expect(callbacks.archivedSessions.setMarked).toHaveBeenCalledWith('session-1', true);
+    // Archiving closes the session's tabs but keeps the Active list, which tabs do not change.
+    expect(closeSessionEditors).toHaveBeenCalledExactlyOnceWith(['session-1']);
+    expect(callbacks.workingSessions.setPinned).not.toHaveBeenCalled();
     expect(callbacks.ensureServerStarted).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 12, data: ['session-1'] });
 
@@ -60,6 +64,12 @@ describe('RestProxy sessions', () => {
     );
     expect(callbacks.archivedSessions.setMarked).toHaveBeenCalledTimes(1);
     expectApiResponse(callbacks, { id: 13, error: 'Invalid archive request' });
+
+    // Moving a session out of Archive does not close it.
+    await proxy.handleRequest(
+      makePayload(14, 'POST', '/opencode/session/session-1/archive', { archived: false })
+    );
+    expect(closeSessionEditors).toHaveBeenCalledOnce();
   });
 
   it.each([

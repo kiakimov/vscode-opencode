@@ -2040,6 +2040,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const key = this.sessionEditorKey(rootId, workspacePath);
     const existing = this.editorPanels.get(key);
     if (existing) {
+      // Opening shows no new tab here; the log tells a stale chat from a hidden one.
+      logger.info(
+        `Session ${sessionId} already has a chat; revealing it (${this.describeEditorHost(existing)})`
+      );
       existing.panel.reveal(existing.panel.viewColumn, false);
       if (existing.route.type !== 'session' || existing.route.sessionId !== sessionId) {
         const nextRoute: WebviewRoute = {
@@ -2290,17 +2294,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     const frameNonce = chatTab?.nonce;
     if (this.disposing) return;
     const key = this.editorKey(route, viewId);
-    const existing = this.editorPanels.get(key);
+    const existing =
+      this.editorPanels.get(key) ??
+      [...this.editorPanels.values()].find((endpoint) => endpoint.viewId === viewId);
     if (existing) {
+      logger.info(
+        `Dropping a new chat: the same chat is already open (${this.describeEditorHost(existing)})`
+      );
       existing.panel.reveal(existing.panel.viewColumn, false);
-      panel.dispose();
-      return;
-    }
-    const existingView = [...this.editorPanels.values()].find(
-      (endpoint) => endpoint.viewId === viewId
-    );
-    if (existingView) {
-      existingView.panel.reveal(existingView.panel.viewColumn, false);
       panel.dispose();
       return;
     }
@@ -2799,6 +2800,14 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
 
   private routeRootSessionId(route: WebviewRoute | undefined) {
     return route?.type === 'session' ? route.rootSessionId || route.sessionId : null;
+  }
+
+  /** Names where a chat lives, for logs about opening that shows no new tab. */
+  private describeEditorHost(endpoint: EditorEndpoint) {
+    if (this.singleChatTab?.owns(endpoint.viewId)) {
+      return endpoint.panel.visible ? 'shown in the single chat tab' : 'in the single chat tab';
+    }
+    return endpoint.panel.visible ? 'visible tab' : 'hidden tab';
   }
 
   private closeSessionEditors(sessionIds: readonly string[]) {
