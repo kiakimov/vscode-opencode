@@ -63,7 +63,8 @@ export function createComposerModel(options: ModelOptions) {
     }
 
     const latestAuto = getLatestAssistantMessageInfo(state.messages);
-    if (latestAuto) {
+    // A turn that named no model, such as an interrupted V2 turn, falls back to the default.
+    if (latestAuto?.providerID && latestAuto.modelID) {
       const provider = state.providers.find((item) => item.id === latestAuto.providerID);
       const model = provider?.models[latestAuto.modelID];
       return {

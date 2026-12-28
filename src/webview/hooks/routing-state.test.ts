@@ -621,6 +621,59 @@ describe('routing-state helpers', () => {
     expect(deriveSelectedAgentFromMessages(messages)).toBe('build');
   });
 
+  it('derives no model from a latest turn without a model route', () => {
+    const assistant = (id: string, providerID: string, modelID: string) => ({
+      info: {
+        id,
+        sessionID: 'session-1',
+        role: 'assistant' as const,
+        time: { created: 1 },
+        parentID: 'user-1',
+        modelID,
+        providerID,
+        agent: 'build',
+        mode: 'default' as const,
+        path: { cwd: '/repo', root: '/repo' },
+        cost: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } },
+      },
+      parts: [],
+    });
+
+    const user = (model: { providerID: string; modelID: string }) => ({
+      info: {
+        id: 'user-1',
+        sessionID: 'session-1',
+        role: 'user' as const,
+        time: { created: 1 },
+        agent: 'build',
+        model,
+      },
+      parts: [],
+    });
+
+    // V2 projects an interrupted turn that named no model with empty IDs. The older response
+    // may predate a model switch, so the session's own model must decide instead.
+    expect(
+      deriveSelectedModelFromMessages([
+        assistant('served', 'openai', 'gpt-4o'),
+        assistant('interrupted', '', ''),
+      ])
+    ).toBeNull();
+    expect(
+      deriveSelectedModelFromMessages([
+        assistant('served', 'openai', 'gpt-4o'),
+        user({ providerID: '', modelID: '' }),
+      ])
+    ).toBeNull();
+    expect(
+      deriveSelectedModelFromMessages([
+        assistant('served', 'openai', 'gpt-4o'),
+        user({ providerID: 'anthropic', modelID: 'opus' }),
+      ])
+    ).toEqual({ providerID: 'anthropic', modelID: 'opus' });
+  });
+
   it('derives the selected model and reasoning variant from session metadata', () => {
     expect(
       deriveSelectedModelFromSession({

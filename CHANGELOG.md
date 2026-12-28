@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.3 - December 2026
+
+### Fixes
+
+- After an interrupted or failed turn that named no model, opening the session restores its own model, and the composer and the sub-agent footer show the session's or the default model. Before, the composer could show **Model**, the footer lost the model name, and the session could restore an empty model.
+
 ## 3.3.2 - December 2026
 
 ### Fixes

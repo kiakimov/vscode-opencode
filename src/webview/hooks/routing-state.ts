@@ -25,9 +25,12 @@ export function deriveSelectedModelFromMessages(messages: readonly MessageEntry[
   for (let index = messages.length - 1; index >= 0; index -= 1) {
     const message = messages[index]?.info;
     if (!message) continue;
+    // V2 gives a record that named no model, such as an interrupted turn, empty IDs. An older
+    // record may predate a model switch, so the session's own model must decide instead.
     if (message.role === 'user') {
-      return message.model;
+      return message.model?.providerID && message.model.modelID ? message.model : null;
     }
+    if (!message.providerID || !message.modelID) return null;
     return {
       providerID: message.providerID,
       modelID: message.modelID,

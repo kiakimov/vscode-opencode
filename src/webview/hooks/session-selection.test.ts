@@ -4,6 +4,7 @@ import {
   selectSessionWithDependencies,
   syncSessionMessagesWithDependencies,
 } from './session/session-selection';
+import { deriveSelectedModelFromMessages as deriveModelFromMessages } from './routing-state';
 import { deferred } from '../test-fixtures';
 import { waitFor } from './wait-for.test-support';
 
@@ -324,6 +325,29 @@ describe('session-selection helpers', () => {
     await selectSessionWithDependencies(deps, { next: () => 1 }, 'session-1');
     expect(deps.applySelectedModel).toHaveBeenLastCalledWith(model, 'session-1');
     expect(deps.applySelectedAgent).toHaveBeenLastCalledWith('plan', 'session-1');
+  });
+
+  it('loads the session model when the latest turn was interrupted without a model', async () => {
+    // V2 projects the interrupted turn with empty IDs. The older response used the model the
+    // session had before another client switched it, so the session model must win.
+    const served = assistantMessage('served');
+    const interrupted = { ...assistantMessage('interrupted'), providerID: '', modelID: '' };
+    const deps = createSelectionDependencies({
+      getActiveSessionId: () => 'session-1',
+      deriveSelectedModelFromMessages: deriveModelFromMessages,
+      loadSession: async (id) => ({
+        session: {
+          ...loadedSession(id).session,
+          model: { providerID: 'anthropic', id: 'opus' },
+        },
+        messages: [served, interrupted].map((info) => ({ info, parts: [] })),
+      }),
+    });
+    await selectSessionWithDependencies(deps, { next: () => 1 }, 'session-1');
+    expect(deps.applySelectedModel).toHaveBeenLastCalledWith(
+      { providerID: 'anthropic', modelID: 'opus', variant: undefined },
+      'session-1'
+    );
   });
 
   it('keeps a persisted selection over session and message models', async () => {
