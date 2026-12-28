@@ -243,6 +243,8 @@ export interface RestProxyCallbacks {
     directory: string,
     originDirectory?: string
   ): Promise<void>;
+  /** Tells only this view the current folder of a conversation it may access there. */
+  sessionRelocated?(sessionID: string, directory: string): void;
   getTransferredSessions?(
     roots: readonly string[],
     options?: { includeHidden?: boolean }

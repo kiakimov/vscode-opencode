@@ -22,6 +22,7 @@ import type {
   SiblingWorkspaceAlert,
 } from '../shared/protocol';
 import type { SessionStateManager } from './session-state-manager';
+import type { RestProxyCallbacks } from './rest-proxy/types';
 import { parseExtensionMessage } from '../shared/extension-message';
 import { asRecord } from '../shared/type-utils';
 
@@ -1268,6 +1269,44 @@ describe('SidebarProvider editor panels', () => {
       await provider.dispose();
     }
   });
+  it('refreshes only the requesting tab when a request finds a moved conversation', async () => {
+    const { provider } = await createSidebarProviderInstance();
+    const requesting = createPanel();
+    const other = createPanel();
+    getVscodeMock()
+      .window.createWebviewPanel.mockReturnValueOnce(requesting.panel)
+      .mockReturnValueOnce(other.panel);
+    try {
+      await provider.openSessionInEditor('session-1', undefined, undefined, undefined, '/repo');
+      await provider.openSessionInEditor('session-2', undefined, undefined, undefined, '/repo');
+      await waitFor(() => expect(other.panel.webview.html).toContain('documentId'));
+      requesting.ready();
+      other.ready();
+      const { endpoints } = provider as unknown as {
+        endpoints: Set<{
+          surface: string;
+          route: { type: string; sessionId?: string };
+          restProxy: { callbacks: RestProxyCallbacks };
+        }>;
+      };
+      const endpoint = [...endpoints].find(
+        (entry) => entry.surface === 'editor' && entry.route.sessionId === 'session-1'
+      );
+      requesting.panel.webview.postMessage.mockClear();
+      other.panel.webview.postMessage.mockClear();
+
+      endpoint?.restProxy.callbacks.sessionRelocated?.('session-1', '/repo/nested');
+
+      expect(requesting.panel.webview.postMessage).toHaveBeenCalledExactlyOnceWith({
+        type: 'session/transferred',
+        payload: { sessionId: 'session-1', directory: '/repo/nested', available: true },
+      });
+      expect(other.panel.webview.postMessage).not.toHaveBeenCalled();
+    } finally {
+      await provider.dispose();
+    }
+  });
+
   it('opens a session by ID in an editor tab for its recorded workspace', async () => {
     const { provider, server, contextProvider } = await createSidebarProviderInstance();
     const { posted } = attachTestView(provider);

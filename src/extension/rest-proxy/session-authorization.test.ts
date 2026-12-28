@@ -7,6 +7,7 @@ import {
   createCallbacks,
   serverWith,
   callbackPart,
+  createSessionStateManager,
   openSiblingRoots,
   openUnsavedSiblingWorkspace,
   siblingRootsContextProvider,
@@ -810,6 +811,122 @@ describe('RestProxy session-authorization', () => {
     expect(sessionTransferred).toHaveBeenCalledExactlyOnceWith('session-1', '/outside', '/repo');
     expectApiResponse(callbacks, { id: 9001, error: 'Conversation moved to /outside. Try again.' });
     expect(serverRequest.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+  });
+
+  function createNestedMoveProxy(roots: string[], hidden = false) {
+    const sessionTransferred = vi.fn(async () => {});
+    const sessionRelocated = vi.fn();
+    const moved = { id: 'moved', projectID: 'project-2', directory: '/repo/nested' };
+    const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async (method, path) => {
+      const url = new URL(path, 'http://localhost');
+      if (url.pathname === '/experimental/session') return [moved];
+      if (url.pathname === '/experimental/worktree') return [];
+      if (url.pathname === '/session/moved' && method === 'GET') return moved;
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+    const { proxy, callbacks } = createProxy({
+      sessionTransferred,
+      sessionRelocated,
+      server: callbackPart('server', { request: serverRequest }),
+      sessionState: createSessionStateManager(),
+      sessionTrash: callbackPart('sessionTrash', {
+        isHidden: vi.fn((sessionID: string) => hidden && sessionID === 'moved'),
+      }),
+      getSessionHistoryScope: () => 'descendants',
+    });
+    callbacks.contextProvider.context.workspaceFolders = roots.map((path) => ({
+      name: path,
+      path,
+    }));
+    vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      roots.includes(path) ? path : null
+    );
+    return { proxy, callbacks, serverRequest, sessionTransferred, sessionRelocated };
+  }
+
+  it.each([
+    ['the old folder', ['/repo'], '?directory=%2Frepo'],
+    ['no folder', ['/repo'], ''],
+    ['another open folder', ['/repo', '/repo-b'], '?directory=%2Frepo-b'],
+  ])(
+    'refreshes only this view for a nested move when a prompt uses %s',
+    async (_label, roots, query) => {
+      const { proxy, callbacks, serverRequest, sessionTransferred, sessionRelocated } =
+        createNestedMoveProxy(roots);
+      await proxy.handleRequest(makePayload(1, 'GET', '/session?limit=50'));
+
+      await proxy.handleRequest(
+        makePayload(2, 'POST', `/session/moved/prompt_async${query}`, { parts: [] })
+      );
+
+      expect(sessionRelocated).toHaveBeenCalledExactlyOnceWith('moved', '/repo/nested');
+      // The request does not prove the origin, so no move link is recorded.
+      expect(sessionTransferred).not.toHaveBeenCalled();
+      expectLastApiResponse(callbacks, {
+        id: 2,
+        error: 'Conversation moved to /repo/nested. Try again.',
+      });
+      expect(serverRequest.mock.calls.every(([method]) => method === 'GET')).toBe(true);
+    }
+  );
+
+  it('does not reveal the current folder of a hidden nested session', async () => {
+    const { proxy, callbacks, sessionTransferred, sessionRelocated } = createNestedMoveProxy(
+      ['/repo'],
+      true
+    );
+    await proxy.handleRequest(makePayload(1, 'GET', '/session?limit=50'));
+
+    await proxy.handleRequest(
+      makePayload(2, 'POST', '/session/moved/prompt_async?directory=%2Frepo', { parts: [] })
+    );
+
+    expect(sessionRelocated).not.toHaveBeenCalled();
+    expect(sessionTransferred).not.toHaveBeenCalled();
+    expectLastApiResponse(callbacks, { id: 2, error: '404 Session not found' });
+  });
+
+  it('refreshes only this view for a recorded move into another open folder', async () => {
+    const roots = ['/repo', '/other'];
+    const sessionTransferred = vi.fn(async () => {});
+    const sessionRelocated = vi.fn();
+    const moved: Session = {
+      id: 'moved',
+      projectID: 'project-1',
+      directory: '/other',
+      title: 'Moved conversation',
+      version: '2',
+      time: { created: 1, updated: 2 },
+    };
+    const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async (method, path) => {
+      if (method === 'GET' && new URL(path, 'http://localhost').pathname === '/session/moved')
+        return moved;
+      throw new Error(`Unexpected request: ${method} ${path}`);
+    });
+    const { callbacks, proxy } = createProxy({
+      sessionTransferred,
+      sessionRelocated,
+      server: callbackPart('server', { request: serverRequest }),
+      sessionState: createSessionStateManager(),
+      getTransferredSessions: (): Session[] => [
+        { ...moved, transfer: { originDirectory: '/repo', available: true } },
+      ],
+    });
+    callbacks.contextProvider.context.workspaceFolders = roots.map((path) => ({
+      name: path,
+      path,
+    }));
+    vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      roots.includes(path) ? path : null
+    );
+
+    await proxy.handleRequest(
+      makePayload(1, 'POST', '/session/moved/prompt_async?directory=%2Frepo', { parts: [] })
+    );
+
+    expect(sessionRelocated).toHaveBeenCalledExactlyOnceWith('moved', '/other');
+    expect(sessionTransferred).not.toHaveBeenCalled();
+    expectLastApiResponse(callbacks, { id: 1, error: 'Conversation moved to /other. Try again.' });
   });
 
   it('does not reveal a foreign session destination as a transfer', async () => {

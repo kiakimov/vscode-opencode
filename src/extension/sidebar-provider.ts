@@ -1310,6 +1310,13 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       },
       sessionTransferred: (sessionID, directory, originDirectory) =>
         this.handleSessionTransfer(sessionID, directory, undefined, originDirectory),
+      sessionRelocated: (sessionID, directory) => {
+        if (this.disposing) return;
+        endpointRef.endpoint?.bridge.post({
+          type: 'session/transferred',
+          payload: { sessionId: sessionID, directory, available: true },
+        });
+      },
       getTransferredSessions: (roots, options) =>
         this.sessionTransferCatalog.list(this.server.url ?? '', roots, options).map((session) => ({
           ...session,

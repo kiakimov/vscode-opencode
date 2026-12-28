@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.3 - December 2026
+
+### Fixes
+
+- After a conversation moves to a folder that this window can open, such as a subfolder of the open folder, sending no longer fails with **404 Session not found**. The chat says that the conversation moved and switches to its new folder, so **Retry** sends there.
+
 ## 3.2.2 - December 2026
 
 ### Fixes

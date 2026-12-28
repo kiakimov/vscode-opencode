@@ -2341,8 +2341,16 @@ export class SessionCatalog {
     const knownDirectory = this.sessionDirectories.get(sessionID);
     const directory = await this.lookupSessionDirectory(sessionID, lookupDirectory);
     if (!isSameWorkspacePath(directory, workspacePath)) {
-      if (directory && isSameWorkspacePath(knownDirectory, workspacePath)) {
+      // A hidden session's current folder is never disclosed.
+      if (!directory || this.isHiddenSession(sessionID)) throw new Error('404 Session not found');
+      if (isSameWorkspacePath(knownDirectory, workspacePath)) {
         await this.callbacks.sessionTransferred?.(sessionID, directory, knownDirectory);
+        throw new Error(`Conversation moved to ${directory}. Try again.`);
+      }
+      // The view may still use the old folder after this host recorded the move. The request
+      // does not prove where the conversation came from, so only refresh this view.
+      if (this.canAccessCurrentSessionDirectory(sessionID, directory)) {
+        this.callbacks.sessionRelocated?.(sessionID, directory);
         throw new Error(`Conversation moved to ${directory}. Try again.`);
       }
       throw new Error('404 Session not found');
@@ -2419,6 +2427,24 @@ export class SessionCatalog {
     return Boolean(
       authorizedDirectory &&
       (!directory || isSameWorkspacePath(authorizedDirectory.directory, directory))
+    );
+  }
+
+  /**
+   * Whether this view may use the conversation in its current folder: through a catalog or
+   * verified grant, or through its own available move link. Any open folder alone is not enough.
+   */
+  private canAccessCurrentSessionDirectory(sessionID: string, directory: string) {
+    if (this.isAuthorizedSessionDirectory(sessionID, directory)) return true;
+    return Boolean(
+      this.callbacks
+        .getTransferredSessions?.(this.getOpenWorkspaceRoots())
+        .some(
+          (link) =>
+            link.id === sessionID &&
+            isSameWorkspacePath(link.directory, directory) &&
+            link.transfer?.available === true
+        )
     );
   }
 

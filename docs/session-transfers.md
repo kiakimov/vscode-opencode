@@ -90,8 +90,13 @@ explanation.
   that folder in a new VS Code window. The originating project can still open the conversation's history.
   This action does not change the server session, permissions, messages, or timestamps.
 - A known session read or activation which discovers directory drift reports a transfer rather than
-  a missing conversation. Unrelated out-of-workspace sessions still receive the existing not-found
-  response, and workspace authorization is not widened.
+  a missing conversation. A request, such as a prompt, that still uses the old folder after the host
+  recorded the move also reports a transfer when this view may access the destination through a
+  catalog grant, a verified grant, or its own available move link. Such a request does not prove
+  the origin, so the host only refreshes the requesting view. It records no move link and does not
+  invalidate other catalogs. Hidden sessions, unrelated out-of-workspace sessions, and any other
+  open folder still receive the existing not-found response, and workspace authorization is not
+  widened.
 
 Focused regressions cover host routing, stale events, workspace boundaries, bridge state, preserved
 drafts, disabled sends, and the open-folder action. These tests use fixture servers and stores, not
