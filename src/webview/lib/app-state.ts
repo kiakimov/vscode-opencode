@@ -171,6 +171,8 @@ export interface AppState {
   pinnedSessionIds: string[];
   /** Sessions marked to come back to; the host clears a marker on the session's next prompt. */
   todoSessionIds: string[];
+  /** Sessions moved to Archive by hand; the host clears a mark on the session's next prompt. */
+  archivedSessionIds: string[];
   workingSessionIds: string[];
   /** Sessions marked Active from rows outside the loaded catalog, such as search results. */
   workingSessionRecords: Session[];
@@ -536,6 +538,7 @@ export function createAppState(): AppStateInstance {
     pendingSessionSelectionId: null,
     pinnedSessionIds: initialWebviewState.pinnedSessionIds ?? [],
     todoSessionIds: initialWebviewState.todoSessionIds ?? [],
+    archivedSessionIds: initialWebviewState.archivedSessionIds ?? [],
     workingSessionIds: initialWebviewState.workingSessionIds ?? [],
     workingSessionRecords: [],
     pendingQuestionSessionIds: [],

@@ -812,6 +812,30 @@ describe('groupSessions', () => {
     expect(groups.surfacedOther).toEqual(sessions);
     expect(groups.overflowOther).toEqual([]);
   });
+
+  it('puts a recent session moved to Archive by hand in Archive unless it needs a status section', () => {
+    const sessions = [
+      session('recent', now - 1_000),
+      session('archived', now - 2_000),
+      session('archived-running', now - 3_000),
+    ];
+    const groups = groupSessions(
+      sessions,
+      (sessionId) => sessionId === 'archived-running',
+      () => false,
+      () => false,
+      () => false,
+      now,
+      () => false,
+      [],
+      2,
+      (sessionId) => sessionId.startsWith('archived')
+    );
+
+    expect(groups.surfacedOther.map((item) => item.id)).toEqual(['recent']);
+    expect(groups.overflowOther.map((item) => item.id)).toEqual(['archived']);
+    expect(groups.running.map((item) => item.id)).toEqual(['archived-running']);
+  });
 });
 
 describe('empty session visibility', () => {

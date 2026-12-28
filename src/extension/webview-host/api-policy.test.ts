@@ -121,6 +121,8 @@ describe('API route policy', () => {
     expect(isAllowedApiRequest('POST', '/opencode/session/session-1/pin')).toBe(true);
     expect(isAllowedApiRequest('POST', '/opencode/session/session-1/todo')).toBe(true);
     expect(isAllowedApiRequest('GET', '/opencode/session/session-1/todo')).toBe(false);
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/archive')).toBe(true);
+    expect(isAllowedApiRequest('GET', '/opencode/session/session-1/archive')).toBe(false);
     expect(isAllowedApiRequest('POST', '/opencode/session/session-1/rename-if-untitled')).toBe(
       true
     );

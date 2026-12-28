@@ -151,7 +151,11 @@ import type { ProviderSignatureFileSystem } from './provider-file-refresh-contro
 import { ProviderLimitService } from './provider-limits/service';
 import { ProviderLimitStatusBar } from './provider-limits/status-bar';
 import { PinnedSessionManager } from './pinned-session-manager';
-import { TodoSessionManager } from './todo-session-manager';
+import {
+  ARCHIVED_SESSIONS_KEY,
+  SessionMarkManager,
+  TODO_SESSIONS_KEY,
+} from './session-mark-manager';
 import { QueuedMessageStore } from './queued-message-store';
 import { PromptCacheLearner } from './prompt-cache-learning';
 import { PromptCacheObserver } from './prompt-cache-observer';
@@ -320,7 +324,8 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
   private nativeNotificationErrorShown = false;
   private readonly sessionTrash: SessionTrashManager;
   private readonly pinnedSessions: PinnedSessionManager;
-  private readonly todoSessions: TodoSessionManager;
+  private readonly todoSessions: SessionMarkManager;
+  private readonly archivedSessions: SessionMarkManager;
   private readonly workingSessions: PinnedSessionManager;
   /** Server whose missing working sessions are hidden or being checked. */
   private checkedWorkingSessionsUrl: string | undefined;
@@ -512,9 +517,16 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       // independently of whether its original response is still being awaited.
       this.post({ type: 'pinned-sessions/sync', payload: { sessionIds } });
     });
-    this.todoSessions = new TodoSessionManager(persistence, (sessionIds) => {
+    this.todoSessions = new SessionMarkManager(persistence, TODO_SESSIONS_KEY, (sessionIds) => {
       this.post({ type: 'todo-sessions/sync', payload: { sessionIds } });
     });
+    this.archivedSessions = new SessionMarkManager(
+      persistence,
+      ARCHIVED_SESSIONS_KEY,
+      (sessionIds) => {
+        this.post({ type: 'archived-sessions/sync', payload: { sessionIds } });
+      }
+    );
     this.workingSessions = new PinnedSessionManager(
       persistence,
       (sessionIds) => {
@@ -1029,6 +1041,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         sessionReadState: () => this.sessionReadState.list(),
         sessionPlanAgents: () => this.sessionPlanState.listAgents(),
         todoSessionIds: () => this.todoSessions.list(),
+        archivedSessionIds: () => this.archivedSessions.list(),
         workingSessionIds: () => this.workingSessions.list(),
         sessionModelMigrationPending: () => this.sessionSelectedModels.needsMigration(),
         modelPreferences: () =>
@@ -1090,6 +1103,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
       sessionTrash: this.sessionTrash,
       pinnedSessions: this.pinnedSessions,
       todoSessions: this.todoSessions,
+      archivedSessions: this.archivedSessions,
       workingSessions: this.workingSessions,
       reviewComments: this.reviewComments,
       closeSessionEditors: (sessionIds) => this.closeSessionEditors(sessionIds),
@@ -2934,7 +2948,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
           status.type === 'busy' && status.background === true && !!status.backgroundStuck
         );
     }
-    if (msg.type === 'server/event') this.clearTodoSessionForEvent(msg.payload);
+    if (msg.type === 'server/event') this.clearSessionMarksForEvent(msg.payload);
     if (msg.type === 'server/event') this.releaseDeletedEditorRestorations(msg.payload);
     if (msg.type === 'server/event') this.removeDeletedSessionPersistence(msg.payload);
     if (msg.type === 'server/event' && this.shouldDeferWorkspaceEvent(msg.payload)) {
@@ -3484,40 +3498,45 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     );
   }
 
-  /** A todo marker lasts until the next prompt reaches the session, or the session is deleted. */
-  private clearTodoSessionForEvent(event: ServerEvent) {
-    let pending: Promise<string[]> | undefined;
-    if (event.type === 'session.deleted') {
-      const sessionId = event.properties?.info?.id || event.properties?.sessionID;
-      if (sessionId) pending = this.todoSessions.remove(sessionId);
-    } else if (event.type === 'session.next.prompt.admitted') {
-      const sessionId = event.properties?.sessionID;
-      const timestamp = event.properties?.timestamp;
-      if (sessionId) {
-        pending = this.todoSessions.clearForPrompt(
-          sessionId,
-          typeof timestamp === 'number' ? timestamp : Date.now()
-        );
+  /**
+   * A ToDo or Archive mark lasts until the next prompt reaches the session, or the session is
+   * deleted.
+   */
+  private clearSessionMarksForEvent(event: ServerEvent) {
+    for (const marks of [this.todoSessions, this.archivedSessions]) {
+      let pending: Promise<string[]> | undefined;
+      if (event.type === 'session.deleted') {
+        const sessionId = event.properties?.info?.id || event.properties?.sessionID;
+        if (sessionId) pending = marks.remove(sessionId);
+      } else if (event.type === 'session.next.prompt.admitted') {
+        const sessionId = event.properties?.sessionID;
+        const timestamp = event.properties?.timestamp;
+        if (sessionId) {
+          pending = marks.clearForPrompt(
+            sessionId,
+            typeof timestamp === 'number' ? timestamp : Date.now()
+          );
+        }
+      } else if (event.type === 'message.updated') {
+        const info = asRecord(event.properties?.info);
+        const created = asRecord(info?.time)?.created;
+        if (
+          info?.role === 'user' &&
+          typeof info.sessionID === 'string' &&
+          typeof created === 'number'
+        ) {
+          pending = marks.clearForPrompt(info.sessionID, created);
+        }
       }
-    } else if (event.type === 'message.updated') {
-      const info = asRecord(event.properties?.info);
-      const created = asRecord(info?.time)?.created;
-      if (
-        info?.role === 'user' &&
-        typeof info.sessionID === 'string' &&
-        typeof created === 'number'
-      ) {
-        pending = this.todoSessions.clearForPrompt(info.sessionID, created);
-      }
+      void pending?.catch(
+        // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection reasons are normalized for logging at this boundary.
+        (error: unknown) => {
+          logger.warn(
+            `Failed to update session mark: ${error instanceof Error ? error.message : String(error)}`
+          );
+        }
+      );
     }
-    void pending?.catch(
-      // oxlint-disable-next-line anti-slop/no-unknown-parameters -- Promise rejection reasons are normalized for logging at this boundary.
-      (error: unknown) => {
-        logger.warn(
-          `Failed to update todo session marker: ${error instanceof Error ? error.message : String(error)}`
-        );
-      }
-    );
   }
 
   private postQueuedSessionStatus(event: ServerEvent) {

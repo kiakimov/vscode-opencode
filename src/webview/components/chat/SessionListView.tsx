@@ -51,6 +51,7 @@ import { setSessionWorking } from '../../lib/working-sessions';
 import { normalizeSessionTitle } from '../../../shared/session-title';
 import {
   DEFAULT_SESSION_ARCHIVE_AFTER_DAYS,
+  isPastSessionArchiveAge,
   type SessionGrouping,
 } from '../../../shared/session-list-options';
 import {
@@ -529,7 +530,6 @@ export type SessionStatusIndicatorKind =
   | 'pending'
   | 'completed';
 
-const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_ARCHIVE_PRELOAD_TARGET = 50;
 /** Session pages the list loads by itself before it waits for a scroll or a click. */
 const MAX_SESSION_LIST_PRELOADS = 4;
@@ -852,7 +852,8 @@ export function groupSessions(
   now: number,
   isPinned: (sessionId: string) => boolean = () => false,
   pinnedSessionIds: readonly string[] = [],
-  archiveAfterDays = DEFAULT_SESSION_ARCHIVE_AFTER_DAYS
+  archiveAfterDays = DEFAULT_SESSION_ARCHIVE_AFTER_DAYS,
+  isArchived: (sessionId: string) => boolean = () => false
 ): SessionGroups {
   const primaries: (typeof state.sessions)[number][] = [];
   const subagents: (typeof state.sessions)[number][] = [];
@@ -870,7 +871,6 @@ export function groupSessions(
   const newlyCompleted: SessionGroups['newlyCompleted'] = [];
   const surfacedOther: SessionGroups['surfacedOther'] = [];
   const overflowOther: SessionGroups['overflowOther'] = [];
-  const recentSessionCutoff = now - archiveAfterDays * DAY_MS;
 
   for (const session of orderedPrimaries) {
     if (isPinned(session.id)) {
@@ -893,8 +893,15 @@ export function groupSessions(
         newlyCompleted.push(session);
         break;
       default:
-        if (session.time.updated >= recentSessionCutoff) surfacedOther.push(session);
-        else overflowOther.push(session);
+        // A session moved to Archive by hand stays there regardless of its age.
+        if (
+          !isArchived(session.id) &&
+          !isPastSessionArchiveAge(session.time.updated, now, archiveAfterDays)
+        ) {
+          surfacedOther.push(session);
+        } else {
+          overflowOther.push(session);
+        }
         break;
     }
   }
@@ -1638,10 +1645,18 @@ export function SessionListView(props: {
       ageNow(),
       (sessionId) => state.pinnedSessionIds.includes(sessionId),
       state.pinnedSessionIds,
-      state.sessionList.archiveAfterDays
+      state.sessionList.archiveAfterDays,
+      (sessionId) => state.archivedSessionIds.includes(sessionId)
     )
   );
   const overflowOtherSessions = () => groupedSessions().overflowOther;
+  // Sessions moved to Archive by hand do not show that the loaded catalog reached the archive age.
+  const agedArchiveSessionCount = createMemo(
+    () =>
+      overflowOtherSessions().filter((session) =>
+        isPastSessionArchiveAge(session.time.updated, ageNow(), state.sessionList.archiveAfterDays)
+      ).length
+  );
   const recentSessions = createMemo(() => getRecentSessions(groupedSessions()));
   const resolvedSubagentSessions = createMemo(() => {
     const resolvedSessions = allSessionsForSubagent();
@@ -1865,7 +1880,7 @@ export function SessionListView(props: {
     () =>
       isDefaultGroupedView() &&
       !groupingEnabled() &&
-      overflowOtherSessions().length < SESSION_ARCHIVE_PRELOAD_TARGET &&
+      agedArchiveSessionCount() < SESSION_ARCHIVE_PRELOAD_TARGET &&
       state.sessionsHasMore &&
       !state.sessionsLoadingMore &&
       !state.sessionsPaginationError
@@ -2254,7 +2269,7 @@ export function SessionListView(props: {
               <div class="session-list-scroll session-list-section-scroll">
                 {renderSessionItems(surfacedSessions, 0, true, true)}
                 {/* Until a loaded session is old enough for Archive, more recent ones may follow. */}
-                <Show when={overflowOtherSessions().length === 0}>
+                <Show when={agedArchiveSessionCount() === 0}>
                   <SessionListContinuation manual />
                 </Show>
               </div>

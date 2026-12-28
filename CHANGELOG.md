@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.0 - December 2026
+
+### Features
+
+- Right-click a recent, unpinned session in the session list and choose **Move to Archive** to move it to **Archive** right away, without waiting for the archive period. The next prompt in that session brings it back. **Move out of Archive** returns it by hand.
+
 ## 3.2.9 - December 2026
 
 ### Fixes

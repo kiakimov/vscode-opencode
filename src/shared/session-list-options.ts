@@ -3,6 +3,12 @@ import { isNumber, isString, type UnknownRecord } from './type-utils';
 export const DEFAULT_SESSION_TICKET_PATTERN = '\\b[A-Z][A-Z0-9]*-\\d+\\b';
 export const DEFAULT_SESSION_ARCHIVE_AFTER_DAYS = 2;
 const MAX_SESSION_ARCHIVE_AFTER_DAYS = 365;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Whether a session last updated at `updatedAt` is old enough for the Archive section. */
+export function isPastSessionArchiveAge(updatedAt: number, now: number, archiveAfterDays: number) {
+  return updatedAt < now - archiveAfterDays * DAY_MS;
+}
 
 export type SessionGrouping = 'none' | 'day' | 'ticket';
 

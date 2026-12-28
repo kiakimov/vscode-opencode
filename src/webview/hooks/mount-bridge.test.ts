@@ -726,6 +726,23 @@ describe('mount bridge helpers', () => {
     expect([...state.todoSessionIds]).toEqual([]);
   });
 
+  it('applies host Archive marks, including marks cleared by a new prompt', () => {
+    const deps = createMessageDependencies();
+    handleExtensionMessageWithDependencies(deps, {
+      type: 'archived-sessions/sync',
+      payload: { sessionIds: ['session-1'] },
+    });
+    flushSolid();
+    expect([...state.archivedSessionIds]).toEqual(['session-1']);
+
+    handleExtensionMessageWithDependencies(deps, {
+      type: 'archived-sessions/sync',
+      payload: { sessionIds: [] },
+    });
+    flushSolid();
+    expect([...state.archivedSessionIds]).toEqual([]);
+  });
+
   it('binds extension message handling to shared webview state', () => {
     setState((draft) => {
       draft.remoteImages = 'off';

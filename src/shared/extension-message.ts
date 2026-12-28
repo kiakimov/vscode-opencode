@@ -61,6 +61,7 @@ const KNOWN_TYPES = new Set<string>([
   'queued-messages/claim-result',
   'pinned-sessions/sync',
   'todo-sessions/sync',
+  'archived-sessions/sync',
   'working-sessions/sync',
   'pending-question-sessions/sync',
   'permission-modes/sync',
@@ -518,6 +519,7 @@ export function parseExtensionMessage<T>(value: T): ExtensionMessage | null {
 
     case 'pinned-sessions/sync':
     case 'todo-sessions/sync':
+    case 'archived-sessions/sync':
     case 'working-sessions/sync':
     case 'pending-question-sessions/sync': {
       const payload = asRecord(record.payload);

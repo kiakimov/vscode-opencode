@@ -282,6 +282,16 @@ export function parseTodoRequest(method: string, path: string, body: unknown) {
   return { sessionID: decodeURIComponent(match[1]!), todo: record.todo };
 }
 
+export function parseArchiveRequest(method: string, path: string, body: unknown) {
+  if (method !== 'POST') return null;
+  const url = new URL(path, 'http://localhost');
+  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/archive$/);
+  if (!match) return null;
+  const record = asRecord(body);
+  if (typeof record?.archived !== 'boolean') throw new Error('Invalid archive request');
+  return { sessionID: decodeURIComponent(match[1]!), archived: record.archived };
+}
+
 export function parseWorkingSessionRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');

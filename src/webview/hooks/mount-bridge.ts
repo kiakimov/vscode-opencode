@@ -508,6 +508,9 @@ export function handleExtensionMessageWithDependencies(
     case 'todo-sessions/sync':
       appStore.setState(storePath('todoSessionIds', [...msg.payload.sessionIds]));
       break;
+    case 'archived-sessions/sync':
+      appStore.setState(storePath('archivedSessionIds', [...msg.payload.sessionIds]));
+      break;
     case 'working-sessions/sync':
       appStore.setState(storePath('workingSessionIds', [...msg.payload.sessionIds]));
       break;

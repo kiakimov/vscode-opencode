@@ -167,6 +167,7 @@ export class WebviewSession {
       sessionReadState(): InitialWebviewState['sessionReadState'];
       sessionPlanAgents(): Record<string, string>;
       todoSessionIds(): string[];
+      archivedSessionIds?(): string[];
       workingSessionIds?(): string[];
       sessionModelMigrationPending(): boolean;
       modelPreferences(): InitialWebviewState['modelPreferences'];
@@ -686,6 +687,7 @@ export class WebviewSession {
         .map((item) => item.props),
       pinnedSessionIds: this.pinnedSessions.list(),
       todoSessionIds: this.deps.todoSessionIds(),
+      archivedSessionIds: this.deps.archivedSessionIds?.(),
       workingSessionIds: this.deps.workingSessionIds?.(),
       queuedMessages: this.deps.queuedMessages(),
     };

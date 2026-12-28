@@ -288,6 +288,10 @@ const API_ROUTES: ApiRoute[] = [
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
+    `${OC_VSCODE_API_ENDPOINTS.session}/:id/archive`,
+    ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
+  ),
+  route(
     `${OC_VSCODE_API_ENDPOINTS.session}/:id/working`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),

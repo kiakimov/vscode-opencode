@@ -4,6 +4,7 @@ import { HostActions } from '../HostActions';
 import { Portal } from '@solidjs/web';
 import { storePath } from '@solidjs/signals';
 import { normalizeSessionTitle } from '../../../shared/session-title';
+import { isPastSessionArchiveAge } from '../../../shared/session-list-options';
 import { isSameWorkspacePath } from '../../../shared/workspace-path';
 import { renameSession } from '../../hooks/useOpenCode';
 import { setSessionWorking } from '../../lib/working-sessions';
@@ -197,6 +198,29 @@ export function SessionActionsMenu(props: {
     try {
       const todoSessionIds = await client.opencode.session.setTodo(sessionId, todo, { directory });
       setState(storePath('todoSessionIds', todoSessionIds));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : String(error));
+    }
+  };
+  const isArchived = () => state.archivedSessionIds.includes(props.session.id);
+  // The Archive mark moves only a recent, unpinned session; an older one is in Archive anyway.
+  const canToggleArchived = () =>
+    !props.isPinned &&
+    !isPastSessionArchiveAge(
+      props.session.time.updated,
+      Date.now(),
+      state.sessionList.archiveAfterDays
+    );
+  const toggleArchived = async () => {
+    const sessionId = props.session.id;
+    const directory = props.session.directory;
+    const archived = !isArchived();
+    props.state.close();
+    try {
+      const archivedSessionIds = await client.opencode.session.setArchived(sessionId, archived, {
+        directory,
+      });
+      setState(storePath('archivedSessionIds', archivedSessionIds));
     } catch (error) {
       setError(error instanceof Error ? error.message : String(error));
     }
@@ -464,6 +488,16 @@ export function SessionActionsMenu(props: {
               </button>
               <Show when={!props.session.parentID}>
                 <div class="session-item-actions-separator" role="separator" />
+                <Show when={canToggleArchived()}>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    title={isArchived() ? undefined : 'Move to Archive until the next prompt'}
+                    onClick={() => void toggleArchived()}
+                  >
+                    {isArchived() ? 'Move out of Archive' : 'Move to Archive'}
+                  </button>
+                </Show>
                 <Show when={props.onHide}>
                   <button
                     type="button"

@@ -897,6 +897,17 @@ export const client = {
           { todo }
         );
       },
+      async setArchived(
+        sessionID: string,
+        archived: boolean,
+        options?: { directory?: string }
+      ): Promise<string[]> {
+        return apiCall(
+          'POST',
+          withDirectory(buildOpenCodeSessionEndpoint(sessionID, 'archive'), options?.directory),
+          { archived }
+        );
+      },
       async setWorkingSession(
         sessionID: string,
         active: boolean,

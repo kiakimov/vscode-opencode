@@ -103,6 +103,55 @@ describe('session selection metadata', () => {
     expect(workspaceState.get('opencode.todoSessions')).toEqual({});
   });
 
+  it('keeps an Archive mark until a later prompt reaches the session', async () => {
+    const workspaceState = createStoredWorkspaceState(new Map());
+    const server = createServer({
+      request: vi.fn(async () => ({ id: 'session-1', directory: '/repo' })),
+    });
+    const { provider } = await createSidebarProviderInstance({ workspaceState, server });
+    const { posted } = attachTestView(provider);
+    await provider.handleMessage({
+      type: 'api/request',
+      payload: {
+        id: 1,
+        method: 'POST',
+        path: '/opencode/session/session-1/archive',
+        body: { archived: true },
+      },
+    });
+    const archiveSyncs = () =>
+      posted.filter((message) => asRecord(message)?.type === 'archived-sessions/sync');
+    await waitFor(() =>
+      expect(archiveSyncs()).toEqual([
+        { type: 'archived-sessions/sync', payload: { sessionIds: ['session-1'] } },
+      ])
+    );
+    const markedAt = asRecord(workspaceState.get('opencode.archivedSessions'))?.['session-1'];
+    expect(markedAt).toEqual(expect.any(Number));
+    // An Archive mark does not mark the session as ToDo.
+    expect(workspaceState.get('opencode.todoSessions')).toBeUndefined();
+
+    const eventHandler = server.on.mock.calls.find(([event]) => event === 'event')?.[1];
+    eventHandler?.({
+      type: 'message.updated',
+      properties: {
+        info: {
+          id: 'msg-later',
+          sessionID: 'session-1',
+          role: 'user',
+          time: { created: Number(markedAt) + 1 },
+        },
+      },
+    });
+    await waitFor(() =>
+      expect(archiveSyncs().at(-1)).toEqual({
+        type: 'archived-sessions/sync',
+        payload: { sessionIds: [] },
+      })
+    );
+    expect(workspaceState.get('opencode.archivedSessions')).toEqual({});
+  });
+
   it('acknowledges each rapid agent switch with its originating selection id', async () => {
     let metadata = {};
     const request = vi.fn(async (method: string, _path: string, body?: unknown) => {

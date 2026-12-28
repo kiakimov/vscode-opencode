@@ -389,7 +389,8 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         sessionListNow(),
         (sessionId) => state.pinnedSessionIds.includes(sessionId),
         state.pinnedSessionIds,
-        state.sessionList.archiveAfterDays
+        state.sessionList.archiveAfterDays,
+        (sessionId) => state.archivedSessionIds.includes(sessionId)
       )
     );
   });

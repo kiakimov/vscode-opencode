@@ -1,22 +1,26 @@
-/* oxlint-disable anti-slop/no-runtime-typeof -- Persisted todo values are checked before restoring manager state. */
+/* oxlint-disable anti-slop/no-runtime-typeof -- Persisted mark values are checked before restoring manager state. */
 import type { Persistence } from '../shared/persistence';
 
-const TODO_SESSIONS_KEY = 'opencode.todoSessions';
+/** Storage key of the sessions marked as ToDo. */
+export const TODO_SESSIONS_KEY = 'opencode.todoSessions';
+/** Storage key of the sessions moved to Archive by hand. */
+export const ARCHIVED_SESSIONS_KEY = 'opencode.archivedSessions';
 
 /**
- * Sessions the user marked to come back to. Each marker remembers when it was
- * set so that only prompts sent afterwards clear it.
+ * Sessions the user marked, such as ToDo or moved to Archive. Each mark remembers when it was set
+ * so that only prompts sent afterwards clear it.
  */
-export class TodoSessionManager {
+export class SessionMarkManager {
   private markedAt: Map<string, number>;
   private mutationQueue: Promise<void> = Promise.resolve();
 
   constructor(
     private readonly persistence: Persistence,
+    private readonly storageKey: string,
     private readonly onChanged?: (sessionIds: string[]) => void,
     private readonly now: () => number = Date.now
   ) {
-    const stored = persistence.get<unknown>(TODO_SESSIONS_KEY);
+    const stored = persistence.get<unknown>(storageKey);
     this.markedAt = new Map(
       stored && typeof stored === 'object' && !Array.isArray(stored)
         ? Object.entries(stored).filter(
@@ -31,19 +35,20 @@ export class TodoSessionManager {
     return [...this.markedAt.keys()];
   }
 
-  async setTodo(sessionID: string, todo: boolean) {
+  async setMarked(sessionID: string, marked: boolean) {
     return this.mutate(() => {
       const next = new Map(this.markedAt);
-      if (todo) next.set(sessionID, this.now());
+      if (marked) next.set(sessionID, this.now());
       else next.delete(sessionID);
       return next;
     });
   }
 
-  /** Clears the marker when a prompt created after it was set reaches the session. */
+  /**
+   * Clears the mark when a prompt created after it was set reaches the session. The check runs in
+   * the mutation queue, so a mark still being written is seen too.
+   */
   async clearForPrompt(sessionID: string, createdAt: number) {
-    const markedAt = this.markedAt.get(sessionID);
-    if (markedAt === undefined || createdAt < markedAt) return this.list();
     return this.mutate(() => {
       const current = this.markedAt.get(sessionID);
       if (current === undefined || createdAt < current) return null;
@@ -54,7 +59,6 @@ export class TodoSessionManager {
   }
 
   async remove(sessionID: string) {
-    if (!this.markedAt.has(sessionID)) return this.list();
     return this.mutate(() => {
       if (!this.markedAt.has(sessionID)) return null;
       const next = new Map(this.markedAt);
@@ -67,7 +71,7 @@ export class TodoSessionManager {
     const result = this.mutationQueue.then(async () => {
       const next = update();
       if (!next) return this.list();
-      await this.persistence.set(TODO_SESSIONS_KEY, Object.fromEntries(next));
+      await this.persistence.set(this.storageKey, Object.fromEntries(next));
       this.markedAt = next;
       this.onChanged?.(this.list());
       return this.list();

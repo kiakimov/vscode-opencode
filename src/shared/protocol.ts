@@ -677,6 +677,7 @@ export type OpenCodeSessionEndpointAction =
   | 'pin'
   | 'reorder-pin'
   | 'todo'
+  | 'archive'
   | 'working'
   | 'rename-if-untitled';
 
@@ -1110,6 +1111,8 @@ export type InitialWebviewState = {
   pinnedSessionIds?: string[];
   /** Sessions the user marked to come back to. */
   todoSessionIds?: string[];
+  /** Sessions moved to Archive by hand until their next prompt. */
+  archivedSessionIds?: string[];
   workingSessionIds?: string[];
   queuedMessages?: QueuedMessageSnapshot[];
 };
@@ -1232,6 +1235,7 @@ export type ExtensionMessage =
     }
   | { type: 'pinned-sessions/sync'; payload: { sessionIds: string[] } }
   | { type: 'todo-sessions/sync'; payload: { sessionIds: string[] } }
+  | { type: 'archived-sessions/sync'; payload: { sessionIds: string[] } }
   | { type: 'working-sessions/sync'; payload: { sessionIds: string[] } }
   | {
       type: 'pending-question-sessions/sync';

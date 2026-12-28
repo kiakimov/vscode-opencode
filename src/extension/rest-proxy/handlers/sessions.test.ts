@@ -34,15 +34,32 @@ describe('RestProxy sessions', () => {
     await proxy.handleRequest(
       makePayload(10, 'POST', '/opencode/session/session-1/todo', { todo: true })
     );
-    expect(callbacks.todoSessions.setTodo).toHaveBeenCalledWith('session-1', true);
+    expect(callbacks.todoSessions.setMarked).toHaveBeenCalledWith('session-1', true);
     expect(callbacks.ensureServerStarted).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 10, data: ['session-1'] });
 
     await proxy.handleRequest(
       makePayload(11, 'POST', '/opencode/session/session-1/todo', { todo: 'yes' })
     );
-    expect(callbacks.todoSessions.setTodo).toHaveBeenCalledTimes(1);
+    expect(callbacks.todoSessions.setMarked).toHaveBeenCalledTimes(1);
     expectApiResponse(callbacks, { id: 11, error: 'Invalid todo request' });
+  });
+
+  it('updates archived sessions and rejects malformed archive requests', async () => {
+    const { proxy, callbacks } = createProxy();
+
+    await proxy.handleRequest(
+      makePayload(12, 'POST', '/opencode/session/session-1/archive', { archived: true })
+    );
+    expect(callbacks.archivedSessions.setMarked).toHaveBeenCalledWith('session-1', true);
+    expect(callbacks.ensureServerStarted).not.toHaveBeenCalled();
+    expectApiResponse(callbacks, { id: 12, data: ['session-1'] });
+
+    await proxy.handleRequest(
+      makePayload(13, 'POST', '/opencode/session/session-1/archive', { archived: 'yes' })
+    );
+    expect(callbacks.archivedSessions.setMarked).toHaveBeenCalledTimes(1);
+    expectApiResponse(callbacks, { id: 13, error: 'Invalid archive request' });
   });
 
   it.each([

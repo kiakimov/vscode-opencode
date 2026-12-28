@@ -189,8 +189,13 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
     },
     reviewComments: { markSent: vi.fn() },
     todoSessions: {
-      setTodo: vi.fn((_sessionID: string, todo: boolean) =>
+      setMarked: vi.fn((_sessionID: string, todo: boolean) =>
         Promise.resolve(todo ? ['session-1'] : [])
+      ),
+    },
+    archivedSessions: {
+      setMarked: vi.fn((_sessionID: string, archived: boolean) =>
+        Promise.resolve(archived ? ['session-1'] : [])
       ),
     },
     hiddenSessions: {

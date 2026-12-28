@@ -5,6 +5,7 @@ import {
   parsePermanentDeleteRequest,
   parsePinRequest,
   parseTodoRequest,
+  parseArchiveRequest,
   parseWorkingSessionRequest,
   parseReorderPinRequest,
   parsePlanOpenRequest,
@@ -19,6 +20,7 @@ export function matchSessionChanges(
     | 'postApiResponse'
     | 'pinnedSessions'
     | 'todoSessions'
+    | 'archivedSessions'
     | 'workingSessions'
     | 'closeSessionEditors'
   >,
@@ -72,7 +74,22 @@ export function matchSessionChanges(
         explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath(),
         explicitWorkspaceDirectory ?? undefined
       );
-      const data = await callbacks.todoSessions.setTodo(todoRequest.sessionID, todoRequest.todo);
+      const data = await callbacks.todoSessions.setMarked(todoRequest.sessionID, todoRequest.todo);
+      callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
+    };
+
+  const archiveRequest = parseArchiveRequest(method, payload.path, payload.body);
+  if (archiveRequest)
+    return async () => {
+      await catalog.assertSessionInWorkspace(
+        archiveRequest.sessionID,
+        explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath(),
+        explicitWorkspaceDirectory ?? undefined
+      );
+      const data = await callbacks.archivedSessions.setMarked(
+        archiveRequest.sessionID,
+        archiveRequest.archived
+      );
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 

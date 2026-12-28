@@ -1,7 +1,11 @@
 /* oxlint-disable anti-slop/no-unknown-parameters, anti-slop/require-safety-comment-for-type-assertion -- SAFETY: The Memento fixture stores opaque persisted values. */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Persistence } from '../shared/persistence';
-import { TodoSessionManager } from './todo-session-manager';
+import {
+  ARCHIVED_SESSIONS_KEY,
+  SessionMarkManager,
+  TODO_SESSIONS_KEY,
+} from './session-mark-manager';
 
 const stored = { value: undefined as unknown };
 const persistence = {
@@ -14,7 +18,7 @@ const persistence = {
   remove: vi.fn((_key: string) => undefined),
 } satisfies Persistence;
 
-describe('TodoSessionManager', () => {
+describe('SessionMarkManager', () => {
   beforeEach(() => {
     stored.value = undefined;
     vi.clearAllMocks();
@@ -23,26 +27,36 @@ describe('TodoSessionManager', () => {
   it('loads only valid persisted markers', () => {
     stored.value = { 'session-1': 10, '': 5, 'session-2': 'later', 'session-3': Number.NaN };
 
-    expect(new TodoSessionManager(persistence).list()).toEqual(['session-1']);
+    expect(new SessionMarkManager(persistence, TODO_SESSIONS_KEY).list()).toEqual(['session-1']);
     stored.value = ['session-1'];
-    expect(new TodoSessionManager(persistence).list()).toEqual([]);
+    expect(new SessionMarkManager(persistence, TODO_SESSIONS_KEY).list()).toEqual([]);
   });
 
   it('persists markers with the time they were set and publishes each change', async () => {
     const changed = vi.fn();
-    const manager = new TodoSessionManager(persistence, changed, () => 100);
+    const manager = new SessionMarkManager(persistence, TODO_SESSIONS_KEY, changed, () => 100);
 
-    await expect(manager.setTodo('session-1', true)).resolves.toEqual(['session-1']);
+    await expect(manager.setMarked('session-1', true)).resolves.toEqual(['session-1']);
     expect(stored.value).toEqual({ 'session-1': 100 });
-    await expect(manager.setTodo('session-1', false)).resolves.toEqual([]);
+    await expect(manager.setMarked('session-1', false)).resolves.toEqual([]);
     expect(stored.value).toEqual({});
     expect(changed.mock.calls).toEqual([[['session-1']], [[]]]);
+  });
+
+  it('keeps each kind of mark under its own storage key', async () => {
+    const manager = new SessionMarkManager(persistence, ARCHIVED_SESSIONS_KEY, undefined, () => 7);
+
+    await manager.setMarked('session-1', true);
+
+    expect(persistence.set).toHaveBeenCalledExactlyOnceWith(ARCHIVED_SESSIONS_KEY, {
+      'session-1': 7,
+    });
   });
 
   it('clears a marker only for prompts created after it was set', async () => {
     stored.value = { 'session-1': 100 };
     const changed = vi.fn();
-    const manager = new TodoSessionManager(persistence, changed);
+    const manager = new SessionMarkManager(persistence, TODO_SESSIONS_KEY, changed);
 
     await expect(manager.clearForPrompt('session-1', 99)).resolves.toEqual(['session-1']);
     await expect(manager.clearForPrompt('session-2', 200)).resolves.toEqual(['session-1']);
@@ -53,9 +67,34 @@ describe('TodoSessionManager', () => {
     expect(changed).toHaveBeenCalledExactlyOnceWith([]);
   });
 
+  it('clears a mark for a later prompt that arrives while the mark is still being written', async () => {
+    let finishWrite: (() => void) | undefined;
+    persistence.set.mockImplementationOnce(async (_key: string, value: unknown) => {
+      await new Promise<void>((resolve) => {
+        finishWrite = resolve;
+      });
+      stored.value = value;
+    });
+    const manager = new SessionMarkManager(
+      persistence,
+      ARCHIVED_SESSIONS_KEY,
+      undefined,
+      () => 100
+    );
+
+    const marking = manager.setMarked('session-1', true);
+    const clearing = manager.clearForPrompt('session-1', 101);
+    await vi.waitFor(() => expect(finishWrite).toBeDefined());
+    finishWrite?.();
+
+    await expect(marking).resolves.toEqual(['session-1']);
+    await expect(clearing).resolves.toEqual([]);
+    expect(manager.list()).toEqual([]);
+  });
+
   it('removes markers of deleted sessions', async () => {
     stored.value = { 'session-1': 1, 'session-2': 2 };
-    const manager = new TodoSessionManager(persistence);
+    const manager = new SessionMarkManager(persistence, TODO_SESSIONS_KEY);
 
     await expect(manager.remove('session-1')).resolves.toEqual(['session-2']);
     await expect(manager.remove('missing')).resolves.toEqual(['session-2']);
@@ -64,10 +103,10 @@ describe('TodoSessionManager', () => {
 
   it('keeps memory unchanged when persistence fails', async () => {
     const changed = vi.fn();
-    const manager = new TodoSessionManager(persistence, changed);
+    const manager = new SessionMarkManager(persistence, TODO_SESSIONS_KEY, changed);
     persistence.set.mockRejectedValueOnce(new Error('write failed'));
 
-    await expect(manager.setTodo('session-1', true)).rejects.toThrow('write failed');
+    await expect(manager.setMarked('session-1', true)).rejects.toThrow('write failed');
     expect(manager.list()).toEqual([]);
     expect(changed).not.toHaveBeenCalled();
   });

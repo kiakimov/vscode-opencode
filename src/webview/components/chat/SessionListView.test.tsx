@@ -360,6 +360,7 @@ beforeEach(() => {
   clearStateRecord('sessionSelectedModels');
   applyState(storePath('pinnedSessionIds', []));
   applyState(storePath('todoSessionIds', []));
+  applyState(storePath('archivedSessionIds', []));
   resetSessionGoalStoreForTests();
   applyState(storePath('activeSessionId', null));
   applyState(storePath('editorTabsOpen', false));
@@ -398,6 +399,7 @@ afterEach(() => {
   clearStateRecord('sessionSelectedModels');
   applyState(storePath('pinnedSessionIds', []));
   applyState(storePath('todoSessionIds', []));
+  applyState(storePath('archivedSessionIds', []));
   resetSessionGoalStoreForTests();
   applyState(storePath('sessionStatus', {}));
   applyState(storePath('compactingSessionIds', []));
@@ -3218,6 +3220,80 @@ describe('SessionListView pins', () => {
     );
   });
 
+  it('moves a recent session to Archive from its row menu and back', async () => {
+    const setArchived = vi
+      .spyOn(client.opencode.session, 'setArchived')
+      .mockResolvedValueOnce(['older'])
+      .mockResolvedValueOnce([]);
+    mockEmptyDiffSummary();
+    const now = Date.now();
+    applyState(storePath('sessions', [session('newer', now), session('older', now - 1_000)]));
+    renderSessionList();
+
+    const row = () => container.querySelector<HTMLElement>('[data-session-id="older"]');
+    const archiveToggle = () =>
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>('.session-list-section-toggle')
+      ).find((button) => button.textContent?.includes('Archive'));
+    openSessionActions(row()!);
+    clickMenuItem('Move to Archive');
+
+    await vi.waitFor(() =>
+      expect(setArchived).toHaveBeenCalledWith('older', true, { directory: '/repo' })
+    );
+    flushSolid();
+    await vi.waitFor(() => {
+      expect(row()).toBeNull();
+      expect(archiveToggle()?.textContent).toContain('1');
+    });
+
+    click(archiveToggle()!);
+    flushSolid();
+    await vi.waitFor(() => expect(row()).not.toBeNull());
+    openSessionActions(row()!);
+    clickMenuItem('Move out of Archive');
+    await vi.waitFor(() =>
+      expect(setArchived).toHaveBeenLastCalledWith('older', false, { directory: '/repo' })
+    );
+    flushSolid();
+    await vi.waitFor(() => expect(archiveToggle()).toBeUndefined());
+  });
+
+  it.each([
+    ['an older session already in Archive by age', ['older'], [], ['older']],
+    ['an older session moved to Archive by hand', ['older'], ['older'], ['older']],
+    ['a pinned session', ['pinned'], [], []],
+  ])('offers no Archive action for %s', (_label, ids, archived, old) => {
+    mockEmptyDiffSummary();
+    const now = Date.now();
+    applyState(storePath('pinnedSessionIds', ids.includes('pinned') ? ['pinned'] : []));
+    applyState(storePath('archivedSessionIds', archived));
+    applyState(
+      storePath(
+        'sessions',
+        ids.map((id) => session(id, old.includes(id) ? now - 3 * 86_400_000 : now))
+      )
+    );
+    renderSessionList();
+    if (old.length > 0) {
+      click(
+        Array.from(
+          container.querySelectorAll<HTMLButtonElement>('.session-list-section-toggle')
+        ).find((button) => button.textContent?.includes('Archive'))!
+      );
+      flushSolid();
+    }
+
+    openSessionActions(container.querySelector<HTMLElement>(`[data-session-id="${ids[0]}"]`)!);
+
+    const labels = Array.from(document.querySelectorAll('[role="menuitem"]')).map((item) =>
+      item.textContent?.trim()
+    );
+    expect(labels).toContain('Move to Recycle Bin');
+    expect(labels).not.toContain('Move to Archive');
+    expect(labels).not.toContain('Move out of Archive');
+  });
+
   it('prefers a live status indicator over the todo mark', () => {
     applyState(storePath('sessions', [session('busy', Date.now())]));
     applyState(storePath('todoSessionIds', ['busy']));
@@ -4470,7 +4546,11 @@ describe('SessionListView load errors', () => {
       await Promise.resolve();
       setState(storePath('sessionsLoadingMore', false));
     });
-    applyState(storePath('sessions', [session('recent', now)]));
+    applyState(
+      storePath('sessions', [session('recent', now), session('archived-by-hand', now - 1_000)])
+    );
+    // A session moved to Archive by hand does not show that the archive age was reached.
+    applyState(storePath('archivedSessionIds', ['archived-by-hand']));
     applyState(storePath('sessionsHasMore', true));
     applyState(storePath('sessionList', readSessionListOptions({ archiveAfterDays: 365 })));
     renderSessionList();
