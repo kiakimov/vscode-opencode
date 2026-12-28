@@ -318,6 +318,14 @@ export class ContextProvider implements vscode.Disposable {
       .map((folder) => folder.path);
   }
 
+  /**
+   * Whether a folder is registered as a session folder, even if it no longer resolves. Reads only
+   * the stored list, not the disk.
+   */
+  isStoredSessionFolder(path: string): boolean {
+    return this.readSessionFolders().some((folder) => isSameWorkspacePath(folder.path, path));
+  }
+
   getSessionCatalogFolders(): string[] {
     return this.readSessionFolders()
       .filter((folder) => folder.hasSessions && this.getSessionFolderOwner(folder.path))

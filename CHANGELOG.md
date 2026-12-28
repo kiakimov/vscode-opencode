@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.9 - December 2026
+
+### Fixes
+
+- A chat that works in a subfolder of the open folder loads again. In 3.2.8 it failed with **Failed to load OpenCode startup data: Cannot reconcile pending requests: the session folder is unavailable** when that subfolder was not registered with **New Chat Here**. A question from such a chat also stays on screen when the session list shows only the open folder's own sessions.
+
 ## 3.2.8 - December 2026
 
 ### Fixes

@@ -713,7 +713,9 @@ The extension filters pending snapshots to the current workspace and removes hid
 sessions before reconciling host attention. It must first collect each snapshot from every OpenCode
 directory instance that can own a visible session, including verified transfer destinations and
 the session folder that the view works in, and keep requests from every catalog-authorized
-session. When that session folder is gone or no longer resolves, the snapshot is rejected. The webview treats an omission as resolution, so a snapshot that drops a session whose live events are routed makes its prompt
+session. When that registered session folder is gone or no longer resolves, the snapshot is
+rejected. A view working in an unregistered nested folder of an open root also has that folder
+queried, because the host reads an omitted request from the view's own folder as resolved. The webview treats an omission as resolution, so a snapshot that drops a session whose live events are routed makes its prompt
 flash and disappear while the tool call hangs. Host reconciliation removes an omitted request for
 a catalog session only when that snapshot queried the session's current directory.
 

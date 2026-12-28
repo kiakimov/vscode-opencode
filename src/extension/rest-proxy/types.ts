@@ -86,6 +86,7 @@ export interface RestProxyCallbacks {
         | 'findTerminalText'
         | 'getSessionCatalogFolders'
         | 'getSessionFolders'
+        | 'isStoredSessionFolder'
         | 'markSessionFolderUsed'
         | 'validateSessionFolder'
       >

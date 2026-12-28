@@ -281,6 +281,9 @@ describe('ContextProvider', () => {
     fsState.symlinks.set('/repo/nested', '/elsewhere');
     fsState.directories.set('/elsewhere', []);
     expect(provider.getOpenWorkspaceRoot('/repo/nested')).toBeNull();
+    // A registered folder that no longer resolves stays registered; an unregistered one is not.
+    expect(provider.isStoredSessionFolder('/repo/nested')).toBe(true);
+    expect(provider.isStoredSessionFolder('/repo/other')).toBe(false);
     expect(provider.getSessionCatalogFolders()).toEqual([]);
     await expect(
       provider.resolvePath('/repo/nested/README.md', {

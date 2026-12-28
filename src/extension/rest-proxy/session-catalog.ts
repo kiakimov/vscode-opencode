@@ -1163,21 +1163,30 @@ export class SessionCatalog {
       if (identity) directories.set(identity, directory);
     };
     for (const root of roots) rememberDirectory(root);
-    // A view working in a session folder that lists no sessions yet is not an open root, but
-    // its own conversations ask there; omitting it would read their requests as resolved.
+    // A view working in a session folder that lists no sessions yet, or in another nested folder
+    // of an open root, is not an open root, but its own conversations ask there. The host reads
+    // an omitted request from the view's folder as resolved, so the snapshot must query it.
     const currentWorkspacePath = this.getCurrentWorkspacePath();
     const currentIdentity = normalizeWorkspaceIdentity(currentWorkspacePath);
     let currentSessionFolder: string | undefined;
     if (currentWorkspacePath && currentIdentity && !directories.has(currentIdentity)) {
-      if (this.callbacks.contextProvider.getOpenWorkspaceRoot(currentWorkspacePath)) {
-        currentSessionFolder = currentWorkspacePath;
-        rememberDirectory(currentWorkspacePath);
-      } else if (
+      const resolves = Boolean(
+        this.callbacks.contextProvider.getOpenWorkspaceRoot(currentWorkspacePath)
+      );
+      if (
+        !resolves &&
+        this.callbacks.contextProvider.isStoredSessionFolder?.(currentWorkspacePath)
+      ) {
+        // The view's registered session folder is gone or no longer resolves inside the
+        // workspace. Its requests cannot be listed, and omitting them would read as answers.
+        throw new Error('Cannot reconcile pending requests: the session folder is unavailable');
+      }
+      if (
+        resolves ||
         roots.some((root) => getRelativePathWithinWorkspace(currentWorkspacePath, root) !== null)
       ) {
-        // The view's session folder is gone or unreadable. Its requests cannot be listed, and
-        // omitting them would read as answers.
-        throw new Error('Cannot reconcile pending requests: the session folder is unavailable');
+        currentSessionFolder = currentWorkspacePath;
+        rememberDirectory(currentWorkspacePath);
       }
     }
     const loaded = catalogs.some((catalog) => catalog !== null)

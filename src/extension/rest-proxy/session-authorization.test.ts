@@ -975,6 +975,7 @@ describe('RestProxy session-authorization', () => {
     vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
       path === '/repo' ? path : null
     );
+    callbacks.contextProvider.isStoredSessionFolder = (path) => path === '/repo/nested';
 
     await proxy.handleRequest(makePayload(1, 'GET', '/question'));
 
@@ -989,6 +990,60 @@ describe('RestProxy session-authorization', () => {
       undefined,
       expect.objectContaining({ directory: '/repo/nested' })
     );
+  });
+
+  it('keeps a snapshot for a view working in an unregistered nested folder of an open root', async () => {
+    const question = { id: 'nested-question', sessionID: 'moved' };
+    const { proxy, callbacks, serverRequest } = createNestedMoveProxy(['/repo']);
+    callbacks.contextProvider.isStoredSessionFolder = () => false;
+    const listSessions = serverRequest.getMockImplementation()!;
+    serverRequest.mockImplementation(async (method, path, body, options) => {
+      const url = new URL(path, 'http://localhost');
+      if (url.pathname === '/api/debug/location')
+        return [{ directory: '/repo' }, { directory: '/repo/nested' }];
+      if (url.pathname === '/question')
+        return options?.directory === '/repo/nested' ? [question] : [];
+      return listSessions(method, path, body, options);
+    });
+
+    // An editor tab passes its own folder with each request.
+    await proxy.handleRequest(makePayload(1, 'GET', '/question'), '/repo/nested');
+
+    expectLastApiResponse(callbacks, { id: 1, data: [question] });
+  });
+
+  it('queries the unregistered nested folder of a view when the open root lists only itself', async () => {
+    const question = { id: 'nested-question', sessionID: 'nested-session' };
+    const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(
+      async (_method, path, _body, options) => {
+        const url = new URL(path, 'http://localhost');
+        if (url.pathname === '/question')
+          return options?.directory === '/repo/nested' ? [question] : [];
+        if (url.pathname === '/session/nested-session')
+          return { id: 'nested-session', directory: '/repo/nested' };
+        return [];
+      }
+    );
+    const { proxy, callbacks } = createProxy({
+      server: callbackPart('server', { request: serverRequest }),
+      sessionState: createSessionStateManager(),
+      getSessionHistoryScope: () => 'directory',
+    });
+    vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      path === '/repo' ? path : null
+    );
+    callbacks.contextProvider.isStoredSessionFolder = () => false;
+
+    await proxy.handleRequest(makePayload(1, 'GET', '/question'), '/repo/nested');
+
+    // No catalog covers the folder, yet the host reads an omitted request there as answered.
+    expect(serverRequest).toHaveBeenCalledWith(
+      'GET',
+      '/question',
+      undefined,
+      expect.objectContaining({ directory: '/repo/nested' })
+    );
+    expectLastApiResponse(callbacks, { id: 1, data: [question] });
   });
 
   it.each([
