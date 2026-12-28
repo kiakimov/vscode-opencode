@@ -1163,6 +1163,15 @@ export class SessionCatalog {
       if (identity) directories.set(identity, directory);
     };
     for (const root of roots) rememberDirectory(root);
+    // A view working in a session folder that lists no sessions yet is not an open root, but
+    // its own conversations ask there; omitting it would read their requests as resolved.
+    const currentWorkspacePath = this.getCurrentWorkspacePath();
+    const currentSessionFolder =
+      currentWorkspacePath &&
+      this.callbacks.contextProvider.getOpenWorkspaceRoot(currentWorkspacePath)
+        ? currentWorkspacePath
+        : undefined;
+    if (currentSessionFolder) rememberDirectory(currentSessionFolder);
     const loaded = catalogs.some((catalog) => catalog !== null)
       ? await this.readLoadedStatusDirectories(signal)
       : undefined;
@@ -1211,7 +1220,12 @@ export class SessionCatalog {
       }
     }
     this.assertSessionCatalogGeneration(generation);
-    const requiredDirectories = new Set(roots.map((root) => normalizeWorkspaceIdentity(root)));
+    // A missing view folder must reject the snapshot like a missing open root, not empty it.
+    const requiredDirectories = new Set(
+      [...roots, ...(currentSessionFolder ? [currentSessionFolder] : [])].map((root) =>
+        normalizeWorkspaceIdentity(root)
+      )
+    );
     const missingDirectories = new Set<string>();
     const responses = await mapWithConcurrency(
       [...directories.entries()],
@@ -2168,10 +2182,35 @@ export class SessionCatalog {
   getAuthorizedSessionOwningRoot(sessionID: string): string | undefined {
     const authorized = this.getAuthorizedSession(sessionID);
     if (!authorized) return undefined;
-    return (
-      this.callbacks.contextProvider.getOpenWorkspaceRoot(authorized.directory) ??
-      authorized.catalogRoot
-    );
+    return this.getOwningOpenRoot(authorized.directory) ?? authorized.catalogRoot;
+  }
+
+  /**
+   * The open root equal to a directory, which owns that directory's sessions. A session folder
+   * that lists no sessions yet is not an open root, so no view owns it: its sessions stay with
+   * the catalog root that authorized them instead of losing their attention.
+   */
+  getOwningOpenRoot(directory: string): string | null {
+    const root = this.callbacks.contextProvider.getOpenWorkspaceRoot(directory);
+    return root && this.isOpenWorkspaceRoot(root) ? root : null;
+  }
+
+  /**
+   * Whether an open working folder is also an open root whose views own its sessions. Only a
+   * registered session folder can fall short: until it lists sessions, no view's catalog uses it.
+   */
+  isOpenWorkspaceRoot(directory: string): boolean {
+    const { context, getSessionFolders, getSessionCatalogFolders } = this.callbacks.contextProvider;
+    // A workspace folder is never a session folder; skip the listings, which read the disk.
+    if (
+      isSameWorkspacePath(directory, context.workspaceDirectory) ||
+      context.workspaceFolders?.some((folder) => isSameWorkspacePath(folder.path, directory))
+    ) {
+      return true;
+    }
+    const isListed = (folders: readonly string[] | undefined) =>
+      Boolean(folders?.some((folder) => isSameWorkspacePath(folder, directory)));
+    return !isListed(getSessionFolders?.()) || isListed(getSessionCatalogFolders?.());
   }
 
   private async getVisibleWorkspaceSessionIDs(
@@ -2413,7 +2452,7 @@ export class SessionCatalog {
    */
   getOwnedSessionReadGrant(sessionID: string): AuthorizedSessionDirectory | undefined {
     const grant = this.getAuthorizedSession(sessionID);
-    if (!grant || this.callbacks.contextProvider.getOpenWorkspaceRoot(grant.directory)) return;
+    if (!grant || this.getOwningOpenRoot(grant.directory)) return;
     return isSameWorkspacePath(
       this.getAuthorizedSessionOwningRoot(sessionID),
       this.getCurrentWorkspacePath()

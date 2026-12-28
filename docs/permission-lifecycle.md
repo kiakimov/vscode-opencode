@@ -177,7 +177,9 @@ location, rejects the snapshot rather than letting the omission read as resoluti
 canonical session or a well-formed project or directory mismatch is a confirmed mismatch. A
 conversation linked from several open roots is verified through the first one still showing the
 link, so exactly one root owns it. A session whose directory is itself an open root belongs to that
-root even when a parent root's catalog also contains it. A catalog load or
+root even when a parent root's catalog also contains it. A registered session folder that lists no
+sessions yet is not an open root, so its sessions stay with the catalog root that authorized them;
+otherwise no view would own their attention. A catalog load or
 snapshot whose catalog generation changed while loading publishes no authorization. Overlapping
 catalogs resolve a session to the earlier open root, and live attention for a non-exact session
 goes only to views of its catalog root. An attention ask whose routing waited on verification is
@@ -708,9 +710,9 @@ mutation guards. Preserve these rules:
 
 The extension filters pending snapshots to the current workspace and removes hidden or recycled
 sessions before reconciling host attention. It must first collect each snapshot from every OpenCode
-directory instance that can own a visible session, including verified transfer destinations, and
-keep requests from every catalog-authorized session. The webview treats an omission as
-resolution, so a snapshot that drops a session whose live events are routed makes its prompt
+directory instance that can own a visible session, including verified transfer destinations and
+the session folder that the view works in, and keep requests from every catalog-authorized
+session. The webview treats an omission as resolution, so a snapshot that drops a session whose live events are routed makes its prompt
 flash and disappear while the tool call hangs. Host reconciliation removes an omitted request for
 a catalog session only when that snapshot queried the session's current directory.
 

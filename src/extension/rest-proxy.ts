@@ -161,6 +161,10 @@ export class RestProxy {
   getAuthorizedSessionOwningRoot(sessionID: string): string | undefined {
     return this.catalog.getAuthorizedSessionOwningRoot(sessionID);
   }
+  /** Whether a directory is one of the open roots whose views own their sessions. */
+  isOpenWorkspaceRoot(directory: string): boolean {
+    return this.catalog.isOpenWorkspaceRoot(directory);
+  }
 
   cancelRequest(payload: ApiCancelPayload) {
     const request = this.activeRequests.get(payload.cancelKey);

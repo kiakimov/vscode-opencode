@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.6 - December 2026
+
+### Fixes
+
+- A question from a conversation in a subfolder that **New Chat Here** registered stays answerable. Before, it appeared and a few seconds later turned into the raw tool input while the chat kept waiting, until a chat was started in that folder. Automatic permission handling for such a conversation also stays with the open folder's view.
+
 ## 3.2.5 - December 2026
 
 ### Fixes

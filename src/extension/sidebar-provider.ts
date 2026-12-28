@@ -1178,7 +1178,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         const directory = sessionID ? this.sessionState.directoryFor(sessionID) : undefined;
         // Same owning-root order as permissionAutomationOwnerForSession: an exact open root
         // wins over a catalog root that also contains the session, as with nested roots.
-        const exactWorkspace = directory ? this.getOpenSessionDirectory(directory) : null;
+        const exactWorkspace = directory ? this.getOwningSessionRoot(directory) : null;
         const permissionWorkspace = exactWorkspace ?? request.workspaceDirectory;
         return normalizeWorkspaceIdentity(permissionWorkspace) === workspace;
       },
@@ -3651,6 +3651,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     return Boolean(this.getOpenSessionDirectory(directory));
   }
 
+  /**
+   * The open root that owns a session directory, as the session catalog decides. A session folder
+   * that lists no sessions yet is not an open root, so its sessions follow their catalog root.
+   */
+  private getOwningSessionRoot(directory: string): string | null {
+    const root = this.getOpenSessionDirectory(directory);
+    return root && this.restProxy.isOpenWorkspaceRoot(root) ? root : null;
+  }
+
   private getOpenSessionDirectory(directory: string): string | null {
     const workspaceRoot = this.contextProvider.getOpenWorkspaceRoot(directory);
     if (workspaceRoot) return workspaceRoot;
@@ -3801,7 +3810,7 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     );
     // The lease check resolves the same owning root: an exact open root, else the catalog root.
     // A session in an open root belongs only to that root, even while no view there is ready.
-    const exactRoot = directory ? this.getOpenSessionDirectory(directory) : null;
+    const exactRoot = directory ? this.getOwningSessionRoot(directory) : null;
     if (exactRoot) {
       return owners.find((endpoint) => isSameWorkspacePath(endpoint.workspacePath, exactRoot));
     }

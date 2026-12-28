@@ -886,6 +886,95 @@ describe('RestProxy session-authorization', () => {
     expectLastApiResponse(callbacks, { id: 2, error: '404 Session not found' });
   });
 
+  function createRegisteredFolderProxy(catalogFolders: string[]) {
+    const question = { id: 'nested-question', sessionID: 'moved' };
+    const harness = createNestedMoveProxy(['/repo']);
+    const { callbacks, serverRequest } = harness;
+    const nestedRoots = ['/repo', '/repo/nested'];
+    vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      nestedRoots.includes(path) ? path : null
+    );
+    // Only a registered session folder that lists sessions counts as an open root.
+    callbacks.contextProvider.getSessionFolders = vi.fn(() => ['/repo/nested']);
+    callbacks.contextProvider.getSessionCatalogFolders = vi.fn(() => catalogFolders);
+    const listSessions = serverRequest.getMockImplementation()!;
+    serverRequest.mockImplementation(async (method, path, body, options) => {
+      const url = new URL(path, 'http://localhost');
+      if (url.pathname === '/api/debug/location')
+        return [{ directory: '/repo' }, { directory: '/repo/nested' }];
+      if (url.pathname === '/question')
+        return options?.directory === '/repo/nested' ? [question] : [];
+      if (url.pathname === '/session/status') return {};
+      return listSessions(method, path, body, options);
+    });
+    return { ...harness, question };
+  }
+
+  it('keeps a session in a registered folder without sessions with the open root that lists it', async () => {
+    const { proxy, callbacks, question } = createRegisteredFolderProxy([]);
+    await proxy.handleRequest(makePayload(1, 'GET', '/session?limit=50'));
+
+    expect(proxy.getAuthorizedSessionOwningRoot('moved')).toBe('/repo');
+    // The view of the open folder shows the question, so its snapshot must keep it.
+    await proxy.handleRequest(makePayload(2, 'GET', '/question'));
+    expectLastApiResponse(callbacks, { id: 2, data: [question] });
+    // A prompt from a session that view has not loaded reads its metadata without a folder.
+    await proxy.handleRequest(makePayload(3, 'GET', '/session/moved'));
+    expectLastApiResponse(callbacks, {
+      id: 3,
+      data: expect.objectContaining({ id: 'moved', directory: '/repo/nested' }),
+    });
+  });
+
+  it('lets a registered session folder that lists sessions own them', async () => {
+    const { proxy } = createRegisteredFolderProxy(['/repo/nested']);
+    await proxy.handleRequest(makePayload(1, 'GET', '/session?limit=50'));
+
+    expect(proxy.getAuthorizedSessionOwningRoot('moved')).toBe('/repo/nested');
+  });
+
+  it.each([
+    ['keeps a question asked', null],
+    ['rejects a snapshot that cannot read', new Error('404 Location not found')],
+  ])('%s in the session folder that the view works in', async (_label, failure) => {
+    const question = { id: 'folder-question', sessionID: 'folder-session' };
+    const roots = ['/repo', '/repo/nested'];
+    const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(
+      async (method, path, _body, options) => {
+        const url = new URL(path, 'http://localhost');
+        if (url.pathname === '/question') {
+          if (options?.directory !== '/repo/nested') return [];
+          if (failure) throw failure;
+          return [question];
+        }
+        if (url.pathname === '/session/folder-session' && method === 'GET')
+          return { id: 'folder-session', directory: '/repo/nested' };
+        if (url.pathname === '/session') return [];
+        throw new Error(`Unexpected request: ${method} ${path}`);
+      }
+    );
+    const { proxy, callbacks } = createProxy({
+      server: callbackPart('server', { request: serverRequest }),
+      sessionState: createSessionStateManager(),
+      getSessionHistoryScope: () => 'directory',
+    });
+    callbacks.contextProvider.context.workspacePath = '/repo/nested';
+    vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      roots.includes(path) ? path : null
+    );
+    // The session folder lists no sessions yet, so it is not one of the open roots.
+    callbacks.contextProvider.getSessionFolders = vi.fn(() => ['/repo/nested']);
+    callbacks.contextProvider.getSessionCatalogFolders = vi.fn(() => []);
+
+    await proxy.handleRequest(makePayload(1, 'GET', '/question'));
+
+    // An unreadable view folder must not read as the question being answered.
+    expectLastApiResponse(
+      callbacks,
+      failure ? { id: 1, error: failure.message } : { id: 1, data: [question] }
+    );
+  });
+
   it('refreshes only this view for a recorded move into another open folder', async () => {
     const roots = ['/repo', '/other'];
     const sessionTransferred = vi.fn(async () => {});

@@ -471,6 +471,45 @@ describe('SidebarProvider permission replay', () => {
     }
   });
 
+  it('keeps permission automation with the open root for a session folder without sessions', async () => {
+    const harness = await createMovedConversationHarness();
+    const { provider, lease, worktree } = harness;
+    const internals = provider as unknown as {
+      contextProvider: {
+        getOpenWorkspaceRoot(path: string): string | null;
+        getSessionFolders(): string[];
+      };
+      endpoints: Set<{
+        workspacePath: string | null;
+        restProxy: {
+          callbacks: {
+            isPermissionAutomationLeaseCurrent(
+              lease: number,
+              request: { sessionID?: string; workspaceDirectory?: string }
+            ): boolean;
+          };
+        };
+      }>;
+      permissionAutomationOwnerForSession(sessionID: string): { workspacePath: string | null };
+    };
+    // "New Chat Here" registered the conversation's folder, which lists no sessions yet.
+    vi.mocked(internals.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      path === '/repo' || path === worktree ? path : null
+    );
+    vi.mocked(internals.contextProvider.getSessionFolders).mockReturnValue([worktree]);
+
+    expect(internals.permissionAutomationOwnerForSession('moved-session')?.workspacePath).toBe(
+      '/repo'
+    );
+    const [endpoint] = internals.endpoints;
+    expect(
+      endpoint!.restProxy.callbacks.isPermissionAutomationLeaseCurrent(lease, {
+        sessionID: 'moved-session',
+        workspaceDirectory: '/repo',
+      })
+    ).toBe(true);
+  });
+
   it('clears host attention for a moved conversation once its snapshot omits the request', async () => {
     const harness = await createMovedConversationHarness();
     const { eventHandler, permission, provider, worktree } = harness;
