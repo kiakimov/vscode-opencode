@@ -894,9 +894,17 @@ describe('RestProxy session-authorization', () => {
     vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
       nestedRoots.includes(path) ? path : null
     );
-    // Only a registered session folder that lists sessions counts as an open root.
-    callbacks.contextProvider.getSessionFolders = vi.fn(() => ['/repo/nested']);
-    callbacks.contextProvider.getSessionCatalogFolders = vi.fn(() => catalogFolders);
+    // Only a registered session folder that lists sessions counts as an open root. Like the real
+    // context provider, these listings read the provider's own state through `this`.
+    Object.assign(callbacks.contextProvider, {
+      storedFolders: ['/repo/nested'],
+      getSessionFolders(this: { storedFolders: string[] }) {
+        return this.storedFolders;
+      },
+      getSessionCatalogFolders(this: { storedFolders: string[] }) {
+        return this.storedFolders.filter((folder) => catalogFolders.includes(folder));
+      },
+    });
     const listSessions = serverRequest.getMockImplementation()!;
     serverRequest.mockImplementation(async (method, path, body, options) => {
       const url = new URL(path, 'http://localhost');

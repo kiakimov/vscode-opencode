@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.7 - December 2026
+
+### Fixes
+
+- The OpenCode view loads again in a window with a registered session folder. In 3.2.6 it failed with **Failed to load OpenCode startup data: Cannot read properties of undefined (reading 'readSessionFolders')**.
+
 ## 3.2.6 - December 2026
 
 ### Fixes

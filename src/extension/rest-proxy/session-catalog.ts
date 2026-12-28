@@ -2200,7 +2200,8 @@ export class SessionCatalog {
    * registered session folder can fall short: until it lists sessions, no view's catalog uses it.
    */
   isOpenWorkspaceRoot(directory: string): boolean {
-    const { context, getSessionFolders, getSessionCatalogFolders } = this.callbacks.contextProvider;
+    const contextProvider = this.callbacks.contextProvider;
+    const { context } = contextProvider;
     // A workspace folder is never a session folder; skip the listings, which read the disk.
     if (
       isSameWorkspacePath(directory, context.workspaceDirectory) ||
@@ -2210,7 +2211,11 @@ export class SessionCatalog {
     }
     const isListed = (folders: readonly string[] | undefined) =>
       Boolean(folders?.some((folder) => isSameWorkspacePath(folder, directory)));
-    return !isListed(getSessionFolders?.()) || isListed(getSessionCatalogFolders?.());
+    // Call the listings as methods: the context provider reads its own stored folders.
+    return (
+      !isListed(contextProvider.getSessionFolders?.()) ||
+      isListed(contextProvider.getSessionCatalogFolders?.())
+    );
   }
 
   private async getVisibleWorkspaceSessionIDs(
