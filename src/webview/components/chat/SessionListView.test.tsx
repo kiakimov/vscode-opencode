@@ -1502,10 +1502,9 @@ describe('SessionListView model details', () => {
   });
 
   it('keeps the nested folder after visiting the Active list', async () => {
-    const scope = deferred<{ scope: 'descendants'; git: false }>();
-    vi.spyOn(client.opencode.sessionHistoryScope, 'get')
-      .mockResolvedValueOnce({ scope: 'descendants', git: false })
-      .mockReturnValueOnce(scope.promise);
+    const getScope = vi
+      .spyOn(client.opencode.sessionHistoryScope, 'get')
+      .mockResolvedValue({ scope: 'descendants', git: false });
     openRepoWorkspace();
     applyState(
       storePath('sessions', [
@@ -1528,12 +1527,9 @@ describe('SessionListView model details', () => {
     flushSolid();
     setFilter(null);
     flushSolid();
-    scope.resolve({ scope: 'descendants', git: false });
-    await vi.waitFor(() =>
-      expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
-    );
-    flushSolid();
 
+    // The list keeps the loaded scope, so the filter change does not reload it.
+    expect(getScope).toHaveBeenCalledOnce();
     selector = container.querySelector('.session-list-workspace-selector')!;
     expect(selector.querySelector('.workspace-picker-button')?.textContent).toContain('app-b');
     expect(
@@ -1541,6 +1537,68 @@ describe('SessionListView model details', () => {
         (element) => element.textContent
       )
     ).toEqual(['app-b-session']);
+  });
+
+  it('offers nested folders when the list opens in the Active filter', async () => {
+    vi.spyOn(client.opencode.sessionHistoryScope, 'get').mockResolvedValue({
+      scope: 'descendants',
+      git: false,
+    });
+    openRepoWorkspace();
+    applyState(
+      storePath('sessions', [
+        session('app-a-session', 2, { directory: '/repo/app-a' }),
+        session('app-b-session', 1, { directory: '/repo/app-b' }),
+      ])
+    );
+    applyState(storePath('workingSessionIds', ['app-a-session', 'app-b-session']));
+    try {
+      cleanup = render(() => <SessionListView sessionFilter="active" />, container);
+      flushSolid();
+      await vi.waitFor(() =>
+        expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
+      );
+      flushSolid();
+
+      const selector = container.querySelector('.session-list-workspace-selector')!;
+      click(selector.querySelector<HTMLButtonElement>('.workspace-picker-button')!);
+      click(selector.querySelector<HTMLButtonElement>('[data-workspace-path="/repo/app-b"]')!);
+      expect(
+        Array.from(container.querySelectorAll('.session-item-title-text')).map(
+          (element) => element.textContent
+        )
+      ).toEqual(['app-b-session']);
+    } finally {
+      applyState(storePath('workingSessionIds', []));
+    }
+  });
+
+  it('retries a failed scope load when the full list opens after the Active filter', async () => {
+    const getScope = vi
+      .spyOn(client.opencode.sessionHistoryScope, 'get')
+      .mockRejectedValueOnce(new Error('server unavailable'))
+      .mockResolvedValue({ scope: 'descendants', git: false });
+    openRepoWorkspace();
+    applyState(
+      storePath('sessions', [
+        session('app-a-session', 2, { directory: '/repo/app-a' }),
+        session('app-b-session', 1, { directory: '/repo/app-b' }),
+      ])
+    );
+    const [filter, setFilter] = createSignal<SessionListFilter | null>('active');
+    cleanup = render(() => <SessionListView sessionFilter={filter()} />, container);
+    flushSolid();
+    await vi.waitFor(() => expect(getScope).toHaveBeenCalledOnce());
+    await Promise.resolve();
+    flushSolid();
+    expect(container.querySelector('.session-list-workspace-selector')).toBeNull();
+
+    setFilter(null);
+    flushSolid();
+    await vi.waitFor(() =>
+      expect(container.querySelector('.session-list-workspace-selector')).not.toBeNull()
+    );
+    expect(getScope).toHaveBeenCalledTimes(2);
   });
 
   it('says when a nested folder has no match in a truncated search page', async () => {

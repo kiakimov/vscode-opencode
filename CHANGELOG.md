@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.5 - December 2026
+
+### Fixes
+
+- The **Folder** picker for nested folders now appears when the session list opens with the **Active** filter. Before, it appeared there only after you first opened the full session list.
+
 ## 3.2.4 - December 2026
 
 ### Features

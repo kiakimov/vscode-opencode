@@ -217,50 +217,23 @@ export function getNestedSessionFolders(
   return [...folders.values()].toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
+// The list owns the scope, so views without this picker, such as Active, still apply it.
 function SessionHistoryScopePicker(props: {
-  directory: string;
+  scope: SessionHistoryScope;
+  isGit: boolean;
   hidden: boolean;
-  onScopeChange: (scope: SessionHistoryScope) => void;
+  onSelect: (scope: SessionHistoryScope) => void;
 }) {
-  const [scope, setScope] = createSignal<SessionHistoryScope>('directory');
-  const [isGit, setIsGit] = createSignal(false);
   const [open, setOpen] = createSignal(false);
   let root: HTMLDivElement | undefined;
-  let requestKey = 0;
-  let saveKey = 0;
 
   const options = createMemo(() =>
-    isGit()
+    props.isGit
       ? SESSION_HISTORY_SCOPE_OPTIONS
       : SESSION_HISTORY_SCOPE_OPTIONS.filter((option) => option.scope !== 'project')
   );
   const selected = createMemo(() =>
-    SESSION_HISTORY_SCOPE_OPTIONS.find((option) => option.scope === scope())!
-  );
-
-  createEffect(
-    () => props.directory,
-    (directory) => {
-      const key = ++requestKey;
-      saveKey += 1;
-      setOpen(false);
-      setScope('directory');
-      props.onScopeChange('directory');
-      void (async () => {
-        try {
-          const result = await client.opencode.sessionHistoryScope.get(directory);
-          if (key !== requestKey || directory !== props.directory) return;
-          setScope(result.scope);
-          props.onScopeChange(result.scope);
-          setIsGit(result.git);
-          if (result.scope !== 'directory') await reloadSessions();
-        } catch (error: unknown) {
-          if (key === requestKey && directory === props.directory) {
-            setError(error instanceof Error ? error.message : String(error));
-          }
-        }
-      })();
-    }
+    SESSION_HISTORY_SCOPE_OPTIONS.find((option) => option.scope === props.scope)!
   );
 
   createEffect(
@@ -275,36 +248,12 @@ function SessionHistoryScopePicker(props: {
   };
   document.addEventListener('pointerdown', dismiss);
   onCleanup(() => {
-    requestKey += 1;
-    saveKey += 1;
     document.removeEventListener('pointerdown', dismiss);
   });
 
-  const selectScope = async (next: SessionHistoryScope) => {
-    if (next === scope()) {
-      setOpen(false);
-      return;
-    }
-    const previous = scope();
-    const directory = props.directory;
-    const key = ++saveKey;
-    requestKey += 1;
-    setScope(next);
-    props.onScopeChange(next);
+  const selectScope = (next: SessionHistoryScope) => {
     setOpen(false);
-    try {
-      const result = await client.opencode.sessionHistoryScope.set(directory, next);
-      if (key !== saveKey || directory !== props.directory) return;
-      setScope(result.scope);
-      props.onScopeChange(result.scope);
-      setIsGit(result.git);
-      void reloadSessions();
-    } catch (error: unknown) {
-      if (key !== saveKey || directory !== props.directory) return;
-      setScope(previous);
-      props.onScopeChange(previous);
-      setError(error instanceof Error ? error.message : String(error));
-    }
+    if (next !== props.scope) props.onSelect(next);
   };
 
   return (
@@ -344,9 +293,9 @@ function SessionHistoryScopePicker(props: {
                     <button
                       type="button"
                       role="menuitemradio"
-                      aria-checked={ariaBoolean(scope() === option.scope)}
+                      aria-checked={ariaBoolean(props.scope === option.scope)}
                       class="session-history-scope-option"
-                      onClick={() => void selectScope(option.scope)}
+                      onClick={() => selectScope(option.scope)}
                     >
                       <UiIcon source={option.icon} width={14} height={14} />
                       <span>{option.label}</span>
@@ -1376,6 +1325,66 @@ export function SessionListView(props: {
       state.editorContext.workspacePath ?? state.editorContext.workspaceFolders?.[0]?.path ?? null
     );
   });
+  // Whether the history folder is in Git, which enables the Project scope.
+  const [sessionHistoryGit, setSessionHistoryGit] = createSignal(false);
+  // Only the latest scope load or save may apply its response.
+  let scopeKey = 0;
+  // A failed load keeps the Folder scope until the full list opens again and retries it.
+  let scopeLoadFailed = false;
+  onCleanup(() => {
+    scopeKey += 1;
+  });
+  const loadSessionHistoryScope = async (directory: string) => {
+    const key = ++scopeKey;
+    scopeLoadFailed = false;
+    try {
+      const result = await client.opencode.sessionHistoryScope.get(directory);
+      if (key !== scopeKey || directory !== sessionHistoryDirectory()) return;
+      setSessionHistoryScope(result.scope);
+      setSessionHistoryGit(result.git);
+      if (result.scope !== 'directory') await reloadSessions();
+    } catch (error: unknown) {
+      if (key === scopeKey && directory === sessionHistoryDirectory()) {
+        scopeLoadFailed = true;
+        setError(error instanceof Error ? error.message : String(error));
+      }
+    }
+  };
+  // Load the saved scope even when the search and its picker are hidden, as in the Active list.
+  createEffect(sessionHistoryDirectory, (directory) => {
+    scopeKey += 1;
+    scopeLoadFailed = false;
+    setSessionHistoryScope('directory');
+    setSessionHistoryGit(false);
+    if (directory) void loadSessionHistoryScope(directory);
+  });
+  createEffect(
+    shouldShowSearch,
+    (show) => {
+      const directory = untrack(sessionHistoryDirectory);
+      if (show && scopeLoadFailed && directory) void loadSessionHistoryScope(directory);
+    },
+    { defer: true }
+  );
+  const selectSessionHistoryScope = async (next: SessionHistoryScope) => {
+    const directory = sessionHistoryDirectory();
+    if (!directory) return;
+    const previous = sessionHistoryScope();
+    const key = ++scopeKey;
+    scopeLoadFailed = false;
+    setSessionHistoryScope(next);
+    try {
+      const result = await client.opencode.sessionHistoryScope.set(directory, next);
+      if (key !== scopeKey || directory !== sessionHistoryDirectory()) return;
+      setSessionHistoryScope(result.scope);
+      setSessionHistoryGit(result.git);
+      void reloadSessions();
+    } catch (error: unknown) {
+      if (key !== scopeKey || directory !== sessionHistoryDirectory()) return;
+      setSessionHistoryScope(previous);
+      setError(error instanceof Error ? error.message : String(error));
+    }
+  };
   const sessionDirectoryFolders = createMemo<WorkspaceFolderContext[]>(() => {
     const folders = new Map<string, WorkspaceFolderContext>();
     for (const session of state.sessions) {
@@ -1968,7 +1977,7 @@ export function SessionListView(props: {
   );
 
   // Another open folder has other nested folders. A scope change only hides the picker: the
-  // scope picker reports Folder while it reloads after the Active or sub-agent view.
+  // scope reports Folder while it reloads for a new history folder.
   createEffect(
     sessionHistoryDirectory,
     () => {
@@ -2538,13 +2547,12 @@ export function SessionListView(props: {
             spellcheck={false}
           />
           <Show when={sessionHistoryDirectory()} keyed>
-            {(directory) => (
-              <SessionHistoryScopePicker
-                directory={directory}
-                hidden={searchQuery().length > 0}
-                onScopeChange={setSessionHistoryScope}
-              />
-            )}
+            <SessionHistoryScopePicker
+              scope={sessionHistoryScope()}
+              isGit={sessionHistoryGit()}
+              hidden={searchQuery().length > 0}
+              onSelect={(scope) => void selectSessionHistoryScope(scope)}
+            />
           </Show>
           <Show when={searchQuery().length > 0}>
             <button
