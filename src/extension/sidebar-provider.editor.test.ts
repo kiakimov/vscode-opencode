@@ -4513,10 +4513,15 @@ describe('SidebarProvider editor panels', () => {
   );
 
   it.each(closingSessionRequests)(
-    'closes the regular session tab on %s',
+    'closes the regular session tab and leaves the Active list on %s',
     async (_label, path, body) => {
-      const { provider, server } = await createSidebarProviderInstance();
-      attachTestView(provider);
+      const storage = new Map<string, unknown>([
+        ['opencode.workingSessionIds', ['session-1', 'session-2']],
+      ]);
+      const { provider, server } = await createSidebarProviderInstance({
+        workspaceState: createStoredWorkspaceState(storage),
+      });
+      const { posted } = attachTestView(provider);
       const target = createPanel();
       const unrelated = createPanel();
       getVscodeMock()
@@ -4531,6 +4536,11 @@ describe('SidebarProvider editor panels', () => {
         payload: { id: 1, method: 'POST', path, body },
       });
 
+      expect(storage.get('opencode.workingSessionIds')).toEqual(['session-2']);
+      expect(posted).toContainEqual({
+        type: 'working-sessions/sync',
+        payload: { sessionIds: ['session-2'] },
+      });
       expect(target.panel.dispose).toHaveBeenCalledOnce();
       expect(unrelated.panel.dispose).not.toHaveBeenCalled();
     }

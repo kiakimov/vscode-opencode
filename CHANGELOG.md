@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.4 - December 2026
+
+### Fixes
+
+- **Move to Archive** now also removes the session from **Active**, like **Close session**, and closes its chat. **Move out of Archive** does not add it back; its next prompt does. The chat closes even if the **Active** list cannot be saved, and the session list keeps an Archive change that a prompt made meanwhile.
+
 ## 3.3.3 - December 2026
 
 ### Fixes

@@ -127,7 +127,7 @@ export interface RestProxyCallbacks {
   pinnedSessions: Pick<PinnedSessionManager, 'reorder' | 'setPinned'>;
   todoSessions: Pick<SessionMarkManager, 'setMarked'>;
   /** Sessions moved to Archive by hand until their next prompt. */
-  archivedSessions: Pick<SessionMarkManager, 'setMarked'>;
+  archivedSessions: Pick<SessionMarkManager, 'list' | 'setMarked'>;
   workingSessions: Pick<PinnedSessionManager, 'pinIfAbsent' | 'setPinned'>;
   /** Learns which Flat Review comments a prompt that OpenCode accepted carried. */
   reviewComments: Pick<ReviewComments, 'markSent'>;

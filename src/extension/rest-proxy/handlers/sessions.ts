@@ -86,13 +86,18 @@ export function matchSessionChanges(
         explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath(),
         explicitWorkspaceDirectory ?? undefined
       );
-      const data = await callbacks.archivedSessions.setMarked(
-        archiveRequest.sessionID,
-        archiveRequest.archived
-      );
-      // Like Close session and the Recycle Bin, Archive closes the session's chat, in a regular
-      // or the single chat tab. Tabs do not change the Active list, so Archive leaves it as is.
-      if (archiveRequest.archived) callbacks.closeSessionEditors?.([archiveRequest.sessionID]);
+      await callbacks.archivedSessions.setMarked(archiveRequest.sessionID, archiveRequest.archived);
+      // Archive acts like Close session: the session leaves the Active list and its chat closes,
+      // in a regular or the single chat tab. An archived session closes even if Active fails.
+      if (archiveRequest.archived) {
+        try {
+          await callbacks.workingSessions.setPinned(archiveRequest.sessionID, false);
+        } finally {
+          callbacks.closeSessionEditors?.([archiveRequest.sessionID]);
+        }
+      }
+      // A prompt can clear the mark while Active is written, so answer with the current marks.
+      const data = callbacks.archivedSessions.list();
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 

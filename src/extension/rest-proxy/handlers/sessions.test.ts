@@ -53,9 +53,9 @@ describe('RestProxy sessions', () => {
       makePayload(12, 'POST', '/opencode/session/session-1/archive', { archived: true })
     );
     expect(callbacks.archivedSessions.setMarked).toHaveBeenCalledWith('session-1', true);
-    // Archiving closes the session's tabs but keeps the Active list, which tabs do not change.
+    // Archiving acts like Close session: it leaves the Active list and closes the session's tabs.
+    expect(callbacks.workingSessions.setPinned).toHaveBeenCalledExactlyOnceWith('session-1', false);
     expect(closeSessionEditors).toHaveBeenCalledExactlyOnceWith(['session-1']);
-    expect(callbacks.workingSessions.setPinned).not.toHaveBeenCalled();
     expect(callbacks.ensureServerStarted).not.toHaveBeenCalled();
     expectApiResponse(callbacks, { id: 12, data: ['session-1'] });
 
@@ -65,11 +65,48 @@ describe('RestProxy sessions', () => {
     expect(callbacks.archivedSessions.setMarked).toHaveBeenCalledTimes(1);
     expectApiResponse(callbacks, { id: 13, error: 'Invalid archive request' });
 
-    // Moving a session out of Archive does not close it.
+    // Moving a session out of Archive neither closes it nor changes the Active list.
     await proxy.handleRequest(
       makePayload(14, 'POST', '/opencode/session/session-1/archive', { archived: false })
     );
     expect(closeSessionEditors).toHaveBeenCalledOnce();
+    expect(callbacks.workingSessions.setPinned).toHaveBeenCalledOnce();
+  });
+
+  it('answers Archive with the marks that a prompt changed while Active was written', async () => {
+    const marks = ['session-1'];
+    const { proxy, callbacks } = createProxy({
+      archivedSessions: callbackPart('archivedSessions', { list: vi.fn(() => [...marks]) }),
+      workingSessions: callbackPart('workingSessions', {
+        setPinned: vi.fn(async () => {
+          marks.length = 0;
+          return [];
+        }),
+      }),
+    });
+
+    await proxy.handleRequest(
+      makePayload(15, 'POST', '/opencode/session/session-1/archive', { archived: true })
+    );
+
+    expectApiResponse(callbacks, { id: 15, data: [] });
+  });
+
+  it('closes an archived session when leaving the Active list fails', async () => {
+    const closeSessionEditors = vi.fn();
+    const { proxy, callbacks } = createProxy({
+      closeSessionEditors,
+      workingSessions: callbackPart('workingSessions', {
+        setPinned: vi.fn(() => Promise.reject(new Error('Storage failed'))),
+      }),
+    });
+
+    await proxy.handleRequest(
+      makePayload(16, 'POST', '/opencode/session/session-1/archive', { archived: true })
+    );
+
+    expect(closeSessionEditors).toHaveBeenCalledExactlyOnceWith(['session-1']);
+    expectApiResponse(callbacks, { id: 16, error: 'Storage failed' });
   });
 
   it.each([

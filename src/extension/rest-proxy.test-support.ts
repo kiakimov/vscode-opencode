@@ -197,6 +197,7 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
       setMarked: vi.fn((_sessionID: string, archived: boolean) =>
         Promise.resolve(archived ? ['session-1'] : [])
       ),
+      list: vi.fn((): string[] => ['session-1']),
     },
     hiddenSessions: {
       registerPendingTitle: vi.fn(),
@@ -259,6 +260,8 @@ export type CallbackGroup =
   | 'sessionState'
   | 'sessionTrash'
   | 'pinnedSessions'
+  | 'archivedSessions'
+  | 'workingSessions'
   | 'hiddenSessions';
 
 /**
