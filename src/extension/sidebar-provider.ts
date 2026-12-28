@@ -1179,7 +1179,10 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
         // Same owning-root order as permissionAutomationOwnerForSession: an exact open root
         // wins over a catalog root that also contains the session, as with nested roots.
         const exactWorkspace = directory ? this.getOwningSessionRoot(directory) : null;
-        const permissionWorkspace = exactWorkspace ?? request.workspaceDirectory;
+        const permissionWorkspace =
+          exactWorkspace ??
+          request.workspaceDirectory ??
+          (sessionID ? this.getUnclaimedSessionFolder(sessionID, directory) : null);
         return normalizeWorkspaceIdentity(permissionWorkspace) === workspace;
       },
       beginQueuedMessageDispatchClaim: async (sessionId, itemId, lease, requestId, messageId) =>
@@ -3657,7 +3660,19 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
    */
   private getOwningSessionRoot(directory: string): string | null {
     const root = this.getOpenSessionDirectory(directory);
-    return root && this.restProxy.isOpenWorkspaceRoot(root) ? root : null;
+    return root && !this.restProxy.isUnlistedSessionFolder(root) ? root : null;
+  }
+
+  /**
+   * A session that no view's catalog authorizes, in a session folder that lists no sessions yet,
+   * belongs to the view working in that folder. Returns that folder, or null.
+   */
+  private getUnclaimedSessionFolder(sessionID: string, directory: string | undefined) {
+    if (!directory) return null;
+    const claimed = [...this.endpoints].some((endpoint) =>
+      endpoint.restProxy.getAuthorizedSessionOwningRoot(sessionID)
+    );
+    return claimed ? null : this.getOpenSessionDirectory(directory);
   }
 
   private getOpenSessionDirectory(directory: string): string | null {
@@ -3816,10 +3831,15 @@ export class SidebarProvider implements vscode.WebviewViewProvider {
     }
     // Nested folders, project worktrees, and moved conversations belong to the open root
     // whose session catalog authorizes them.
-    return owners.find((endpoint) => {
+    const catalogOwner = owners.find((endpoint) => {
       const catalogRoot = endpoint.restProxy.getAuthorizedSessionOwningRoot(sessionID);
       return Boolean(catalogRoot && isSameWorkspacePath(catalogRoot, endpoint.workspacePath));
     });
+    if (catalogOwner) return catalogOwner;
+    const folder = this.getUnclaimedSessionFolder(sessionID, directory);
+    return folder
+      ? owners.find((endpoint) => isSameWorkspacePath(endpoint.workspacePath, folder))
+      : undefined;
   }
 
   private reconcileInterruptedRecoveryOwners(owners: WebviewEndpoint[]) {

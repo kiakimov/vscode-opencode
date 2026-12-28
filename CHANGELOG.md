@@ -1,5 +1,13 @@
 # Changelog
 
+## 3.2.8 - December 2026
+
+### Fixes
+
+- **Auto approve** and **Full access** answer permission requests again in a chat that works in a **New Chat Here** folder no session list covers. Since 3.2.6, those requests waited for a manual answer.
+- A question from a **New Chat Here** folder that was deleted or moved stays on screen instead of disappearing as if answered.
+- Pending question checks no longer read the session folder list from disk for every session in a registered folder.
+
 ## 3.2.7 - December 2026
 
 ### Fixes

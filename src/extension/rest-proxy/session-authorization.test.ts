@@ -934,11 +934,61 @@ describe('RestProxy session-authorization', () => {
     });
   });
 
+  it('resolves the owner of many sessions in one registered folder once per snapshot', async () => {
+    const { proxy, callbacks, serverRequest } = createRegisteredFolderProxy([]);
+    const sessions = Array.from({ length: 50 }, (_, index) => ({
+      id: `nested-${index}`,
+      projectID: 'project-2',
+      directory: '/repo/nested',
+    }));
+    const listSessions = serverRequest.getMockImplementation()!;
+    serverRequest.mockImplementation(async (method, path, body, options) =>
+      new URL(path, 'http://localhost').pathname === '/experimental/session'
+        ? sessions
+        : listSessions(method, path, body, options)
+    );
+    await proxy.handleRequest(makePayload(1, 'GET', '/session?limit=50'));
+    const listings = vi.spyOn(callbacks.contextProvider, 'getSessionFolders');
+
+    await proxy.handleRequest(makePayload(2, 'GET', '/question'));
+
+    // The folder listing reads the disk, so it must not repeat for every session.
+    expect(listings.mock.calls.length).toBeLessThanOrEqual(3);
+  });
+
   it('lets a registered session folder that lists sessions own them', async () => {
     const { proxy } = createRegisteredFolderProxy(['/repo/nested']);
     await proxy.handleRequest(makePayload(1, 'GET', '/session?limit=50'));
 
     expect(proxy.getAuthorizedSessionOwningRoot('moved')).toBe('/repo/nested');
+  });
+
+  it('rejects a snapshot when the session folder that the view works in is gone', async () => {
+    const serverRequest = vi.fn<RestProxyCallbacks['server']['request']>(async () => []);
+    const { proxy, callbacks } = createProxy({
+      server: callbackPart('server', { request: serverRequest }),
+      sessionState: createSessionStateManager(),
+      getSessionHistoryScope: () => 'directory',
+    });
+    callbacks.contextProvider.context.workspacePath = '/repo/nested';
+    // The registered folder was deleted, so it no longer resolves as an open folder.
+    vi.mocked(callbacks.contextProvider.getOpenWorkspaceRoot).mockImplementation((path) =>
+      path === '/repo' ? path : null
+    );
+
+    await proxy.handleRequest(makePayload(1, 'GET', '/question'));
+
+    // Listing only `/repo` would read the folder's questions as answered.
+    expectLastApiResponse(callbacks, {
+      id: 1,
+      error: 'Cannot reconcile pending requests: the session folder is unavailable',
+    });
+    expect(serverRequest).not.toHaveBeenCalledWith(
+      'GET',
+      '/question',
+      undefined,
+      expect.objectContaining({ directory: '/repo/nested' })
+    );
   });
 
   it.each([

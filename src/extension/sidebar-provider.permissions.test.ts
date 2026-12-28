@@ -510,6 +510,54 @@ describe('SidebarProvider permission replay', () => {
     ).toBe(true);
   });
 
+  it('gives permission automation to the view of a session folder no catalog authorizes', async () => {
+    const contextProvider = createContextProvider();
+    contextProvider.context.workspacePath = '/repo/nested';
+    contextProvider.context.workspaceFolders = [{ name: 'repo', path: '/repo' }];
+    contextProvider.getOpenWorkspaceRoot = vi.fn((path: string) =>
+      path === '/repo' || path === '/repo/nested' ? path : null
+    );
+    // "New Chat Here" registered the folder, which lists no sessions yet.
+    contextProvider.getSessionFolders = vi.fn(() => ['/repo/nested']);
+    const { provider } = await createSidebarProviderInstance({
+      contextProvider,
+      server: createServer({ request: vi.fn(async () => []) }),
+    });
+    const { posted } = attachTestView(provider);
+    await provider.handleMessage({ type: 'ready' });
+    const lease = lastPermissionAutomationLease(posted);
+    if (lease === undefined) throw new Error('Expected a permission automation lease');
+    const internals = provider as unknown as {
+      sessionState: { handleServerEvent(event: unknown): void };
+      endpoints: Set<{
+        restProxy: {
+          callbacks: {
+            isPermissionAutomationLeaseCurrent(
+              lease: number,
+              request: { sessionID?: string; workspaceDirectory?: string }
+            ): boolean;
+          };
+        };
+      }>;
+      permissionAutomationOwnerForSession(sessionID: string): { workspacePath: string | null };
+    };
+    internals.sessionState.handleServerEvent({
+      type: 'session.updated',
+      properties: { info: { id: 'folder-session', directory: '/repo/nested' } },
+    });
+
+    expect(internals.permissionAutomationOwnerForSession('folder-session')?.workspacePath).toBe(
+      '/repo/nested'
+    );
+    const [endpoint] = internals.endpoints;
+    // Without a catalog root, the request carries no workspace directory.
+    expect(
+      endpoint!.restProxy.callbacks.isPermissionAutomationLeaseCurrent(lease, {
+        sessionID: 'folder-session',
+      })
+    ).toBe(true);
+  });
+
   it('clears host attention for a moved conversation once its snapshot omits the request', async () => {
     const harness = await createMovedConversationHarness();
     const { eventHandler, permission, provider, worktree } = harness;
