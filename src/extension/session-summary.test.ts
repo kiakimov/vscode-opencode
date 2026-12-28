@@ -151,6 +151,15 @@ describe('session summary context', () => {
     });
   });
 
+  it('keeps the latest real route when a later status record has no model', async () => {
+    // V2 projects an interrupted or failed turn without a known model with empty IDs.
+    const summary = await summarize([
+      assistant('served', { input: 5 }),
+      assistant('interrupted', undefined, { providerID: '', modelID: '' }),
+    ]);
+    expect(summary.model).toEqual({ providerID: 'openai', modelID: 'gpt' });
+  });
+
   it('reads a nested model route', async () => {
     const summary = await summarize([
       {

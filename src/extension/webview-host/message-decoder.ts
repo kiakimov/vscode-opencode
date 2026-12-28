@@ -494,8 +494,8 @@ export function parseWebviewMessage(value: unknown): WebviewMessage | null {
       ) {
         return null;
       }
+      // The model only seeds the chat's selection; a malformed hint is dropped, not the request.
       const model = parseChatModelSelection(payload?.model);
-      if (payload?.model !== undefined && !model) return null;
       const draftText = getBoundedString(payload?.draftText, MAX_OPEN_TEXT_LENGTH, true);
       if (payload?.draftText !== undefined && draftText === null) return null;
       const parsedPayload: Extract<WebviewMessage, { type: 'session/open-in-editor' }>['payload'] =

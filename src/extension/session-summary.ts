@@ -382,7 +382,9 @@ function summarizeSessionModel(value: unknown): SessionDiffSummary['model'] {
   for (const entry of value) {
     const info = asRecord(asRecord(entry)?.info);
     if (info?.role !== 'assistant' || info.mode === 'subagent') continue;
+    // V2 projects a turn that failed or was interrupted before naming its model with empty IDs.
     if (typeof info.providerID !== 'string' || typeof info.modelID !== 'string') continue;
+    if (!info.providerID || !info.modelID) continue;
     model = {
       providerID: info.providerID,
       modelID: info.modelID,

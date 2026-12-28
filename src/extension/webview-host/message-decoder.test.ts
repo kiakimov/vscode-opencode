@@ -967,6 +967,22 @@ describe('webview message validation', () => {
     });
   });
 
+  it.each([
+    ['empty IDs', { providerID: '', modelID: '' }],
+    ['a null variant', { providerID: 'openai', modelID: 'gpt', variant: null }],
+  ])('opens an editor without a session model hint with %s', (_label, model) => {
+    // The model only seeds the chat's selection; a bad hint must not block opening the session.
+    expect(
+      parseWebviewMessage({
+        type: 'session/open-in-editor',
+        payload: { sessionId: 'session-1', directory: '/repo', model },
+      })
+    ).toEqual({
+      type: 'session/open-in-editor',
+      payload: { sessionId: 'session-1', directory: '/repo' },
+    });
+  });
+
   it('rejects unsafe or structurally excessive API request bodies', () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.2 - December 2026
+
+### Fixes
+
+- A click on a session in the session list opens it again when its last turn was interrupted or failed. After a window reload, such a session sent an empty model with the open request, and the extension silently dropped the whole request, so no tab opened.
+
 ## 3.3.1 - December 2026
 
 ### Fixes
