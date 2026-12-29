@@ -176,9 +176,6 @@ export function createCallbacks(overrides: Partial<RestProxyCallbacks> = {}): Re
       restore: vi.fn(() => Promise.resolve(null)),
     },
     pinnedSessions: {
-      reorder: vi.fn((_sourceSessionID: string, _targetSessionID: string) =>
-        Promise.resolve(['session-1', 'session-2'])
-      ),
       setPinned: vi.fn((_sessionID: string, pinned: boolean) =>
         Promise.resolve(pinned ? ['session-1'] : [])
       ),

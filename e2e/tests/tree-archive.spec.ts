@@ -47,8 +47,8 @@ test('restoring a parent session from recycle bin also restores children', async
   await restoredParent.click({ button: 'right' });
   await page.getByRole('menuitem', { name: 'Show sub-agent sessions' }).click();
   await expect(page.locator('.session-item-title')).toContainText([
-    'Update tests',
     'Inspect API routes',
+    'Update tests',
   ]);
 });
 

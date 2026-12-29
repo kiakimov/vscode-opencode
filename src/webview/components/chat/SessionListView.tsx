@@ -22,7 +22,6 @@ import {
   getSelectedModelForSession,
   getSessionTreeIds,
   getSessionTreeRootId,
-  getPinnedSessionsSyncRevision,
   getSessionTreeUpdated,
   hasActiveUsageLimit,
   isLoading,
@@ -38,7 +37,6 @@ import {
   state,
 } from '../../lib/state';
 import { WindowedSessionItems } from './WindowedSessionItems';
-import { setHostDragImage } from '../../host/extensions';
 import {
   deleteSession,
   restoreSession,
@@ -88,7 +86,7 @@ import {
 } from '../../lib/message-metrics';
 import { getProviderIcon } from '../../lib/provider-icons';
 import {
-  sortSessionsByActivity,
+  sortSessionsByUpdated,
   sortSessionsForDisplay as sortWithPins,
 } from '../../lib/session-order';
 import {
@@ -185,8 +183,6 @@ const SESSION_GROUPING_OPTIONS = [
   { grouping: 'day', label: 'By day', icon: calendarIcon },
   { grouping: 'ticket', label: 'By ticket', icon: cableTagIcon },
 ] as const satisfies readonly { grouping: SessionGrouping; label: string; icon: string }[];
-
-const PINNED_SESSION_DRAG_TYPE = 'application/x-opencode-pinned-session';
 
 function getDirectoryName(directory: string) {
   const normalized = directory.replace(/\\/g, '/').replace(/\/+$/, '');
@@ -646,27 +642,24 @@ type ArrangedSubagentSessions = {
 };
 
 /**
- * Orders sub-agent sessions newest first. Flat sorts every session by its own update; tree
- * keeps each session above its descendants and sorts siblings by their branch's newest update,
- * so active branches rise. Sessions whose parent is not listed start their own branch.
+ * Orders sub-agent sessions like other lists: pinned first, then by name. Tree keeps each session
+ * above its descendants and applies that order among siblings. Sessions whose parent is not
+ * listed start their own branch.
  */
 export function arrangeSubagentSessions(
   sessions: typeof state.sessions,
   view: SubagentListView,
-  now: number
+  pinnedSessionIds: readonly string[] = []
 ): ArrangedSubagentSessions {
   const guides = new Map<string, SessionTreeGuide[]>();
-  if (view === 'flat') {
-    return {
-      sessions: sortSessionsByActivity(sessions, now),
-      guides,
-    };
-  }
+  // Sorting once keeps every sibling list in order when sessions are split by parent.
+  const sorted = sortWithPins(sessions, pinnedSessionIds);
+  if (view === 'flat') return { sessions: sorted, guides };
 
   const listedIds = new Set(sessions.map((session) => session.id));
   const childrenByParent = new Map<string, Session[]>();
   const roots: Session[] = [];
-  for (const session of sessions) {
+  for (const session of sorted) {
     const parentID = session.parentID;
     if (!parentID || parentID === session.id || !listedIds.has(parentID)) {
       roots.push(session);
@@ -676,24 +669,6 @@ export function arrangeSubagentSessions(
     if (siblings) siblings.push(session);
     else childrenByParent.set(parentID, [session]);
   }
-
-  const branchUpdated = new Map<string, number>();
-  const getBranchUpdated = (session: Session, visiting: Set<string>): number => {
-    const cached = branchUpdated.get(session.id);
-    if (cached !== undefined) return cached;
-    visiting.add(session.id);
-    let updated = session.time.updated;
-    for (const child of childrenByParent.get(session.id) ?? []) {
-      if (!visiting.has(child.id)) updated = Math.max(updated, getBranchUpdated(child, visiting));
-    }
-    branchUpdated.set(session.id, updated);
-    return updated;
-  };
-  const sortSiblings = (siblings: Session[]) =>
-    sortSessionsByActivity(siblings, now, (session) => ({
-      created: session.time.created,
-      updated: getBranchUpdated(session, new Set()),
-    }));
 
   const ordered: Session[] = [];
   const visited = new Set<string>();
@@ -707,14 +682,14 @@ export function arrangeSubagentSessions(
     const inherited = sessionGuides.map((guide): SessionTreeGuide =>
       guide === 'branch' || guide === 'through' ? 'through' : 'none'
     );
-    const children = sortSiblings(childrenByParent.get(session.id) ?? []);
+    const children = childrenByParent.get(session.id) ?? [];
     children.forEach((child, index) =>
       visit(child, [...inherited, index === children.length - 1 ? 'last' : 'branch'])
     );
   };
-  for (const root of sortSiblings(roots)) visit(root, []);
+  for (const root of roots) visit(root, []);
   // Cyclic parent links never reach a root; keep them visible at the end.
-  for (const session of sessions) if (!visited.has(session.id)) ordered.push(session);
+  for (const session of sorted) if (!visited.has(session.id)) ordered.push(session);
   return { sessions: ordered, guides };
 }
 
@@ -843,6 +818,10 @@ function readDiffCount<T>(
   return isNumber(fallback) ? fallback : 0;
 }
 
+/**
+ * Splits sessions into the list sections. Status decides only the section, so groups keep the
+ * input order; each list sorts its rows for display.
+ */
 export function groupSessions(
   sessions: typeof state.sessions,
   isRunning: (sessionId: string) => boolean,
@@ -851,7 +830,6 @@ export function groupSessions(
   isNewlyCompleted: (session: (typeof state.sessions)[number]) => boolean,
   now: number,
   isPinned: (sessionId: string) => boolean = () => false,
-  pinnedSessionIds: readonly string[] = [],
   archiveAfterDays = DEFAULT_SESSION_ARCHIVE_AFTER_DAYS,
   isArchived: (sessionId: string) => boolean = () => false
 ): SessionGroups {
@@ -863,7 +841,6 @@ export function groupSessions(
     else primaries.push(session);
   }
 
-  const orderedPrimaries = sortSessionsByActivity(primaries, now);
   const failed: SessionGroups['failed'] = [];
   const pinned: SessionGroups['pinned'] = [];
   const attention: SessionGroups['attention'] = [];
@@ -872,7 +849,7 @@ export function groupSessions(
   const surfacedOther: SessionGroups['surfacedOther'] = [];
   const overflowOther: SessionGroups['overflowOther'] = [];
 
-  for (const session of orderedPrimaries) {
+  for (const session of primaries) {
     if (isPinned(session.id)) {
       pinned.push(session);
       continue;
@@ -907,7 +884,7 @@ export function groupSessions(
   }
 
   return {
-    pinned: sortWithPins(pinned, now, pinnedSessionIds),
+    pinned,
     failed,
     newlyCompleted,
     running,
@@ -953,42 +930,8 @@ function getSessionPriorityRank(
   return 4;
 }
 
-function sortSessionsForDisplay(sessions: typeof state.sessions, now: number) {
-  return sortWithPins(sessions, now, state.pinnedSessionIds);
-}
-
-async function reorderPinnedSession(sourceSessionId: string, targetSessionId: string) {
-  if (sourceSessionId === targetSessionId) return;
-  const previous = [...state.pinnedSessionIds];
-  const syncRevision = getPinnedSessionsSyncRevision();
-  const sourceIndex = previous.indexOf(sourceSessionId);
-  const targetIndex = previous.indexOf(targetSessionId);
-  if (sourceIndex < 0 || targetIndex < 0) return;
-
-  const next = [...previous];
-  const [sourceId] = next.splice(sourceIndex, 1);
-  next.splice(targetIndex, 0, sourceId!);
-  setState(storePath('pinnedSessionIds', next));
-
-  const sourceSession = state.sessions.find((session) => session.id === sourceSessionId);
-  const targetSession = state.sessions.find((session) => session.id === targetSessionId);
-  try {
-    const pinnedSessionIds = await client.opencode.session.reorderPinned(
-      sourceSessionId,
-      targetSessionId,
-      {
-        directory: sourceSession?.directory,
-        targetDirectory: targetSession?.directory,
-      }
-    );
-    // A host snapshot received meanwhile is newer than this response.
-    if (getPinnedSessionsSyncRevision() === syncRevision)
-      setState(storePath('pinnedSessionIds', pinnedSessionIds));
-  } catch (error) {
-    if (getPinnedSessionsSyncRevision() === syncRevision)
-      setState(storePath('pinnedSessionIds', previous));
-    setError(error instanceof Error ? error.message : String(error));
-  }
+function sortSessionsForDisplay(sessions: typeof state.sessions) {
+  return sortWithPins(sessions, state.pinnedSessionIds);
 }
 
 export function SessionListSectionHeader(props: {
@@ -1290,8 +1233,6 @@ export function SessionListView(props: {
   const [isSearchingAllSessions, setIsSearchingAllSessions] = createSignal(false);
   const [showAllModelDetails, setShowAllModelDetails] = createSignal(false);
   const [frozenSessionOrder, setFrozenSessionOrder] = createSignal<string[] | null>(null);
-  const [draggedPinnedSessionId, setDraggedPinnedSessionId] = createSignal<string | null>(null);
-  const [dragOverPinnedSessionId, setDragOverPinnedSessionId] = createSignal<string | null>(null);
   let containerRef: HTMLDivElement | undefined;
   let searchInputRef: HTMLInputElement | undefined;
   let hasPointerInteraction = false;
@@ -1644,12 +1585,15 @@ export function SessionListView(props: {
       (session) => sessionIndicators().newlyCompletedIds.has(session.id),
       ageNow(),
       (sessionId) => state.pinnedSessionIds.includes(sessionId),
-      state.pinnedSessionIds,
       state.sessionList.archiveAfterDays,
       (sessionId) => state.archivedSessionIds.includes(sessionId)
     )
   );
-  const overflowOtherSessions = () => groupedSessions().overflowOther;
+  // Archive keeps the extension's page order, so loading more appends rows. It holds only idle
+  // sessions: an update makes a session active, and active sessions move to Recent.
+  const overflowOtherSessions = createMemo(() =>
+    sortSessionsByUpdated(groupedSessions().overflowOther)
+  );
   // Sessions moved to Archive by hand do not show that the loaded catalog reached the archive age.
   const agedArchiveSessionCount = createMemo(
     () =>
@@ -1672,7 +1616,7 @@ export function SessionListView(props: {
     getSubagentSessionsForParent(resolvedSubagentSessions(), props.subagentParentId ?? null)
   );
   const arrangedSubagentSessions = createMemo(() =>
-    arrangeSubagentSessions(subagentSessions(), subagentListView(), ageNow())
+    arrangeSubagentSessions(subagentSessions(), subagentListView(), state.pinnedSessionIds)
   );
   // The header offers the tree/flat toggle only when some sub-agent has its own sub-agents.
   const hasNestedSubagentSessions = createMemo(() => {
@@ -1696,9 +1640,11 @@ export function SessionListView(props: {
     const results = nativeSearchResults();
     if (!results) return [];
     const loadedSessions = new Map(state.sessions.map((session) => [session.id, session]));
-    return results
-      .map((session) => loadedSessions.get(session.id) ?? session)
-      .filter((session) => isVisibleSession(session) && matchesSessionFolders(session));
+    return sortSessionsForDisplay(
+      results
+        .map((session) => loadedSessions.get(session.id) ?? session)
+        .filter((session) => isVisibleSession(session) && matchesSessionFolders(session))
+    );
   });
   // Only active sessions missing from the loaded pages can appear after loading more. Loaded
   // ones that a folder filter hides, child sessions, and sessions in the Recycle Bin never do.
@@ -1712,6 +1658,8 @@ export function SessionListView(props: {
     }
     return state.workingSessionIds.some((sessionId) => !known.has(sessionId));
   });
+  const defaultSurfacedSessions = createMemo(() => sortSessionsForDisplay(recentSessions()));
+  // Filters keep the list order, so a status change shows or hides a row but never moves one.
   const filteredSessions = createMemo(() => {
     const filter = props.sessionFilter;
     if (filter === 'active') {
@@ -1730,14 +1678,11 @@ export function SessionListView(props: {
           matchesFolderFilter(session.directory, session.workspaceScope) &&
           matchesNestedFolderFilter(session.directory)
       );
-      if (remembered.length === 0) return loaded;
-      return [...loaded, ...remembered].toSorted(
-        (left, right) => right.time.updated - left.time.updated
-      );
+      return sortSessionsForDisplay([...loaded, ...remembered]);
     }
     return filter
       ? getPrimarySessionsForFilter(
-          recentSessions(),
+          defaultSurfacedSessions(),
           filter,
           (sessionId) => sessionIndicators().runningIds.has(sessionId),
           (sessionId) => sessionIndicators().attentionIds.has(sessionId),
@@ -1783,9 +1728,6 @@ export function SessionListView(props: {
       );
     }
   );
-  const defaultSurfacedSessions = createMemo(() =>
-    sortSessionsForDisplay(recentSessions(), ageNow())
-  );
   const surfacedSessions = createMemo(() => {
     const sessions = defaultSurfacedSessions();
     return sessions.length > 0 ? sessions : overflowOtherSessions();
@@ -1823,7 +1765,8 @@ export function SessionListView(props: {
       visibleSessionsForList().filter(isPrimarySession),
       grouping,
       ticketPattern(),
-      ageNow()
+      ageNow(),
+      state.pinnedSessionIds
     );
   });
   const groupLimit = () => requestedGroupLimit() ?? state.sessionList.groupsPerPage;
@@ -1934,40 +1877,6 @@ export function SessionListView(props: {
       visibleSessions().some((session) => sessionIndicators().runningIds.has(session.id))
   );
 
-  const startPinnedSessionDrag = (event: DragEvent, sessionId: string) => {
-    if (!event.dataTransfer) return;
-    event.stopPropagation();
-    event.dataTransfer.effectAllowed = 'move';
-    event.dataTransfer.setData(PINNED_SESSION_DRAG_TYPE, sessionId);
-    const handle = event.currentTarget;
-    if (!(handle instanceof HTMLElement)) return;
-    const row = handle.closest<HTMLElement>('.session-item');
-    if (row) setHostDragImage(event.dataTransfer, row, 12, row.offsetHeight / 2);
-    setDraggedPinnedSessionId(sessionId);
-  };
-
-  const dragOverPinnedSession = (event: DragEvent, targetSessionId: string) => {
-    const sourceSessionId =
-      draggedPinnedSessionId() || event.dataTransfer?.getData(PINNED_SESSION_DRAG_TYPE);
-    if (!sourceSessionId || sourceSessionId === targetSessionId) return;
-    if (!state.pinnedSessionIds.includes(targetSessionId)) return;
-    event.preventDefault();
-    event.stopPropagation();
-    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
-    setDragOverPinnedSessionId(targetSessionId);
-  };
-
-  const dropPinnedSession = (event: DragEvent, targetSessionId: string) => {
-    const sourceSessionId =
-      draggedPinnedSessionId() || event.dataTransfer?.getData(PINNED_SESSION_DRAG_TYPE);
-    if (!sourceSessionId) return;
-    event.preventDefault();
-    event.stopPropagation();
-    setDraggedPinnedSessionId(null);
-    setDragOverPinnedSessionId(null);
-    void reorderPinnedSession(sourceSessionId, targetSessionId);
-  };
-
   createEffect(
     () => new Set(visibleSessions().map((session) => session.id)),
     (ids) => updateRelevantDiffSummarySessions(diffSummaryOwner, ids)
@@ -2060,8 +1969,7 @@ export function SessionListView(props: {
   const renderSessionItems = (
     sessions: () => typeof state.sessions,
     indexOffset = 0,
-    separatePinnedSessions = false,
-    reorderPinnedSessions = false
+    separatePinnedSessions = false
   ) => {
     const orderedSessions = createMemo(() => {
       const items = sessions();
@@ -2077,25 +1985,16 @@ export function SessionListView(props: {
     const sessionsById = createMemo(
       () => new Map(orderedSessions().map((session) => [session.id, session]))
     );
-    const visiblePinnedSessionIds = createMemo(() =>
-      orderedSessions()
-        .filter((item) => state.pinnedSessionIds.includes(item.id))
-        .map((item) => item.id)
-    );
 
     return (
       <WindowedSessionItems
         ids={orderedSessions().map((session) => session.id)}
         focusedIndex={focusedIndex() - indexOffset}
-        retainedIds={[sessionActions.sessionId(), draggedPinnedSessionId()]}
+        retainedIds={[sessionActions.sessionId()]}
       >
         {(sessionId, index, observe) => {
           const session = () => sessionsById().get(sessionId)!;
           const diffSummary = createMemo(() => sessionDiffSummaryCache()[sessionId]);
-          const canReorderPinned = () =>
-            reorderPinnedSessions &&
-            state.pinnedSessionIds.includes(sessionId) &&
-            visiblePinnedSessionIds().length > 1;
           const startsUnpinnedGroup = () => {
             if (!separatePinnedSessions || index() === 0) return false;
             const previousSession = orderedSessions()[index() - 1];
@@ -2149,9 +2048,6 @@ export function SessionListView(props: {
               needsAttention={sessionIndicators().attentionIds.has(sessionId)}
               isNewlyCompleted={sessionIndicators().newlyCompletedIds.has(sessionId)}
               isPinned={state.pinnedSessionIds.includes(sessionId)}
-              canReorderPinned={canReorderPinned()}
-              isDraggingPinned={draggedPinnedSessionId() === sessionId}
-              isDragOverPinned={dragOverPinnedSessionId() === sessionId}
               startsUnpinnedGroup={startsUnpinnedGroup()}
               folderLabel={getSessionFolderLabel(session())}
               onHide={
@@ -2211,22 +2107,6 @@ export function SessionListView(props: {
                   setError(error instanceof Error ? error.message : String(error));
                 }
               }}
-              onPinnedDragStart={(event) => startPinnedSessionDrag(event, sessionId)}
-              onPinnedDragEnd={() => {
-                setDraggedPinnedSessionId(null);
-                setDragOverPinnedSessionId(null);
-              }}
-              onPinnedDragOver={(event) => dragOverPinnedSession(event, sessionId)}
-              onPinnedDragLeave={() => {
-                if (dragOverPinnedSessionId() === sessionId) setDragOverPinnedSessionId(null);
-              }}
-              onPinnedDrop={(event) => dropPinnedSession(event, sessionId)}
-              onReorderPinned={(direction) => {
-                const pinnedIds = visiblePinnedSessionIds();
-                const pinnedIndex = pinnedIds.indexOf(sessionId);
-                const targetSessionId = pinnedIds[pinnedIndex + direction];
-                if (targetSessionId) void reorderPinnedSession(sessionId, targetSessionId);
-              }}
               onOpenSubagents={props.onOpenSubagents}
             />
           );
@@ -2267,7 +2147,7 @@ export function SessionListView(props: {
             </Show>
             <Show when={expanded()}>
               <div class="session-list-scroll session-list-section-scroll">
-                {renderSessionItems(surfacedSessions, 0, true, true)}
+                {renderSessionItems(surfacedSessions, 0, true)}
                 {/* Until a loaded session is old enough for Archive, more recent ones may follow. */}
                 <Show when={agedArchiveSessionCount() === 0}>
                   <SessionListContinuation manual />
@@ -2828,19 +2708,10 @@ function SessionListItem(props: {
   needsAttention: boolean;
   isNewlyCompleted: boolean;
   isPinned: boolean;
-  canReorderPinned: boolean;
-  isDraggingPinned: boolean;
-  isDragOverPinned: boolean;
   startsUnpinnedGroup: boolean;
   folderLabel: string | null;
   onTogglePinned: () => Promise<void>;
   onHide?: () => Promise<void>;
-  onPinnedDragStart: (event: DragEvent) => void;
-  onPinnedDragEnd: () => void;
-  onPinnedDragOver: (event: DragEvent) => void;
-  onPinnedDragLeave: () => void;
-  onPinnedDrop: (event: DragEvent) => void;
-  onReorderPinned: (direction: -1 | 1) => void;
   onOpenSubagents?: (parentSessionId: string) => void;
 }) {
   let rowRef: HTMLDivElement | undefined;
@@ -3159,7 +3030,7 @@ function SessionListItem(props: {
         rowRef = element;
         props.observe(element);
       }}
-      class={`session-item ${isHighlighted() ? 'active is-active-editor' : ''} ${props.isPinned ? 'is-pinned' : ''} ${props.isDraggingPinned ? 'is-dragging-pinned' : ''} ${props.isDragOverPinned ? 'is-drag-over-pinned' : ''} ${props.startsUnpinnedGroup ? 'starts-unpinned-group' : ''} ${showActions() ? 'is-context-selected' : ''} ${props.actions.sessionId() && !showActions() ? 'is-context-obscured' : ''} ${isFocused() ? 'keyboard-focus' : ''} ${modelDetails() ? 'has-model-details' : ''}`}
+      class={`session-item ${isHighlighted() ? 'active is-active-editor' : ''} ${props.isPinned ? 'is-pinned' : ''} ${props.startsUnpinnedGroup ? 'starts-unpinned-group' : ''} ${showActions() ? 'is-context-selected' : ''} ${props.actions.sessionId() && !showActions() ? 'is-context-obscured' : ''} ${isFocused() ? 'keyboard-focus' : ''} ${modelDetails() ? 'has-model-details' : ''}`}
       data-session-id={props.session.id}
       data-tree-depth={props.treeGuides.length > 0 ? props.treeGuides.length : undefined}
       inert={props.actions.sessionId() ? true : undefined}
@@ -3174,25 +3045,8 @@ function SessionListItem(props: {
       onPointerCancel={handleRowPointerCancel}
       onContextMenu={openActions}
       onClick={handleRowClick}
-      onDragEnter={props.onPinnedDragOver}
-      onDragOver={props.onPinnedDragOver}
-      onDragLeave={(event) => {
-        if (
-          event.relatedTarget instanceof Node &&
-          event.currentTarget.contains(event.relatedTarget)
-        ) {
-          return;
-        }
-        props.onPinnedDragLeave();
-      }}
-      onDrop={props.onPinnedDrop}
     >
-      <span
-        class={[
-          `session-item-leading ${indicatorKind() || isTodo() || showsWorkingMark() ? 'has-status' : ''}`,
-          { 'can-reorder': props.canReorderPinned },
-        ]}
-      >
+      <span class="session-item-leading">
         <Show
           when={indicatorKind()}
           fallback={
@@ -3240,32 +3094,6 @@ function SessionListItem(props: {
               </Show>
             </span>
           )}
-        </Show>
-        <Show when={props.canReorderPinned}>
-          <button
-            type="button"
-            class="session-item-drag-handle"
-            draggable="true"
-            title="Drag to reorder pinned session"
-            aria-label={`Reorder pinned session: ${normalizeSessionTitle(props.session.title) || 'Untitled'}`}
-            onDragStart={props.onPinnedDragStart}
-            onDragEnd={props.onPinnedDragEnd}
-            onKeyDown={(event) => {
-              if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
-              event.preventDefault();
-              event.stopPropagation();
-              props.onReorderPinned(event.key === 'ArrowUp' ? -1 : 1);
-            }}
-          >
-            <svg width="8" height="12" viewBox="0 0 8 12" fill="currentColor" aria-hidden="true">
-              <circle cx="2" cy="2" r="1" />
-              <circle cx="6" cy="2" r="1" />
-              <circle cx="2" cy="6" r="1" />
-              <circle cx="6" cy="6" r="1" />
-              <circle cx="2" cy="10" r="1" />
-              <circle cx="6" cy="10" r="1" />
-            </svg>
-          </button>
         </Show>
       </span>
       <button

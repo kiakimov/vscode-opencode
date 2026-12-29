@@ -126,7 +126,8 @@ describe('API route policy', () => {
     expect(isAllowedApiRequest('POST', '/opencode/session/session-1/rename-if-untitled')).toBe(
       true
     );
-    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/reorder-pin')).toBe(true);
+    // Pinned sessions sort by name, so the host no longer accepts manual reorder requests.
+    expect(isAllowedApiRequest('POST', '/opencode/session/session-1/reorder-pin')).toBe(false);
     expect(isAllowedApiRequest('POST', '/opencode/session-transfer/hide')).toBe(true);
     expect(isAllowedApiRequest('POST', '/opencode/session-transfer/hide?directory=%2Frepo')).toBe(
       true

@@ -388,7 +388,6 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
         (session) => indicators.newlyCompletedIds.has(session.id),
         sessionListNow(),
         (sessionId) => state.pinnedSessionIds.includes(sessionId),
-        state.pinnedSessionIds,
         state.sessionList.archiveAfterDays,
         (sessionId) => state.archivedSessionIds.includes(sessionId)
       )
@@ -808,8 +807,7 @@ export function Chat(props: { firstConnection?: boolean } = {}) {
     const activeSessionId = state.activeSessionId;
     if (!activeSessionId) return;
 
-    const now = Date.now();
-    const orderedSessions = sortSessionsForDisplay(primarySessions(), now, state.pinnedSessionIds);
+    const orderedSessions = sortSessionsForDisplay(primarySessions(), state.pinnedSessionIds);
     if (orderedSessions.length < 2) return;
 
     const activeIndex = orderedSessions.findIndex((session) => session.id === activeSessionId);

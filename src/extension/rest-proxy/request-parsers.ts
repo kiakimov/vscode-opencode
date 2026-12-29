@@ -304,26 +304,6 @@ export function parseWorkingSessionRequest(method: string, path: string, body: u
   return { sessionID, active };
 }
 
-export function parseReorderPinRequest(method: string, path: string, body: unknown) {
-  if (method !== 'POST') return null;
-  const url = new URL(path, 'http://localhost');
-  const match = url.pathname.match(/^\/opencode\/session\/([^/]+)\/reorder-pin$/);
-  if (!match) return null;
-  const targetSessionID = asRecord(body)?.targetSessionID;
-  const targetDirectory = asRecord(body)?.targetDirectory;
-  if (typeof targetSessionID !== 'string' || !targetSessionID) {
-    throw new Error('Invalid pinned session reorder request');
-  }
-  if (targetDirectory !== undefined && (typeof targetDirectory !== 'string' || !targetDirectory)) {
-    throw new Error('Invalid pinned session reorder request');
-  }
-  return {
-    sourceSessionID: decodeURIComponent(match[1]!),
-    targetSessionID,
-    targetDirectory,
-  };
-}
-
 export function parseSessionActivationRequest(method: string, path: string, body: unknown) {
   if (method !== 'POST') return null;
   const url = new URL(path, 'http://localhost');

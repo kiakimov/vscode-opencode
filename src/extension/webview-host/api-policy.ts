@@ -296,10 +296,6 @@ const API_ROUTES: ApiRoute[] = [
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),
   route(
-    `${OC_VSCODE_API_ENDPOINTS.session}/:id/reorder-pin`,
-    ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
-  ),
-  route(
     `${OC_VSCODE_API_ENDPOINTS.session}/:id/permission-mode`,
     ({ method, url }) => method === 'POST' && optionalDirectoryQuery(url)
   ),

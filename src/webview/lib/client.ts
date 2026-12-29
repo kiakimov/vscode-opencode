@@ -919,20 +919,6 @@ export const client = {
           { active }
         );
       },
-      async reorderPinned(
-        sourceSessionID: string,
-        targetSessionID: string,
-        options?: { directory?: string; targetDirectory?: string }
-      ): Promise<string[]> {
-        return apiCall(
-          'POST',
-          withDirectory(
-            buildOpenCodeSessionEndpoint(sourceSessionID, 'reorder-pin'),
-            options?.directory
-          ),
-          { targetSessionID, targetDirectory: options?.targetDirectory }
-        );
-      },
       async renameIfUntitled(
         sessionID: string,
         options?: { directory?: string }

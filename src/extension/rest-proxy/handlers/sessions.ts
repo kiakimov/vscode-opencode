@@ -7,7 +7,6 @@ import {
   parseTodoRequest,
   parseArchiveRequest,
   parseWorkingSessionRequest,
-  parseReorderPinRequest,
   parsePlanOpenRequest,
   openPlanDocument,
 } from '../request-parsers';
@@ -30,7 +29,6 @@ export function matchSessionChanges(
     | 'deleteSessionPermanently'
     | 'assertSessionInWorkspace'
     | 'getCurrentWorkspacePath'
-    | 'requireAuthorizedSessionDirectory'
     | 'isSessionMissingOnServer'
   >
 ): RouteHandler | undefined {
@@ -101,7 +99,6 @@ export function matchSessionChanges(
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 
-  const reorderPinRequest = parseReorderPinRequest(method, payload.path, payload.body);
   const workingRequest = parseWorkingSessionRequest(method, payload.path, payload.body);
   if (workingRequest)
     return async () => {
@@ -127,32 +124,6 @@ export function matchSessionChanges(
         workingRequest.active
       );
       if (!workingRequest.active) callbacks.closeSessionEditors?.([workingRequest.sessionID]);
-      callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
-    };
-
-  if (reorderPinRequest)
-    return async () => {
-      const workspaceDirectory = explicitWorkspaceDirectory ?? catalog.getCurrentWorkspacePath();
-      const targetWorkspaceDirectory = reorderPinRequest.targetDirectory
-        ? catalog.requireAuthorizedSessionDirectory(
-            reorderPinRequest.targetSessionID,
-            reorderPinRequest.targetDirectory
-          )
-        : workspaceDirectory;
-      await catalog.assertSessionInWorkspace(
-        reorderPinRequest.sourceSessionID,
-        workspaceDirectory,
-        explicitWorkspaceDirectory ?? undefined
-      );
-      await catalog.assertSessionInWorkspace(
-        reorderPinRequest.targetSessionID,
-        targetWorkspaceDirectory,
-        targetWorkspaceDirectory
-      );
-      const data = await callbacks.pinnedSessions.reorder(
-        reorderPinRequest.sourceSessionID,
-        reorderPinRequest.targetSessionID
-      );
       callbacks.postApiResponse(requestGeneration, { id: payload.id, data });
     };
 

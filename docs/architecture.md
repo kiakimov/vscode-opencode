@@ -161,7 +161,7 @@ It also exposes the OpenCode extension-host API namespace, `/opencode/*`. `OC_VS
 - `DELETE /opencode/session-trash/:rootID/delete`
 - `DELETE /opencode/session-trash`
 
-Other endpoint groups cover local and remote images, prompt completion, model pricing, startup diagnostics, OpenCode config permissions, global permissions, and provider disabling, MCP defaults and config, permission allow scopes and server-memory rules, decision providers, citation paths and symbols, copied-selection matching, workspace problems, session-history scope, and hiding transferred sessions. Session actions also include location, reference, follow-up usage, permission mode, pin reordering, and todos.
+Other endpoint groups cover local and remote images, prompt completion, model pricing, startup diagnostics, OpenCode config permissions, global permissions, and provider disabling, MCP defaults and config, permission allow scopes and server-memory rules, decision providers, citation paths and symbols, copied-selection matching, workspace problems, session-history scope, and hiding transferred sessions. Session actions also include location, reference, follow-up usage, permission mode, pinning, and todos.
 
 Those paths share the same `api/request` bridge as OpenCode REST calls, but the extension host resolves them locally instead of forwarding them to OpenCode.
 

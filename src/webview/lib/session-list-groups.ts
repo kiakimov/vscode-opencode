@@ -1,4 +1,5 @@
 import type { Session } from '../types';
+import { compareSessionTitles, sortSessionsForDisplay } from './session-order';
 
 function dayKey(timestamp: number) {
   const date = new Date(timestamp);
@@ -9,19 +10,26 @@ function dayKey(timestamp: number) {
   ].join('-');
 }
 
+/**
+ * Groups rows by update day, newest day first, or by ticket key, with sessions without a ticket
+ * last. Rows inside a group follow the list order: pinned first, then by name.
+ */
 export function groupSessionRows(
   sessions: readonly Session[],
   grouping: 'day' | 'ticket',
   ticket: RegExp | undefined,
-  now: number
+  now: number,
+  pinnedSessionIds: readonly string[] = []
 ) {
   const today = dayKey(now);
   const groups = new Map<string, { id: string; title: string; sessions: Session[] }>();
 
-  for (const session of sessions.toSorted((a, b) => b.time.updated - a.time.updated)) {
-    const updated = session.time.updated;
+  // Sorting once keeps every group in list order when sessions are split by key.
+  for (const session of sortSessionsForDisplay(sessions, pinnedSessionIds)) {
     const key =
-      grouping === 'day' ? dayKey(updated) : ticket?.exec(session.title)?.[0].toUpperCase() || '';
+      grouping === 'day'
+        ? dayKey(session.time.updated)
+        : ticket?.exec(session.title)?.[0].toUpperCase() || '';
     let group = groups.get(key);
     if (!group) {
       const title = grouping === 'day' && key === today ? 'Today' : key || 'Without ticket';
@@ -30,7 +38,15 @@ export function groupSessionRows(
     }
     group.sessions.push(session);
   }
-  return [...groups.values()];
+
+  const compareKeys = (left: string, right: string) => (left < right ? -1 : left > right ? 1 : 0);
+  return [...groups.values()].toSorted((left, right) => {
+    // Day keys are zero-padded dates, so string order is date order.
+    if (grouping === 'day') return compareKeys(right.id, left.id);
+    if (!left.id || !right.id) return Number(!left.id) - Number(!right.id);
+    // Keys such as OPS-9 and OPS-09 collate as equal; the exact key keeps their order fixed.
+    return compareSessionTitles(left.id, right.id) || compareKeys(left.id, right.id);
+  });
 }
 
 export function compileTicketPattern(pattern: string): RegExp | undefined {

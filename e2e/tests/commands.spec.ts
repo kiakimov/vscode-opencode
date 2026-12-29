@@ -187,8 +187,8 @@ test('reacts to host command events for focus and attention sessions', async ({ 
   await expect(page.getByText('Filtered:', { exact: true })).toBeVisible();
   await expect(page.locator('.chat-header-filter-chip-label')).toHaveText('Needs attention');
   await expect(page.locator('.session-item-title')).toContainText([
-    'Follow up attention queue',
     'Build approval required',
+    'Follow up attention queue',
   ]);
 });
 
@@ -231,8 +231,8 @@ test('reapplies the attention filter after reload when host command events fire 
 
   await expect(page.locator('.chat-header-filter-chip-label')).toHaveText('Needs attention');
   await expect(page.locator('.session-item-title')).toContainText([
-    'Follow up attention queue',
     'Build approval required',
+    'Follow up attention queue',
   ]);
 
   await openEditorChat(page, 'session-command-events');

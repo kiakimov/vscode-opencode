@@ -597,8 +597,8 @@ test('opens the subagent session list from a parent session', async ({ page }) =
     page.getByText('Sub-agents for Parent orchestration', { exact: true })
   ).toBeVisible();
   await expect(page.locator('.session-item-title')).toContainText([
-    'Update tests',
     'Inspect API routes',
+    'Update tests',
   ]);
   expect(pageErrors).toEqual([]);
 });

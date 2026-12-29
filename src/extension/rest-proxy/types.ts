@@ -124,7 +124,7 @@ export interface RestProxyCallbacks {
     | 'moveToTrash'
     | 'restore'
   >;
-  pinnedSessions: Pick<PinnedSessionManager, 'reorder' | 'setPinned'>;
+  pinnedSessions: Pick<PinnedSessionManager, 'setPinned'>;
   todoSessions: Pick<SessionMarkManager, 'setMarked'>;
   /** Sessions moved to Archive by hand until their next prompt. */
   archivedSessions: Pick<SessionMarkManager, 'list' | 'setMarked'>;

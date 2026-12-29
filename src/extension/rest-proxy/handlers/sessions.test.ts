@@ -167,42 +167,15 @@ describe('RestProxy sessions', () => {
     expect(closeSessionEditors).toHaveBeenCalledOnce();
   });
 
-  it('reorders pinned sessions without starting OpenCode', async () => {
-    const reorder = vi.fn(() => Promise.resolve(['session-2', 'session-1']));
-    const { proxy, callbacks } = createProxy({
-      pinnedSessions: callbackPart('pinnedSessions', { reorder }),
-    });
-
-    await proxy.handleRequest(
-      makePayload(93, 'POST', '/opencode/session/session-1/reorder-pin?directory=%2Frepo', {
-        targetSessionID: 'session-2',
-        targetDirectory: '/repo',
-      })
-    );
-
-    expect(reorder).toHaveBeenCalledWith('session-1', 'session-2');
-    expect(callbacks.ensureServerStarted).not.toHaveBeenCalled();
-    expectApiResponse(callbacks, { id: 93, data: ['session-2', 'session-1'] });
-  });
-
-  it.each([
-    ['pin', 9, { pinned: 'yes' }, 'setPinned', 'Invalid pin request'],
-    [
-      'reorder-pin',
-      94,
-      { targetSessionID: '' },
-      'reorder',
-      'Invalid pinned session reorder request',
-    ],
-  ] as const)('rejects malformed %s requests', async (action, id, body, handler, error) => {
+  it('rejects malformed pin requests', async () => {
     const { proxy, callbacks } = createProxy();
 
     await proxy.handleRequest(
-      makePayload(id, 'POST', `/opencode/session/session-1/${action}`, body)
+      makePayload(9, 'POST', '/opencode/session/session-1/pin', { pinned: 'yes' })
     );
 
-    expect(callbacks.pinnedSessions[handler]).not.toHaveBeenCalled();
-    expectApiResponse(callbacks, { id, error });
+    expect(callbacks.pinnedSessions.setPinned).not.toHaveBeenCalled();
+    expectApiResponse(callbacks, { id: 9, error: 'Invalid pin request' });
   });
 
   it('routes recycle bin list request', async () => {

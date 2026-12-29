@@ -12,8 +12,8 @@ test('focus-input without pending attention focuses textarea but does not show a
   await expect(page.locator('[role="textbox"][aria-multiline="true"]').first()).toBeFocused();
   await showSessionList(page);
   await expect(page.locator('.session-item-title')).toContainText([
-    'Status bar focus test',
     'Second session no attention',
+    'Status bar focus test',
   ]);
   await expect(page.getByText('Filtered:', { exact: true })).not.toBeVisible();
   await expect(page.locator('.chat-header-filter-chip-label')).not.toBeVisible();
@@ -31,8 +31,8 @@ test('open-attention-sessions with pending attention shows filter and lists sess
   await expect(page.getByText('Filtered:', { exact: true })).toBeVisible();
   await expect(page.locator('.chat-header-filter-chip-label')).toHaveText('Needs attention');
   await expect(page.locator('.session-item-title')).toContainText([
-    'Follow up attention queue',
     'Build approval required',
+    'Follow up attention queue',
   ]);
 });
 

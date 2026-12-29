@@ -16,7 +16,6 @@ import { readSessionListOptions } from '../../../shared/session-list-options';
 import { isRecord } from '../../../shared/type-utils';
 import { client } from '../../lib/client';
 import {
-  applyPinnedSessionsSync,
   error,
   markSessionResponseCompleted,
   markSessionResponseInterrupted,
@@ -230,32 +229,6 @@ function restoreRealTimers() {
   // Finish that frame before discarding fake timers, or later frames can stall.
   vi.advanceTimersToNextFrame();
   vi.useRealTimers();
-}
-
-function createDragDataTransfer() {
-  const values = new Map<string, string>();
-  const types: string[] = [];
-  // SAFETY: The fixture provides the DataTransfer fields exercised by these drag tests.
-  return fixture<DataTransfer>({
-    types,
-    effectAllowed: 'uninitialized',
-    dropEffect: 'none',
-    setData(type: string, value: string) {
-      values.set(type, value);
-      if (!types.includes(type)) types.push(type);
-    },
-    getData(type: string) {
-      return values.get(type) ?? '';
-    },
-    setDragImage: vi.fn(),
-  });
-}
-
-function dispatchDragEvent(target: Element, type: string, dataTransfer: DataTransfer) {
-  const event = new Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
-  target.dispatchEvent(event);
-  return event;
 }
 
 describe('deriveSessionIndicators', () => {
@@ -479,10 +452,11 @@ describe('session list preferences', () => {
     );
     renderSessionList();
 
-    expect(container.querySelectorAll('.session-item')).toHaveLength(2);
-    click(container.querySelector<HTMLButtonElement>('button[aria-label="Expand OPS-11"]')!);
+    // Ticket groups sort by key, so OPS-11 comes before RLPR-7 and opens first.
     expect(container.querySelectorAll('.session-item')).toHaveLength(1);
     expect(container.querySelector('.session-item')?.textContent).toContain('OPS-11 third');
+    click(container.querySelector<HTMLButtonElement>('button[aria-label="Expand RLPR-7"]')!);
+    expect(container.querySelectorAll('.session-item')).toHaveLength(2);
     applyState(storePath('sessionList', { ...options, ticketPattern: '[' }));
     flushSolid();
     expect(container.textContent).toContain('Invalid ticket pattern');
@@ -508,11 +482,11 @@ describe('session list preferences', () => {
       expect(container.querySelectorAll('.session-item')).toHaveLength(2);
       expect(markAllRead).toHaveBeenLastCalledWith(null);
       expect(container.querySelector('.session-item')?.getAttribute('data-session-id')).toBe(
-        'working'
+        'other-working'
       );
       openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
       expect(document.querySelector('[role="menu"]')).not.toBeNull();
-      applyState(storePath('workingSessionIds', ['other-working']));
+      applyState(storePath('workingSessionIds', ['working']));
       flushSolid();
       expect(document.querySelector('[role="menu"]')).toBeNull();
       expect(container.querySelectorAll('.session-item')).toHaveLength(1);
@@ -587,7 +561,7 @@ describe('session list preferences', () => {
         Array.from(container.querySelectorAll('.session-item')).map((row) =>
           row.getAttribute('data-session-id')
         )
-      ).toEqual(['searched', 'loaded']);
+      ).toEqual(['loaded', 'searched']);
       // The default list still shows only the loaded catalog.
       cleanup();
       cleanup = render(() => <SessionListView />, container);
@@ -999,7 +973,7 @@ describe('SessionListView model details', () => {
     const count = vi.fn();
     cleanup = render(() => <SessionListView onPrimarySessionsCountChange={count} />, container);
     flushSolid();
-    openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
+    openSessionActions(container.querySelector<HTMLElement>('[data-session-id="moved"]')!);
     const action = Array.from(
       document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')
     ).find((button) => button.textContent === 'Hide from this list');
@@ -3100,25 +3074,6 @@ describe('SessionListView diff summaries', () => {
 });
 
 describe('SessionListView pins', () => {
-  it('does not show a reorder handle for the only pinned session', () => {
-    const now = Date.now();
-    applyState(storePath('sessions', [session('pinned', now), session('unpinned', now - 1_000)]));
-    applyState(storePath('pinnedSessionIds', ['pinned']));
-    applyState(
-      storePath('sessionStatus', {
-        pinned: { type: 'busy', background: true },
-        unpinned: { type: 'busy', background: true },
-      })
-    );
-
-    renderSessionList();
-
-    const pinnedRow = container.querySelector<HTMLElement>('[data-session-id="pinned"]');
-    expect(pinnedRow?.querySelector('.session-item-drag-handle')).toBeNull();
-    expect(pinnedRow?.querySelector('.session-item-leading.has-status')).not.toBeNull();
-    expect(container.querySelector('.session-item-leading.can-reorder')).toBeNull();
-  });
-
   it('keeps a non-blocking service counter visible in the sessions list while the session is idle', () => {
     applyState(storePath('sessions', [session('server', Date.now())]));
     applyState(storePath('sessionStatus', { server: { type: 'idle', backgroundServices: 1 } }));
@@ -3390,126 +3345,107 @@ describe('SessionListView pins', () => {
     ]);
   });
 
-  it('renders persisted pin order and reorders pinned sessions by drag and drop', async () => {
-    const reorderPinned = vi
-      .spyOn(client.opencode.session, 'reorderPinned')
-      .mockResolvedValue(['pinned-newer', 'pinned-older']);
+  it('sorts pinned sessions and the rest by name, whatever the pin order, status, or activity', () => {
     const now = Date.now();
+    const rows = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('.session-item')).map(
+        (row) => row.dataset.sessionId
+      );
     applyState(
       storePath('sessions', [
-        session('pinned-newer', now),
-        session('pinned-older', now - 1_000),
-        session('unpinned', now + 1_000),
+        session('delta', now),
+        session('pinned-b', now - 1_000),
+        session('alpha', now - 2_000),
+        session('pinned-a', now - 3_000),
+        session('charlie', now - 4_000),
       ])
     );
-    applyState(storePath('pinnedSessionIds', ['pinned-older', 'pinned-newer']));
-    applyState(storePath('sessionStatus', { 'pinned-newer': { type: 'busy' } }));
+    applyState(storePath('pinnedSessionIds', ['pinned-b', 'pinned-a']));
+    applyState(storePath('sessionStatus', { charlie: { type: 'busy' } }));
     renderSessionList();
 
-    const rows = () => Array.from(container.querySelectorAll<HTMLElement>('.session-item'));
-    expect(rows().map((row) => row.dataset.sessionId)).toEqual([
-      'pinned-older',
-      'pinned-newer',
-      'unpinned',
-    ]);
-    const handles = container.querySelectorAll<HTMLElement>('.session-item-drag-handle');
-    expect(handles).toHaveLength(2);
-    expect(container.querySelectorAll('.session-item-leading.can-reorder')).toHaveLength(2);
-    expect(
-      container.querySelector('[data-session-id="unpinned"] .session-item-leading.can-reorder')
-    ).toBeNull();
-    expect(rows()[0]?.querySelector('.session-item-leading.has-status')).toBeNull();
-    expect(
-      rows()[0]?.querySelector('.session-item-leading > .session-item-drag-handle')
-    ).not.toBeNull();
-    expect(
-      rows()[1]?.querySelector('.session-item-leading.has-status > .session-status-indicator')
-    ).not.toBeNull();
-    expect(
-      rows()[1]?.querySelector('.session-item-leading.has-status > .session-item-drag-handle')
-    ).not.toBeNull();
+    const expected = ['pinned-a', 'pinned-b', 'alpha', 'charlie', 'delta'];
+    expect(rows()).toEqual(expected);
+    // Pinned rows sort by name, so they offer no manual reorder.
+    expect(container.querySelector('[aria-label^="Reorder pinned session"]')).toBeNull();
 
-    const dataTransfer = createDragDataTransfer();
-    dispatchDragEvent(handles[0]!, 'dragstart', dataTransfer);
-    flushSolid();
-    dispatchDragEvent(rows()[1]!, 'dragover', dataTransfer);
-    flushSolid();
-    expect(rows()[0]?.classList.contains('is-dragging-pinned')).toBe(true);
-    expect(rows()[1]?.classList.contains('is-drag-over-pinned')).toBe(true);
-    dispatchDragEvent(rows()[1]!, 'drop', dataTransfer);
-    flushSolid();
-
-    await vi.waitFor(() =>
-      expect(reorderPinned).toHaveBeenCalledWith('pinned-older', 'pinned-newer', {
-        directory: '/repo',
-        targetDirectory: '/repo',
-      })
-    );
-    flushSolid();
-    await vi.waitFor(() =>
-      expect(rows().map((row) => row.dataset.sessionId)).toEqual([
-        'pinned-newer',
-        'pinned-older',
-        'unpinned',
+    applyState(storePath('sessionStatus', { delta: { type: 'busy' } }));
+    applyState(storePath('pendingQuestionSessionIds', ['alpha']));
+    applyState(
+      storePath('sessions', [
+        session('alpha', now + 5_000),
+        session('charlie', now - 4_000),
+        session('pinned-a', now + 4_000),
+        session('delta', now),
+        session('pinned-b', now - 1_000),
       ])
     );
     flushSolid();
+    expect(rows()).toEqual(expected);
+    applyState(storePath('pendingQuestionSessionIds', []));
   });
 
-  it('supports keyboard pin reordering and restores order after a failed write', async () => {
-    const reorderPinned = vi
-      .spyOn(client.opencode.session, 'reorderPinned')
-      .mockRejectedValue(new Error('write failed'));
+  it('keeps rows in place in a status filter when their status changes', () => {
     const now = Date.now();
-    applyState(storePath('sessions', [session('first', now), session('second', now - 1_000)]));
-    applyState(storePath('pinnedSessionIds', ['first', 'second']));
-    renderSessionList();
-
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Reorder pinned session: first"]')!
-      .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
-    flushSolid();
-
-    await vi.waitFor(() =>
-      expect(reorderPinned).toHaveBeenCalledWith('first', 'second', {
-        directory: '/repo',
-        targetDirectory: '/repo',
+    const rows = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('.session-item')).map(
+        (row) => row.dataset.sessionId
+      );
+    applyState(
+      storePath('sessions', [
+        session('charlie', now),
+        session('alpha', now - 1_000),
+        session('pinned', now - 2_000),
+        session('bravo', now - 3_000),
+      ])
+    );
+    applyState(storePath('pinnedSessionIds', ['pinned']));
+    applyState(
+      storePath('sessionStatus', {
+        charlie: { type: 'busy' },
+        alpha: { type: 'busy' },
+        pinned: { type: 'busy' },
+        bravo: { type: 'busy' },
       })
     );
+    cleanup = render(() => <SessionListView sessionFilter="running" />, container);
     flushSolid();
-    await vi.waitFor(() => expect(error()).toBe('write failed'));
+
+    expect(rows()).toEqual(['pinned', 'alpha', 'bravo', 'charlie']);
+
+    // A question moves a session from running to needing attention; both show in Running.
+    applyState(storePath('pendingQuestionSessionIds', ['charlie']));
     flushSolid();
-    expect(appState.pinnedSessionIds).toEqual(['first', 'second']);
+    expect(rows()).toEqual(['pinned', 'alpha', 'bravo', 'charlie']);
+    applyState(storePath('pendingQuestionSessionIds', []));
+  });
+
+  it('orders Archive by newest update, as the server pages sessions', () => {
+    const now = Date.now();
+    const day = 86_400_000;
+    applyState(
+      storePath('sessions', [
+        session('recent', now),
+        session('archive-a', now - 5 * day),
+        session('archive-c', now - 3 * day),
+        session('archive-b', now - 4 * day),
+      ])
+    );
+    applyState(storePath('sessionList', readSessionListOptions()));
+    renderSessionList();
+
+    click(
+      Array.from(
+        container.querySelectorAll<HTMLButtonElement>('.session-list-section-toggle')
+      ).find((button) => button.textContent?.includes('Archive'))!
+    );
+    flushSolid();
+
     expect(
       Array.from(container.querySelectorAll<HTMLElement>('.session-item')).map(
         (row) => row.dataset.sessionId
       )
-    ).toEqual(['first', 'second']);
-  });
-  it('keeps a pin snapshot that arrives while a failed reorder is in flight', async () => {
-    vi.spyOn(client.opencode.session, 'reorderPinned').mockImplementation(async () => {
-      applyPinnedSessionsSync(['second', 'third', 'first']);
-      throw new Error('write failed');
-    });
-    const now = Date.now();
-    applyState(
-      storePath('sessions', [
-        session('first', now),
-        session('second', now - 1_000),
-        session('third', now - 2_000),
-      ])
-    );
-    applyState(storePath('pinnedSessionIds', ['first', 'second']));
-    renderSessionList();
-
-    container
-      .querySelector<HTMLButtonElement>('[aria-label="Reorder pinned session: first"]')!
-      .dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'ArrowDown' }));
-    flushSolid();
-    await vi.waitFor(() => expect(error()).toBe('write failed'));
-    flushSolid();
-
-    expect(appState.pinnedSessionIds).toEqual(['second', 'third', 'first']);
+    ).toEqual(['archive-c', 'archive-b', 'archive-a']);
   });
 });
 
@@ -3897,14 +3833,16 @@ describe('SessionListView ordering', () => {
     expect(container.querySelector('.session-item-indicator.is-running')).toBe(indicator);
   });
 
-  it('keeps similarly updated sessions in newest-created-first order', () => {
+  it('keeps sessions with the same name in newest-created-first order', () => {
     mockEmptyDiffSummary();
     const now = Date.now();
     seedSessions([
       session('older-created', now - 1_000, {
+        title: 'Same name',
         time: { created: now - 50_000, updated: now - 1_000 },
       }),
       session('newer-created', now - 20_000, {
+        title: 'Same name',
         time: { created: now - 30_000, updated: now - 20_000 },
       }),
     ]);
@@ -3912,8 +3850,8 @@ describe('SessionListView ordering', () => {
     renderSessionList();
 
     expect(
-      Array.from(container.querySelectorAll('.session-item-title-text')).map(
-        (element) => element.textContent
+      Array.from(container.querySelectorAll<HTMLElement>('.session-item')).map(
+        (element) => element.dataset.sessionId
       )
     ).toEqual(['newer-created', 'older-created']);
   });
@@ -3934,21 +3872,21 @@ describe('SessionListView sub-agent tree', () => {
     seedSessions([
       session('parent', now),
       session('child-a', now - 30 * MINUTE, { parentID: 'parent' }),
-      session('child-b', now - 10 * MINUTE, { parentID: 'parent' }),
+      // The newest branch sorts second by name, so the tree cannot pass by activity order.
+      session('child-b', now - MINUTE / 2, { parentID: 'parent' }),
       session('grand-a', now - MINUTE, { parentID: 'child-a' }),
       session('grand-a2', now - 20 * MINUTE, { parentID: 'child-a' }),
       session('great-a', now - 2 * MINUTE, { parentID: 'grand-a' }),
     ]);
   };
 
-  it('nests sub-agents under their parents with the newest branch first', () => {
+  it('nests sub-agents under their parents with siblings by name', () => {
     mockEmptyDiffSummary();
     seedTree();
 
     cleanup = render(() => <SessionListView subagentParentId="parent" />, container);
     flushSolid();
 
-    // child-a is older than child-b, but its branch has the newest update.
     expect(rowsSummary()).toEqual([
       ['child-a', []],
       ['grand-a', ['branch']],
@@ -3962,7 +3900,7 @@ describe('SessionListView sub-agent tree', () => {
     expect(nested.dataset.treeDepth).toBe('2');
   });
 
-  it('lists sub-agents newest first in flat view and reports nesting to the header', () => {
+  it('lists sub-agents by name in flat view and reports nesting to the header', () => {
     mockEmptyDiffSummary();
     seedTree();
 
@@ -3974,11 +3912,11 @@ describe('SessionListView sub-agent tree', () => {
     flushSolid();
 
     expect(rowsSummary()).toEqual([
-      ['grand-a', []],
-      ['great-a', []],
-      ['child-b', []],
-      ['grand-a2', []],
       ['child-a', []],
+      ['child-b', []],
+      ['grand-a', []],
+      ['grand-a2', []],
+      ['great-a', []],
     ]);
 
     cleanup?.();
@@ -4012,12 +3950,12 @@ describe('SessionListView sub-agent tree', () => {
       session('loop-b', now - 3 * MINUTE, { parentID: 'loop-a' }),
     ];
 
-    const arranged = arrangeSubagentSessions(sessions, 'tree', now);
+    const arranged = arrangeSubagentSessions(sessions, 'tree');
 
     // Cyclic links never reach a root but stay visible.
     expect(arranged.sessions.map((item) => item.id)).toEqual([
-      'orphan',
       'child',
+      'orphan',
       'loop-a',
       'loop-b',
     ]);
@@ -4238,24 +4176,31 @@ describe('SessionListView actions', () => {
   it('freezes session row order until the context menu closes', () => {
     mockEmptyDiffSummary();
     const updated = Date.now();
-    seedSessions([session('session-1', updated), session('session-2', updated - 1)]);
+    seedSessions([
+      session('session-1', updated, { title: 'Alpha' }),
+      session('session-2', updated - 1, { title: 'Bravo' }),
+    ]);
     renderSessionList();
 
     openSessionActions(container.querySelector<HTMLElement>('.session-item')!);
-    seedSessions([session('session-1', updated), session('session-2', updated + 1)]);
+    // A new title is the only change that moves a row in a name-sorted list.
+    seedSessions([
+      session('session-1', updated, { title: 'Charlie' }),
+      session('session-2', updated - 1, { title: 'Bravo' }),
+    ]);
 
-    const rowTitles = () =>
-      Array.from(container.querySelectorAll('.session-item-title-text')).map(
-        (element) => element.textContent
+    const rowIds = () =>
+      Array.from(container.querySelectorAll<HTMLElement>('.session-item')).map(
+        (element) => element.dataset.sessionId
       );
-    expect(rowTitles()).toEqual(['session-1', 'session-2']);
+    expect(rowIds()).toEqual(['session-1', 'session-2']);
 
     document.body.dispatchEvent(
       new PointerEvent('pointerdown', { bubbles: true, cancelable: true })
     );
     flushSolid();
 
-    expect(rowTitles()).toEqual(['session-2', 'session-1']);
+    expect(rowIds()).toEqual(['session-2', 'session-1']);
   });
 
   it('keeps the context menu and owning row selected across session list updates', () => {

@@ -675,7 +675,6 @@ export type OpenCodeSessionEndpointAction =
   | 'step-files'
   | 'permission-mode'
   | 'pin'
-  | 'reorder-pin'
   | 'todo'
   | 'archive'
   | 'working'

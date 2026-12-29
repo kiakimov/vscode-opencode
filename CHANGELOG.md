@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.4.0 - December 2026
+
+### Changes
+
+- Session rows no longer move when a session runs, waits, fails, finishes, or gets a new message. **Recent**, the status filters, search results, sub-agent lists, and the **By day** and **By ticket** groups show pinned sessions first, then the rest, each sorted by name. Numbers in names compare by value, so `PROJ-9` comes before `PROJ-10`. **Archive** keeps the newest update first, so **Show more** adds rows at the end. **By ticket** lists tickets by key instead of by their latest activity; use **By day** to see sessions by time.
+- Pinned sessions can no longer be reordered by dragging or with the arrow keys, because they sort by name.
+
 ## 3.3.4 - December 2026
 
 ### Fixes

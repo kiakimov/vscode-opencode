@@ -433,10 +433,10 @@ for (const theme of ['dark', 'light'] as const) {
       await open(width, '&contextUsage');
       await page.mouse.move(0, 0);
       const usage = await ages();
-      // Active rows show 35%, 75%, and 95%; the idle inactive row keeps its age; the running
-      // row shows its usage although it is not active.
-      expect(usage.map(({ text }) => text)).toEqual(['35%', '75%', '95%', 'now', '35%']);
-      expect(usage.map(({ tone }) => tone)).toEqual(['', 'warning', 'error', '', '']);
+      // Rows sort by name. Active rows show 35%, 75%, and 95%; the idle inactive row keeps its
+      // age; the running row shows its usage although it is not active.
+      expect(usage.map(({ text }) => text)).toEqual(['35%', 'now', '75%', '35%', '95%']);
+      expect(usage.map(({ tone }) => tone)).toEqual(['', '', 'warning', '', 'error']);
       // The percent uses the age's font and the composer ring's colors.
       expect(new Set(usage.map(({ font }) => font)).size).toBe(1);
       const ringColors = await page.evaluate(() =>
@@ -451,7 +451,7 @@ for (const theme of ['dark', 'light'] as const) {
           }
         )
       );
-      expect([usage[0]!.color, usage[1]!.color, usage[2]!.color]).toEqual(ringColors);
+      expect([usage[0]!.color, usage[2]!.color, usage[4]!.color]).toEqual(ringColors);
       // The row button describes what the bare percent means.
       const description = await page
         .locator('.session-item:visible')
@@ -716,20 +716,21 @@ test('filters sessions by running, failed, attention, and completed status', asy
   await expect(page.getByText('Sessions', { exact: false })).toBeVisible();
 
   const visibleSessionTitles = page.locator('.session-item:visible .session-item-title-text');
+  // Status never moves a row: the list sorts by name.
   await expect(visibleSessionTitles).toHaveText([
     'Completed sticky cleanup',
-    'Plan awaiting implementation',
-    'Waiting on permission',
     'Failing provider sync',
+    'Plan awaiting implementation',
     'Running lint repair',
+    'Waiting on permission',
   ]);
 
   await page.getByRole('button', { name: '1 running session' }).click();
   await expect(page.getByText('Filtered:')).toBeVisible();
   await expect(page.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.locator('.session-item:visible .session-item-title-text')).toHaveText([
-    'Waiting on permission',
     'Running lint repair',
+    'Waiting on permission',
   ]);
   await expect(page.locator('.session-item')).toHaveCount(2);
   await page.getByRole('button', { name: 'Clear Running filter' }).click();

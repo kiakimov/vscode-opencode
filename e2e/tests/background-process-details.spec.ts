@@ -434,11 +434,10 @@ for (const width of [486, 1100]) {
     await expect(page.locator('.background-process')).toBeVisible();
     await page.keyboard.press('Escape');
     await showSessionList(page);
-    const leading = sessionRow.locator('.session-item-leading.has-status');
-    await expect(leading).toBeVisible();
+    const leading = sessionRow.locator('.session-item-leading');
     await leading.hover();
+    await expect(leading.locator('.session-item-indicator')).toBeVisible();
     await expect(leading.locator('.session-item-indicator')).toHaveCSS('opacity', '1');
-    await expect(leading.locator('.session-item-drag-handle')).toHaveCount(0);
     await openSessionFromList(page, sessionRow.locator('.session-item-main'));
     await page.getByRole('textbox', { name: 'Message composer' }).fill('Keep this draft');
     await page.evaluate(() => {

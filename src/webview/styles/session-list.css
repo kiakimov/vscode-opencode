@@ -604,39 +604,6 @@ body:is(.vscode-light, .vscode-high-contrast-light) .session-item {
   background: var(--session-item-pinned-bg);
 }
 
-.session-item.is-dragging-pinned {
-  opacity: 0.5;
-}
-
-.session-item.is-drag-over-pinned {
-  box-shadow: inset 0 0 0 1px var(--color-vscode-accent);
-}
-
-.session-item-drag-handle {
-  grid-area: 1 / 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 10px;
-  height: 12px;
-  padding: 0;
-  color: var(--color-vscode-muted);
-  background: none;
-  border: 0;
-  cursor: grab;
-  opacity: 0.55;
-  transition: opacity 0.08s;
-}
-
-.session-item-drag-handle:hover,
-.session-item-drag-handle:focus-visible {
-  opacity: 1;
-}
-
-.session-item-drag-handle:active {
-  cursor: grabbing;
-}
-
 .session-item-leading {
   display: grid;
   width: 10px;
@@ -647,23 +614,6 @@ body:is(.vscode-light, .vscode-high-contrast-light) .session-item {
 
 .session-item-leading > .session-item-indicator {
   grid-area: 1 / 1;
-  transition: opacity 0.08s;
-}
-
-.session-item-leading.has-status .session-item-drag-handle {
-  opacity: 0;
-  pointer-events: none;
-}
-
-.session-item-leading.has-status.can-reorder:hover .session-item-indicator,
-.session-item-leading.has-status.can-reorder:focus-within .session-item-indicator {
-  opacity: 0;
-}
-
-.session-item-leading.has-status.can-reorder:hover .session-item-drag-handle,
-.session-item-leading.has-status.can-reorder:focus-within .session-item-drag-handle {
-  opacity: 0.55;
-  pointer-events: auto;
 }
 
 .session-list-section-header + .session-item {

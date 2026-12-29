@@ -672,7 +672,7 @@ describe('groupSessions', () => {
     expect(groups.subagents.map((item) => item.id)).toEqual(['subagent-1', 'subagent-2']);
   });
 
-  it('sorts primary sessions by age regardless of status', () => {
+  it('puts sessions in sections by status', () => {
     const sessions = [
       session('other-newest', now - 1_000),
       session('running-newer', now - 2_000),
@@ -706,11 +706,11 @@ describe('groupSessions', () => {
     expect(groups.overflowOther).toEqual([]);
   });
 
-  it('preserves recency order within each status group after age-only sorting', () => {
+  it('keeps the input order within each section, because lists sort rows for display', () => {
     const sessions = [
-      session('failed-newer', now - 1_000),
-      session('attention-newer', now - 2_000),
       session('failed-older', now - 3_000),
+      session('attention-newer', now - 2_000),
+      session('failed-newer', now - 1_000),
       session('attention-older', now - 4_000),
       session('other', now - 5_000),
     ];
@@ -724,7 +724,7 @@ describe('groupSessions', () => {
       now
     );
 
-    expect(groups.failed.map((item) => item.id)).toEqual(['failed-newer', 'failed-older']);
+    expect(groups.failed.map((item) => item.id)).toEqual(['failed-older', 'failed-newer']);
     expect(groups.attention.map((item) => item.id)).toEqual(['attention-newer', 'attention-older']);
     expect(groups.surfacedOther.map((item) => item.id)).toEqual(['other']);
   });
@@ -786,7 +786,6 @@ describe('groupSessions', () => {
       () => false,
       now,
       () => false,
-      [],
       days
     );
 
@@ -827,7 +826,6 @@ describe('groupSessions', () => {
       () => false,
       now,
       () => false,
-      [],
       2,
       (sessionId) => sessionId.startsWith('archived')
     );
@@ -1727,7 +1725,7 @@ describe('header status badges', () => {
     expect(container?.querySelector('.rich-composer')).toBeNull();
   });
 
-  it('switches sessions in persisted pin order when requested by the extension host', () => {
+  it('switches sessions in list order when requested by the extension host', () => {
     // SAFETY: The fixture provides the never fields read by this statement.
     const selectSessionSpy = vi
       .spyOn(openCodeModule, 'selectSession')
@@ -1751,7 +1749,8 @@ describe('header status badges', () => {
     );
     flushSolid();
 
-    expect(selectSessionSpy).toHaveBeenCalledWith('middle');
+    // Pinned sessions come first by name, so the last pinned one is followed by the rest.
+    expect(selectSessionSpy).toHaveBeenCalledWith('newest');
   });
 
   it('reveals the next session in its own tab instead of closing this one as a duplicate', () => {
@@ -3367,7 +3366,7 @@ describe('header status badges', () => {
 
     const titles = trimmedTexts('.session-item-title');
 
-    expect(titles).toEqual(['active-completed', 'plan-ready', 'other']);
+    expect(titles).toEqual(['active-completed', 'other', 'plan-ready']);
   });
 
   it('keeps opening the filtered session list when multiple sibling sessions match', async () => {
@@ -3640,7 +3639,7 @@ describe('header status badges', () => {
     expect(row()?.querySelector('.session-item-indicator.is-attention')).toBeNull();
   });
 
-  it('orders the default session list by age only', () => {
+  it('orders the default session list by name, whatever the status or age', () => {
     applyState(
       storePath('sessions', [
         session('running-newest', 500),
@@ -3663,7 +3662,7 @@ describe('header status badges', () => {
 
     const titles = trimmedTexts('.session-item-title');
 
-    expect(titles).toEqual(['running-newest', 'failed-middle', 'attention-oldest']);
+    expect(titles).toEqual(['attention-oldest', 'failed-middle', 'running-newest']);
   });
 
   it('shows native session search results from the search input', async () => {
@@ -3696,6 +3695,44 @@ describe('header status badges', () => {
       const titles = trimmedTexts('.session-item-title');
       expect(titles).toEqual(['Gamma review']);
     });
+    flushSolid();
+  });
+
+  it('sorts native search results pinned first, then by name, not in server order', async () => {
+    const sessions = [
+      session('session-1', 500, { title: 'Alpha build' }),
+      session('session-2', 400, { title: 'Beta follow-up' }),
+      session('session-3', 300, { title: 'Gamma review' }),
+    ];
+    vi.spyOn(client.session, 'list').mockResolvedValue({
+      items: [sessions[2]!, sessions[0]!, sessions[1]!],
+      hasMore: false,
+    });
+    applyState(storePath('sessions', sessions));
+    applyState(storePath('pinnedSessionIds', ['session-2']));
+    applyState(storePath('activeSessionId', 'session-1'));
+    openSessionPicker();
+
+    renderChat();
+
+    // SAFETY: The rendered DOM fixture provides the browser shape used by this statement.
+    const input = container?.querySelector('.session-list-search-input') as HTMLInputElement | null;
+    input!.value = 'review';
+    input!.dispatchEvent(new Event('input', { bubbles: true }));
+    flushSolid();
+    await vi.advanceTimersByTimeAsync(200);
+
+    try {
+      await waitFor(() => {
+        expect(trimmedTexts('.session-item-title')).toEqual([
+          'Beta follow-up',
+          'Alpha build',
+          'Gamma review',
+        ]);
+      });
+    } finally {
+      applyState(storePath('pinnedSessionIds', []));
+    }
     flushSolid();
   });
 
